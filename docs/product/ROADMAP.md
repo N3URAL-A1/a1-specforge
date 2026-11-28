@@ -363,6 +363,48 @@ features:
     finished: null
     spec_path: null
     plan_path: null
+  - id: 036-verify-skill
+    milestone: continuous
+    title: "a1-verify: per-project verification CLI plus feature map (create and maintain), used by the verifier and the reviewer instead of ad-hoc probes"
+    status: planned
+    stage: null
+    depends_on: []
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
+  - id: 037-finding-to-gate
+    milestone: continuous
+    title: "Finding becomes a gate: a1-fix postmortem and a1-evolve first check whether a finding can be a lint, CI check or gate; a lesson only when not"
+    status: planned
+    stage: null
+    depends_on: []
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
+  - id: 038-skill-evals-hidden
+    milestone: continuous
+    title: "Skill evals: hidden runs with a rubric, a judge on another model, loop until the score holds; run on every skill change"
+    status: planned
+    stage: null
+    depends_on:
+      - 034-skill-trace-grading
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
+  - id: 039-post-merge-sampling
+    milestone: continuous
+    title: "Review by sampling after the merge for reversible changes, with an environment fix (skill, lint, gate) as the outcome"
+    status: planned
+    stage: null
+    depends_on:
+      - 036-verify-skill
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
 next: 006-specforge-kritis-profile
 ---
 
@@ -449,11 +491,6 @@ None.
 
 ## Changelog
 
-- **2026-10-14** — 016-xprov-autonomy -> started — stage transition via `product stage`
-- **2026-10-15** — feature '018-pipeline-metrics' added — new feature via `product add-feature`
-- **2026-10-15** — feature.md created for '018-pipeline-metrics' — formal spec/plan attached via `product feature-init`
-- **2026-10-18** — feature '019-depth-pass-planning' added — Every planner answers the four depth questions and rewrites its brief before decomposing; a deterministic gate enforces the section
-- **2026-10-18** — feature.md created for '019-depth-pass-planning' — formal spec/plan attached via `product feature-init`
 - **2026-10-19** — 019-depth-pass-planning -> complete — stage transition via `product stage`
 - **2026-10-19** — 019-depth-pass-planning -> review — stage transition via `product stage`
 - **2026-10-19** — 019-depth-pass-planning -> verify — stage transition via `product stage`
@@ -549,6 +586,11 @@ None.
 - **2026-11-28** — feature '034-skill-trace-grading' added — a1-tools skill trace-grade checks a recorded tool-call timeline against a skill's step order with deterministic matchers (tool name plus argument regex), no LLM classifier; one compliant and one non-compliant trace fixture per skill; result feeds a1-evolve. Live runs are opt-in and outside CI. Source: analysis project/a1-specforge/analyses/2026-11-27-general.md F-002.
 - **2026-11-28** — feature '035-unicode-check-code-files' added — _shared/lib/dashboard-read.cjs, depth-pass.cjs and xprov-filter.cjs hold their invisible characters as numeric escapes, then bin/check-unicode-safety.cjs also scans .cjs, .sh, .jsonl, .toml and .html; deliberate probes in test files get a named exemption. Follow-up of PR #143.
 - **2026-11-28** — 035-unicode-check-code-files: four tracked test scripts also hold one raw invisible character each (_test-fixtures/a1-depth-pass/run-tests.sh, a1-intent/cases/09-schema.sh, a1-xprov/parts/03-hardening.sh, a1-xprov/parts/33-handover-check.sh) — review of PR #144: spec 035 must list them as exemptions or escape candidates; spec 032 must carry _shared/lib/context-pressure.cjs (message.id dedupe as in cost.cjs), hook ids in gates-registry.md and no profiles before three hooks
+- **2026-11-28** — feature '036-verify-skill' added — new feature via `product add-feature`
+- **2026-11-28** — feature '037-finding-to-gate' added — new feature via `product add-feature`
+- **2026-11-28** — feature '038-skill-evals-hidden' added — new feature via `product add-feature`
+- **2026-11-28** — feature '039-post-merge-sampling' added — new feature via `product add-feature`
+- **2026-11-28** — 036-039 added from the Lauren Tan masterclass analysis (2026-11-28) — Source and comparison: vault reference/lauren-tan-agent-masterclass.md. Order proposed: 036 first (largest gap: no per-project verification skill, no feature map), then 037 and 038; 039 needs 036. Not taken: a verifier swarm per PR (token budget). The signal intake (outer loop) belongs to the ai-harness roadmap. Owner decision on order and scope is open.
 
 ## Appendix — migrated details
 

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-11-28T00:14:58.864Z",
+  "generated": "2026-11-28T21:33:18.367Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -446,6 +446,58 @@
       "status": "planned",
       "stage": null,
       "depends_on": [],
+      "started": null,
+      "finished": null,
+      "spec_path": null,
+      "plan_path": null
+    },
+    {
+      "id": "036-verify-skill",
+      "milestone": "continuous",
+      "title": "a1-verify: per-project verification CLI plus feature map (create and maintain), used by the verifier and the reviewer instead of ad-hoc probes",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [],
+      "started": null,
+      "finished": null,
+      "spec_path": null,
+      "plan_path": null
+    },
+    {
+      "id": "037-finding-to-gate",
+      "milestone": "continuous",
+      "title": "Finding becomes a gate: a1-fix postmortem and a1-evolve first check whether a finding can be a lint, CI check or gate; a lesson only when not",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [],
+      "started": null,
+      "finished": null,
+      "spec_path": null,
+      "plan_path": null
+    },
+    {
+      "id": "038-skill-evals-hidden",
+      "milestone": "continuous",
+      "title": "Skill evals: hidden runs with a rubric, a judge on another model, loop until the score holds; run on every skill change",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [
+        "034-skill-trace-grading"
+      ],
+      "started": null,
+      "finished": null,
+      "spec_path": null,
+      "plan_path": null
+    },
+    {
+      "id": "039-post-merge-sampling",
+      "milestone": "continuous",
+      "title": "Review by sampling after the merge for reversible changes, with an environment fix (skill, lint, gate) as the outcome",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [
+        "036-verify-skill"
+      ],
       "started": null,
       "finished": null,
       "spec_path": null,
