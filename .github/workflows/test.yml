@@ -2,6 +2,8 @@ name: test
 
 # ci-audit-waive: CI-003, CI-006 reason: public repo with free Actions minutes; every job is a required check and the fixture suites are the only gate of the product, so no job may be skipped on docs-only or draft PRs
 
+# ci-audit-waive: CI-008 reason: the fixture jobs run in parallel with checks on purpose; ordering them behind checks would add its wall-clock time to every run and gain nothing, since all jobs are required anyway
+
 # Push runs only for main; PR branches are covered by pull_request (before
 # this, every push to a PR branch ran the whole suite twice). PR runs of the
 # same ref cancel their predecessor; main pushes get one group per commit so

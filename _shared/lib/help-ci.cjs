@@ -6,8 +6,9 @@ const CI_HELP = `  a1-tools ci audit [--repo-root <abs>] [--json] [--fail-on err
                   *.yaml (non-recursive) against 14 cost rules (CI-000..CI-013):
                   double runs on push + pull_request, no cancelling concurrency
                   group, heavy jobs without docs-only skip or draft gate, no
-                  timeout-minutes, and more. Offline, reads files only, spawns no
-                  process. Default root: the git top-level of the cwd.
+                  timeout-minutes, and more. Offline; the audit reads files only
+                  and spawns no process (a1-tools logs the gate with git in the
+                  cwd repo). Default root: the git top-level of the cwd.
                   --repo-root must be an absolute path to an existing directory.
                   --json prints {status, repo_root, files, findings, counts}.
                   --fail-on warn also fails on warnings (default: error).
