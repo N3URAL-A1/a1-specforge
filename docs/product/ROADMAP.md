@@ -367,7 +367,7 @@ features:
     milestone: continuous
     title: "CI cost guard (templates, ci audit, enforcement)"
     status: in-flight
-    stage: started
+    stage: verify
     depends_on: []
     started: 2026-12-01
     finished: null
@@ -459,9 +459,6 @@ None.
 
 ## Changelog
 
-- **2026-10-18** — feature '019-depth-pass-planning' added — Every planner answers the four depth questions and rewrites its brief before decomposing; a deterministic gate enforces the section
-- **2026-10-18** — feature.md created for '019-depth-pass-planning' — formal spec/plan attached via `product feature-init`
-- **2026-10-19** — 019-depth-pass-planning -> complete — stage transition via `product stage`
 - **2026-10-19** — 019-depth-pass-planning -> review — stage transition via `product stage`
 - **2026-10-19** — 019-depth-pass-planning -> verify — stage transition via `product stage`
 - **2026-10-19** — 016-xprov-autonomy -> complete — stage transition via `product stage`
@@ -559,6 +556,9 @@ None.
 - **2026-12-01** — feature '036-ci-cost-guard' added — Prevent runaway GitHub Actions minutes in every project
 - **2026-12-01** — feature.md created for '036-ci-cost-guard' — formal spec/plan attached via `product feature-init`
 - **2026-12-01** — 036-ci-cost-guard -> started — stage transition via `product stage`
+- **2026-12-01** — 036-ci-cost-guard -> complete — stage transition via `product stage`
+- **2026-12-01** — 036-ci-cost-guard -> review — stage transition via `product stage`
+- **2026-12-01** — 036-ci-cost-guard -> verify — stage transition via `product stage`
 
 ## Appendix — migrated details
 
