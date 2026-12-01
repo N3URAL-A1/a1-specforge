@@ -8,15 +8,20 @@
 //   - Only a regular, non-symlink file `.github/workflows/<name>.yml|.yaml` of at most 1 MiB, valid UTF-8,
 //     that parses with ci-yaml, is examined. Anything else: no line is excluded.
 //   - Excluded, nothing else:
-//     1. the value lines of a mapping entry `DOCS_PATHS` whose parent key is exactly `env`, at any level
-//        (workflow, job, step): the body lines of a block scalar (not its header), the lines of the
-//        scalar items of a block sequence, or the key line of a single-line scalar / flow list;
+//     1. the value lines of the entry `DOCS_PATHS` in the ROOT mapping's `env` (the position of the template's
+//        classifier): the body lines of a block scalar (not its header), the lines of the scalar items of a
+//        block sequence, or the key line of a single-line scalar / flow list. `env` of a job, a step, a service
+//        or a container is a reader: a step there passes the value to a tool (`npx markdownlint $DOCS_PATHS`);
 //     2. the value lines of `on.<event>.paths-ignore`, same three forms (`paths` stays a reader);
 //     3. full-line comments (the raw line starts with `#`) that parseWaivers() returns, whatever the reason.
 //   - The key set is narrow on purpose: a key such as `ignore-file: .trivyignore` names a file an action reads.
 //   - A line shared with another entry (a flow mapping `env: { DOCS_PATHS: a, X: b }`) is never excluded:
 //     the surrounding mapping must be a block mapping whose entries sit on distinct, later lines.
+//   - A value line that contains `${{` is never excluded (an expression may read a file: `hashFiles('x')`).
 //   - A trailing waiver on a code line (`run: x # ci-audit-waive: ...`) is not excluded.
+// ACCEPTED LIMIT: a root-level `DOCS_PATHS` that a step of ANOTHER job reads through `$DOCS_PATHS` in a `run:`
+// cannot be told apart from the classifier; its value lines are dropped (the template's classifier is the
+// intended consumer). Review such a workflow by hand.
 // Pure apart from reading the one file; no process is spawned.
 
 const fs = require('fs');
@@ -41,36 +46,31 @@ function isBlockMapping(node, keyLine) {
 }
 
 /** Adds the value lines of one mapping entry (the three forms of the header) to `out`. */
-function addValueLines(entry, out) {
+function addValueLines(entry, out, lines) {
   const node = entry.node;
+  const add = (l) => { if (!(lines[l - 1] || '').includes('${{')) out.add(l); };
   if (node.t === 's') {
-    if (node.end === undefined) out.add(entry.line);
-    else for (let l = node.line + 1; l <= node.end; l++) out.add(l);
+    if (node.end === undefined) add(entry.line);
+    else for (let l = node.line + 1; l <= node.end; l++) add(l);
     return;
   }
   if (node.t === 'q' && node.items.every((i) => i.t === 's' && i.end === undefined)) {
-    for (const i of node.items) out.add(i.line);
+    for (const i of node.items) add(i.line);
   }
 }
 
-function addEnvDocsPaths(node, parentKey, parentLine, out) {
-  if (node.t === 'q') {
-    for (const item of node.items) addEnvDocsPaths(item, null, null, out);
-    return;
-  }
-  if (node.t !== 'm') return;
-  if (parentKey === 'env' && isBlockMapping(node, parentLine)) {
-    for (const e of node.entries) if (e.key === 'DOCS_PATHS') addValueLines(e, out);
-  }
-  for (const e of node.entries) addEnvDocsPaths(e.node, e.key, e.line, out);
+function addRootEnvDocsPaths(root, out, lines) {
+  const env = root.entries.find((e) => e.key === 'env');
+  if (!env || !isBlockMapping(env.node, env.line)) return;
+  for (const e of env.node.entries) if (e.key === 'DOCS_PATHS') addValueLines(e, out, lines);
 }
 
-function addPathsIgnore(root, out) {
+function addPathsIgnore(root, out, lines) {
   const on = root.entries.find((e) => e.key === 'on');
   if (!on || !isBlockMapping(on.node, on.line)) return;
   for (const event of on.node.entries) {
     if (!isBlockMapping(event.node, event.line)) continue;
-    for (const e of event.node.entries) if (e.key === 'paths-ignore') addValueLines(e, out);
+    for (const e of event.node.entries) if (e.key === 'paths-ignore') addValueLines(e, out, lines);
   }
 }
 
@@ -79,13 +79,21 @@ function selfLineSet(text) {
   const out = new Set();
   const r = ciYaml.parse(text);
   if (!r.ok || r.node.t !== 'm') return out;
-  addEnvDocsPaths(r.node, null, null, out);
-  addPathsIgnore(r.node, out);
-  const lines = text.replace(/^﻿/, '').split(/\r\n|\n/);
+  const lines = text.replace(/^\uFEFF/, '').split(/\r\n|\n/);
+  addRootEnvDocsPaths(r.node, out, lines);
+  addPathsIgnore(r.node, out, lines);
   for (const w of parseWaivers(r.comments)) {
     if (FULL_LINE_COMMENT.test(lines[w.line - 1] || '')) out.add(w.line);
   }
   return out;
+}
+
+/** fs and decoder errors carry a string `code` (ENOENT, EACCES, ERR_ENCODING_INVALID_ENCODED_DATA, ...). */
+const isIoError = (e) => e instanceof Error && typeof e.code === 'string';
+
+/** The file text, or null when it cannot be examined (unreadable, vanished, not UTF-8): fail-safe, no exclusion. */
+function readTextOrNull(root, rel) {
+  try { return readWorkflowText(root, rel); } catch (e) { if (isIoError(e)) return null; throw e; }
 }
 
 function readWorkflowText(root, rel) {
@@ -103,10 +111,8 @@ function selfLineChecker(root) {
     if (!cache.has(file)) {
       let set = new Set();
       if (WORKFLOW_FILE_RE.test(file)) {
-        try {
-          const text = readWorkflowText(root, file);
-          if (text !== null) set = selfLineSet(text);
-        } catch { set = new Set(); } // unreadable, vanished or not UTF-8: fail-safe, no exclusion
+        const text = readTextOrNull(root, file);
+        if (text !== null) set = selfLineSet(text); // a programming error in here surfaces (exit 2)
       }
       cache.set(file, set);
     }

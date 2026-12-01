@@ -2,17 +2,23 @@
 # `paths-ignore` value lines and full-line waiver comments are not readers. Everything else in it still is.
 # Sourced by run-tests.sh after part 50 (uses its helpers: mk_gitrepo, put, dpj, st, jx).
 #
-# RED proof (run on the pre-fix tree, tests only; 28 red, 1116 green): red are 54.1, 54.2a/b, 54.3a-e, 54.4a/b, 54.5a-c,
-# 54.6, 54.6b, 54.10d, 54.12a, 54.12c, 54.13, 54.14, 54.15a-f, 54.15h and 54.16 (status read where unread is expected, no
-# `end` on block scalar nodes). The "stays a reader" cases 54.7-54.9, 54.10a-c, 54.11, 54.12b, 54.12d, 54.15g and 54.17 are
-# green on both trees: they pin the fail-safe side and are proven by the mutants below instead.
+# RED proof (run on the pre-fix tree, tests only; 28 red, 1116 green): red are 54.1, 54.2a/b, 54.3a-e, 54.5a-c, 54.6, 54.6b,
+# 54.10d, 54.12a, 54.12c, 54.13, 54.14, 54.15a-f, 54.15h and 54.16 (status read where unread is expected, no `end` on block
+# scalar nodes). Review round: with the first implementation 54.4a-c, 54.4d, 54.4e and 54.4g were red (a job, step or service
+# env DOCS_PATHS and a `${{` line were excluded: the unsafe direction). The "stays a reader" cases 54.7-54.9, 54.10a-c, 54.11,
+# 54.12b, 54.12d, 54.15g and 54.17-54.19 are green on a tree without any exclusion: they pin the fail-safe side and are proven
+# by the mutants below instead.
+# Excluded lines only in the ROOT env (the template position); a value line with `${{` is never excluded. Accepted limit
+# (documented in the module header and _shared/ci-cost-guard.md): a root-level DOCS_PATHS read by `$DOCS_PATHS` in a run of
+# another job cannot be told apart from the classifier.
 # MUTATION proof (snapshot copy of the tree, one change each): selfLineSet() of _shared/lib/ci-docs-self-lines.cjs returning an
-# empty set turns the red list above (without 54.15) red again; dropping only the DOCS_PATHS rule -> 54.1-54.4, 54.6, 54.10d,
-# 54.13, 54.14, 54.16; only the waiver rule -> 54.5a-c; only the paths-ignore rule -> 54.12a/c; `parentKey === 'env'` removed ->
-# 54.9c; key test widened to /(PATHS|INDEX)$/ -> 54.9a; file-name regex always true -> 54.10a-c; parse failure answered with a
-# text scan -> 54.11; trailing waivers excluded -> 54.7; every comment excluded -> 54.8a; block-mapping guard removed -> 54.9d;
-# size/symlink guard removed -> 54.17; `end` dropped from the block scalar node -> 54.1, 54.2, 54.4, 54.6, 54.10d, 54.12c,
-# 54.13-54.16.
+# empty set turns the red list above (without 54.15) red again; dropping only the DOCS_PATHS rule -> 54.1-54.3, 54.6, 54.10d,
+# 54.13, 54.14, 54.16; only the waiver rule -> 54.5a-c; only the paths-ignore rule -> 54.12a/c; the root-only restriction
+# lifted (every env) -> 54.4a-c; the `${{` filter removed -> 54.4d, 54.4e, 54.4g; key test widened to /(PATHS|INDEX)$/ -> 54.9a;
+# file-name regex always true -> 54.10a-c; parse failure answered with a text scan -> 54.11; trailing waivers excluded -> 54.7;
+# every comment excluded -> 54.8a; block-mapping guard removed -> 54.9d; size cap raised -> 54.17; symlink/size check of
+# readWorkflowText removed -> 54.18b; a bare catch around selfLineSet (programming errors swallowed) -> 54.20b; decoder errors rethrown -> 54.19; `end` dropped from the block scalar node -> 54.1,
+# 54.2, 54.6, 54.10d, 54.12c, 54.13-54.16.
 
 # sr <name> <expected "rc|status|readers"> <repo> <candidate> — one candidate, text status and reader list.
 sr() {
@@ -112,7 +118,7 @@ on:
 $TAIL_JOBS"
 sr "54.3e flow list" "0|unread|[]" "$W3" CHANGELOG.md
 
-# --- 54.4 job level and step level ---
+# --- 54.4 only the ROOT env is the classifier position; job, step and service env stay readers ---
 wfrepo W4 sr-job "name: ci
 on:
   push:
@@ -125,7 +131,7 @@ jobs:
     steps:
       - run: echo hi
 "
-sr "54.4a job-level env DOCS_PATHS" "0|unread|[]" "$W4" CHANGELOG.md
+sr "54.4a job-level env DOCS_PATHS stays a reader" '1|read|[".github/workflows/ci.yml:9"]' "$W4" CHANGELOG.md
 wfrepo W4 sr-step "name: ci
 on:
   push:
@@ -135,11 +141,49 @@ jobs:
     steps:
       - name: x
         env:
-          DOCS_PATHS: |
-            CHANGELOG.md
-        run: echo hi
+          DOCS_PATHS: CHANGELOG.md notes/a.md
+        run: npx markdownlint \$DOCS_PATHS
 "
-sr "54.4b step-level env DOCS_PATHS" "0|unread|[]" "$W4" CHANGELOG.md
+sr "54.4b step-level env DOCS_PATHS read by a markdownlint step: both candidates stay readers" '1|read|[".github/workflows/ci.yml:10"]' "$W4" CHANGELOG.md
+sr "54.4b2 same, second path" '1|read|[".github/workflows/ci.yml:10"]' "$W4" notes/a.md
+wfrepo W4 sr-service "name: ci
+on:
+  push:
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres
+        env:
+          DOCS_PATHS: CHANGELOG.md
+    steps:
+      - run: echo hi
+"
+sr "54.4c services.db.env.DOCS_PATHS stays a reader" '1|read|[".github/workflows/ci.yml:11"]' "$W4" CHANGELOG.md
+wfrepo W4 sr-expr "name: ci
+env:
+  DOCS_PATHS: \${{ hashFiles('CHANGELOG.md') }}
+on:
+  push:
+$TAIL_JOBS"
+sr "54.4d workflow-level DOCS_PATHS holding an expression (\${{) stays a reader" '1|read|[".github/workflows/ci.yml:3"]' "$W4" CHANGELOG.md
+wfrepo W4 sr-expr-block "name: ci
+env:
+  DOCS_PATHS: |
+    \${{ vars.DOCS }} CHANGELOG.md
+    notes/**
+on:
+  push:
+$TAIL_JOBS"
+sr "54.4e a block scalar line with an expression stays a reader, a plain line next to it is dropped" '1|read|[".github/workflows/ci.yml:4"]' "$W4" CHANGELOG.md
+sr "54.4f the plain line (notes/**) is dropped: notes/a.md unread" "0|unread|[]" "$W4" notes/a.md
+wfrepo W4 sr-pi-expr "name: ci
+on:
+  pull_request:
+    paths-ignore: [\${{ vars.IGNORED }}, CHANGELOG.md]
+$TAIL_JOBS"
+sr "54.4g paths-ignore line holding an expression stays a reader" '1|read|[".github/workflows/ci.yml:4"]' "$W4" CHANGELOG.md
 
 # --- 54.5 full-line waiver comments ---
 wfrepo W5 sr-waiver "# ci-audit-waive: CI-004 reason: constitution.md is read by hooks outside CI
@@ -396,3 +440,54 @@ on:
 $PAD54
 $TAIL_JOBS"
 sr "54.17 workflow larger than 1 MiB: nothing excluded, reader" '1|read|[".github/workflows/ci.yml:4"]' "$W17" CHANGELOG.md
+
+# --- 54.18 a symlinked workflow is not examined ---
+# git grep never reports a symlink (so it cannot occur as a hit), the guard is defensive; test the real exported checker.
+mk_workdir W18 sr-symlink
+mkdir -p "$W18/.github/workflows"
+printf '%s' "name: ci
+env:
+  DOCS_PATHS: |
+    CHANGELOG.md
+on:
+  push:
+$TAIL_JOBS" > "$W18/.github/workflows/real.yml"
+ln -s real.yml "$W18/.github/workflows/ci.yml"
+sl_check() {
+  node -e '
+const { selfLineChecker } = require(process.argv[1]);
+const is = selfLineChecker(process.argv[2]);
+process.stdout.write(String(is(process.argv[3], 4)));
+' "$LIB/ci-docs-self-lines.cjs" "$W18" "$1"
+}
+expect "54.18a the real workflow file: line 4 (DOCS_PATHS body) is a self line" "true" "$(sl_check .github/workflows/real.yml)"
+expect "54.18b the symlink to it is not examined: line 4 stays a reader" "false" "$(sl_check .github/workflows/ci.yml)"
+
+# --- 54.19 a workflow that is not valid UTF-8 is not examined (decoder error handled, no crash) ---
+wfrepo W19 sr-latin1 "name: ci
+env:
+  DOCS_PATHS: |
+    CHANGELOG.md
+on:
+  push:
+# caf"$'\xe9'"
+$TAIL_JOBS"
+sr "54.19 invalid UTF-8 workflow: nothing excluded, reader, exit 1 (not 2)" '1|read|[".github/workflows/ci.yml:4"]' "$W19" CHANGELOG.md
+
+# --- 54.20 a programming error in the self-line code surfaces (exit 2), it is not swallowed as "no exclusion" ---
+mk_workdir L20 sr-libcopy
+cp "$LIB/ci-cli.cjs" "$LIB/ci-yaml.cjs" "$LIB/emit-exit.cjs" "$LIB/git-safe.cjs" "$LIB/ci-docs-paths.cjs" "$LIB/ci-docs-self-lines.cjs" "$LIB/ci-audit-waiver.cjs" "$LIB/ci-audit-rules.cjs" "$L20/"
+wfrepo W20 sr-prog "name: ci
+env:
+  DOCS_PATHS: |
+    CHANGELOG.md
+on:
+  push:
+$TAIL_JOBS"
+lib_dp() { OUT="$(cd "$W20" && node -e 'require(process.argv[1]).cmdCi("docs-paths", ["CHANGELOG.md"])' "$L20/ci-cli.cjs" 2>"$WORK/stderr.txt")"; RC=$?; }
+lib_dp
+expect "54.20a control: the copied modules answer unread, exit 0" "0" "$RC"
+printf "exports.parseWaivers = () => { throw new TypeError('planted-bug'); };\n" > "$L20/ci-audit-waiver.cjs"
+lib_dp
+expect "54.20b a TypeError inside the self-line code is exit 2, not a silent no-exclusion" "2" "$RC"
+

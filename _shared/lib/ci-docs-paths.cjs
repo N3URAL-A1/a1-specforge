@@ -37,11 +37,14 @@
 //                `reader_count` holds the true number.
 //                Not a reader: the lines of a workflow file's own definition of a skip, see ci-docs-self-lines.cjs.
 //                Only for `.github/workflows/<name>.yml|.yaml` (regular file, at most 1 MiB, parses with ci-yaml):
-//                the value lines of `DOCS_PATHS` under any `env`, the value lines of `on.<event>.paths-ignore`,
+//                the value lines of `DOCS_PATHS` in the ROOT `env` (not job, step or service env; never a line with `${{`),
+//                the value lines of `on.<event>.paths-ignore`,
 //                and full-line `# ci-audit-waive:` comments. Every other line of that file, a trailing waiver
 //                on a code line, `on.<event>.paths` and every other key (`ignore-file: .trivyignore` names a
 //                file an action reads) stay readers. Dropped before the per-file minimum, so a later real reader
 //                line of the same workflow still counts with its own line. Unparseable file: nothing dropped.
+//                Accepted limit: a root DOCS_PATHS read via `$DOCS_PATHS` by a `run:` of another job is not told apart from the
+//                classifier and is dropped too (see ci-docs-self-lines.cjs).
 //   basename     deliberately broad. A very common basename (README.md, index.md, config.json) is `read` as
 //                soon as any non-Markdown tracked file mentions that name anywhere. This over-reports `read`,
 //                which is the safe direction (CI keeps running for that path); the owner may then decide by
