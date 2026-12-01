@@ -378,6 +378,26 @@ run_write_suggestion() {
   assert "write-suggestion creates exactly one file" "$([[ "$file_count" == "1" ]] && echo 1 || echo 0)"
 }
 
+# write-suggestion escapes its scalars: a title with a double quote and a backslash sequence must parse
+# back to exactly what was typed (review #147). Red-making change: write `title: "${title}"` unescaped again.
+run_write_suggestion_escaping() {
+  local out exit_code title='He said "hi" in C:\path\n' file parsed
+  out=$(A1_VAULT_ROOT="$VAULT" node "$TOOLS" fix write-suggestion escape-test \
+    --title "$title" --body "b" \
+    --source-postmortem 'pm "x" C:\dir\n' --skill 'C:\new\table' 2>&1)
+  exit_code=$?
+  assert_rc "write-suggestion escaping exit=0" 0 "$exit_code" "$out"
+  file=$(find "$VAULT/pattern/a1-learnings/lessons/escape-test/_suggestions" -name '*.md' 2>/dev/null | head -1)
+  parsed=$(node -e '
+    const { parseFrontmatter } = require(process.argv[1] + "/_shared/lib/io-frontmatter.cjs");
+    const fm = parseFrontmatter(require("fs").readFileSync(process.argv[2], "utf8")).fm;
+    process.stdout.write(JSON.stringify([fm.title, fm.source_postmortem, fm.skill, fm.status, fm.type]));
+  ' "$REPO_ROOT" "$file" 2>&1)
+  assert "write-suggestion escaping round-trips title/source/skill" \
+    "$([[ "$parsed" == '["He said \"hi\" in C:\\path\\n","pm \"x\" C:\\dir\\n","C:\\new\\table","pending","lesson-suggestion"]' ]] && echo 1 || echo 0)"
+  [[ "$parsed" == \[* ]] || results+=("      parsed: $parsed")
+}
+
 # ---------------------------------------------------------------------------
 # Hostile inputs (mandatory per CONVENTIONS.md)
 # ---------------------------------------------------------------------------
@@ -644,6 +664,7 @@ run_init_postmortem_hostile
 run_count_postmortems_since
 run_update_promote_state
 run_write_suggestion
+run_write_suggestion_escaping
 run_hostile_path_traversal
 run_hostile_injection
 run_hostile_oversized
