@@ -1,5 +1,7 @@
 name: test
 
+# ci-audit-waive: CI-003, CI-006 reason: public repo with free Actions minutes; every job is a required check and the fixture suites are the only gate of the product, so no job may be skipped on docs-only or draft PRs
+
 # Push runs only for main; PR branches are covered by pull_request (before
 # this, every push to a PR branch ran the whole suite twice). PR runs of the
 # same ref cancel their predecessor; main pushes get one group per commit so
@@ -20,6 +22,7 @@ jobs:
   # Everything except the fixture suites. The fixture jobs below run in parallel with it.
   checks:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
 
@@ -97,6 +100,12 @@ jobs:
         # _test-fixtures/a1-gates-lint proves the red path on a planted gate.
         run: node _shared/a1-tools.cjs gates lint
 
+      - name: CI cost guard audit
+        # Spec 036 (032-ci-cost-guard). Audits .github/workflows/*.yml of this repo against the 14 cost
+        # rules (timeouts, concurrency, docs skip, draft gate). Exit 1 = an unwaived error; waivers live
+        # at the top of test.yml with a reason. Fixture: _test-fixtures/a1-ci-audit.
+        run: node _shared/a1-tools.cjs ci audit
+
       - name: Roadmap coherence (no vault)
         # Spec 017 FR-033. A `done` or `in-flight` roadmap feature must carry
         # spec_path (ROADMAP.md entry or features/<id>/feature.md). Needs no
@@ -144,6 +153,7 @@ jobs:
   # Fixture jobs: one per ci_jobs name, literal --job argument (see the Fixtures step).
   fixtures-xprov:
     runs-on: ubuntu-latest
+    timeout-minutes: 23
     steps:
       - uses: actions/checkout@v4
         with:
@@ -181,6 +191,7 @@ jobs:
 
   fixtures-rest:
     runs-on: ubuntu-latest
+    timeout-minutes: 31
     steps:
       - uses: actions/checkout@v4
         with:
@@ -222,6 +233,7 @@ jobs:
   # never --job, so the enforcement job and its needs stay unchanged.
   fixtures-snapshot-locale-xprov-a:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       LANG: en_US.UTF-8
     steps:
@@ -267,6 +279,7 @@ jobs:
 
   fixtures-snapshot-locale-xprov-b:
     runs-on: ubuntu-latest
+    timeout-minutes: 18
     env:
       LANG: en_US.UTF-8
     steps:
@@ -312,6 +325,7 @@ jobs:
 
   fixtures-snapshot-locale-xprov-c:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       LANG: en_US.UTF-8
     steps:
@@ -357,6 +371,7 @@ jobs:
 
   fixtures-snapshot-locale-heavy:
     runs-on: ubuntu-latest
+    timeout-minutes: 18
     env:
       LANG: en_US.UTF-8
     steps:
@@ -402,6 +417,7 @@ jobs:
 
   fixtures-snapshot-locale-rest:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       LANG: en_US.UTF-8
     steps:
@@ -448,6 +464,7 @@ jobs:
   # Spec 009 FR-005, case R5j: after every fixture job (needs:) and after them in this file.
   enforcement:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     needs: [fixtures-xprov, fixtures-rest]
     steps:
       - uses: actions/checkout@v4
