@@ -16,12 +16,12 @@ const DRAFT_READ = 'github.event.pull_request.draft';
 const PR_TRIGGERS = Object.freeze(['pull_request', 'pull_request_target']);
 const BLANKET_DOCS = Object.freeze(['*.md', '**/*.md', 'docs/**', '**/docs/**', 'LICENSE']);
 const DOCS_KEY_RE = /docs|ignore/i;
-const OUTPUTS_RE = /needs\.([A-Za-z0-9_-]+)\.outputs/g;
+const OUTPUTS_RE = /needs\.([A-Za-z0-9_-]+)\.outputs/gi;
 // Any status function in a job's own `if` replaces the implicit success() and so ends inheritance of a
 // skip from a `needs` ancestor (GitHub function names are case-insensitive).
 const STATUS_RE = /\b(always|cancelled|failure|success)\s*\(/i;
 // A positive equality between the event name and a PR event, in either order, either quote style.
-const PR_EVENT_EQ_RE = /(?:github\.event_name\s*==\s*(['"])pull_request(?:_target)?\1|(['"])pull_request(?:_target)?\2\s*==\s*github\.event_name)/g;
+const PR_EVENT_EQ_RE = /(?:github\.event_name\s*==\s*(['"])(pull_request(?:_target)?)\1|(['"])(pull_request(?:_target)?)\3\s*==\s*github\.event_name)/g;
 // Any other positive comparison of the event name with a string literal: a harmless further `||` term.
 const OTHER_EVENT_EQ_RE = /(?:github\.event_name\s*==\s*(['"])[A-Za-z0-9_]+\1|(['"])[A-Za-z0-9_]+\2\s*==\s*github\.event_name)/g;
 // What may be left of a cancel-in-progress expression once the comparisons and `true` are removed.
@@ -148,27 +148,29 @@ function detectPushWithPr(ctx) {
 /**
  * true, or a whole `${{ }}` expression that is true for a PR event as far as a conservative text check can
  * tell: after removing every positive `github.event_name == 'pull_request[_target]'` comparison (either
- * order, either quote style; at least one must be there), every other positive comparison of the event
+ * order, either quote style; one for every PR event the workflow triggers on, so `pull_request_target`
+ * does not count on a `pull_request`-only workflow and the other way round), every other positive comparison of the event
  * name with a string literal, and the literal `true`, only `||`, parentheses and whitespace may remain, and
  * at least one comparison must have been there. Anything wrapped around or after a comparison (`!`,
  * `== false`, `!= true`, `&&`, a function call ...) is unclear and does not count.
  */
-function cancelsPrRuns(v) {
+function cancelsPrRuns(v, prEvents) {
   if (v === true) return true;
   if (typeof v !== 'string') return false;
   if (TRUE_EXPR_RE.test(v)) return true;
   const m = WHOLE_EXPR_RE.exec(v);
   if (!m) return false;
+  const compared = new Set([...m[1].matchAll(PR_EVENT_EQ_RE)].map((x) => x[2] || x[4]));
+  if (compared.size === 0 || !prEvents.every((e) => compared.has(e))) return false;
   const rest = m[1].replace(PR_EVENT_EQ_RE, ' ');
-  if (rest === m[1]) return false;
   return RESIDUE_RE.test(rest.replace(OTHER_EVENT_EQ_RE, ' ').replace(/\btrue\b/g, ' ').replace(/[\s()]/g, ''));
 }
-const cancels = (c) => isMap(c) && cancelsPrRuns(c['cancel-in-progress']);
+const cancels = (c, ctx) => isMap(c) && cancelsPrRuns(c['cancel-in-progress'], ctx.pr);
 
 function detectNoConcurrency(ctx) {
   if (ctx.pr.length === 0) return [];
-  if (cancels(ctx.root.concurrency)) return [];
-  if (ctx.jobs.length > 0 && ctx.jobs.every((j) => cancels(j.job.concurrency))) return [];
+  if (cancels(ctx.root.concurrency, ctx)) return [];
+  if (ctx.jobs.length > 0 && ctx.jobs.every((j) => cancels(j.job.concurrency, ctx))) return [];
   return [mk('CI-002', triggerLine(ctx, ctx.pr[0]), 'PR trigger without a concurrency group that cancels superseded runs (cancel-in-progress)')];
 }
 
@@ -187,8 +189,8 @@ function pathsFilterGates(job) {
  */
 function ownIfSkip(job) {
   const ids = [...ifText(job).matchAll(OUTPUTS_RE)].map((m) => m[1]);
-  const needs = needsOf(job);
-  return ids.length > 0 && ids.every((id) => needs.includes(id));
+  const needs = needsOf(job).map((n) => String(n).toLowerCase());
+  return ids.length > 0 && ids.every((id) => needs.includes(id.toLowerCase()));
 }
 
 /**
