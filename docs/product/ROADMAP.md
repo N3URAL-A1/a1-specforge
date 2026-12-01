@@ -4,7 +4,7 @@ type: roadmap
 project: a1-specforge
 title: "a1-specforge — Roadmap"
 status: active
-updated: 2026-11-28
+updated: 2026-12-01
 source: "migrated from docs/roadmap.md v3.0 (2026-07-10)"
 milestones:
   - id: m0-repo-extract
@@ -363,6 +363,16 @@ features:
     finished: null
     spec_path: null
     plan_path: null
+  - id: 036-ci-cost-guard
+    milestone: continuous
+    title: "CI cost guard (templates, ci audit, enforcement)"
+    status: in-flight
+    stage: started
+    depends_on: []
+    started: 2026-12-01
+    finished: null
+    spec_path: project/a1-specforge/spec/032-ci-cost-guard.md
+    plan_path: null
 next: 006-specforge-kritis-profile
 ---
 
@@ -449,9 +459,6 @@ None.
 
 ## Changelog
 
-- **2026-10-14** — 016-xprov-autonomy -> started — stage transition via `product stage`
-- **2026-10-15** — feature '018-pipeline-metrics' added — new feature via `product add-feature`
-- **2026-10-15** — feature.md created for '018-pipeline-metrics' — formal spec/plan attached via `product feature-init`
 - **2026-10-18** — feature '019-depth-pass-planning' added — Every planner answers the four depth questions and rewrites its brief before decomposing; a deterministic gate enforces the section
 - **2026-10-18** — feature.md created for '019-depth-pass-planning' — formal spec/plan attached via `product feature-init`
 - **2026-10-19** — 019-depth-pass-planning -> complete — stage transition via `product stage`
@@ -549,6 +556,9 @@ None.
 - **2026-11-28** — feature '034-skill-trace-grading' added — a1-tools skill trace-grade checks a recorded tool-call timeline against a skill's step order with deterministic matchers (tool name plus argument regex), no LLM classifier; one compliant and one non-compliant trace fixture per skill; result feeds a1-evolve. Live runs are opt-in and outside CI. Source: analysis project/a1-specforge/analyses/2026-11-27-general.md F-002.
 - **2026-11-28** — feature '035-unicode-check-code-files' added — _shared/lib/dashboard-read.cjs, depth-pass.cjs and xprov-filter.cjs hold their invisible characters as numeric escapes, then bin/check-unicode-safety.cjs also scans .cjs, .sh, .jsonl, .toml and .html; deliberate probes in test files get a named exemption. Follow-up of PR #143.
 - **2026-11-28** — 035-unicode-check-code-files: four tracked test scripts also hold one raw invisible character each (_test-fixtures/a1-depth-pass/run-tests.sh, a1-intent/cases/09-schema.sh, a1-xprov/parts/03-hardening.sh, a1-xprov/parts/33-handover-check.sh) — review of PR #144: spec 035 must list them as exemptions or escape candidates; spec 032 must carry _shared/lib/context-pressure.cjs (message.id dedupe as in cost.cjs), hook ids in gates-registry.md and no profiles before three hooks
+- **2026-12-01** — feature '036-ci-cost-guard' added — Prevent runaway GitHub Actions minutes in every project
+- **2026-12-01** — feature.md created for '036-ci-cost-guard' — formal spec/plan attached via `product feature-init`
+- **2026-12-01** — 036-ci-cost-guard -> started — stage transition via `product stage`
 
 ## Appendix — migrated details
 
