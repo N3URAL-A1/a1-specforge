@@ -35,6 +35,16 @@
 //                needle as a fixed string (`git grep -F -I`, one process for all candidates). Per candidate
 //                at most 5 readers are listed as file:line (first matching line per file), sorted by path;
 //                `reader_count` holds the true number.
+//                Not a reader: the lines of a workflow file's own definition of a skip, see ci-docs-self-lines.cjs.
+//                Only for `.github/workflows/<name>.yml|.yaml` (regular file, at most 1 MiB, parses with ci-yaml):
+//                the value lines of `DOCS_PATHS` in the ROOT `env` (not job, step or service env; never a value with `${{`),
+//                the value lines of `on.<event>.paths-ignore`,
+//                and full-line `# ci-audit-waive:` comments. Every other line of that file, a trailing waiver
+//                on a code line, `on.<event>.paths` and every other key (`ignore-file: .trivyignore` names a
+//                file an action reads) stay readers. Dropped before the per-file minimum, so a later real reader
+//                line of the same workflow still counts with its own line. Unparseable file: nothing dropped.
+//                Accepted limit: a root DOCS_PATHS read via `$DOCS_PATHS` by a `run:` of another job is not told apart from the
+//                classifier and is dropped too (see ci-docs-self-lines.cjs).
 //   basename     deliberately broad. A very common basename (README.md, index.md, config.json) is `read` as
 //                soon as any non-Markdown tracked file mentions that name anywhere. This over-reports `read`,
 //                which is the safe direction (CI keeps running for that path); the owner may then decide by
@@ -61,6 +71,7 @@ const fs = require('fs');
 const path = require('path');
 const { emitExit } = require('./emit-exit.cjs');
 const { gitSafe } = require('./git-safe.cjs');
+const { selfLineChecker } = require('./ci-docs-self-lines.cjs');
 const { UsageError, parseCiFlags, resolveRepoRoot, runCi } = require('./ci-cli.cjs');
 
 const MAX_CANDIDATES = 1000;
@@ -241,10 +252,12 @@ function grepAll(root, needles, ere) {
   return hits;
 }
 
-const lineMapOf = (hits, keep) => {
+// `isSelf(file, line)`: the line is a workflow file's own DOCS_PATHS / paths-ignore value or waiver comment (ci-docs-self-lines).
+// It is dropped here, before the per-file minimum, so a later real reader line of the same file still counts with its own line.
+const lineMapOf = (hits, keep, isSelf) => {
   const first = new Map();
   for (const h of hits) {
-    if (MARKDOWN.test(h.file) || !keep(h)) continue;
+    if (MARKDOWN.test(h.file) || !keep(h) || isSelf(h.file, h.line)) continue;
     const prev = first.get(h.file);
     if (prev === undefined || h.line < prev) first.set(h.file, h.line);
   }
@@ -256,15 +269,15 @@ const byFile = (a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
  * Per first segment, once: file -> first matching line, and the entries sorted by file. Every candidate
  * below that segment reuses it, so the segment hits are tested once per segment, not once per candidate.
  */
-function segmentIndex(seg, segHits) {
+function segmentIndex(seg, segHits, isSelf) {
   const rx = new RegExp(segmentSource(seg));
-  const map = lineMapOf(segHits, (h) => rx.test(h.text));
+  const map = lineMapOf(segHits, (h) => rx.test(h.text), isSelf);
   return { map, sorted: [...map.entries()].sort(byFile) };
 }
 
 /** Per needle, once (memoised): file -> first line of the fixed-string hits that contain it. */
-function needleIndex(needle, hits, memo) {
-  if (!memo.has(needle)) memo.set(needle, lineMapOf(hits, (h) => h.text.includes(needle)));
+function needleIndex(needle, hits, memo, isSelf) {
+  if (!memo.has(needle)) memo.set(needle, lineMapOf(hits, (h) => h.text.includes(needle), isSelf));
   return memo.get(needle);
 }
 
@@ -282,7 +295,7 @@ function sharedUnion(shared, segKey, hits, segIdx, memo) {
   const key = `${shared.join('\0')}\u0001${segKey}`;
   if (!memo.unions.has(key)) {
     const map = new Map();
-    for (const n of shared) for (const [file, line] of needleIndex(n, hits, memo.needles)) minInto(map, file, line);
+    for (const n of shared) for (const [file, line] of needleIndex(n, hits, memo.needles, memo.isSelf)) minInto(map, file, line);
     if (segIdx !== null) for (const [file, line] of segIdx.map) minInto(map, file, line);
     memo.unions.set(key, { map, sorted: [...map.entries()].sort(byFile) });
   }
@@ -294,7 +307,7 @@ function readersFor(candidate, hits, needles, segKey, segIdx, memo) {
   const base = sharedUnion(needles.slice(OWN_NEEDLES), segKey, hits, segIdx, memo);
   const own = new Map();
   for (const n of needles.slice(0, OWN_NEEDLES)) {
-    for (const [file, line] of needleIndex(n, hits, memo.needles)) if (file !== candidate) minInto(own, file, line);
+    for (const [file, line] of needleIndex(n, hits, memo.needles, memo.isSelf)) if (file !== candidate) minInto(own, file, line);
   }
   let extra = 0;
   for (const file of own.keys()) if (!base.map.has(file)) extra++;
@@ -308,13 +321,14 @@ function readersFor(candidate, hits, needles, segKey, segIdx, memo) {
 }
 
 function buildReport(root, candidates) {
+  const isSelf = selfLineChecker(root);
   const needleMap = new Map(candidates.map((c) => [c, needlesFor(c)]));
   const all = [...new Set([...needleMap.values()].flat())];
   const hits = grepAll(root, all, false);
   const segs = [...new Set(candidates.map(firstSegment).filter((x) => x !== null))];
   const segHits = segs.length === 0 ? [] : grepAll(root, segs.map(segmentEre), true);
-  const segIndex = new Map(segs.map((sg) => [sg, segmentIndex(sg, segHits)]));
-  const memo = { needles: new Map(), unions: new Map() };
+  const segIndex = new Map(segs.map((sg) => [sg, segmentIndex(sg, segHits, isSelf)]));
+  const memo = { needles: new Map(), unions: new Map(), isSelf };
   const entries = candidates.map((c) => {
     const seg = firstSegment(c);
     const readers = readersFor(c, hits, needleMap.get(c), seg === null ? '' : seg, seg === null ? null : segIndex.get(seg), memo);

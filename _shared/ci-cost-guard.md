@@ -135,6 +135,22 @@ exact forms are in the header of `_shared/lib/ci-docs-paths.cjs`. Exit 0: all
 `unread`; 1: at least one `read` (readers listed as `file:line`, at most 5); 2: usage error, not a git
 work tree, a pattern matching no tracked file, or a hostile value.
 
+- Not a reader: a workflow file's own definition of a skip. In `.github/workflows/<name>.yml|.yaml` (regular file,
+  at most 1 MiB, parses with the audit's YAML reader) these lines are dropped: the value lines of `DOCS_PATHS` in the
+  ROOT `env` (the template's position; block scalar body, block sequence items, or the key line of a single-line scalar
+  or flow list), the value lines of `on.<event>.paths-ignore`, and full-line `# ci-audit-waive:` comments (whatever the
+  reason). Without this the classifier list of the template, or a waiver reason that names a path, made that path
+  `read` and the docs set could not be re-verified after a rollout. Everything else in a workflow stays a reader:
+  `env` of a job, a step or a service (a step there may pass `$DOCS_PATHS` to a tool such as `npx markdownlint`),
+  every line of a value that contains `${{` on any line, `on.<event>.paths`, a trailing waiver on a code line, ordinary comments,
+  waiver-looking text inside a quoted value, and every other key.
+  The key set is narrow on purpose: `ignore-file: .trivyignore` or `DOCS_INDEX: CHANGELOG.md` name a file an
+  action or script reads, so a wider key match (CI-013 looks at `docs|ignore`) would under-report. Fail-safe: a
+  file that is a symlink, over 1 MiB, not UTF-8 or not parseable drops nothing, and a line shared with another
+  entry (`env: { DOCS_PATHS: a, X: b }`) is kept. A later real reader line of the same workflow still counts with its own line.
+  Accepted limit: a root-level `DOCS_PATHS` that a step of another job reads through `$DOCS_PATHS` in a `run:` cannot
+  be told apart from the classifier, so its value lines are dropped; the template's classifier is the intended consumer.
+  Review a workflow that uses the value elsewhere by hand.
 - `read` over-reports on purpose: any tracked non-Markdown file naming the path counts, even a JSON
   log that only mentions `CLAUDE.md`. That is the safe direction; the owner may then decide by hand.
 - The first-segment forms over-report too: a quoted component such as `join(cwd, '.a1', 'runbooks')` makes

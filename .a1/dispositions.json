@@ -636,5 +636,49 @@
     "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
     "reviewed_at": "2026-12-01T12:37:06.030Z",
     "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/ci-docs-paths.cjs:68a1aa108852cad9",
+    "reason": "File-level exclusion by design: Markdown files are never readers (git grep pathspec). Not the defect class of bug docs-paths-self-reader, which is about line kinds inside workflow files.",
+    "date": "2026-12-01",
+    "by": "claude-main-session",
+    "review": "upheld",
+    "review_reason": "File-level exclusion by design, not the defect class; isSelf filters lines upstream in lineMapOf",
+    "reviewed_at": "2026-12-01T22:26:52.336Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/ci-docs-paths.cjs:33d210695029d06c",
+    "reason": "File-level exclusion by design: a candidate does not read itself (own-needle readers). Unrelated to workflow self lines; the isSelf predicate is applied upstream in needleIndex.",
+    "date": "2026-12-01",
+    "by": "claude-main-session",
+    "review": "upheld",
+    "review_reason": "File-level exclusion by design, not the defect class; isSelf filters lines upstream in lineMapOf",
+    "reviewed_at": "2026-12-01T22:26:52.376Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/ci-docs-paths.cjs:e76c390d3297587d",
+    "reason": "Counting of the shared reader map minus the candidate itself; by design, not a line-kind filter.",
+    "date": "2026-12-01",
+    "by": "claude-main-session",
+    "review": "upheld",
+    "review_reason": "File-level exclusion by design, not the defect class; isSelf filters lines upstream in lineMapOf",
+    "reviewed_at": "2026-12-01T22:26:52.414Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/ci-docs-paths.cjs:eaca8f751403cd53",
+    "reason": "Merge of the shared readers without the candidate itself; by design, not a line-kind filter.",
+    "date": "2026-12-01",
+    "by": "claude-main-session",
+    "review": "upheld",
+    "review_reason": "File-level exclusion by design, not the defect class; isSelf filters lines upstream in lineMapOf",
+    "reviewed_at": "2026-12-01T22:26:52.455Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   }
 ]
