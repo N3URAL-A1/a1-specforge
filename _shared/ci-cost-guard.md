@@ -40,20 +40,20 @@ A PR trigger is `pull_request` or `pull_request_target`.
 
 | id | severity | condition |
 |---|---|---|
-| CI-000 | error | file unparseable, unsupported YAML construct (anchor, alias, tag, second document, multi-line flow collection), unreadable, symlink leaving the repo, larger than 1 MiB, or a root or job that is not a mapping |
-| CI-001 | error | `push` trigger without a branch filter (`branches-ignore`, `*`, `**`, or neither `branches` nor `tags`) and a PR trigger |
-| CI-002 | error | PR trigger and no `concurrency` (workflow level, or on every job) whose `cancel-in-progress` is `true` or an expression naming `pull_request` |
-| CI-003 | error | PR trigger, at least one heavy job, and no docs-only skip: a job-level `if` reading `needs.<job>.outputs`, or a `dorny/paths-filter` step (`paths` or `paths-ignore` on the trigger alone does not count) |
+| CI-000 | error | file unparseable, unsupported or ambiguous YAML (anchor, alias, tag, merge key `<<`, second document, multi-line flow collection, flow indicator glued to a key colon such as `{a:[]}`, tab after a sequence dash, `- ` or an indicator character where a scalar should start, control character or BOM inside the file, lone CR), unreadable, symlink leaving the repo, larger than 1 MiB, or a root or job that is not a mapping |
+| CI-001 | error | `push` trigger that runs for every branch push and a PR trigger: `branches-ignore`, `*`, `**`, an empty `branches`, or none of `branches`, `tags`, `tags-ignore`. A `push` with only `tags` or `tags-ignore` is not a branch push and is not flagged |
+| CI-002 | error | PR trigger and no `concurrency` (workflow level, or on every job) whose `cancel-in-progress` is `true`, `${{ true }}`, or an expression that contains a positive `github.event_name == 'pull_request'` (either order, either quote style, `pull_request_target` too) in a `${{ }}` without `!` or `&&`. A negated, conjunctive or otherwise unclear expression does not count |
+| CI-003 | error | PR trigger and a heavy job without a docs-only skip. Reported per heavy job. The job carries the skip itself (an own `if` reading `needs.<job>.outputs`, or a `dorny/paths-filter` step with an `id` whose `steps.<id>.outputs` appear in a later step's `if`) or inherits it from a `needs` ancestor under the CI-006 inheritance rule. A skip on another job only, or a `paths-filter` step that nothing reads, does not count (`paths` or `paths-ignore` on the trigger alone does not count either) |
 | CI-004 | warn | `paths` or `paths-ignore` on a PR trigger (a required check stays pending when the workflow is filtered out) |
 | CI-005 | error | job without `timeout-minutes` (a job with `uses:` is exempt) |
-| CI-006 | error | PR trigger and a heavy job without a draft gate: its own `if`, or the `if` of a transitive `needs` ancestor, must read `github.event.pull_request.draft` (an own `if` containing `always()` or `cancelled()` does not inherit) |
+| CI-006 | error | PR trigger and a heavy job without a draft gate: its own `if`, or the `if` of a transitive `needs` ancestor, must read `github.event.pull_request.draft`. An own `if` containing any status function (`always()`, `cancelled()`, `failure()`, `success()`, any case) does not inherit |
 | CI-007 | error | a draft gate exists and a PR trigger's `types` is missing or lacks `ready_for_review` |
 | CI-008 | warn | heavy job with empty `needs` while the same workflow has a cheap job |
 | CI-009 | info | no workflow files found (status `no_workflows`) |
 | CI-010 | error | waiver comment without a reason of at least 10 characters (it waives nothing) |
 | CI-011 | warn | waiver names an unknown rule id |
 | CI-012 | warn | the file contains `A1_CI_PLACEHOLDER` |
-| CI-013 | warn | blanket docs pattern (`*.md`, `**/*.md`, `docs/**`, `**/docs/**`, `LICENSE`) in `paths`/`paths-ignore`, or as an item of a list-valued `env`/`with` key, or as a token of a scalar or block-scalar value (split on whitespace and commas), whose name contains `docs` or `ignore` (any case) |
+| CI-013 | warn | blanket docs pattern (`*.md`, `**/*.md`, `docs/**`, `**/docs/**`, `LICENSE`) in `paths`/`paths-ignore`, or as an item of a list value, or in a scalar or block-scalar value split on whitespace and commas, of an `env`/`with` key whose name contains `docs` or `ignore` (any case) |
 
 Scope: CI-001, 002, 003, 006, 007 and 008 apply only to a workflow with a `push` or PR trigger. A
 workflow with only `schedule`, `workflow_dispatch` or `workflow_call` gets CI-000, 004, 005, 010, 011,
@@ -81,7 +81,7 @@ A real YAML comment anywhere in the workflow file waives the named rules for tha
 - Text inside a quoted value or a block scalar is not a comment and waives nothing.
 - A waived finding stays in the output with `waived: true` and `waiver_reason`; it is counted in
   `counts.waived` and never changes the exit code.
-- CI-010 and CI-011 cannot be waived.
+- CI-000, CI-010 and CI-011 cannot be waived.
 
 ## Template and tailoring
 
