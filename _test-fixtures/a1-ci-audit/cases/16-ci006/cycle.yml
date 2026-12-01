@@ -1,0 +1,20 @@
+name: CI
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+concurrency:
+  group: g-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  a:
+    needs: [b]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: dorny/paths-filter@v3
+  b:
+    needs: [a]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - run: echo

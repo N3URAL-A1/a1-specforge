@@ -1,0 +1,15 @@
+# Part 28 (Wave 2) — CI-000 from the rules (shape), CI-009 severity, CI-012. Sourced by run-tests.sh.
+C="$CASES/28-misc"
+expect_ids "28.1 red: a workflow whose root is a list is CI-000 (error)" "$C/ci000-root-list.yml" "CI-000"
+expect "28.1b severity error, exit 1" "error|1" "$(ci_field CI-000 severity)|$RC"
+expect_ids "28.2 red: jobs that is not a mapping is CI-000" "$C/ci000-jobs-scalar.yml" "CI-000"
+expect_ids "28.3 red: a job that is not a mapping is CI-000 for that job only" "$C/ci000-job-scalar.yml" "CI-000"
+expect "28.3b names the job" "build" "$(ci_jobs CI-000)"
+expect_ids "28.4 green: a well-formed workflow has no CI-000" "$C/ci000-green.yml" ""
+expect_ids "28.5 an empty job (null) is not CI-000, it lacks a timeout: CI-005" "$C/ci000-empty-job.yml" "CI-005"
+expect_ids "28.6 red: A1_CI_PLACEHOLDER is CI-012 (warn)" "$C/ci012-red.yml" "CI-012"
+expect "28.6b severity warn, line of the first occurrence, exit 0" "warn|9|0" "$(ci_field CI-012 severity)|$(ci_field CI-012 line)|$RC"
+expect_ids "28.7 green: no placeholder, no CI-012" "$C/ci012-green.yml" ""
+mk_workdir M9 misc-none; mkdir -p "$M9/.git"
+audit "$M9" --json
+expect "28.8 CI-009 stays info (re-assert of Wave 1) and exits 0" "CI-009|info|0" "$(jx "$OUT" 'j.findings[0].id + "|" + j.findings[0].severity')|$RC"

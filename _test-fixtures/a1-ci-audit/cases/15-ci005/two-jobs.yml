@@ -1,0 +1,16 @@
+name: manual
+on: workflow_dispatch
+jobs:
+  alpha:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo
+  beta:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo
+  gamma:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo

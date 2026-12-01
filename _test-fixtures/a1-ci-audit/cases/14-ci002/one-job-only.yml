@@ -1,0 +1,17 @@
+name: CI
+on:
+  pull_request:
+jobs:
+  a:
+    concurrency:
+      group: a
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo
+  b:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo

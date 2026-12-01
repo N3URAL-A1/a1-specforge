@@ -1,0 +1,5 @@
+name: manual
+on: workflow_dispatch
+jobs:
+  call:
+    uses: ./.github/workflows/reusable.yml

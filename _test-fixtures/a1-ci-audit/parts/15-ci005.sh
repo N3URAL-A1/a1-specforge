@@ -1,0 +1,13 @@
+# Part 15 (Wave 2) — CI-005: every job needs timeout-minutes (uses: jobs exempt). Sourced by run-tests.sh.
+C="$CASES/15-ci005"
+expect_ids "15.1 red: job without timeout-minutes is CI-005" "$C/red.yml" "CI-005"
+expect "15.1b severity error, job named, line of the job" "error|build|4" "$(jx "$OUT" 'j.findings[0].severity + "|" + j.findings[0].job + "|" + j.findings[0].line')"
+expect_ids "15.2 green: timeout-minutes set" "$C/green.yml" ""
+expect_ids "15.3 a uses: job cannot carry timeout-minutes: no CI-005" "$C/uses-job.yml" ""
+expect_ids "15.4 same id in several jobs: two findings" "$C/two-jobs.yml" "CI-005"
+expect "15.4b one finding per job with distinct job names" "alpha,beta" "$(ci_jobs CI-005)"
+expect "15.4c exactly two findings (the timed job gets none)" "2" "$(jx "$OUT" 'j.findings.length')"
+expect_ids "15.5 an empty timeout-minutes counts as absent" "$C/null-timeout.yml" "CI-005"
+expect_ids "15.6 an expression timeout is present: no CI-005" "$C/expr-timeout.yml" ""
+expect_ids "15.7 no-timeout-heavy: CI-005 and CI-006 (and CI-003) on a PR workflow" "$C/no-timeout-heavy.yml" "CI-003,CI-005,CI-006"
+expect "15.7b CI-005 and CI-006 name the same job" "build|build" "$(ci_jobs CI-005)|$(ci_jobs CI-006)"
