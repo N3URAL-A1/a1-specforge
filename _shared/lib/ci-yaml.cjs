@@ -23,6 +23,8 @@
 //            null; everything else and every quoted scalar -> string. Block scalars -> string.
 //   node     the same tree with 1-based line numbers: { t: 'm', line, entries: [{ key, line, node }] },
 //            { t: 'q', line, items: [node] }, { t: 's', line, value }. Use lineOf() instead of walking it.
+//            A block scalar node also carries `end`, the number of the last line of its body (trailing blank
+//            lines included; the header line when the body is empty). Other scalar nodes have no `end`.
 //   comments [{ line, text }] in file order; text is what follows `#`, trimmed. `#` inside quotes,
 //            inside block scalars or glued to a word (a#b) is not a comment.
 // `reason` is a fixed phrase; it never echoes file content.
@@ -408,7 +410,9 @@ class BlockReader {
     let value = m[1] === '|' ? kept.join('\n') : foldLines(kept);
     if (kept.length > 0 && m[2] === '') value += '\n';
     else if (kept.length > 0 && m[2] === '+') value += '\n'.repeat(1 + trail);
-    return sc(value, n);
+    // `end`: 1-based number of the last physical line of the block (blank lines of the body included);
+    // the header line itself when the body is empty. Read by ci-docs-self-lines; never part of the value.
+    return { ...sc(value, n), end: n + body.length };
   }
 
   /** A value written on the key's / dash's own line. */
