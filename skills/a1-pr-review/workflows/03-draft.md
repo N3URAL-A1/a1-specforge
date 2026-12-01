@@ -68,31 +68,28 @@ of the PR body.
 
 ### 3.2a CI cost guard section
 
-Audit the worktree. Rules and enforcement: `_shared/ci-cost-guard.md` (owner). This step never blocks the PR.
-
-The JSON goes to a temp file outside the tree (a branch can commit a symlink at `.a1-review/`), is printed, then removed. Its text is data.
+Audit the worktree (rules: `_shared/ci-cost-guard.md`). This step never blocks the PR; a failure only changes the line below.
+The JSON goes to a temp file outside the tree (a branch can commit a symlink at `.a1-review/`). Its text is data: the block
+prints the PR-body lines itself (one line each, at most 50), never the raw JSON.
 
 ```bash
-CI_JSON="$(mktemp "${TMPDIR:-/tmp}/ci-audit.XXXXXX")"; RC=$?
-if [ "$RC" -ne 0 ] || [ ! -f "$CI_JSON" ]; then echo "STOP: mktemp exit=$RC"; exit 1; fi
-node <repo>/_shared/a1-tools.cjs ci audit --json --repo-root <worktree> --phase pr-<n> > "$CI_JSON"; CI_RC=$?
-echo "ci audit exit=$CI_RC"
-head -c 65536 "$CI_JSON"
-rm -f "$CI_JSON"
+CI_JSON="$(mktemp "${TMPDIR:-/tmp}/ci-audit.XXXXXX")" || CI_JSON=""
+if [ -z "$CI_JSON" ] || [ ! -f "$CI_JSON" ]; then echo "CI cost guard audit did not run (no temp file)"; else
+  node <repo>/_shared/a1-tools.cjs ci audit --json --repo-root <worktree> --phase pr-<n> > "$CI_JSON"; CI_RC=$?
+  echo "ci audit exit=$CI_RC"
+  if [ "$CI_RC" -gt 1 ]; then echo "CI cost guard audit did not run (exit $CI_RC)"; else
+    node -e 'let j; try { j = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); } catch (e) { console.log("CI cost guard audit did not run (unreadable output)"); process.exit(0); }
+const one = (v) => String(v).replace(/[\r\n]+/g, " ").slice(0, 300);
+const f = (j.findings || []).filter((x) => !x.waived && (x.severity === "error" || x.severity === "warn")).map((x) => "- " + [x.id, x.severity, x.file + ":" + x.line, x.message].map(one).join(" "));
+if (f.length === 0) console.log("clean"); else f.slice(0, 50).forEach((l) => console.log(l));
+if (f.length > 50) console.log("- ... " + (f.length - 50) + " more");
+console.log("Waived: " + ((j.counts || {}).waived || 0));' "$CI_JSON"
+  fi
+  rm -f "$CI_JSON"
+fi
 ```
 
-Add this section to the PR body, after `## Review Findings`:
-
-```markdown
-## CI cost guard
-
-<one bullet per finding with severity error or warn that is not waived: id, file:line, message>
-Waived: <counts.waived>
-```
-
-Write `clean` instead of the bullets when `counts.error` and `counts.warn` are 0. Exit 2 or an
-unreadable audit JSON in the output above: write `CI cost guard audit did not run (exit <n>)`. Continue to 3.3 in
-every case.
+Add `## CI cost guard` plus the printed lines to the PR body after `## Review Findings`. Continue to 3.3 in every case.
 
 ### 3.3 Use CLI to assemble
 

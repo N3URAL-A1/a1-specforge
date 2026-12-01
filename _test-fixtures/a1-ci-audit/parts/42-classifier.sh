@@ -3,6 +3,14 @@
 # reader and run with bash and a stub `gh` on PATH; $GITHUB_OUTPUT is read back. Expression values reach the
 # script through env (the test sets those variables). Sourced by run-tests.sh.
 
+# KNOWN LIMIT: the --jq program is exercised here with the system `jq`, while the real `gh api --jq` runs it
+# through gh's embedded gojq. gh 2.100 has no offline way to run that engine: `gh api --jq` needs a response
+# (a request), and no gh subcommand takes a local JSON file as input (checked with `gh api --help`). The test
+# does not start a loopback server or call the network. The program uses only if/then/else, `//`, string
+# concatenation and `test()` with a plain character class (the same in jq's Oniguruma and gojq's RE2); a
+# gojq-only difference would first show on a real PR run, where a failing program leaves docs_only=false
+# (fail closed, the failure path is covered by 42.2d).
+
 CL_DIR="$WORK/classifier"
 mkdir -p "$CL_DIR/bin"
 node -e '

@@ -82,9 +82,30 @@ mk62 s5
 mkdir -p "$FX/.github/workflows"
 printf 'name: x\non: workflow_dispatch\njobs:\n  a:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - run: echo hi\n' > "$FX/.github/workflows/x.yml"
 mkdir -p "$FX/.a1-review"; ln -s "$VICT/ci-audit.json" "$FX/.a1-review/ci-audit.json"
-draft_block; run62 "$W62/draft.sh"
+P5="$W62/tmp5"; mkdir -p "$P5"
+draft_block; ( cd "$FX" && TMPDIR="$P5" bash "$W62/draft.sh" >"$W62/out.txt" 2>&1 ); RC62=$?; OUT62="$(cat "$W62/out.txt")"
 expect "62.5 the symlinked ci-audit.json target is not overwritten" "precious" "$(cat "$VICT/ci-audit.json")"
-expect_has "62.5b the audit JSON is printed by the block (the section can still be composed)" '"counts"' "$OUT62"
+expect_has "62.5b a clean audit prints the PR-body line, not raw JSON" "clean" "$OUT62"
+expect_lacks "62.5b2 the raw JSON is not printed" '"counts"' "$OUT62"
 expect_has "62.5c the exit code line is printed" "ci audit exit=0" "$OUT62"
-expect "62.5d no temp file is left in TMPDIR by the block" "0" "$(find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'ci-audit.*' 2>/dev/null | wc -l | tr -d ' ')"
+expect "62.5d no temp file is left in the block's private TMPDIR" "0" "$(find "$P5" -mindepth 1 | wc -l | tr -d ' ')"
 expect "62.5e nothing was written into the reviewed tree (the symlink is the only entry in .a1-review)" "ci-audit.json" "$(ls -A "$FX/.a1-review")"
+
+# 62.6 a large audit result is summarised (50 lines + a count line), never cut off and reported as "did not run"
+mk62 s6
+mkdir -p "$FX/.github/workflows"
+node -e 'let s = "on: workflow_dispatch\njobs:\n"; for (let i = 0; i < 400; i++) s += "  j" + i + ":\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n"; require("fs").writeFileSync(process.argv[1], s);' "$FX/.github/workflows/big.yml"
+P6="$W62/tmp6"; mkdir -p "$P6"
+draft_block; ( cd "$FX" && TMPDIR="$P6" bash "$W62/draft.sh" >"$W62/out.txt" 2>&1 ); RC62=$?; OUT62="$(cat "$W62/out.txt")"
+expect "62.6 exit 0 and exactly 50 finding lines" "0|50" "$RC62|$(grep -c '^- CI-005' "$W62/out.txt")"
+expect_has "62.6b the remainder is counted" "- ... 350 more" "$OUT62"
+expect_lacks "62.6c a large result is not reported as did-not-run" "did not run" "$OUT62"
+expect_has "62.6d the waived count line closes the output" "Waived: 0" "$OUT62"
+
+# 62.7 mktemp fails: the step must not block (exit 0) and writes the did-not-run line
+mk62 s7
+draft_block; ( cd "$FX" && TMPDIR="$W62/does-not-exist" bash "$W62/draft.sh" >"$W62/out.txt" 2>&1 ); RC62=$?; OUT62="$(cat "$W62/out.txt")"
+expect "62.7 mktemp failure: exit 0 (the step never blocks the PR)" "0" "$RC62"
+expect_has "62.7b the did-not-run line is written" "CI cost guard audit did not run" "$OUT62"
+# RED proof: 62.6 - put `head -c 65536 "$CI_JSON"` back (raw JSON, 62.5b2 red) or drop the .slice(0, 50) cap (62.6 red);
+# 62.7 - put `exit 1` back into the mktemp failure branch (62.7 red).
