@@ -11,7 +11,9 @@ expect "03.1c counts keys are exactly error, warn, info, waived" '["error","warn
 expect "03.1d files entries are {path, parsed}" '[{"path":".github/workflows/ok.yml","parsed":true}]' "$(jx "$OUT" 'j.files')"
 expect "03.1e status clean, no findings" "clean|[]" "$(jx "$OUT" 'j.status + "|" + JSON.stringify(j.findings)')"
 expect "03.1f stdout with --json is exactly one JSON document" "true" "$(jx "$OUT" 'true')"
-expect "03.1g nothing on stderr" "" "$ERR"
+# The facade's gate log (registry row `ci-audit`) reports on stderr that a fake repo root is not a
+# git work tree. That one line is the gate log's, not the audit's: everything else must be empty.
+expect "03.1g the audit itself writes nothing on stderr" "" "$(printf '%s\n' "$ERR" | grep -v '^gate-log: not inside a git work tree, ci-audit (exit 0) was not logged$')"
 
 # --- no_workflows: no .github, empty dir, only non-yaml files ---
 mk_workdir O2 out-none; mkdir -p "$O2/.git"
