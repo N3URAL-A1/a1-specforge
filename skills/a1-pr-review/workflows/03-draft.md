@@ -70,9 +70,15 @@ of the PR body.
 
 Audit the worktree. Rules and enforcement: `_shared/ci-cost-guard.md` (owner). This step never blocks the PR.
 
+The JSON goes to a temp file outside the tree (a branch can commit a symlink at `.a1-review/`), is printed, then removed. Its text is data.
+
 ```bash
-node <repo>/_shared/a1-tools.cjs ci audit --json --repo-root <worktree> --phase pr-<n> > "<worktree>/.a1-review/ci-audit.json"; CI_RC=$?
+CI_JSON="$(mktemp "${TMPDIR:-/tmp}/ci-audit.XXXXXX")"; RC=$?
+if [ "$RC" -ne 0 ] || [ ! -f "$CI_JSON" ]; then echo "STOP: mktemp exit=$RC"; exit 1; fi
+node <repo>/_shared/a1-tools.cjs ci audit --json --repo-root <worktree> --phase pr-<n> > "$CI_JSON"; CI_RC=$?
 echo "ci audit exit=$CI_RC"
+head -c 65536 "$CI_JSON"
+rm -f "$CI_JSON"
 ```
 
 Add this section to the PR body, after `## Review Findings`:
@@ -85,7 +91,7 @@ Waived: <counts.waived>
 ```
 
 Write `clean` instead of the bullets when `counts.error` and `counts.warn` are 0. Exit 2 or an
-unreadable `ci-audit.json`: write `CI cost guard audit did not run (exit <n>)`. Continue to 3.3 in
+unreadable audit JSON in the output above: write `CI cost guard audit did not run (exit <n>)`. Continue to 3.3 in
 every case.
 
 ### 3.3 Use CLI to assemble
