@@ -194,33 +194,71 @@ function grepAll(root, needles, ere) {
   return hits;
 }
 
-function readersFor(candidate, hits, needles, segHits) {
+const lineMapOf = (hits, keep) => {
   const first = new Map();
-  const seg = firstSegment(candidate);
-  const segRx = seg === null ? null : new RegExp(segmentSource(seg));
-  const matches = (h, test) => h.file !== candidate && !MARKDOWN.test(h.file) && test(h.text);
-  const found = hits.filter((h) => matches(h, (t) => needles.some((n) => t.includes(n))))
-    .concat(segRx === null ? [] : segHits.filter((h) => matches(h, (t) => segRx.test(t))));
-  for (const h of found) {
+  for (const h of hits) {
+    if (MARKDOWN.test(h.file) || !keep(h)) continue;
     const prev = first.get(h.file);
     if (prev === undefined || h.line < prev) first.set(h.file, h.line);
   }
-  return [...first.entries()].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map(([file, line]) => ({ file, line }));
+  return first;
+};
+const byFile = (a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+
+/**
+ * Per first segment, once: file -> first matching line, and the entries sorted by file. Every candidate
+ * below that segment reuses it, so the segment hits are tested once per segment, not once per candidate.
+ */
+function segmentIndex(seg, segHits) {
+  const rx = new RegExp(segmentSource(seg));
+  const map = lineMapOf(segHits, (h) => rx.test(h.text));
+  return { map, sorted: [...map.entries()].sort(byFile) };
+}
+
+/** Per needle, once (memoised): file -> first line of the fixed-string hits that contain it. */
+function needleIndex(needle, hits, memo) {
+  if (!memo.has(needle)) memo.set(needle, lineMapOf(hits, (h) => h.text.includes(needle)));
+  return memo.get(needle);
+}
+
+/** Readers of one candidate: the union of its needle hits and its segment's index, minus its own file. */
+function readersFor(candidate, hits, needles, segIdx, memo) {
+  const own = new Map();
+  for (const n of needles) {
+    for (const [file, line] of needleIndex(n, hits, memo)) {
+      const prev = own.get(file);
+      if (file !== candidate && (prev === undefined || line < prev)) own.set(file, line);
+    }
+  }
+  const seg = segIdx === null ? { map: new Map(), sorted: [] } : segIdx;
+  const total = seg.map.size - (seg.map.has(candidate) ? 1 : 0) + [...own.keys()].filter((f) => !seg.map.has(f)).length;
+  // The first MAX_READERS of the union lie within the first MAX_READERS (+ the candidate itself) of each part.
+  const merged = new Map(own);
+  for (const [file, line] of seg.sorted.slice(0, MAX_READERS + 1)) {
+    if (file === candidate) continue;
+    const prev = merged.get(file);
+    if (prev === undefined || line < prev) merged.set(file, line);
+  }
+  const list = [...merged.entries()].sort(byFile).slice(0, MAX_READERS).map(([file, line]) => ({ file, line }));
+  return { list, total };
 }
 
 function buildReport(root, candidates) {
   const needleMap = new Map(candidates.map((c) => [c, needlesFor(c)]));
-  const all = [...new Set([].concat(...needleMap.values()))];
+  const all = [...new Set([...needleMap.values()].flat())];
   const hits = grepAll(root, all, false);
   const segs = [...new Set(candidates.map(firstSegment).filter((x) => x !== null))];
   const segHits = segs.length === 0 ? [] : grepAll(root, segs.map(segmentEre), true);
+  const segIndex = new Map(segs.map((sg) => [sg, segmentIndex(sg, segHits)]));
+  const memo = new Map();
   const entries = candidates.map((c) => {
-    const readers = readersFor(c, hits, needleMap.get(c), segHits);
+    const seg = firstSegment(c);
+    const readers = readersFor(c, hits, needleMap.get(c), seg === null ? null : segIndex.get(seg), memo);
     return {
       path: shown(c),
-      status: readers.length > 0 ? 'read' : 'unread',
-      readers: readers.slice(0, MAX_READERS).map((r) => `${shown(r.file)}:${r.line}`),
-      reader_count: readers.length,
+      status: readers.total > 0 ? 'read' : 'unread',
+      readers: readers.list.map((r) => `${shown(r.file)}:${r.line}`),
+      reader_count: readers.total,
     };
   });
   const read = entries.filter((e) => e.status === 'read').length;

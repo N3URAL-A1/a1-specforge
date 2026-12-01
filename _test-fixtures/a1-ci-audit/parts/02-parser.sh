@@ -203,3 +203,33 @@ expect "02.9 tab after the key colon: the PR trigger is seen (CI-002 reported), 
 printf 'name: x\non: {pull_request:[], push: {branches: [main]}}\njobs: {}\n' > "$R8/.github/workflows/tab.yml"
 audit "$R8" --json
 expect "02.9b flow key glued to a flow indicator: CI-000 on line 2, exit 1" "1|CI-000|2" "$RC|$(jx "$OUT" 'j.findings[0].id')|$(jx "$OUT" 'j.findings[0].line')"
+
+# --- Fix round 3: YAML whitespace is space and tab only; Unicode spaces are content (characters built with printf escapes) ---
+yval() { printf "$1" > "$WORK/yv.yml"; R="$(yparse "$WORK/yv.yml")"; }
+yval 'a: true\xc2\xa0\n'
+expect "02.10 NBSP after true: the value is the string, not the boolean (YAML keeps U+00A0)" '"true "' "$(jx "$R" 'JSON.stringify(j.value.a)')"
+yval 'a: true\xe3\x80\x80\n'
+expect "02.10b U+3000 after true: string" '"true　"' "$(jx "$R" 'JSON.stringify(j.value.a)')"
+yval 'a: true\xe2\x80\xa8\n'
+expect "02.10c U+2028 after true: string" '"true "' "$(jx "$R" 'JSON.stringify(j.value.a)')"
+yval 'a: true \t\n'
+expect "02.10d space and tab after true are trimmed: boolean" 'true' "$(jx "$R" 'j.value.a')"
+yval 'a: x\xc2\xa0#y\n'
+expect "02.10e NBSP before # does not start a comment" '"x #y"' "$(jx "$R" 'JSON.stringify(j.value.a)')"
+yval 'a: [true\xc2\xa0, b]\n'
+expect "02.10f flow item with trailing NBSP stays a string" '["true ","b"]' "$(jx "$R" 'JSON.stringify(j.value.a)')"
+yval 'a\xc2\xa0: 1\n'
+expect "02.10g key with trailing NBSP keeps it" '["a "]' "$(jx "$R" 'JSON.stringify(Object.keys(j.value))')"
+yval 'a: 1\n\xc2\xa0\nb: 2\n'
+expect "02.10h a line holding only NBSP is content, not blank: parse fails (never skipped)" 'false' "$(jx "$R" 'j.ok')"
+yval 'a: |+\n  x\n'
+expect "02.11 keep chomping at EOF: exactly one newline" '"x\n"' "$(jx "$R" 'JSON.stringify(j.value.a)')"
+yval 'a: |+\n  x\n\n'
+expect "02.11b keep chomping with one trailing blank line at EOF" '"x\n\n"' "$(jx "$R" 'JSON.stringify(j.value.a)')"
+yval 'a: |+\n  x\n\nb: 1\n'
+expect "02.11c keep chomping before another key (unchanged)" '"x\n\n"' "$(jx "$R" 'JSON.stringify(j.value.a)')"
+yval 'a: 1\n\t# a tab-indented comment\nb: 2\n'
+expect "02.12 tab-indented comment-only line is ignored" '{"a":1,"b":2}' "$(jx "$R" 'JSON.stringify(j.value)')"
+expect "02.12b the tab-indented comment is collected with its line" '[2|a tab-indented comment]' "[$(jx "$R" 'j.comments.map(c => c.line + "|" + c.text).join(",")')]"
+ybad tab-then-content 2 'a: 1\n\tb: 2\n'
+# RED proof: ytrim() of ci-yaml.cjs back to String.trim(): 02.10, 10b, 10c, 10f, 10g red; stripComment `[ \t]` back to `\s`: 10e red.

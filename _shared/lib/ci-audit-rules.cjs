@@ -328,7 +328,7 @@ function evaluate(workflow) {
   const out = [];
   for (const [id, run] of DETECTORS) {
     if (RULE_BY_ID[id].scope === 'trigger' && !triggered) continue;
-    out.push(...run(ctx));
+    for (const f of run(ctx)) out.push(f);
   }
   return out;
 }

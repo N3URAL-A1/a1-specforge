@@ -118,8 +118,8 @@ function readQuoted(text, pos, line) {
 function opensQuote(s, i) {
   let j = i - 1;
   if (j < 0) return true;
-  if (!/\s/.test(s[j])) return '[{,'.includes(s[j]);
-  while (j >= 0 && /\s/.test(s[j])) j--;
+  if (!/[ \t]/.test(s[j])) return '[{,'.includes(s[j]);
+  while (j >= 0 && /[ \t]/.test(s[j])) j--;
   return j < 0 || ':-,[{'.includes(s[j]);
 }
 
@@ -132,9 +132,23 @@ function stripComment(s) {
       if (quote === '"' && c === '\\') i++;
       else if (c === quote) { if (quote === "'" && s[i + 1] === "'") i++; else quote = null; }
     } else if ((c === '"' || c === "'") && opensQuote(s, i)) quote = c;
-    else if (c === '#' && (i === 0 || /\s/.test(s[i - 1]))) return { text: s.slice(0, i).replace(/\s+$/, ''), comment: s.slice(i + 1).trim() };
+    else if (c === '#' && (i === 0 || /[ \t]/.test(s[i - 1]))) return { text: rtrim(s.slice(0, i)), comment: ytrim(s.slice(i + 1)) };
   }
-  return { text: s.replace(/\s+$/, ''), comment: null };
+  return { text: rtrim(s), comment: null };
+}
+
+/** YAML whitespace is space and tab only: String.trim() would also strip U+00A0, U+2028, U+3000 ... which YAML keeps as content. */
+const isWs = (c) => c === ' ' || c === '\t';
+/** Index scans, not regexes: `[ \t]+$` is quadratic on a long whitespace run followed by another character. */
+function rtrim(s) {
+  let e = s.length;
+  while (e > 0 && isWs(s[e - 1])) e--;
+  return e === s.length ? s : s.slice(0, e);
+}
+function ytrim(s) {
+  let b = 0;
+  while (b < s.length && isWs(s[b])) b++;
+  return rtrim(b === 0 ? s : s.slice(b));
 }
 
 const isSeqLine = (t) => /^-([ \t]|$)/.test(t);
@@ -147,21 +161,21 @@ function keySplit(t, line) {
     let j = q.end;
     while (t[j] === ' ' || t[j] === '\t') j++;
     if (t[j] !== ':' || (j + 1 < t.length && t[j + 1] !== ' ' && t[j + 1] !== '\t')) return null;
-    return { key: q.value, rest: t.slice(j + 1).trim() };
+    return { key: q.value, rest: ytrim(t.slice(j + 1)) };
   }
   // The `s` flag: `.` must also match U+2028/U+2029, which are ordinary characters in YAML 1.2.
   const m = /^(.*?):(?:[ \t]+(.*))?$/s.exec(t);
   if (!m) return null;
-  const key = m[1].trim();
+  const key = ytrim(m[1]);
   if (key === '') fail(line, 'empty mapping key');
   if (/^[|>]/.test(key)) fail(line, 'a block scalar indicator cannot start a mapping key');
   if (key === MERGE_KEY) fail(line, 'merge key is not supported');
-  return { key, rest: (m[2] || '').trim() };
+  return { key, rest: ytrim(m[2] || '') };
 }
 
 function rejectStart(t, line) {
   if (/^[&*!]/.test(t)) fail(line, 'anchor, alias or tag is not supported');
-  if (/^\?(\s|$)/.test(t)) fail(line, 'complex mapping key is not supported');
+  if (/^\?([ \t]|$)/.test(t)) fail(line, 'complex mapping key is not supported');
   if (/^[%@`\],}]/.test(t)) fail(line, 'an indicator character cannot start a plain scalar');
 }
 
@@ -203,7 +217,7 @@ class FlowReader {
       if (text[p] === ':' && (text[p + 1] === '[' || text[p + 1] === '{')) this.fail('a flow indicator directly after a colon is not supported');
       this.p++;
     }
-    return text.slice(start, this.p).trim();
+    return ytrim(text.slice(start, this.p));
   }
 
   /** Where a plain scalar starts: YAML reads these as something else (or rejects them); never as text. */
@@ -315,7 +329,7 @@ function foldLines(lines) {
     const prev = lines[i - 1];
     if (l === '') out += '\n';
     else if (prev === '') out += l;
-    else out += (/^\s/.test(l) || /^\s/.test(prev)) ? `\n${l}` : ` ${l}`;
+    else out += (/^[ \t]/.test(l) || /^[ \t]/.test(prev)) ? `\n${l}` : ` ${l}`;
   });
   return out;
 }
@@ -350,12 +364,13 @@ class BlockReader {
       const n = this.i + 1;
       const indent = /^ */.exec(this.raw[this.i])[0].length;
       const rest = this.raw[this.i].slice(indent);
-      if (rest.trim() === '') { this.i++; continue; }
+      if (ytrim(rest) === '') { this.i++; continue; }
+      if (/^\t[ \t]*#/.test(rest)) { this.comments.push({ line: n, text: ytrim(rest.replace(/^[ \t]*#/, '')) }); this.i++; continue; }
       if (rest[0] === '\t') fail(n, 'tab character in indentation');
       const s = stripComment(rest);
       if (s.comment !== null) this.comments.push({ line: n, text: s.comment });
       if (s.text === '') { this.i++; continue; }
-      if (indent === 0 && /^(---|\.\.\.)(\s|$)/.test(s.text)) {
+      if (indent === 0 && /^(---|\.\.\.)([ \t]|$)/.test(s.text)) {
         if (s.text === '---' && !this.seenContent && !this.sawMarker) { this.sawMarker = true; this.i++; continue; }
         fail(n, 'document marker (more than one document) is not supported');
       }
@@ -375,7 +390,7 @@ class BlockReader {
     let j = this.i;
     for (; j < this.raw.length; j++) {
       const line = this.raw[j];
-      if (line.trim() === '') { body.push(line); continue; }
+      if (ytrim(line) === '') { body.push(line); continue; }
       const ws = /^ */.exec(line)[0].length;
       if (ws <= parentInd) break;
       if (blockInd < 0) blockInd = ws;
@@ -383,7 +398,9 @@ class BlockReader {
       body.push(line);
     }
     this.i = j; this.cache = null;
-    const lines = body.map((l) => (l.trim() === '' ? (blockInd >= 0 && l.length > blockInd ? l.slice(blockInd) : '') : l.slice(blockInd)));
+    // At the end of the file the empty element after the last newline is no line of the scalar.
+    if (j === this.raw.length && body.length > 0 && this.raw[j - 1] === '' && body[body.length - 1] === '') body.pop();
+    const lines = body.map((l) => (ytrim(l) === '' ? (blockInd >= 0 && l.length > blockInd ? l.slice(blockInd) : '') : l.slice(blockInd)));
     let end = lines.length;
     while (end > 0 && lines[end - 1] === '') end--;
     const kept = lines.slice(0, end);
@@ -403,7 +420,7 @@ class BlockReader {
     if (c === '[' || c === '{') return parseFlowText(rest, n);
     if (c === '"' || c === "'") {
       const q = readQuoted(rest, 0, n);
-      if (rest.slice(q.end).trim() !== '') fail(n, 'unexpected content after a quoted scalar');
+      if (ytrim(rest.slice(q.end)) !== '') fail(n, 'unexpected content after a quoted scalar');
       return sc(q.value, n);
     }
     if (keySplit(rest, n)) fail(n, 'a mapping is not allowed in this position');
