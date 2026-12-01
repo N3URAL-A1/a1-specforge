@@ -125,7 +125,7 @@ cat > "$WORK/planted-bad.cjs" <<'JS'
 const cp = require('child_process');
 const net = require("net");
 const https = require('node:https');
-const x = await fetch('http://example.invalid');
+const x = await fetch(someUrl);
 const ok = require('./ci-yaml.cjs');
 const fine = require('fs');
 JS
