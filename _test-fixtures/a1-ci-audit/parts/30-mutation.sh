@@ -74,10 +74,29 @@ bm() {
   ci_run "$wf";           expect "30.bm.$name.3 real lib ids (the case is green/red as designed)" "$want_real" "$IDS"
 }
 bm wildcard ci-audit-rules.cjs "s/b.some((x) => x === '\*' || x === '\*\*')/b.some((x) => x.includes('*'))/" "$CASES/11-ci001/release-glob.yml" "CI-001" ""
-bm always ci-audit-rules.cjs "/if (ALWAYS_RE.test(ifText(j.job))) return false;/ s|^|//|" "$CASES/16-ci006/always-breaks.yml" "" "CI-006"
+bm always ci-audit-rules.cjs "s/ || STATUS_RE.test(ifText(ctx.byId.get(d).job))//" "$CASES/16-ci006/always-breaks.yml" "" "CI-006"
 bm uses-exempt ci-audit-rules.cjs "s/typeof j.job.uses !== 'string' \&\& //" "$CASES/15-ci005/uses-job.yml" "CI-005" ""
 { printf "# ci-audit-waive: CI-004 reason: 012345678\n"; cat "$CASES/19-ci013/green.yml"; } > "$MW/nine.yml"
 bm reason-len ci-audit-waiver.cjs "s/MIN_REASON_CHARS = 10/MIN_REASON_CHARS = 9/" "$MW/nine.yml" "CI-004" "CI-004,CI-010"
-bm tags-only ci-audit-rules.cjs "s/return asList(cfg.tags).length === 0;/return true;/" "$CASES/11-ci001/tags-only.yml" "CI-001" ""
-bm cancel-false ci-audit-rules.cjs "s/c\['cancel-in-progress'\] === true/c['cancel-in-progress'] !== undefined/" "$CASES/14-ci002/cancel-false.yml" "" "CI-002"
+bm tags-only ci-audit-rules.cjs "s/return asList(cfg.tags).length === 0 \&\& asList(cfg\['tags-ignore'\]).length === 0;/return true;/" "$CASES/11-ci001/tags-only.yml" "CI-001" ""
+bm cancel-false ci-audit-rules.cjs "s/if (v === true) return true;/if (v !== undefined) return true;/" "$CASES/14-ci002/cancel-false.yml" "" "CI-002"
 bm scope-trigger ci-audit-rules.cjs "s/RULE_BY_ID\[id\].scope === 'trigger' \&\& !triggered/false/" "$CASES/12-scope/schedule-draft-gate.yml" "CI-008" ""
+
+# --- Fix round A behavioural mutants (finding 2, 4, 5, 6, 7) ---
+bm tags-ignore ci-audit-rules.cjs "s/ \&\& asList(cfg\['tags-ignore'\]).length === 0;/;/" "$CASES/11-ci001/tags-ignore-only.yml" "CI-001" ""
+bm status-failure ci-audit-rules.cjs "s/(always|cancelled|failure|success)/(always|cancelled)/" "$CASES/16-ci006/failure-breaks.yml" "" "CI-006"
+bm status-case ci-audit-rules.cjs "s/\\s*\\\\(\/i;/\\s*\\\\(\/;/" "$CASES/16-ci006/upper-always.yml" "" "CI-006"
+bm negation ci-audit-rules.cjs "s/ \&\& !v.includes('!')//" "$CASES/14-ci002/expr-not.yml" "" "CI-002"
+bm conjunction ci-audit-rules.cjs "s/ \&\& !v.includes('\&\&')//" "$CASES/14-ci002/expr-and.yml" "" "CI-002"
+bm docs-any-job ci-audit-rules.cjs "s/.filter((j) => !skipped.has(j.id))/.filter(() => skipped.size === 0)/" "$CASES/13-ci003/skip-on-cheap-only.yml" "" "CI-003"
+bm docs-inherit-status ci-audit-rules.cjs "s/ || STATUS_RE.test(ifText(ctx.byId.get(d).job))//" "$CASES/13-ci003/inherit-failure.yml" "" "CI-003"
+bm filter-unread ci-audit-rules.cjs "s/return ids.some((id) => job.steps.some(.*/return ids.length > 0;/" "$CASES/13-ci003/filter-unread.yml" "" "CI-003"
+
+# CI-000 from the rules is not waivable: the mutant (CI-000 dropped from UNWAIVABLE) turns the exit code 1 into 0.
+{ printf '# ci-audit-waive: CI-000 reason: pretend the broken job is fine\n'; cat "$CASES/28-misc/ci000-job-scalar.yml"; } > "$MW/ci000-waived.yml"
+mk_mutlib BM_L "bm-ci000-waivable"
+sedfile "$BM_L/ci-audit-waiver.cjs" "s/\['CI-000', 'CI-010', 'CI-011'\]/['CI-010', 'CI-011']/"
+if ! cmp -s "$BM_L/ci-audit-waiver.cjs" "$LIB/ci-audit-waiver.cjs"; then ok "30.bm.ci000-waivable.1 mutant differs from the real module"; else bad "30.bm.ci000-waivable.1 the mutation changed nothing"; fi
+mut_run "$BM_L" "$MW/ci000-waived.yml"; mut_rc="$RC"
+ci_run "$MW/ci000-waived.yml"
+expect "30.bm.ci000-waivable.2 mutant exits 0 (waived), the real module exits 1" "0|1" "$mut_rc|$RC"

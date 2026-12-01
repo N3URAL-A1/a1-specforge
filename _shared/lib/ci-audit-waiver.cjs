@@ -7,7 +7,8 @@
 // not one). The named findings of that file stay in the output with waived: true and waiver_reason;
 // the shell keeps them out of the counts and the exit code. A reason shorter than 10 characters (or
 // none) waives nothing and raises CI-010; an id that is not in the rule table raises CI-011.
-// CI-010 and CI-011 are produced here, after waiving, so they cannot be waived themselves.
+// CI-010 and CI-011 are produced here, after waiving, so they cannot be waived themselves; CI-000 is
+// skipped explicitly.
 // Pure: returns new objects, never mutates its input.
 //
 // Detectors sit one per line in DETECTORS and end in `// ci-rule:<ID>` (see ci-audit-rules.cjs).
@@ -17,7 +18,8 @@ const { RULE_BY_ID } = require('./ci-audit-rules.cjs');
 const MIN_REASON_CHARS = 10;
 const TAG_RE = /^ci-audit-waive:\s*([\s\S]*)$/;
 const REASON_RE = /^([\s\S]*?)(?:^|\s)reason:\s*([\s\S]*)$/;
-const UNWAIVABLE = Object.freeze(['CI-010', 'CI-011']);
+// CI-000 (an unreadable file or a root/job that is not a mapping) means nothing was audited: waiving it would report clean.
+const UNWAIVABLE = Object.freeze(['CI-000', 'CI-010', 'CI-011']);
 
 /** [{ line, ids: [...], reason }] in file order, one per waiver comment. */
 function parseWaivers(comments) {

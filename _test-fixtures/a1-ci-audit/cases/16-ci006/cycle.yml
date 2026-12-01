@@ -11,10 +11,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: dorny/paths-filter@v3
+      - id: f
+        uses: dorny/paths-filter@v3
+      - if: steps.f.outputs.code == 'true'
+        run: echo gated
   b:
     needs: [a]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - run: echo
+      - id: f
+        uses: dorny/paths-filter@v3
+      - if: steps.f.outputs.code == 'true'
+        run: echo

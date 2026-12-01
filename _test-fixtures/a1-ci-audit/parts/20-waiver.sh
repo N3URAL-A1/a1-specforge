@@ -80,3 +80,11 @@ expect "20.13b counts: one waived, one warn" '{"error":0,"warn":1,"info":0,"waiv
 # text output marks the waiver
 audit "$WV"
 expect_has "20.14 text output shows the waiver reason" "(waived: scoped to this file only)" "$OUT"
+
+# --- Fix round A: CI-000 raised by the rules (a root or job that is not a mapping) cannot be waived ---
+ci_run "$(wv '# ci-audit-waive: CI-000 reason: pretend the broken job is fine' "$CASES/28-misc/ci000-job-scalar.yml")"
+expect "20.15 CI-000 stays unwaived and fails: exit 1" "1|none" "$RC|$(ci_field CI-000 waived)"
+expect "20.15b counts: the error is counted, nothing waived" "1|0" "$(jx "$OUT" 'j.counts.error')|$(jx "$OUT" 'j.counts.waived')"
+ci_run "$(wv '# ci-audit-waive: CI-000 reason: pretend the list root is fine' "$CASES/28-misc/ci000-root-list.yml")"
+expect "20.15c a waiver does not turn a list root clean either: exit 1" "1|none" "$RC|$(ci_field CI-000 waived)"
+# RED proof: in ci-audit-waiver.cjs drop 'CI-000' from UNWAIVABLE: 20.15, 20.15b, 20.15c red (exit 0, waived true).

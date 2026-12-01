@@ -15,3 +15,13 @@ expect_ids "16.8 a needs cycle terminates and flags both ungated jobs" "$C/cycle
 expect "16.8b both cycle members" "a,b" "$(ci_jobs CI-006)"
 expect_ids "16.9 scalar needs inherits; an unknown needs target does not" "$C/needs-scalar-and-unknown.yml" "CI-006"
 expect "16.9b only the job with the unknown needs" "other" "$(ci_jobs CI-006)"
+
+# --- Fix round A: every status function in the own if ends inheritance; the walk is exact on cycles ---
+for f in failure-breaks success-breaks upper-always wrapped-failure; do
+  expect_ids "16.10 $f: a status function in the own if does not inherit the draft gate" "$C/$f.yml" "CI-006"
+  expect "16.10b $f: names build" "build" "$(ci_jobs CI-006)"
+done
+expect_ids "16.11 green: a plain if without a status function keeps inheritance" "$C/plain-if-keeps.yml" ""
+expect_ids "16.12 a cycle whose gated member is reachable only through another cycle member: all covered (exact fixed point)" "$C/cycle-exit.yml" ""
+# RED proof: STATUS_RE of ci-audit-rules.cjs back to /\b(always|cancelled)\s*\(/i: 16.10 failure-breaks, success-breaks, wrapped-failure red;
+# drop the `i` flag: upper-always red.

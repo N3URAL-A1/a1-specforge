@@ -53,6 +53,18 @@ function toValue(node) {
   return out;
 }
 
+// key -> entry index per map node, built on first use (a map of 85,000 jobs is looked up 85,000 times).
+const ENTRY_INDEX = new WeakMap();
+function entryOf(node, key) {
+  let idx = ENTRY_INDEX.get(node);
+  if (!idx) {
+    idx = new Map();
+    for (const e of node.entries) idx.set(e.key, e);
+    ENTRY_INDEX.set(node, idx);
+  }
+  return idx.get(key) || null;
+}
+
 /** Line (1-based) of a map key or sequence item at `path` (keys and indexes), or null when absent. */
 function lineOf(node, path) {
   let cur = node;
@@ -60,7 +72,7 @@ function lineOf(node, path) {
   for (const seg of path) {
     if (!cur) return null;
     if (cur.t === 'm' && typeof seg === 'string') {
-      const e = cur.entries.find((x) => x.key === seg);
+      const e = entryOf(cur, seg);
       if (!e) return null;
       line = e.line; cur = e.node;
     } else if (cur.t === 'q' && Number.isInteger(seg) && seg >= 0 && seg < cur.items.length) {
@@ -422,4 +434,4 @@ function run(input) {
   return { ok: true, value: toValue(root), node: root, comments };
 }
 
-module.exports = { parse, lineOf, MAX_DEPTH };
+module.exports = { parse, lineOf, entryOf, MAX_DEPTH };

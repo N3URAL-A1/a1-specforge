@@ -8,7 +8,7 @@
 // id's red case to go quiet, so keep one detector per line and the marker at the end of it.
 // CI-009 (no workflow files) is raised by the audit shell, not here; it is in RULES for the table.
 
-const { lineOf } = require('./ci-yaml.cjs');
+const { lineOf, entryOf } = require('./ci-yaml.cjs');
 
 const HEAVY_TIMEOUT_MINUTES = 15;
 const PLACEHOLDER = 'A1_CI_PLACEHOLDER';
@@ -17,7 +17,12 @@ const PR_TRIGGERS = Object.freeze(['pull_request', 'pull_request_target']);
 const BLANKET_DOCS = Object.freeze(['*.md', '**/*.md', 'docs/**', '**/docs/**', 'LICENSE']);
 const DOCS_KEY_RE = /docs|ignore/i;
 const OUTPUTS_RE = /needs\.[A-Za-z0-9_-]+\.outputs/;
-const ALWAYS_RE = /\b(always|cancelled)\s*\(/;
+// Any status function in a job's own `if` replaces the implicit success() and so ends inheritance of a
+// skip from a `needs` ancestor (GitHub function names are case-insensitive).
+const STATUS_RE = /\b(always|cancelled|failure|success)\s*\(/i;
+// A positive equality between the event name and a PR event, in either order, either quote style.
+const PR_EVENT_EQ_RE = /(?:github\.event_name\s*==\s*(['"])pull_request(?:_target)?\1|(['"])pull_request(?:_target)?\2\s*==\s*github\.event_name)/;
+const TRUE_EXPR_RE = /^\s*\$\{\{\s*true\s*\}\}\s*$/i;
 
 /** id, severity, scope: 'all' = every workflow, 'trigger' = only workflows with a PR or push trigger. */
 const RULES = Object.freeze([
@@ -45,7 +50,7 @@ const mk = (id, line, message, job) => ({ id, severity: RULE_BY_ID[id].severity,
 
 function child(node, seg) {
   if (!node) return null;
-  if (node.t === 'm' && typeof seg === 'string') { const e = node.entries.find((x) => x.key === seg); return e ? e.node : null; }
+  if (node.t === 'm' && typeof seg === 'string') { const e = entryOf(node, seg); return e ? e.node : null; }
   if (node.t === 'q' && Number.isInteger(seg)) return node.items[seg] || null;
   return null;
 }
@@ -72,6 +77,18 @@ function triggerLine(ctx, name) {
   return lineOf(ctx.node, ['on']);
 }
 
+/** Map needed job id -> ids of the jobs that list it in needs (built once per workflow). */
+function dependentsOf(jobs) {
+  const out = new Map();
+  for (const j of jobs) {
+    for (const n of asList(j.job.needs)) {
+      if (!out.has(n)) out.set(n, []);
+      out.get(n).push(j.id);
+    }
+  }
+  return out;
+}
+
 function buildCtx(workflow) {
   const root = isMap(workflow.value) ? workflow.value : Object.create(null);
   const jobsRaw = isMap(root.jobs) ? root.jobs : Object.create(null);
@@ -79,11 +96,13 @@ function buildCtx(workflow) {
     id, job: isMap(jobsRaw[id]) ? jobsRaw[id] : Object.create(null), line: lineOf(workflow.node, ['jobs', id]), raw: jobsRaw[id],
   }));
   // A job that is neither a mapping nor empty is CI-000 and is not audited any further.
-  const jobs = all.filter((j) => j.raw === null || isMap(j.raw));
+  const isAudited = (j) => j.raw === null || isMap(j.raw);
+  const jobs = all.filter(isAudited);
   const triggers = normalizeTriggers(root.on);
   const pr = PR_TRIGGERS.filter((n) => has(triggers, n));
-  const ctx = { wf: workflow, badJobs: all.filter((j) => !jobs.includes(j)), node: workflow.node, root, jobs, triggers, pr, hasPush: has(triggers, 'push'), text: workflow.text };
+  const ctx = { wf: workflow, badJobs: all.filter((j) => !isAudited(j)), node: workflow.node, root, jobs, triggers, pr, hasPush: has(triggers, 'push'), text: workflow.text };
   ctx.byId = new Map(jobs.map((j) => [j.id, j]));
+  ctx.dependents = dependentsOf(jobs);
   return ctx;
 }
 
@@ -105,6 +124,7 @@ function detectShape(ctx) {
   return out;
 }
 
+/** Does a push trigger run for every branch push? Only tags / tags-ignore (no branch filter) means no branch push runs. */
 function pushIsUnfiltered(cfg) {
   if (cfg === null) return true;
   if (has(cfg, 'branches-ignore')) return true;
@@ -112,7 +132,7 @@ function pushIsUnfiltered(cfg) {
     const b = asList(cfg.branches);
     return b.length === 0 || b.some((x) => x === '*' || x === '**');
   }
-  return asList(cfg.tags).length === 0;
+  return asList(cfg.tags).length === 0 && asList(cfg['tags-ignore']).length === 0;
 }
 
 function detectPushWithPr(ctx) {
@@ -120,8 +140,18 @@ function detectPushWithPr(ctx) {
   return [mk('CI-001', triggerLine(ctx, 'push'), `push has no branch filter and ${ctx.pr[0]} is also a trigger: every push to a PR branch runs twice`)];
 }
 
-const cancels = (c) => isMap(c) && (c['cancel-in-progress'] === true
-  || (typeof c['cancel-in-progress'] === 'string' && c['cancel-in-progress'].includes('pull_request')));
+/**
+ * true, or an expression that is true for a PR event as far as a conservative text check can tell: a
+ * positive `github.event_name == 'pull_request'`, alone or in an `||` chain. Any `!` (negation, `!=`),
+ * any `&&` (the other terms may be false for a PR) and anything else is unclear and does not count.
+ */
+function cancelsPrRuns(v) {
+  if (v === true) return true;
+  if (typeof v !== 'string') return false;
+  if (TRUE_EXPR_RE.test(v)) return true;
+  return v.includes('${{') && PR_EVENT_EQ_RE.test(v) && !v.includes('!') && !v.includes('&&');
+}
+const cancels = (c) => isMap(c) && cancelsPrRuns(c['cancel-in-progress']);
 
 function detectNoConcurrency(ctx) {
   if (ctx.pr.length === 0) return [];
@@ -130,14 +160,26 @@ function detectNoConcurrency(ctx) {
   return [mk('CI-002', triggerLine(ctx, ctx.pr[0]), 'PR trigger without a concurrency group that cancels superseded runs (cancel-in-progress)')];
 }
 
-const jobSkipsDocs = (job) => OUTPUTS_RE.test(ifText(job))
-  || (Array.isArray(job.steps) && job.steps.some((s) => isMap(s) && typeof s.uses === 'string' && s.uses.startsWith('dorny/paths-filter')));
+const isMapStep = (s) => isMap(s);
+/** A dorny/paths-filter step with an id whose outputs gate a later step's `if` in the same job. */
+function pathsFilterGates(job) {
+  if (!Array.isArray(job.steps)) return false;
+  const ids = job.steps
+    .filter((s) => isMapStep(s) && typeof s.uses === 'string' && s.uses.startsWith('dorny/paths-filter') && typeof s.id === 'string' && s.id !== '')
+    .map((s) => s.id);
+  return ids.some((id) => job.steps.some((s) => isMapStep(s) && typeof s.if === 'string' && s.if.includes(`steps.${id}.outputs`)));
+}
+const ownDocsSkip = (job) => OUTPUTS_RE.test(ifText(job)) || pathsFilterGates(job);
 
+/** Every heavy job must carry the docs skip itself or inherit it from a needs ancestor. */
 function detectNoDocsSkip(ctx) {
   if (ctx.pr.length === 0) return [];
   const heavy = ctx.jobs.filter((j) => isHeavy(j.job));
-  if (heavy.length === 0 || ctx.jobs.some((j) => jobSkipsDocs(j.job))) return [];
-  return [mk('CI-003', heavy[0].line, 'PR trigger with a heavy job and no job-level docs-only skip (an if reading needs.<job>.outputs, or dorny/paths-filter)')];
+  if (heavy.length === 0) return [];
+  const skipped = inheritedSet(ctx, ownDocsSkip);
+  return heavy
+    .filter((j) => !skipped.has(j.id))
+    .map((j) => mk('CI-003', j.line, 'heavy job on a PR trigger has no docs-only skip: no own or needs-ancestor if reads needs.<job>.outputs and no dorny/paths-filter step with an id gates a step', j.id));
 }
 
 function detectPathsOnPr(ctx) {
@@ -158,20 +200,30 @@ function detectNoTimeout(ctx) {
     .map((j) => mk('CI-005', j.line, 'job has no timeout-minutes: a hung run bills until the 6 hour platform limit', j.id));
 }
 
-/** Gated when its own `if` reads the draft flag, or (without always()/cancelled()) a needs ancestor is. */
-function draftGated(ctx, id, seen) {
-  const j = ctx.byId.get(id);
-  if (!j || seen.has(id)) return false;
-  if (readsDraft(j.job)) return true;
-  if (ALWAYS_RE.test(ifText(j.job))) return false;
-  const next = new Set(seen).add(id);
-  return needsOf(j.job).some((n) => draftGated(ctx, n, next));
+/**
+ * Ids of the jobs that carry a skip (`own(job)` is true) or inherit it: a job whose own `if` has no status
+ * function is skipped when a job it needs is skipped. Least fixed point over the reverse needs edges, one
+ * pass, linear in jobs + needs, safe on cycles.
+ */
+function inheritedSet(ctx, own) {
+  const out = new Set();
+  const queue = [];
+  for (const j of ctx.jobs) if (own(j.job)) { out.add(j.id); queue.push(j.id); }
+  for (let q = 0; q < queue.length; q++) {
+    for (const d of ctx.dependents.get(queue[q]) || []) {
+      if (out.has(d) || STATUS_RE.test(ifText(ctx.byId.get(d).job))) continue;
+      out.add(d);
+      queue.push(d);
+    }
+  }
+  return out;
 }
 
 function detectNoDraftGate(ctx) {
   if (ctx.pr.length === 0) return [];
+  const gated = inheritedSet(ctx, readsDraft);
   return ctx.jobs
-    .filter((j) => isHeavy(j.job) && !draftGated(ctx, j.id, new Set()))
+    .filter((j) => isHeavy(j.job) && !gated.has(j.id))
     .map((j) => mk('CI-006', j.line, 'heavy job runs on draft PRs: no if (own or of a needs ancestor) reads github.event.pull_request.draft', j.id));
 }
 
