@@ -12,6 +12,7 @@
     "fixtures-rest": [
       "a1-analyze-cli/run-tests.sh",
       "a1-checklist/run-tests.sh",
+      "a1-ci-audit/run-tests.sh",
       "a1-cli-output/run-tests.sh",
       "a1-cmd-injection/run-tests.sh",
       "a1-code-roots/run-tests.sh",

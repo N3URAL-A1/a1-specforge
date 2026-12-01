@@ -1,0 +1,51 @@
+# leading comment
+name: allowed   # trailing comment
+on: [push, pull_request]
+env:
+  TEXT: "quoted # not a comment"
+  HASH: a#b
+  SINGLE: 'it''s'
+  EMPTY:
+  TILDE: ~
+  NUM: 42
+  FLT: 1.5
+  FLAG: true
+  STRNUM: "42"
+  FLOW: {a: 1, b: [x, y], c: {d: e}}
+  EMPTYSEQ: []
+  EMPTYMAP: {}
+  EXPR: ${{ github.event_name == 'push' }}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [lint, 'other']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: literal
+        run: |
+          echo one
+          # not a comment
+            indented
+
+          echo two
+      - name: strip
+        run: |-
+          echo x
+      - name: folded
+        run: >-
+          a
+          b
+
+          c
+      -
+        name: dash alone
+      - - nested
+        - seq
+  lint:
+  samelevel:
+    steps:
+    - run: x
+    - run: y
