@@ -104,7 +104,8 @@ workflow; an existing workflow is never overwritten. The template keeps `A1_CI_P
 commands until the project sets real ones (the owner document names the steps).
 
 ```bash
-if ! ls "$PROOT"/.github/workflows/*.yml "$PROOT"/.github/workflows/*.yaml >/dev/null 2>&1; then
+# find, not ls with two globs: an unmatched glob fails in bash and zsh alike (nomatch), even when the other one matches.
+if [ -z "$(find "$PROOT/.github/workflows/" -maxdepth 1 \( -name '*.yml' -o -name '*.yaml' \) -print -quit 2>/dev/null)" ]; then
   mkdir -p "$PROOT/.github/workflows"
   node <repo>/_shared/a1-tools.cjs ci template --write "$PROOT/.github/workflows/ci.yml"; RC=$?
   if [ "$RC" -ne 0 ]; then echo "STOP: ci template exit=$RC"; exit "$RC"; fi
