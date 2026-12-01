@@ -129,10 +129,27 @@ check('F7 nested parser unchanged: still rejects a rewritten note', (() => {
   const rd = (v) => parseFrontmatter(`---\nk: ${v}\nz: end\n---\n`).fm;
   eq("F12 '' alone is closed (empty string)", [rd("''").k, rd("''").z], ['', 'end']);
   eq("F12 'a''' closes after the escaped pair + quote", rd("'a'''").k, "a'");
-  eq('F12 "x\\"" is an escaped quote, so the fold continues', rd('"x\\"\n  tail"').k, 'x\\" tail');
-  eq('F12 "x\\\\" (escaped backslash) is closed', [rd('"x\\\\"').k, rd('"x\\\\"').z], ['x\\\\', 'end']);
+  eq('F12 "x\\"" is an escaped quote, so the fold continues', rd('"x\\"\n  tail"').k, 'x" tail');
+  eq('F12 "x\\\\" (escaped backslash) is closed', [rd('"x\\\\"').k, rd('"x\\\\"').z], ['x\\', 'end']);
   eq('F12 trailing whitespace after the closing quote still closes (no join of the indented line)', rd("'a'   \n  more").k.includes('more'), false);
   eq("F12 '''' (one escaped apostrophe) is closed", rd("''''").k, "'");
+}
+
+// F13 - a double-quoted scalar is unescaped, so a rewrite does not double its backslashes (title of
+// project/ai-server/fixes/2026-12-01-inventory-shows-disabled-service-active.md grew to 1022 backslashes).
+// Red-making change: back to `v.slice(1, -1)` for double-quoted values.
+{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fm-quoted-'));
+  const p = path.join(dir, 'bug.md');
+  const src = '---\ntype: bug-report\ntitle: "Shows \\"aktiv\\" wrongly"\nk: "a\\d"\n---\n# Bug\n';
+  fs.writeFileSync(p, src);
+  eq('F13 escaped quotes are unescaped', parseFrontmatter(src).fm.title, 'Shows "aktiv" wrongly');
+  eq('F13 invalid JSON escape falls back to quote stripping', parseFrontmatter(src).fm.k, 'a\\d');
+  const once = () => { const m = readMd(p); writeMdAtomic(p, m.fm, m.body); return fs.readFileSync(p, 'utf8'); };
+  const first = once();
+  eq('F13 three rewrites are byte-identical', [once(), once()], [first, first]);
+  eq('F13 title line after rewrites', first.split('\n').find((l) => l.startsWith('title:')), 'title: "Shows \\"aktiv\\" wrongly"');
+  fs.rmSync(dir, { recursive: true, force: true });
 }
 
 done();
