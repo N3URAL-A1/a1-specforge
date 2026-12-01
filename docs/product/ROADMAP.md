@@ -366,10 +366,10 @@ features:
   - id: 036-ci-cost-guard
     milestone: continuous
     title: "CI cost guard (templates, ci audit, enforcement)"
-    status: planned
-    stage: null
+    status: in-flight
+    stage: started
     depends_on: []
-    started: null
+    started: 2026-12-01
     finished: null
     spec_path: project/a1-specforge/spec/032-ci-cost-guard.md
     plan_path: null
@@ -459,7 +459,6 @@ None.
 
 ## Changelog
 
-- **2026-10-15** — feature.md created for '018-pipeline-metrics' — formal spec/plan attached via `product feature-init`
 - **2026-10-18** — feature '019-depth-pass-planning' added — Every planner answers the four depth questions and rewrites its brief before decomposing; a deterministic gate enforces the section
 - **2026-10-18** — feature.md created for '019-depth-pass-planning' — formal spec/plan attached via `product feature-init`
 - **2026-10-19** — 019-depth-pass-planning -> complete — stage transition via `product stage`
@@ -559,6 +558,7 @@ None.
 - **2026-11-28** — 035-unicode-check-code-files: four tracked test scripts also hold one raw invisible character each (_test-fixtures/a1-depth-pass/run-tests.sh, a1-intent/cases/09-schema.sh, a1-xprov/parts/03-hardening.sh, a1-xprov/parts/33-handover-check.sh) — review of PR #144: spec 035 must list them as exemptions or escape candidates; spec 032 must carry _shared/lib/context-pressure.cjs (message.id dedupe as in cost.cjs), hook ids in gates-registry.md and no profiles before three hooks
 - **2026-12-01** — feature '036-ci-cost-guard' added — Prevent runaway GitHub Actions minutes in every project
 - **2026-12-01** — feature.md created for '036-ci-cost-guard' — formal spec/plan attached via `product feature-init`
+- **2026-12-01** — 036-ci-cost-guard -> started — stage transition via `product stage`
 
 ## Appendix — migrated details
 
