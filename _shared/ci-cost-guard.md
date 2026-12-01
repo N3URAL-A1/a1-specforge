@@ -143,6 +143,7 @@ work tree, a pattern matching no tracked file, or a hostile value.
 - `unread` is necessary evidence, not proof. Not caught: a segment glued to other characters
   (`dir=content`), a path assembled from parts or built at run time, and `seg/name` for a file `seg/name.ext`.
   Review the candidate list before adding it.
+- The two `git grep` runs cost what git costs per pattern (needles times tracked tree size); the module does not batch or index them.
 - Candidate and reader names with control, bidi, zero-width or separator characters are printed with each such
   character as `\uXXXX` in text and JSON; the reader still counts.
 

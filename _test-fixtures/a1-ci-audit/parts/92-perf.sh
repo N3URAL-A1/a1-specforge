@@ -138,3 +138,44 @@ echo "INFO  92.8 ${dp_ms} ms for $PERF_DP_CANDIDATES candidates x $PERF_DP_HITS 
 dp_facts="$(node -e 'const j = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.stdout.write([j.counts.candidates, j.counts.read, j.candidates[0].readers[0]].join("|"))' "$WORK/perf-dp.json")"
 expect "92.8a every candidate is read through the segment hits (exit 1 = read), the reader is the big file" "1|$PERF_DP_CANDIDATES|$PERF_DP_CANDIDATES|big.txt:1" "$RC|$dp_facts"
 [[ "$dp_ms" -lt 5000 ]] && ok "92.8 ${dp_ms} ms is under 5000 ms" || bad "92.8 ${dp_ms} ms is not under 5000 ms"
+
+# --- Fix round C: glob matching is linear, the reader union is memoised --------------------------------------
+# 92.9: `ci docs-paths` with a glob of ten `**/` and a 40-segment path (the former regex translation took 25 s), and
+# with `*a` x 10 + `b` on a 60-character name (124 s). Neither pattern matches: exit 2, fail closed, fast.
+# 92.10: 1000 candidates `docs/x/f*.md` below one directory and 16,000 tracked files that all contain "docs/x"
+# (the per-candidate reader union was O(candidates x reader files): 3.9 s here). One run each, 2 s; `timeout 30` so a
+# regression is a red case and not a hang.
+# RED proof (measured with the previous ci-docs-paths.cjs copied back): 92.9 both cases killed by `timeout 30` (exit 124, 30005 ms),
+# 92.10 3688 ms.
+PERF_GLOB_LIMIT_MS=2000
+mk_gitrepo PERF7 perf-glob
+node -e '
+const fs = require("fs"); const dir = process.argv[1];
+const deep = Array.from({ length: 40 }, (_, i) => "d" + i).join("/");
+fs.mkdirSync(dir + "/" + deep, { recursive: true });
+fs.writeFileSync(dir + "/" + deep + "/y.md", "x\n");
+fs.writeFileSync(dir + "/" + "a".repeat(60), "x\n");' "$PERF7"
+gx "$PERF7" add -A
+glob_run() { # <label> <glob>
+  local t0 t1; t0="$(date +%s%N)"; (cd "$PERF7" && timeout 30 node "$TOOLS" ci docs-paths "$2" > /dev/null 2>&1); RC=$?; t1="$(date +%s%N)"; glob_ms=$(( (t1 - t0) / 1000000 ))
+  echo "INFO  92.9 $1: ${glob_ms} ms (limit ${PERF_GLOB_LIMIT_MS} ms)"
+  expect "92.9a $1: no match, exit 2 (fail closed)" "2" "$RC"
+  [[ "$glob_ms" -lt "$PERF_GLOB_LIMIT_MS" ]] && ok "92.9 $1: ${glob_ms} ms is under ${PERF_GLOB_LIMIT_MS} ms" || bad "92.9 $1: ${glob_ms} ms is not under ${PERF_GLOB_LIMIT_MS} ms"
+}
+glob_run "ten **/ on a 40-segment path" "$(printf '**/%.0s' $(seq 1 10))z.md"
+glob_run "ten *a then b on a 60-character name" "$(printf '*a%.0s' $(seq 1 10))b"
+
+PERF_RD_CANDIDATES=1000
+PERF_RD_READERS=16000
+mk_gitrepo PERF8 perf-readers
+mkdir -p "$PERF8/docs/x" "$PERF8/src"
+node -e '
+const fs = require("fs"); const [dir, c, r] = [process.argv[1], +process.argv[2], +process.argv[3]];
+for (let i = 0; i < c; i++) fs.writeFileSync(dir + "/docs/x/f" + i + ".md", "x\n");
+for (let i = 0; i < r; i++) fs.writeFileSync(dir + "/src/g" + i + ".txt", "see docs/x here\n");' "$PERF8" "$PERF_RD_CANDIDATES" "$PERF_RD_READERS"
+gx "$PERF8" add -A
+t0="$(date +%s%N)"; (cd "$PERF8" && timeout 30 node "$TOOLS" ci docs-paths --json 'docs/x/f*.md' > "$WORK/perf-rd.json" 2>/dev/null); RC=$?; t1="$(date +%s%N)"; rd_ms=$(( (t1 - t0) / 1000000 ))
+echo "INFO  92.10 ${rd_ms} ms for $PERF_RD_CANDIDATES candidates x $PERF_RD_READERS reader files (limit 2000 ms)"
+rd_facts="$(node -e 'const j = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); const c = j.candidates; process.stdout.write([c.length, c.every((e) => e.reader_count === 16000 && e.readers.length === 5 && e.readers[0] === "src/g0.txt:1")].join("|"))' "$WORK/perf-rd.json")"
+expect "92.10a every candidate has 16000 readers, five listed, first src/g0.txt:1 (exit 1)" "1|$PERF_RD_CANDIDATES|true" "$RC|$rd_facts"
+[[ "$rd_ms" -lt 2000 ]] && ok "92.10 ${rd_ms} ms is under 2000 ms" || bad "92.10 ${rd_ms} ms is not under 2000 ms"

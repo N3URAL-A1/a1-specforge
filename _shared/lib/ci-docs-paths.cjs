@@ -53,7 +53,8 @@
 // separator, zero-width, bidi, BOM) is printed with each such character as \uXXXX in the text AND the JSON
 // output, so a tracked file name cannot drive the terminal. The reader still counts (status, reader_count): an
 // escaped name can only make a path `read`, never hide a reader.
-// Limits: a tracked file name with a C0 control character is skipped as a candidate;
+// Limits: the cost of the two `git grep` runs is git's own (it grows with the number of needles times the size of
+// the tracked tree; this module does not batch or index it); a tracked file name with a C0 control character is skipped as a candidate;
 // git-safe trims the output, so a reader whose name starts with whitespace may be listed trimmed.
 
 const fs = require('fs');
@@ -119,23 +120,69 @@ function normalisePattern(raw, root) {
   return p;
 }
 
-function globToRegExp(p) {
-  let re = '';
+// Glob tokens: a literal character, `?` (one non-slash character), `*` (any run without `/`), `**/` (nothing,
+// or any run ending in `/`) and `**` (any run, `/` included). Only the `.` of the old regex form (`**`) never
+// matched a line terminator (`[^/]` did); LT keeps that.
+const LT = new Set(['\n', '\r', '\u2028', '\u2029']);
+function tokenizeGlob(p) {
+  const toks = [];
   for (let i = 0; i < p.length; i++) {
     const c = p[i];
     if (c === '*' && p[i + 1] === '*') {
-      if (p[i + 2] === '/') { re += '(?:.*/)?'; i += 2; } else { re += '.*'; i += 1; }
-    } else if (c === '*') re += '[^/]*';
-    else if (c === '?') re += '[^/]';
-    else re += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+      if (p[i + 2] === '/') { toks.push({ k: 'gs' }); i += 2; } else { toks.push({ k: 'ds' }); i += 1; }
+    } else if (c === '*') toks.push({ k: 'st' });
+    else if (c === '?') toks.push({ k: 'q' });
+    else toks.push({ k: 'lit', c });
   }
-  return new RegExp(`^${re}$`);
+  return toks;
+}
+
+/**
+ * Linear-time glob matcher, O(tokens x path length) per path and no backtracking: `reach[j]` says whether
+ * the first i tokens can consume exactly the first j characters; each token turns one row into the next.
+ * (The former regex translation backtracked exponentially on repeated `**` + `/` or adjacent `*`.)
+ */
+function globMatcher(p) {
+  const toks = tokenizeGlob(p);
+  return (str) => {
+    const n = str.length;
+    let cur = new Uint8Array(n + 1);
+    cur[0] = 1;
+    for (const t of toks) {
+      const next = new Uint8Array(n + 1);
+      if (t.k === 'lit') {
+        for (let j = 0; j < n; j++) if (cur[j] && str[j] === t.c) next[j + 1] = 1;
+      } else if (t.k === 'q') {
+        for (let j = 0; j < n; j++) if (cur[j] && str[j] !== '/') next[j + 1] = 1;
+      } else if (t.k === 'st') {
+        for (let j = 0; j <= n; j++) {
+          if (cur[j]) next[j] = 1;
+          else if (j > 0 && next[j - 1] && str[j - 1] !== '/') next[j] = 1;
+        }
+      } else if (t.k === 'ds') {
+        for (let j = 0; j <= n; j++) {
+          if (cur[j]) next[j] = 1;
+          else if (j > 0 && next[j - 1] && !LT.has(str[j - 1])) next[j] = 1;
+        }
+      } else { // 'gs': nothing, or any run (no line terminator) followed by a slash
+        let anyBefore = false; // some cur[j'] with j' <= k and no line terminator in str[j'..k-1]
+        for (let k = 0; k <= n; k++) {
+          if (cur[k]) next[k] = 1;
+          if (k > 0 && anyBefore && str[k - 1] === '/') next[k] = 1;
+          if (cur[k]) anyBefore = true;
+          if (k < n && LT.has(str[k])) anyBefore = false;
+        }
+      }
+      cur = next;
+    }
+    return cur[n] === 1;
+  };
 }
 
 function matchPattern(pattern, tracked) {
   if (!/[*?]/.test(pattern)) return tracked.filter((f) => f === pattern || f.startsWith(`${pattern}/`));
-  const rx = globToRegExp(pattern);
-  return tracked.filter((f) => rx.test(f));
+  const matches = globMatcher(pattern);
+  return tracked.filter((f) => matches(f));
 }
 
 function expandCandidates(patterns, tracked) {
@@ -221,24 +268,41 @@ function needleIndex(needle, hits, memo) {
   return memo.get(needle);
 }
 
+const minInto = (target, file, line) => {
+  const prev = target.get(file);
+  if (prev === undefined || line < prev) target.set(file, line);
+};
+const OWN_NEEDLES = 2; // needlesFor() lists the full path and the basename first: candidate specific; the rest is shared
+
+/**
+ * The union of the SHARED needles (ancestor directories) and the first-segment index, built once per distinct
+ * tuple (a thousand candidates in one directory share it) as { map: file -> first line, sorted: entries by file }.
+ */
+function sharedUnion(shared, segKey, hits, segIdx, memo) {
+  const key = `${shared.join('\0')}\u0001${segKey}`;
+  if (!memo.unions.has(key)) {
+    const map = new Map();
+    for (const n of shared) for (const [file, line] of needleIndex(n, hits, memo.needles)) minInto(map, file, line);
+    if (segIdx !== null) for (const [file, line] of segIdx.map) minInto(map, file, line);
+    memo.unions.set(key, { map, sorted: [...map.entries()].sort(byFile) });
+  }
+  return memo.unions.get(key);
+}
+
 /** Readers of one candidate: the union of its needle hits and its segment's index, minus its own file. */
-function readersFor(candidate, hits, needles, segIdx, memo) {
+function readersFor(candidate, hits, needles, segKey, segIdx, memo) {
+  const base = sharedUnion(needles.slice(OWN_NEEDLES), segKey, hits, segIdx, memo);
   const own = new Map();
-  for (const n of needles) {
-    for (const [file, line] of needleIndex(n, hits, memo)) {
-      const prev = own.get(file);
-      if (file !== candidate && (prev === undefined || line < prev)) own.set(file, line);
-    }
+  for (const n of needles.slice(0, OWN_NEEDLES)) {
+    for (const [file, line] of needleIndex(n, hits, memo.needles)) if (file !== candidate) minInto(own, file, line);
   }
-  const seg = segIdx === null ? { map: new Map(), sorted: [] } : segIdx;
-  const total = seg.map.size - (seg.map.has(candidate) ? 1 : 0) + [...own.keys()].filter((f) => !seg.map.has(f)).length;
-  // The first MAX_READERS of the union lie within the first MAX_READERS (+ the candidate itself) of each part.
+  let extra = 0;
+  for (const file of own.keys()) if (!base.map.has(file)) extra++;
+  const total = base.map.size - (base.map.has(candidate) ? 1 : 0) + extra;
+  // The first MAX_READERS of the union lie within the first MAX_READERS (+ the candidate itself) of the shared part and the own part.
   const merged = new Map(own);
-  for (const [file, line] of seg.sorted.slice(0, MAX_READERS + 1)) {
-    if (file === candidate) continue;
-    const prev = merged.get(file);
-    if (prev === undefined || line < prev) merged.set(file, line);
-  }
+  for (const [file, line] of base.sorted.slice(0, MAX_READERS + 1)) if (file !== candidate) minInto(merged, file, line);
+  for (const file of own.keys()) if (base.map.has(file)) minInto(merged, file, base.map.get(file));
   const list = [...merged.entries()].sort(byFile).slice(0, MAX_READERS).map(([file, line]) => ({ file, line }));
   return { list, total };
 }
@@ -250,10 +314,10 @@ function buildReport(root, candidates) {
   const segs = [...new Set(candidates.map(firstSegment).filter((x) => x !== null))];
   const segHits = segs.length === 0 ? [] : grepAll(root, segs.map(segmentEre), true);
   const segIndex = new Map(segs.map((sg) => [sg, segmentIndex(sg, segHits)]));
-  const memo = new Map();
+  const memo = { needles: new Map(), unions: new Map() };
   const entries = candidates.map((c) => {
     const seg = firstSegment(c);
-    const readers = readersFor(c, hits, needleMap.get(c), seg === null ? null : segIndex.get(seg), memo);
+    const readers = readersFor(c, hits, needleMap.get(c), seg === null ? '' : seg, seg === null ? null : segIndex.get(seg), memo);
     return {
       path: shown(c),
       status: readers.total > 0 ? 'read' : 'unread',
@@ -290,4 +354,4 @@ function cmdCiDocsPaths(rest) {
   });
 }
 
-module.exports = { cmdCiDocsPaths, needlesFor, globToRegExp, segmentSource, segmentEre };
+module.exports = { cmdCiDocsPaths, needlesFor, globMatcher, segmentSource, segmentEre };
