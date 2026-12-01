@@ -128,3 +128,78 @@ expect "02.7 anchor in a workflow: exit 1" "1" "$RC"
 expect "02.7b finding is CI-000, severity error" "CI-000|error" "$(jx "$OUT" 'j.findings[0].id + "|" + j.findings[0].severity')"
 expect "02.7c finding names the line" "3" "$(jx "$OUT" 'j.findings[0].line')"
 expect "02.7d finding names the file" ".github/workflows/anchor.yml" "$(jx "$OUT" 'j.findings[0].file')"
+
+# --- Fix round A (pre-push review): the reader never keeps as a plain scalar what YAML reads as a mapping,
+# a sequence or an error. Expectations are YAML 1.2 semantics; the corpus behind them was diffed against
+# the `yaml` npm package (1.2, failsafe schema, uniqueKeys) with 0 differences: a tab after a key colon
+# is a separator, everything the reader cannot read exactly is CI-000 with the line.
+# RED proof: in keySplit() of ci-yaml.cjs revert the separator class `[ \t]+` to ` +` -> 02.8a-e red;
+# drop the `s` flag of the key regex -> 02.8h red; revert plainStart()/the `:[` check -> 02.9 flow cases red.
+yval() { jx "$(yparse "$1")" "$2"; }
+printf 'on:\n  pull_request:\t{}\n' > "$WORK/tab-colon.yml"
+expect "02.8a tab after a key colon is a separator: pull_request is a mapping" '{"on":{"pull_request":{}}}' "$(yval "$WORK/tab-colon.yml" 'j.value')"
+printf 'on:\n  pull_request :\t{}\n' > "$WORK/tab-colon2.yml"
+expect "02.8b space before and tab after the colon" '{"on":{"pull_request":{}}}' "$(yval "$WORK/tab-colon2.yml" 'j.value')"
+printf 'a:\t1\nb :\t\tx\n"c":\ty\n'"'d'"':\tz\n' > "$WORK/tab-colon3.yml"
+expect "02.8c tab separator after plain and quoted keys" '{"a":1,"b":"x","c":"y","d":"z"}' "$(yval "$WORK/tab-colon3.yml" 'j.value')"
+printf 'on:\n  push:\n    branches:\t[main]\n' > "$WORK/tab-colon4.yml"
+expect "02.8d tab then a flow list" '{"on":{"push":{"branches":["main"]}}}' "$(yval "$WORK/tab-colon4.yml" 'j.value')"
+printf 'a: {b:\t1, c :\t[x,\ty]}\n' > "$WORK/tab-flow.yml"
+expect "02.8e tabs between flow tokens" '{"a":{"b":1,"c":["x","y"]}}' "$(yval "$WORK/tab-flow.yml" 'j.value')"
+printf 'on: {pull_request:\t[], push: 1}\n' > "$WORK/tab-flow2.yml"
+expect "02.8g flow key, tab, flow list: the tab is a separator (YAML 1.2)" '{"on":{"pull_request":[],"push":1}}' "$(yval "$WORK/tab-flow2.yml" 'j.value')"
+printf 'o:\n  k:\t{a: 1}\n- x\n' > "$WORK/tab-then-bad.yml"
+expect "02.8f a tab-separated mapping followed by junk still fails" "false" "$(yval "$WORK/tab-then-bad.yml" 'j.ok')"
+printf 'a: x\xe2\x80\xa8y\n' > "$WORK/u2028.yml"
+expect "02.8h U+2028 inside a value does not turn the mapping into a scalar" 'true' "$(yval "$WORK/u2028.yml" 'j.value.a === "x\u2028y"')"
+printf 'a: 0x1F\nb: 1e3\nc: 010\nd: "<<"\n' > "$WORK/nums.yml"
+expect "02.8i hex, exponent and leading-zero numbers read like YAML 1.2; a quoted << is a plain string" '{"a":31,"b":1000,"c":10,"d":"<<"}' "$(yval "$WORK/nums.yml" 'j.value')"
+printf "a:\n  '<<': 1\n" > "$WORK/quoted-merge.yml"
+expect "02.8j a quoted <<  key is an ordinary key" '{"a":{"<<":1}}' "$(yval "$WORK/quoted-merge.yml" 'j.value')"
+
+ybad flow-glued-seq 1 'on: {pull_request:[], push: {branches: [main]}}\n'
+ybad flow-glued-map 1 'o: {k:{a: 1}}\n'
+ybad flow-glued-in-seq 1 'o: [k:[x]]\n'
+ybad dash-tab 2 'a:\n  -\tx\n'
+ybad dash-space-tab 2 'a:\n  - \tx\n'
+ybad dash-tab-map 2 'a:\n  -\tb: 1\n'
+ybad seq-in-value 1 'a: - x\n'
+ybad seq-in-value-bare 1 'a: -\n'
+ybad seq-in-value-tab 1 'a:\t- x\n'
+ybad seq-in-flow-map 1 'a: {b: - x}\n'
+ybad seq-in-flow-seq 1 'a: [- x]\n'
+ybad dash-in-flow-seq 1 'a: [-]\n'
+ybad complex-key-in-flow-seq 1 'a: [? x]\n'
+ybad complex-key-in-flow-map 1 'a: {? x: y}\n'
+ybad complex-key-tab 1 '?\ta\n:\tb\n'
+ybad at-value 1 'a: @x\n'
+ybad backtick-value 1 'a: `x\n'
+ybad percent-value 1 'a: %%x\n'
+ybad bracket-value 1 'a: ]\n'
+ybad brace-value 1 'a: }\n'
+ybad comma-value 1 'a: ,x\n'
+ybad percent-key-later 2 'a: 1\n%%b: 2\n'
+ybad percent-key-nested 2 'a:\n  %%b: 1\n'
+ybad at-key 1 '@a: 1\n'
+ybad block-char-in-flow 1 'o: {k: |}\n'
+ybad block-char-in-flow-seq 1 'o: [>x]\n'
+ybad block-char-key 1 '|x: 1\n'
+ybad merge-block 2 'a: 1\n<<: {b: 2}\n'
+ybad merge-nested 2 'c:\n  <<: {b: 1}\n  d: 2\n'
+ybad merge-flow 1 'c: {<<: {b: 1}, d: 2}\n'
+ybad tab-mapping-in-value 1 'a: x:\ty\n'
+ybad tab-mapping-in-flow-seq 1 'a: [x:\t1]\n'
+ybad control-char 2 'a: 1\nb: x\001y\n'
+ybad vtab-char 1 'a: x\013y\n'
+ybad del-char 1 'a: x\177y\n'
+ybad bom-inside 2 'a: 1\n\xef\xbb\xbfb: 2\n'
+ybad lone-cr 1 'a: x\rb\n'
+
+# --- through the CLI: the two review repros are no longer exit 0 / clean ---
+mk_repo R8 tab-cli
+printf 'name: x\non:\n  pull_request:\t{}\njobs:\n  b:\n    runs-on: x\n    timeout-minutes: 5\n    steps: []\n' > "$R8/.github/workflows/tab.yml"
+audit "$R8" --json
+expect "02.9 tab after the key colon: the PR trigger is seen (CI-002 reported), not a silent clean exit 0" "1|findings|CI-002" "$RC|$(jx "$OUT" 'j.status')|$(jx "$OUT" 'j.findings.map(f => f.id).join(",")')"
+printf 'name: x\non: {pull_request:[], push: {branches: [main]}}\njobs: {}\n' > "$R8/.github/workflows/tab.yml"
+audit "$R8" --json
+expect "02.9b flow key glued to a flow indicator: CI-000 on line 2, exit 1" "1|CI-000|2" "$RC|$(jx "$OUT" 'j.findings[0].id')|$(jx "$OUT" 'j.findings[0].line')"

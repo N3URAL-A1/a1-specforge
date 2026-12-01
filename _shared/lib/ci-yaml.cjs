@@ -8,7 +8,12 @@
 // (| |- |+ > >- >+, read as strings), one leading `---`, CRLF, BOM.
 // Refused (CI-000): anchors, aliases, tags, directives, a second document (`---` after content, `...`),
 // multi-line flow collections, multi-line quoted or plain scalars, complex keys (`? `), tab indentation,
-// duplicate keys, block-scalar indentation indicators, nesting deeper than MAX_DEPTH, NUL bytes.
+// duplicate keys, the merge key `<<`, block-scalar indentation indicators, nesting deeper than MAX_DEPTH,
+// control characters, a byte order mark inside the file, a lone carriage return, a tab after a
+// sequence dash, a flow indicator glued to a key colon (`{a:[]}`), a `- ` or an indicator character
+// (`| > % @ backtick , ] }`) where a plain scalar should start. A tab after a key colon is a separator
+// (YAML 1.2), exactly like a space. Class rule: a line or flow item that real YAML reads as something
+// other than a plain scalar is either parsed as YAML does or refused, never kept as a plain scalar.
 //
 // Result of parse(text):
 //   { ok: true, value, node, comments }          or      { ok: false, line, reason }
@@ -23,6 +28,9 @@
 // `reason` is a fixed phrase; it never echoes file content.
 
 const MAX_DEPTH = 64;
+const MERGE_KEY = '<<';
+// C0 controls except tab/LF/CR, DEL, C1 controls except NEL, BOM, U+FFFE/U+FFFF: not YAML 1.2 printable.
+const BAD_CHAR_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u0080-\u0084\u0086-\u009F\uFEFF\uFFFE\uFFFF]/;
 
 class YamlError extends Error {
   constructor(line, reason) {
@@ -66,8 +74,8 @@ function typedScalar(raw) {
   if (raw === '' || raw === '~' || /^(null|Null|NULL)$/.test(raw)) return null;
   if (/^(true|True|TRUE)$/.test(raw)) return true;
   if (/^(false|False|FALSE)$/.test(raw)) return false;
-  if (/^[-+]?(0|[1-9][0-9]*)$/.test(raw)) { const n = Number(raw); return Number.isSafeInteger(n) ? n : raw; }
-  if (/^[-+]?([0-9]+\.[0-9]*|\.[0-9]+)([eE][-+]?[0-9]+)?$/.test(raw)) return Number(raw);
+  if (/^([-+]?[0-9]+|0x[0-9a-fA-F]+|0o[0-7]+)$/.test(raw)) { const n = Number(raw.replace(/^\+/, '')); return Number.isSafeInteger(n) ? n : raw; }
+  if (/^[-+]?([0-9]+\.[0-9]*|\.[0-9]+|[0-9]+)([eE][-+]?[0-9]+)?$/.test(raw)) return Number(raw);
   return raw;
 }
 
@@ -117,7 +125,7 @@ function stripComment(s) {
   return { text: s.replace(/\s+$/, ''), comment: null };
 }
 
-const isSeqLine = (t) => t === '-' || t.startsWith('- ');
+const isSeqLine = (t) => /^-([ \t]|$)/.test(t);
 
 /** `key: rest` -> { key, rest } or null. Flow starts and anchors are never keys. */
 function keySplit(t, line) {
@@ -125,39 +133,52 @@ function keySplit(t, line) {
   if (t[0] === '"' || t[0] === "'") {
     const q = readQuoted(t, 0, line);
     let j = q.end;
-    while (t[j] === ' ') j++;
-    if (t[j] !== ':' || (j + 1 < t.length && t[j + 1] !== ' ')) return null;
+    while (t[j] === ' ' || t[j] === '\t') j++;
+    if (t[j] !== ':' || (j + 1 < t.length && t[j + 1] !== ' ' && t[j + 1] !== '\t')) return null;
     return { key: q.value, rest: t.slice(j + 1).trim() };
   }
-  const m = /^(.*?):(?: +(.*))?$/.exec(t);
+  // The `s` flag: `.` must also match U+2028/U+2029, which are ordinary characters in YAML 1.2.
+  const m = /^(.*?):(?:[ \t]+(.*))?$/s.exec(t);
   if (!m) return null;
   const key = m[1].trim();
   if (key === '') fail(line, 'empty mapping key');
+  if (/^[|>]/.test(key)) fail(line, 'a block scalar indicator cannot start a mapping key');
+  if (key === MERGE_KEY) fail(line, 'merge key is not supported');
   return { key, rest: (m[2] || '').trim() };
 }
 
 function rejectStart(t, line) {
   if (/^[&*!]/.test(t)) fail(line, 'anchor, alias or tag is not supported');
   if (/^\?(\s|$)/.test(t)) fail(line, 'complex mapping key is not supported');
+  if (/^[%@`\],}]/.test(t)) fail(line, 'an indicator character cannot start a plain scalar');
 }
 
 /** Flow collection on one line: text starts with [ or {. */
 function parseFlowText(text, line) {
   let p = 0;
-  const ws = () => { while (p < text.length && text[p] === ' ') p++; };
+  const ws = () => { while (p < text.length && (text[p] === ' ' || text[p] === '\t')) p++; };
   const atEnd = () => fail(line, 'multi-line flow collection or unbalanced bracket');
   function plain(stops, isKey) {
     const start = p;
     while (p < text.length) {
       if (text.startsWith('${{', p)) { const e = text.indexOf('}}', p); if (e < 0) atEnd(); p = e + 2; continue; }
       if (stops.includes(text[p])) break;
-      if (text[p] === ':' && (p + 1 >= text.length || ' ,]}'.includes(text[p + 1]))) {
+      if (text[p] === ':' && (p + 1 >= text.length || ' \t,]}'.includes(text[p + 1]))) {
         if (isKey) break;
         fail(line, 'mapping entry inside a flow sequence is not supported');
       }
+      if (text[p] === ':' && (text[p + 1] === '[' || text[p + 1] === '{')) fail(line, 'a flow indicator directly after a colon is not supported');
       p++;
     }
     return text.slice(start, p).trim();
+  }
+  /** Where a plain scalar starts: YAML reads these as something else (or rejects them); never as text. */
+  function plainStart() {
+    const ch = text[p];
+    const nx = text[p + 1];
+    if (ch === '?' && (nx === undefined || ' \t,[]{}'.includes(nx))) fail(line, 'complex mapping key is not supported');
+    if (ch === '-' && (nx === undefined || ' \t,[]{}'.includes(nx))) fail(line, 'a block sequence entry inside a flow collection is not supported');
+    if ('|>%@`'.includes(ch)) fail(line, 'an indicator character cannot start a plain scalar');
   }
   function item(depth, stops) {
     if (depth > MAX_DEPTH) fail(line, 'nesting too deep');
@@ -168,6 +189,7 @@ function parseFlowText(text, line) {
     if (ch === '{') return mapF(depth);
     if (ch === '&' || ch === '*' || ch === '!') fail(line, 'anchor, alias or tag is not supported');
     if (ch === '"' || ch === "'") { const q = readQuoted(text, p, line); p = q.end; return sc(q.value, line); }
+    plainStart();
     const raw = plain(stops, false);
     if (raw === '') fail(line, 'empty flow entry');
     return sc(typedScalar(raw), line);
@@ -191,7 +213,10 @@ function parseFlowText(text, line) {
   function mapKey() {
     if (text[p] === '"' || text[p] === "'") { const q = readQuoted(text, p, line); p = q.end; return q.value; }
     if (/[&*!]/.test(text[p])) fail(line, 'anchor, alias or tag is not supported');
-    return plain(',}', true);
+    plainStart();
+    const key = plain(',}', true);
+    if (key === MERGE_KEY) fail(line, 'merge key is not supported');
+    return key;
   }
   function mapF(depth) {
     p++;
@@ -251,8 +276,11 @@ function parse(input) {
 
 function run(input) {
   const text = input.replace(/^\uFEFF/, '');
-  if (text.includes('\0')) fail(1, 'NUL byte in the file');
-  const raw = text.split(/\r\n|\n|\r/);
+  const bad = BAD_CHAR_RE.exec(text);
+  if (bad) fail(text.slice(0, bad.index).split(/\r\n|\n|\r/).length, 'control character or byte order mark in the file');
+  const raw = text.split(/\r\n|\n/);
+  const cr = raw.findIndex((l) => l.includes('\r'));
+  if (cr >= 0) fail(cr + 1, 'lone carriage return is not supported');
   const comments = [];
   let i = 0;
   let cache = null;
@@ -313,6 +341,7 @@ function run(input) {
   function inline(rest, n, parentInd) {
     rejectStart(rest, n);
     const c = rest[0];
+    if (isSeqLine(rest)) fail(n, 'a block sequence entry is not allowed in this position');
     if (c === '|' || c === '>') return blockScalar(rest, n, parentInd);
     if (c === '[' || c === '{') return parseFlowText(rest, n);
     if (c === '"' || c === "'") {
@@ -375,6 +404,7 @@ function run(input) {
       if (L.indent > ind) fail(L.n, 'unexpected indentation');
       if (!isSeqLine(L.text)) break;
       const after = L.text.slice(1);
+      if (/^ *\t/.test(after)) fail(L.n, 'tab after a sequence dash is not supported');
       const rest = after.replace(/^ +/, '');
       const col = ind + 1 + (after.length - rest.length);
       if (rest !== '' && (isSeqLine(rest) || (!/^[&*!]/.test(rest) && keySplit(rest, L.n)))) {
