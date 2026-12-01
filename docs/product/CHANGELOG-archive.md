@@ -46,3 +46,5 @@ Rotated entries beyond the 100-entry ROADMAP.md Changelog window (append-only, o
 - **2026-10-14** — feature.md created for '016-xprov-autonomy' — formal spec/plan attached via `product feature-init`
 - **2026-10-14** — feature.md created for '017-enforced-self-checks' — formal spec/plan attached via `product feature-init`
 - **2026-10-14** — 015 docs consolidation done; 016 xprov autonomy and 017 enforced self-checks added and prioritised ahead of 006 — owner decision 2026-10-14: reliability and autonomy before launch and new profiles (record 2026-10-14-a1-autonomy-chat-consent)
+- **2026-10-14** — 016-xprov-autonomy -> started — stage transition via `product stage`
+- **2026-10-15** — feature '018-pipeline-metrics' added — new feature via `product add-feature`

@@ -4,7 +4,7 @@
 
 # a1-specforge — Roadmap
 
-updated: 2026-11-28
+updated: 2026-12-01
 
 ## You are here
 
