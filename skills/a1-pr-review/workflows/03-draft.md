@@ -80,7 +80,8 @@ if [ -z "$CI_JSON" ] || [ ! -f "$CI_JSON" ]; then echo "CI cost guard audit did 
   if [ "$CI_RC" -gt 1 ]; then echo "CI cost guard audit did not run (exit $CI_RC)"; else
     node -e 'let j; try { j = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); } catch (e) { console.log("CI cost guard audit did not run (unreadable output)"); process.exit(0); }
 const one = (v) => String(v).replace(/[\r\n]+/g, " ").slice(0, 300);
-const f = (j.findings || []).filter((x) => !x.waived && (x.severity === "error" || x.severity === "warn")).map((x) => "- " + [x.id, x.severity, x.file + ":" + x.line, x.message].map(one).join(" "));
+const loc = (x) => "`" + one(x.file).replace(/`/g, "") + (x.line === null || x.line === undefined ? "" : ":" + one(x.line).replace(/`/g, "")) + "`";
+const f = (j.findings || []).filter((x) => !x.waived && (x.severity === "error" || x.severity === "warn")).map((x) => "- " + [one(x.id), one(x.severity), loc(x), one(x.message)].join(" "));
 if (f.length === 0) console.log("clean"); else f.slice(0, 50).forEach((l) => console.log(l));
 if (f.length > 50) console.log("- ... " + (f.length - 50) + " more");
 console.log("Waived: " + ((j.counts || {}).waived || 0));' "$CI_JSON"

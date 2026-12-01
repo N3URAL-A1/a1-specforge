@@ -107,5 +107,17 @@ mk62 s7
 draft_block; ( cd "$FX" && TMPDIR="$W62/does-not-exist" bash "$W62/draft.sh" >"$W62/out.txt" 2>&1 ); RC62=$?; OUT62="$(cat "$W62/out.txt")"
 expect "62.7 mktemp failure: exit 0 (the step never blocks the PR)" "0" "$RC62"
 expect_has "62.7b the did-not-run line is written" "CI cost guard audit did not run" "$OUT62"
+# 62.8 a hostile file name (backtick, @mention) and a finding without a line: the name stays inside one code span, no `:null`
+mk62 s8
+mkdir -p "$FX/.github/workflows"
+printf 'name: x\non: workflow_dispatch\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n' > "$FX/.github/workflows/a\`@rob\`.yml"
+ln -s does-not-exist "$FX/.github/workflows/dead.yml"
+P8="$W62/tmp8"; mkdir -p "$P8"
+draft_block; ( cd "$FX" && TMPDIR="$P8" bash "$W62/draft.sh" >"$W62/out.txt" 2>&1 ); RC62=$?; OUT62="$(cat "$W62/out.txt")"
+expect "62.8 the file name carries no backtick inside the code span and sits in one span" "1" "$(grep -c '^- CI-005 error `.github/workflows/a@rob.yml:4` ' "$W62/out.txt")"
+expect_lacks "62.8b the location is never printed outside a code span" "error .github" "$OUT62"
+expect "62.8c a finding without a line prints the file only, in a code span" "1" "$(grep -c '^- CI-000 error `.github/workflows/dead.yml` ' "$W62/out.txt")"
+expect_lacks "62.8d no :null in the output" ":null" "$OUT62"
+# RED proof: 62.8 - put `x.file + ":" + x.line` back into 3.2a (62.8, 62.8c, 62.8d red).
 # RED proof: 62.6 - put `head -c 65536 "$CI_JSON"` back (raw JSON, 62.5b2 red) or drop the .slice(0, 50) cap (62.6 red);
 # 62.7 - put `exit 1` back into the mktemp failure branch (62.7 red).
