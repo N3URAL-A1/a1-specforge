@@ -46,3 +46,11 @@ else
   bad "60.2-60.5 owner doc missing: $DOC"
 fi
 expect_has "60.6 a missing doc is a mismatch, not a pass" "doc unreadable" "$(rule_table_diff "$W60/nope.md")"
+
+# Required checks (fix round B): the owner doc must say that all three jobs are required status checks and why,
+# and that the PR's own workflow version runs. RED proof: delete the section "Required checks and the limit of the
+# classifier" from the document: 60.7 and 60.7b turn red.
+DOC_TEXT="$(cat "$DOC")"
+expect_has "60.7 the owner doc names all three jobs as required checks, never test alone" 'Make all three jobs required status checks in branch protection: `changes`, `lint` and `test`. Never' "$DOC_TEXT"
+expect_has "60.7b the owner doc states the pull_request own-workflow limit" "malicious author" "$DOC_TEXT"
+expect_has "60.7c the owner doc states that a skipped required check counts as success" "required check counts as success" "$(printf '%s' "$DOC_TEXT" | tr '\n' ' ' | tr -s ' ')"

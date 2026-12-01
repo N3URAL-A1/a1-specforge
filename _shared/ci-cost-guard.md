@@ -24,8 +24,11 @@ node _shared/a1-tools.cjs ci template [--default-branch <name>] [--write <path>]
 node _shared/a1-tools.cjs ci docs-paths [--repo-root <abs>] [--json] <path-or-glob>...
 ```
 
-`ci audit` reads only `<repo-root>/.github/workflows/*.yml` and `*.yaml` (not recursive), makes no
-network call and spawns no process. Exit 0: no unwaived finding at or above `--fail-on` (default
+`ci audit` reads only `<repo-root>/.github/workflows/*.yml` and `*.yaml` (not recursive) and makes no
+network call; the audit module itself spawns no process. The `a1-tools` facade wraps the registered gate
+`ci-audit` in the gate-log hook, which runs git and appends one line to
+`.a1/phases/<phase>/gate-log.jsonl` of the repository in the current directory (`_unscoped` without
+`--phase`): call it from the repo or a temp directory, never from an unrelated checkout. Exit 0: no unwaived finding at or above `--fail-on` (default
 `error`). Exit 1: at least one. Exit 2: usage error, hostile value, bad root or internal error.
 A repo without workflow files exits 0 with status `no_workflows` (CI-009, info).
 
@@ -50,7 +53,7 @@ A PR trigger is `pull_request` or `pull_request_target`.
 | CI-010 | error | waiver comment without a reason of at least 10 characters (it waives nothing) |
 | CI-011 | warn | waiver names an unknown rule id |
 | CI-012 | warn | the file contains `A1_CI_PLACEHOLDER` |
-| CI-013 | warn | blanket docs pattern (`*.md`, `**/*.md`, `docs/**`, `**/docs/**`, `LICENSE`) in `paths`/`paths-ignore`, or as an item of a list-valued `env`/`with` key whose name contains `docs` or `ignore` (any case) |
+| CI-013 | warn | blanket docs pattern (`*.md`, `**/*.md`, `docs/**`, `**/docs/**`, `LICENSE`) in `paths`/`paths-ignore`, or as an item of a list-valued `env`/`with` key, or as a token of a scalar or block-scalar value (split on whitespace and commas), whose name contains `docs` or `ignore` (any case) |
 
 Scope: CI-001, 002, 003, 006, 007 and 008 apply only to a workflow with a `push` or PR trigger. A
 workflow with only `schedule`, `workflow_dispatch` or `workflow_call` gets CI-000, 004, 005, 010, 011,
@@ -92,7 +95,10 @@ when it does not exist (exit 1 and nothing changed otherwise); `--default-branch
 - A classifier job `changes` (no checkout, no third-party action, `gh api` file list) that outputs
   `docs_only`. It is fail-closed: an API error, a truncated list, an unknown path, a path under
   `.github/workflows/`, a path containing `..`, a base branch other than the default branch and every
-  non-PR event give `docs_only=false` (full run).
+  non-PR event give `docs_only=false` (full run). The file list is read as one entry per file with
+  `filename` and `previous_filename`: a docs-only verdict needs every touched path, the new AND the
+  previous name of a rename, to be a docs path. A rename counts once in `changed_files`, so the truncation
+  check compares entries, not lines. A name with a control character (newline, tab, ESC) is a full run.
 - A cheap job `lint` (`needs: [changes]`) and a heavy job `test` (`needs: [changes, lint]`) whose `if`
   skips it on a docs-only or draft PR. No `paths` or `paths-ignore` is used.
 - Command lines carry `A1_CI_PLACEHOLDER` (CI-012) until the project sets real commands. The
@@ -106,18 +112,39 @@ Tailoring steps for a project:
    Never add a blanket pattern (CI-013) and never add `.github/workflows/**`.
 3. Run `ci audit`; it must exit 0 before the PR is opened.
 
+## Required checks and the limit of the classifier
+
+- Make all three jobs required status checks in branch protection: `changes`, `lint` and `test`. Never
+  `test` alone. A failed or cancelled `changes` or `lint` job skips `test` (it `needs` both), and a skipped
+  required check counts as success: with only `test` required, a PR with a red `lint` can merge. The template
+  has exactly these three jobs (spec FR-004), so no extra job guards this; the setting does. The same comment
+  sits at the `test` job in the template.
+- On `pull_request` GitHub runs the workflow file of the PR itself. The docs-only classifier therefore
+  protects against honest mistakes (a PR that touches only docs is cheap), not against a malicious author, who
+  can change the classifier in the same PR. Protection against that is branch protection plus review of any
+  change under `.github/workflows/`, which the classifier never treats as docs.
+
 ## `ci docs-paths`
 
 `ci docs-paths <path-or-glob>...` answers "may a PR touching only these paths skip CI?". Each glob is
 expanded over `git ls-files`. A candidate is `read` when its full path, its basename or an ancestor
-directory path (at least two segments) occurs in any other tracked non-Markdown text file. Exit 0: all
+directory path (at least two segments) occurs in any other tracked non-Markdown text file, or when its
+first path segment occurs as `seg/` followed by a character that cannot continue a name, or as a whole token
+bounded by quotes or whitespace (`glob('content/**/*.md')`, `docs_dir: docs`, `for f in docs/*.md`). The
+exact forms are in the header of `_shared/lib/ci-docs-paths.cjs`. Exit 0: all
 `unread`; 1: at least one `read` (readers listed as `file:line`, at most 5); 2: usage error, not a git
 work tree, a pattern matching no tracked file, or a hostile value.
 
 - `read` over-reports on purpose: any tracked non-Markdown file naming the path counts, even a JSON
   log that only mentions `CLAUDE.md`. That is the safe direction; the owner may then decide by hand.
-- `unread` is necessary evidence, not proof. A path built at run time or a glob inside a script is
-  caught only through the directory-path rule. Review the candidate list before adding it.
+- The first-segment forms over-report too: a quoted component such as `join(cwd, '.a1', 'runbooks')` makes
+  every path below `.a1/` read. On the repo that motivated the spec, `.a1/phases/**` reads that way.
+  Decide by hand for such a path, with the readers listed in the output.
+- `unread` is necessary evidence, not proof. Not caught: a segment glued to other characters
+  (`dir=content`), a path assembled from parts or built at run time, and `seg/name` for a file `seg/name.ext`.
+  Review the candidate list before adding it.
+- Candidate and reader names with control, bidi, zero-width or separator characters are printed with each such
+  character as `\uXXXX` in text and JSON; the reader still counts.
 
 ## Enforcement
 
