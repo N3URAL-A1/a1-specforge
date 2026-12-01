@@ -4,7 +4,7 @@ project: a1-specforge
 milestone: continuous
 title: "CI cost guard (templates, ci audit, enforcement)"
 status: in-flight
-stage: started
+stage: verify
 depends_on: []
 started: 2026-12-01
 finished: null

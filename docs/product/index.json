@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-01T13:44:24.114Z",
+  "generated": "2026-12-01T20:52:12.518Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -456,7 +456,7 @@
       "milestone": "continuous",
       "title": "CI cost guard (templates, ci audit, enforcement)",
       "status": "in-flight",
-      "stage": "started",
+      "stage": "verify",
       "depends_on": [],
       "started": "2026-12-01",
       "finished": null,
