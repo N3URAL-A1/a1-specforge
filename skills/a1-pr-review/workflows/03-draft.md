@@ -66,6 +66,28 @@ MINOR findings go into a SEPARATE file
 formatted as `- <file>:<line> — <title>: <detail>`). They are not part
 of the PR body.
 
+### 3.2a CI cost guard section
+
+Audit the worktree. Rules and enforcement: `_shared/ci-cost-guard.md` (owner). This step never blocks the PR.
+
+```bash
+node <repo>/_shared/a1-tools.cjs ci audit --json --repo-root <worktree> --phase pr-<n> > "<worktree>/.a1-review/ci-audit.json"; CI_RC=$?
+echo "ci audit exit=$CI_RC"
+```
+
+Add this section to the PR body, after `## Review Findings`:
+
+```markdown
+## CI cost guard
+
+<one bullet per finding with severity error or warn that is not waived: id, file:line, message>
+Waived: <counts.waived>
+```
+
+Write `clean` instead of the bullets when `counts.error` and `counts.warn` are 0. Exit 2 or an
+unreadable `ci-audit.json`: write `CI cost guard audit did not run (exit <n>)`. Continue to 3.3 in
+every case.
+
 ### 3.3 Use CLI to assemble
 
 ```bash

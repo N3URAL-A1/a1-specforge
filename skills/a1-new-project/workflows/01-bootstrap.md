@@ -96,6 +96,27 @@ It's optional — we can also do it later. [yes / later]
 If yes: invoke `a1-constitution` for this project slug, then return here.
 If later: continue.
 
+## 1h. CI cost guard
+
+Rules, template tailoring and enforcement: `_shared/ci-cost-guard.md` (owner). Applies from the first
+commit, before the stack is known. Render the template only when `.github/workflows/` holds no
+workflow; an existing workflow is never overwritten. The template keeps `A1_CI_PLACEHOLDER`
+commands until the project sets real ones (the owner document names the steps).
+
+```bash
+if ! ls "$PROOT"/.github/workflows/*.yml "$PROOT"/.github/workflows/*.yaml >/dev/null 2>&1; then
+  mkdir -p "$PROOT/.github/workflows"
+  node <repo>/_shared/a1-tools.cjs ci template --write "$PROOT/.github/workflows/ci.yml"; RC=$?
+  if [ "$RC" -ne 0 ]; then echo "STOP: ci template exit=$RC"; exit "$RC"; fi
+fi
+node <repo>/_shared/a1-tools.cjs ci audit --repo-root "$PROOT" --phase <project-slug>; RC=$?
+if [ "$RC" -ne 0 ]; then echo "STOP: ci audit exit=$RC, findings on stdout"; exit "$RC"; fi
+```
+
+Exit 1 stops Phase 1: show the findings, then fix them or waive them with a reason (waiver syntax in
+the owner document) before continuing. Exit 2 is a setup error: fix the call. The CI-012 placeholder
+warning does not stop Phase 1.
+
 ## Output
 
 A bootstrapped project root with git initialized locally and the minimum

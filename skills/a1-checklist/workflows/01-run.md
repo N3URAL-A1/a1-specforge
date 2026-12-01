@@ -40,6 +40,21 @@ node <repo>/_shared/a1-tools.cjs checklist run <target> --format human --save
 If a vault override is needed (`$A1_VAULT_ROOT` not set, or user gave
 `--vault <path>`), forward it. Default is the repo-local `.a1/learnings/` store.
 
+## Step 2b — CI cost guard
+
+Run the audit against the git top-level of the current directory. Rules and enforcement:
+`_shared/ci-cost-guard.md` (owner). Use the resolved `<slug>-<feature>` as the phase.
+
+```bash
+node <repo>/_shared/a1-tools.cjs ci audit --json --phase <slug>-<feature>; CI_RC=$?
+echo "ci audit exit=$CI_RC"
+```
+
+- Exit 0: no unwaived error. List the warnings from `findings[]` in the report (severity `warn`, not waived).
+- Exit 1: add a **BLOCKER** `ci_cost_guard` to the Step 3 report with the error findings (id, file:line,
+  message). Do not give the "ready for implementation" verdict, whatever the checklist result was.
+- Exit 2: report a setup error with the stderr text. Also no ready verdict (fail-closed).
+
 ## Step 3 — Branch on exit code
 
 ### Exit 0 — PASS or PASS_WITH_WARNINGS
