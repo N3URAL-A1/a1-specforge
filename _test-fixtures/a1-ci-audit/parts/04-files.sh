@@ -52,6 +52,7 @@ audit "$F4" --json
 expect "04.4 symlinked-dir: CI-000, exit 1" "1|CI-000" "$RC|$(jx "$OUT" 'j.findings[0].id')"
 expect "04.4b symlinked-dir: nothing inside it is listed or read" '[".github/workflows"]' "$(jx "$OUT" 'j.files.map(f => f.path)')"
 expect_lacks "04.4c symlinked-dir: no file content in the output" "$MARKER" "$OUT$ERR"
+expect_has "04.4a symlinked-dir: the message says why (symlink), not a generic error" "symlink" "$(jx "$OUT" 'j.findings[0].message')"
 expect "04.4d symlinked-dir: status is findings, not no_workflows" "findings" "$(jx "$OUT" 'j.status')"
 mk_workdir F5 files-symlink-gh; mkdir -p "$F5/.git"
 mkdir -p "$OUTDIR/gh/workflows"; cp "$CASES/04-files/ok.yml" "$OUTDIR/gh/workflows/a.yml"
