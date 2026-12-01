@@ -708,6 +708,11 @@ function main() {
       // group's dispatch and every exit code (0 / 1 / 2). Lazy require.
       require(path.join(__dirname, 'lib', 'gates-cli.cjs')).cmdGates(sub, rest);
       return; // the command emits its result and sets the exit code itself (emitExit)
+    } else if (group === 'ci') {
+      // Spec 036-ci-cost-guard, Wave 1: lib/ci-cli.cjs owns the group's dispatch (audit, template,
+      // docs-paths) and every exit code (0 / 1 / 2). Lazy require.
+      require(path.join(__dirname, 'lib', 'ci-cli.cjs')).cmdCi(sub, rest);
+      return; // the command emits its result and sets the exit code itself (emitExit)
     } else if (group === 'verify') {
       // Spec 017 Wave 2: fail-closed stub (exit 2); wave 3 builds run/check.
       require(path.join(__dirname, 'lib', 'verify-cli.cjs')).cmdVerify(sub, rest);
@@ -773,7 +778,7 @@ function main() {
       require(path.join(__dirname, 'lib', 'intent-git.cjs')).cmdGit(sub, rest);
       return;
     } else {
-      usage(`unknown command group: ${group} (expected "spec", "fix", "analyze", "check", "checklist", "constitution", "worktree", "pr", "phantom", "reconcile", "modernize", "schema-check", "cost", "pack", "product", "quick", "learnings", "retro", "workflow", "gates", "verify", "test-fidelity", "disposition", "intent", "metrics", "run", "probe", "dashboard", "profile", "git", "wave", "feature", or "realpath-check"). fix supports: next-suffix, update-status, list, find-duplicates, integrity-check, init-postmortem, validate-postmortem, count-postmortems-since, update-promote-state, write-suggestion. Spec 018 adds: fix validate-postmortem, metrics escaped, metrics cost. Spec 020 adds: probe run. Spec 021 adds: dashboard build. Spec 006 adds: profile resolve, profile set, profile ears-check, profile nfr-inject, profile threat-model-check, profile simulate-roles, profile simulate-check, profile trigger-check. Spec 027 adds: run record, metrics phase-time. Spec 027 slice 4 adds: pr review-record, pr review-evidence, wave next-check, wave checks, feature plan-steps, feature close. Spec 027 slice 5 adds: workflow budget, xprov --help <topic>, feature close --issues`);
+      usage(`unknown command group: ${group} (expected "spec", "fix", "analyze", "check", "checklist", "constitution", "worktree", "pr", "phantom", "reconcile", "modernize", "schema-check", "cost", "pack", "product", "quick", "learnings", "retro", "workflow", "gates", "ci", "verify", "test-fidelity", "disposition", "intent", "metrics", "run", "probe", "dashboard", "profile", "git", "wave", "feature", or "realpath-check"). fix supports: next-suffix, update-status, list, find-duplicates, integrity-check, init-postmortem, validate-postmortem, count-postmortems-since, update-promote-state, write-suggestion. Spec 018 adds: fix validate-postmortem, metrics escaped, metrics cost. Spec 020 adds: probe run. Spec 021 adds: dashboard build. Spec 006 adds: profile resolve, profile set, profile ears-check, profile nfr-inject, profile threat-model-check, profile simulate-roles, profile simulate-check, profile trigger-check. Spec 027 adds: run record, metrics phase-time. Spec 027 slice 4 adds: pr review-record, pr review-evidence, wave next-check, wave checks, feature plan-steps, feature close. Spec 027 slice 5 adds: workflow budget, xprov --help <topic>, feature close --issues`);
     }
   } catch (e) {
     // Input-validation errors (e.g. path-traversal guard) are user errors,
