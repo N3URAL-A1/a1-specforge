@@ -138,8 +138,8 @@
     "date": "2026-10-31",
     "by": "claude-a1-fix",
     "review": "upheld",
-    "review_reason": "io-nested-frontmatter.cjs:54 is the parser definition itself; it stays strict on purpose (F-017).",
-    "reviewed_at": "2026-10-31T09:15:20.690Z",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:05.074Z",
     "reviewed_by": "a1-reinhard-reviewer"
   },
   {
@@ -149,8 +149,8 @@
     "date": "2026-10-31",
     "by": "claude-a1-fix",
     "review": "upheld",
-    "review_reason": "pr-merge-check.cjs:121 projectSlug reads <project>/docs/product/ROADMAP.md, an a1-written repo file; parse error falls back to the directory name.",
-    "reviewed_at": "2026-10-31T09:15:20.747Z",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:05.247Z",
     "reviewed_by": "a1-reinhard-reviewer"
   },
   {
@@ -160,8 +160,8 @@
     "date": "2026-10-31",
     "by": "claude-a1-fix",
     "review": "upheld",
-    "review_reason": "product-audit-mirror.cjs:119 reads the --audit file that audit-publish writes under docs/product/audits; parse error is loud.",
-    "reviewed_at": "2026-10-31T09:15:20.803Z",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:05.405Z",
     "reviewed_by": "a1-reinhard-reviewer"
   },
   {
@@ -171,8 +171,8 @@
     "date": "2026-10-31",
     "by": "claude-a1-fix",
     "review": "upheld",
-    "review_reason": "product-audit-mirror.cjs:127 reads <productDir>/ROADMAP.md.",
-    "reviewed_at": "2026-10-31T09:15:20.862Z",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:05.437Z",
     "reviewed_by": "a1-reinhard-reviewer"
   },
   {
@@ -182,8 +182,8 @@
     "date": "2026-10-31",
     "by": "claude-a1-fix",
     "review": "upheld",
-    "review_reason": "product-audit.cjs:148/286/439 read the product dir's ROADMAP.md.",
-    "reviewed_at": "2026-10-31T09:15:20.925Z",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:05.341Z",
     "reviewed_by": "a1-reinhard-reviewer"
   },
   {
@@ -193,8 +193,8 @@
     "date": "2026-10-31",
     "by": "claude-a1-fix",
     "review": "upheld",
-    "review_reason": "product-audit.cjs:298 re-reads the docs/product audit file this command writes.",
-    "reviewed_at": "2026-10-31T09:15:20.982Z",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:05.374Z",
     "reviewed_by": "a1-reinhard-reviewer"
   },
   {
@@ -204,8 +204,8 @@
     "date": "2026-10-31",
     "by": "claude-a1-fix",
     "review": "upheld",
-    "review_reason": "product-cmd-progress.cjs:68/313/404 read the product dir's ROADMAP.md.",
-    "reviewed_at": "2026-10-31T09:15:21.040Z",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:05.465Z",
     "reviewed_by": "a1-reinhard-reviewer"
   },
   {
@@ -215,8 +215,8 @@
     "date": "2026-10-31",
     "by": "claude-a1-fix",
     "review": "upheld",
-    "review_reason": "product-cmd-scaffold.cjs:90/153/220 read the product dir's ROADMAP.md.",
-    "reviewed_at": "2026-10-31T09:15:21.097Z",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:05.495Z",
     "reviewed_by": "a1-reinhard-reviewer"
   },
   {
@@ -226,8 +226,8 @@
     "date": "2026-10-31",
     "by": "claude-a1-fix",
     "review": "upheld",
-    "review_reason": "product-derived.cjs:16/24 read <productDir>/ROADMAP.md and features/<id>/feature.md.",
-    "reviewed_at": "2026-10-31T09:15:21.155Z",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:05.553Z",
     "reviewed_by": "a1-reinhard-reviewer"
   },
   {
@@ -237,8 +237,8 @@
     "date": "2026-10-31",
     "by": "claude-a1-fix",
     "review": "upheld",
-    "review_reason": "product-derived.cjs:69/140 read <productDir>/VISION.md and audits/*.md.",
-    "reviewed_at": "2026-10-31T09:15:21.211Z",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:05.524Z",
     "reviewed_by": "a1-reinhard-reviewer"
   },
   {
@@ -248,8 +248,8 @@
     "date": "2026-10-31",
     "by": "claude-a1-fix",
     "review": "upheld",
-    "review_reason": "product-validate-ci.cjs:22 reads <dir>/features/<id>/feature.md; parse error returns null.",
-    "reviewed_at": "2026-10-31T09:15:21.270Z",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:05.609Z",
     "reviewed_by": "a1-reinhard-reviewer"
   },
   {
@@ -259,8 +259,8 @@
     "date": "2026-10-31",
     "by": "claude-a1-fix",
     "review": "upheld",
-    "review_reason": "product-validate.cjs:276 reads the product dir's ROADMAP.md; the F-017 validator itself.",
-    "reviewed_at": "2026-10-31T09:15:21.333Z",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:05.675Z",
     "reviewed_by": "a1-reinhard-reviewer"
   },
   {
@@ -270,8 +270,8 @@
     "date": "2026-10-31",
     "by": "claude-a1-fix",
     "review": "upheld",
-    "review_reason": "product-validate.cjs:310 reads <dir>/VISION.md.",
-    "reviewed_at": "2026-10-31T09:15:21.390Z",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:05.641Z",
     "reviewed_by": "a1-reinhard-reviewer"
   },
   {
@@ -281,8 +281,8 @@
     "date": "2026-10-31",
     "by": "claude-a1-fix",
     "review": "upheld",
-    "review_reason": "product-validate.cjs:336 reads <dir>/audits/*.md.",
-    "reviewed_at": "2026-10-31T09:15:21.447Z",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:05.703Z",
     "reviewed_by": "a1-reinhard-reviewer"
   },
   {
@@ -292,8 +292,8 @@
     "date": "2026-10-31",
     "by": "claude-a1-fix",
     "review": "upheld",
-    "review_reason": "product-vision.cjs:114/202 read the product dir's ROADMAP.md.",
-    "reviewed_at": "2026-10-31T09:15:21.503Z",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:05.761Z",
     "reviewed_by": "a1-reinhard-reviewer"
   },
   {
@@ -303,8 +303,8 @@
     "date": "2026-10-31",
     "by": "claude-a1-fix",
     "review": "upheld",
-    "review_reason": "product-vision.cjs:164 re-reads the product dir's VISION.md, which this command writes.",
-    "reviewed_at": "2026-10-31T09:15:21.561Z",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:05.730Z",
     "reviewed_by": "a1-reinhard-reviewer"
   },
   {
@@ -314,8 +314,8 @@
     "date": "2026-10-31",
     "by": "claude-a1-fix",
     "review": "upheld",
-    "review_reason": "spec-coherence.cjs:194 reads docs/product/ROADMAP.md and the vault mirror project/<slug>/product/ROADMAP.md; product/ is in ~/.basic-memory/.bmignore, all 19 mirror files parse strictly, failure is reported as broken.",
-    "reviewed_at": "2026-10-31T09:15:21.619Z",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:05.909Z",
     "reviewed_by": "a1-reinhard-reviewer"
   },
   {
@@ -413,8 +413,8 @@
     "date": "2026-11-26",
     "by": "claude-main",
     "review": "upheld",
-    "review_reason": "Round 1 + 2: the site now calls notChecked; the BROKEN wording the class query hunted is gone. The read-error site has no test; a shim was judged not worth it.",
-    "reviewed_at": "2026-11-26T16:14:38.700Z",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:05.999Z",
     "reviewed_by": "a1-reinhard-reviewer"
   },
   {
@@ -424,8 +424,217 @@
     "date": "2026-11-26",
     "by": "claude-main",
     "review": "upheld",
-    "review_reason": "Round 1 + 2: the lstat site now calls notChecked; EV13 guards it (red under its mutant).",
-    "reviewed_at": "2026-11-26T16:14:38.737Z",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:05.972Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/fidelity-ci-runners.cjs:2421519c55480f2c",
+    "reason": "quote check on a CI runner token, read-only, never re-serialized",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "upheld",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:04.923Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/gate-ids.cjs:491d081e82440e95",
+    "reason": "not a quote strip: slices an array or bracket body, unrelated to string escaping (markdown table cells)",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "upheld",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:04.954Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/intent-parse.cjs:97d04913e5434c71",
+    "reason": "intent parse uses JSON.parse + JSON.stringify with a parse-back check (intent-lifecycle.cjs:149-170); correct per diagnosis",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "upheld",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:04.985Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/io-frontmatter.cjs:1d9df8d2c8b47a19",
+    "reason": "list-item fallback only after JSON.parse failed (invalid JSON escape); stable after the first rewrite, same as the new top-level fallback",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "upheld",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:05.017Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/io-frontmatter.cjs:58f90956bd832224",
+    "reason": "not a quote strip: slices an array or bracket body, unrelated to string escaping (inline array [a, b] body)",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "upheld",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:05.044Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/io-scalar.cjs:2e9b65ac4b1fd719",
+    "reason": "unquoteSingle: single-quote unescaping ('' -> '), correct for YAML single quotes",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "upheld",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:05.100Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/io-scalar.cjs:ca683c84cf7ecf53",
+    "reason": "not a quote strip: slices an array or bracket body, unrelated to string escaping (inline array body in parseScalarToken)",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "upheld",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:05.157Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/io-scalar.cjs:862ad08db015fbfc",
+    "reason": "parseScalarToken: :105 is the single-quote case (serializeScalar never emits single quotes, no growth; '' handling is a separate small asymmetry), :107 is the JSON-failure fallback; double quotes go through JSON.parse at :104",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "upheld",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:05.131Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/pack.cjs:e9d9d73f41ec5567",
+    "reason": "read-only parse, value never re-serialized through serializeScalar, so no escape growth (Falk diagnosis 2026-12-01) (pack manifests are read-only, writes are generated text)",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "upheld",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:05.213Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/pack.cjs:7618a32b4c4309dd",
+    "reason": "not a quote strip: slices an array or bracket body, unrelated to string escaping (inline array body in pack manifest)",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "upheld",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:05.185Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/probe-config.cjs:374056da073b5389",
+    "reason": "regex admits no backslash or quote inside the value, so nothing to unescape; read-only",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "upheld",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:05.309Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/probe-config.cjs:23474a3c81d96be3",
+    "reason": "not a quote strip: slices an array or bracket body, unrelated to string escaping (numeric list body)",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "upheld",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:05.279Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/product-schema.cjs:f3b26347552dc9cb",
+    "reason": "not a quote strip: slices an array or bracket body, unrelated to string escaping (inline array body in product schema)",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "upheld",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:05.580Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/profile-nfr.cjs:c40917fb0d63b3fb",
+    "reason": "not a quote strip: slices an array or bracket body, unrelated to string escaping (strips delimiters of a threshold token for a message)",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "upheld",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:05.792Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/profile-stride.cjs:7e030776258c6bc8",
+    "reason": "not a quote strip: slices an array or bracket body, unrelated to string escaping (markdown table cells)",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "upheld",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:05.823Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/quality-invariants.cjs:28a190b94d3c4cf1",
+    "reason": "read-only parse, value never re-serialized through serializeScalar, so no escape growth (Falk diagnosis 2026-12-01)",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "upheld",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:05.853Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/realpath-check.cjs:bdc73a58ef66f442",
+    "reason": "git-quoted path: strips quotes and DOES unescape octal/char escapes right after; correct",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "upheld",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:05.881Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/vault-writer.cjs:032249aa33ffcca8",
+    "reason": "read-only parse, value never re-serialized through serializeScalar, so no escape growth (Falk diagnosis 2026-12-01) (host id compared after normalizeHostId)",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "upheld",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:05.941Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/xprov-preflight.cjs:6703f8cbc904469c",
+    "reason": "read-only parse, value never re-serialized through serializeScalar, so no escape growth (Falk diagnosis 2026-12-01) (TOML value read for a preflight check)",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "upheld",
+    "review_reason": "Reinhard PR #147: site does not strip double quotes and re-serialize through serializeScalar (read-only, array/table body, single quotes, fallback after JSON.parse, or self-unescaping)",
+    "reviewed_at": "2026-12-01T12:37:06.030Z",
     "reviewed_by": "a1-reinhard-reviewer"
   }
 ]

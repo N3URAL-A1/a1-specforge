@@ -114,7 +114,13 @@ function parseFrontmatter(content) {
       (v.startsWith('"') && v.endsWith('"')) ||
       (v.startsWith("'") && v.endsWith("'"))
     ) {
-      v = v.startsWith("'") ? unquoteSingle(v) : v.slice(1, -1);
+      // Double-quoted values are unescaped like list items above. A bare
+      // slice(1, -1) kept the escapes, serializeScalar re-escaped them, and every
+      // rewrite doubled the backslashes (1022 in one bug title, 2026-12-01).
+      if (v.startsWith("'")) v = unquoteSingle(v);
+      else {
+        try { v = JSON.parse(v); } catch (_e) { v = v.slice(1, -1); }
+      }
     }
     fm[key] = v;
     i++;

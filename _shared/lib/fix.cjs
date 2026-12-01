@@ -516,11 +516,11 @@ function cmdFixWriteSuggestion(args) {
   const content = `---
 type: lesson-suggestion
 agent: ${agentName}
-title: "${title}"
+title: ${serializeScalar(title)}
 status: pending
 date: ${date}
-source_postmortem: "${flags['source-postmortem'] || ''}"
-skill: "${flags['skill'] || ''}"
+source_postmortem: ${serializeScalar(flags['source-postmortem'] || '')}
+skill: ${serializeScalar(flags['skill'] || '')}
 created_at: ${nowIso()}
 ---
 

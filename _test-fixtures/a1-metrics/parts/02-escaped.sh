@@ -232,7 +232,9 @@ assert_has "ES9b 3 base + spaces file + injected-value file" "$OUT" "escaped: 5"
 assert_eq "ES9d spaced file listed once (count)" "$(line_count "$OUT" 'name with spaces.md')" "1"
 assert_has "ES9e0 broken frontmatter file is counted as unreadable, not fatal" "$OUT" "unreadable: 1"
 assert_eq "ES9e injected value never prints a bare --- line (count 0)" "$(grep -c '^---$' <<<"$OUT")" "0"
-assert_eq "ES9f injected value is printed as quoted data (count 1)" "$(line_count "$OUT" 'should_have_caught="x\\n---"')" "1"
+# The reader unescapes double-quoted scalars: the fixture reads as x, newline, --- and is printed re-escaped as `x\n---`.
+# The old expectation (two backslashes) pinned the escape-doubling bug (2026-10-21-frontmatter-backslash-doubling).
+assert_eq "ES9f injected value is printed as quoted data (count 1)" "$(line_count "$OUT" 'should_have_caught="x\n---"')" "1"
 run_tools "$V7" metrics escaped --project demo --json
 assert_rc "ES9g json with hostile files: exit 0" 0 "$RC" "$OUT"
 assert_eq "ES9h json is one line (count)" "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" "1"

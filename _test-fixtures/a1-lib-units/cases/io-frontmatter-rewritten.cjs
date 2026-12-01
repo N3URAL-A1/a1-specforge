@@ -18,7 +18,7 @@ const path = require('path');
 const { eq, check, done } = require('../lib.cjs');
 
 const lib = process.argv[2];
-const { parseFrontmatter, readMd, writeMdAtomic } = require(path.join(lib, 'io-frontmatter.cjs'));
+const { parseFrontmatter, serializeFrontmatter, readMd, writeMdAtomic } = require(path.join(lib, 'io-frontmatter.cjs'));
 const { parseNestedFrontmatter } = require(path.join(lib, 'io-nested-frontmatter.cjs'));
 const real = (n) => fs.readFileSync(path.join(__dirname, '..', 'real', n), 'utf8');
 
@@ -129,10 +129,54 @@ check('F7 nested parser unchanged: still rejects a rewritten note', (() => {
   const rd = (v) => parseFrontmatter(`---\nk: ${v}\nz: end\n---\n`).fm;
   eq("F12 '' alone is closed (empty string)", [rd("''").k, rd("''").z], ['', 'end']);
   eq("F12 'a''' closes after the escaped pair + quote", rd("'a'''").k, "a'");
-  eq('F12 "x\\"" is an escaped quote, so the fold continues', rd('"x\\"\n  tail"').k, 'x\\" tail');
-  eq('F12 "x\\\\" (escaped backslash) is closed', [rd('"x\\\\"').k, rd('"x\\\\"').z], ['x\\\\', 'end']);
+  eq('F12 "x\\"" is an escaped quote, so the fold continues', rd('"x\\"\n  tail"').k, 'x" tail');
+  eq('F12 "x\\\\" (escaped backslash) is closed', [rd('"x\\\\"').k, rd('"x\\\\"').z], ['x\\', 'end']);
   eq('F12 trailing whitespace after the closing quote still closes (no join of the indented line)', rd("'a'   \n  more").k.includes('more'), false);
   eq("F12 '''' (one escaped apostrophe) is closed", rd("''''").k, "'");
+}
+
+// F13 - a double-quoted scalar is unescaped, so a rewrite does not double its backslashes (title of
+// project/ai-server/fixes/2026-12-01-inventory-shows-disabled-service-active.md grew to 1022 backslashes).
+// Red-making change: back to `v.slice(1, -1)` for double-quoted values.
+{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fm-quoted-'));
+  const p = path.join(dir, 'bug.md');
+  const src = '---\ntype: bug-report\ntitle: "Shows \\"aktiv\\" wrongly"\nk: "a\\d"\n---\n# Bug\n';
+  fs.writeFileSync(p, src);
+  eq('F13 escaped quotes are unescaped', parseFrontmatter(src).fm.title, 'Shows "aktiv" wrongly');
+  eq('F13 invalid JSON escape falls back to quote stripping', parseFrontmatter(src).fm.k, 'a\\d');
+  const once = () => { const m = readMd(p); writeMdAtomic(p, m.fm, m.body); return fs.readFileSync(p, 'utf8'); };
+  const first = once();
+  eq('F13 three rewrites are byte-identical', [once(), once()], [first, first]);
+  eq('F13 title line after rewrites', first.split('\n').find((l) => l.startsWith('title:')), 'title: "Shows \\"aktiv\\" wrongly"');
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+// F14 - round-trip property: parse(serialize(s)) === s through the real writer and reader, for a top-level key and a
+// list item, over every string up to length 3 of a fixed hostile alphabet plus a few longer ones (deterministic, no PRNG).
+// U+2028 / U+2029 are deliberately NOT in the alphabet: known pre-existing gap (line-separator handling), separate follow-up.
+// Red-making change: back to `v.slice(1, -1)` for double-quoted values, or any serializer/parser escape mismatch.
+{
+  const ALPHABET = ['\\', '"', "'", '\n', '\t', '#', '---', '[', ']', '{', '}', ':', ' ', 'a', 'é'];
+  const MAX_LEN = 3;
+  const strings = [''];
+  const extend = (prefix, left) => {
+    if (left === 0) return;
+    for (const c of ALPHABET) { strings.push(prefix + c); extend(prefix + c, left - 1); }
+  };
+  extend('', MAX_LEN);
+  strings.push('C:\\path\\n "q" \\"x\\" \'y\'', '- a: [b, {c}] # d --- e', '\\\\\\"\\n\n\t\\', 'é: "x" \\u0041 \\', ' lead and trail ');
+  const rt = (fm) => parseFrontmatter(`---\n${serializeFrontmatter(fm)}\n---\n# b\n`).fm;
+  const bad = [];
+  for (const s of strings) {
+    const top = rt({ k: s, z: 'end' });
+    const list = rt({ l: [s, 'x'], z: 'end' });
+    if (top.k !== s || top.z !== 'end') bad.push(['key', JSON.stringify(s), JSON.stringify(top.k)]);
+    if (!Array.isArray(list.l) || list.l[0] !== s || list.l[1] !== 'x' || list.z !== 'end') bad.push(['item', JSON.stringify(s), JSON.stringify(list.l)]);
+  }
+  eq(`F14 ${strings.length} hostile strings round-trip as key and list item`, bad.slice(0, 5), []);
+  const folded = parseFrontmatter('---\nk: "a\\\\b\n  c\\"d\\n"\nz: end\n---\n').fm;
+  eq('F14 folded double-quoted value, escapes on both lines', [folded.k, folded.z], ['a\\b c"d\n', 'end']);
 }
 
 done();
