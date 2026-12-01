@@ -142,7 +142,7 @@ work tree, a pattern matching no tracked file, or a hostile value.
   reason). Without this the classifier list of the template, or a waiver reason that names a path, made that path
   `read` and the docs set could not be re-verified after a rollout. Everything else in a workflow stays a reader:
   `env` of a job, a step or a service (a step there may pass `$DOCS_PATHS` to a tool such as `npx markdownlint`),
-  any value line containing `${{`, `on.<event>.paths`, a trailing waiver on a code line, ordinary comments,
+  every line of a value that contains `${{` on any line, `on.<event>.paths`, a trailing waiver on a code line, ordinary comments,
   waiver-looking text inside a quoted value, and every other key.
   The key set is narrow on purpose: `ignore-file: .trivyignore` or `DOCS_INDEX: CHANGELOG.md` name a file an
   action or script reads, so a wider key match (CI-013 looks at `docs|ignore`) would under-report. Fail-safe: a

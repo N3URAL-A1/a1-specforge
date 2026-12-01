@@ -37,7 +37,7 @@
 //                `reader_count` holds the true number.
 //                Not a reader: the lines of a workflow file's own definition of a skip, see ci-docs-self-lines.cjs.
 //                Only for `.github/workflows/<name>.yml|.yaml` (regular file, at most 1 MiB, parses with ci-yaml):
-//                the value lines of `DOCS_PATHS` in the ROOT `env` (not job, step or service env; never a line with `${{`),
+//                the value lines of `DOCS_PATHS` in the ROOT `env` (not job, step or service env; never a value with `${{`),
 //                the value lines of `on.<event>.paths-ignore`,
 //                and full-line `# ci-audit-waive:` comments. Every other line of that file, a trailing waiver
 //                on a code line, `on.<event>.paths` and every other key (`ignore-file: .trivyignore` names a

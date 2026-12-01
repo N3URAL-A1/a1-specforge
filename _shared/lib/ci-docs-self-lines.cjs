@@ -17,7 +17,8 @@
 //   - The key set is narrow on purpose: a key such as `ignore-file: .trivyignore` names a file an action reads.
 //   - A line shared with another entry (a flow mapping `env: { DOCS_PATHS: a, X: b }`) is never excluded:
 //     the surrounding mapping must be a block mapping whose entries sit on distinct, later lines.
-//   - A value line that contains `${{` is never excluded (an expression may read a file: `hashFiles('x')`).
+//   - A value with `${{` on any of its lines is never excluded, none of its lines (an expression may read a file:
+//     `hashFiles('x')`, and it may span several lines of a block scalar).
 //   - A trailing waiver on a code line (`run: x # ci-audit-waive: ...`) is not excluded.
 // ACCEPTED LIMIT: a root-level `DOCS_PATHS` that a step of ANOTHER job reads through `$DOCS_PATHS` in a `run:`
 // cannot be told apart from the classifier; its value lines are dropped (the template's classifier is the
@@ -45,18 +46,22 @@ function isBlockMapping(node, keyLine) {
   return true;
 }
 
-/** Adds the value lines of one mapping entry (the three forms of the header) to `out`. */
+/**
+ * Adds the value lines of one mapping entry (the three forms of the header) to `out`.
+ * All or nothing: when any line of the value contains `${{`, no line of that entry is added (an expression may
+ * span several lines of a block scalar, so its continuation lines must stay readers too).
+ */
 function addValueLines(entry, out, lines) {
   const node = entry.node;
-  const add = (l) => { if (!(lines[l - 1] || '').includes('${{')) out.add(l); };
+  const own = [];
   if (node.t === 's') {
-    if (node.end === undefined) add(entry.line);
-    else for (let l = node.line + 1; l <= node.end; l++) add(l);
-    return;
+    if (node.end === undefined) own.push(entry.line);
+    else for (let l = node.line + 1; l <= node.end; l++) own.push(l);
+  } else if (node.t === 'q' && node.items.every((i) => i.t === 's' && i.end === undefined)) {
+    for (const i of node.items) own.push(i.line);
   }
-  if (node.t === 'q' && node.items.every((i) => i.t === 's' && i.end === undefined)) {
-    for (const i of node.items) add(i.line);
-  }
+  if (own.some((l) => (lines[l - 1] || '').includes('${{'))) return;
+  for (const l of own) out.add(l);
 }
 
 function addRootEnvDocsPaths(root, out, lines) {

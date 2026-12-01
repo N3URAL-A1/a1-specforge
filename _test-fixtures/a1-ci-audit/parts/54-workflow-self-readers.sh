@@ -14,7 +14,7 @@
 # MUTATION proof (snapshot copy of the tree, one change each): selfLineSet() of _shared/lib/ci-docs-self-lines.cjs returning an
 # empty set turns the red list above (without 54.15) red again; dropping only the DOCS_PATHS rule -> 54.1-54.3, 54.6, 54.10d,
 # 54.13, 54.14, 54.16; only the waiver rule -> 54.5a-c; only the paths-ignore rule -> 54.12a/c; the root-only restriction
-# lifted (every env) -> 54.4a-c; the `${{` filter removed -> 54.4d, 54.4e, 54.4g; key test widened to /(PATHS|INDEX)$/ -> 54.9a;
+# lifted (every env) -> 54.4a-c; the `${{` filter removed -> 54.4d, 54.4e, 54.4g; the `${{` filter per line instead of per value -> 54.4f, 54.4h; key test widened to /(PATHS|INDEX)$/ -> 54.9a;
 # file-name regex always true -> 54.10a-c; parse failure answered with a text scan -> 54.11; trailing waivers excluded -> 54.7;
 # every comment excluded -> 54.8a; block-mapping guard removed -> 54.9d; size cap raised -> 54.17; symlink/size check of
 # readWorkflowText removed -> 54.18b; a bare catch around selfLineSet (programming errors swallowed) -> 54.20b; decoder errors rethrown -> 54.19; `end` dropped from the block scalar node -> 54.1,
@@ -176,8 +176,17 @@ env:
 on:
   push:
 $TAIL_JOBS"
-sr "54.4e a block scalar line with an expression stays a reader, a plain line next to it is dropped" '1|read|[".github/workflows/ci.yml:4"]' "$W4" CHANGELOG.md
-sr "54.4f the plain line (notes/**) is dropped: notes/a.md unread" "0|unread|[]" "$W4" notes/a.md
+sr "54.4e a block scalar line with an expression stays a reader" '1|read|[".github/workflows/ci.yml:4"]' "$W4" CHANGELOG.md
+sr "54.4f all or nothing: the plain line next to an expression line stays a reader too" '1|read|[".github/workflows/ci.yml:5"]' "$W4" notes/a.md
+wfrepo W4 sr-expr-folded "name: ci
+env:
+  DOCS_PATHS: >-
+    \${{
+    hashFiles('CHANGELOG.md') }}
+on:
+  push:
+$TAIL_JOBS"
+sr "54.4h an expression folded over two lines: its continuation line stays a reader" '1|read|[".github/workflows/ci.yml:5"]' "$W4" CHANGELOG.md
 wfrepo W4 sr-pi-expr "name: ci
 on:
   pull_request:
