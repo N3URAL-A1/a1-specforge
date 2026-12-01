@@ -15,3 +15,24 @@ gate3: FR-005 PASS @wave1 2026-12-01
 gate3: FR-007 PASS @wave1 2026-12-01
 gate3: FR-009 PASS @wave1 2026-12-01
 gate3: FR-010 PASS @wave1 2026-12-01
+
+## Waves 2-4 — done (2026-12-01, parallel batch A)
+
+gate0: commits 44bdfc4, 23441b3 (wave 2), 3563142, 88f6a44 (wave 3), 5972a83, 9b0a1fe (wave 4) exist → git log
+gate0: a1-ci-audit suite passes with all parts → exit 0 (700 passed, 0 failed)
+gate0: `ci template --write <new>` → exit 0; second call on the same path → exit 1, nothing written
+gate0: `ci audit` on the rendered template → exit 0, 0 errors, CI-012 the only warning
+gate0: `ci audit` on this repo → 19 errors in test.yml (CI-003 x1, CI-005 x9, CI-006 x9), expected until wave 6
+gate0: lib files within limits → largest ci-yaml.cjs 395 lines
+wave checks 2/3/4: ok true (realpath 0, schema skipped no_migrations, test-fidelity 0)
+gate-1-build: verify run --affected → verdict pass, selection full, skipped_on_host none
+gate2: not applicable (CLI feature, nothing to deploy)
+note wave 2: scalar `on: push` expects no CI-001 (no PR trigger possible); CI-001 shapes tested are inline list, block list, map with null, map with {}. Lomberg fixture also reports CI-006.
+note wave 4: on the real lomberg repo `ci docs-paths` reports CLAUDE.md as read (.a1/dispositions.json names it) and 6 of the .a1/phases files as read by basename; the rule over-reports `read` (safe direction). Rollout input, no spec change.
+gate3: FR-006 PASS @wave2 2026-12-01
+gate3: FR-008 PASS @wave2 2026-12-01
+gate3: FR-001 PASS @wave3 2026-12-01
+gate3: FR-002 PASS @wave3 2026-12-01
+gate3: FR-003 PASS @wave3 2026-12-01
+gate3: FR-004 PASS @wave3 2026-12-01
+gate3: FR-020 PASS @wave4 2026-12-01
