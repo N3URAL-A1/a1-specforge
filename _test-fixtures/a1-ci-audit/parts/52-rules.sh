@@ -25,7 +25,7 @@ put "$R1" readers/dir.js 'const d = "content/listings";
 '
 put "$R1" readers/ancestor2.js 'path "a/b" is read dynamically
 '
-put "$R1" readers/root-only.js 'the word public appears, and a, and content
+put "$R1" readers/root-only.js 'the words publicly, keycontent and a-b appear, and contents
 '
 put "$R1" readers/dashname.js 'cat -weird.txt
 '
@@ -39,9 +39,9 @@ expect "52.3 ancestor directory hit (two segments): read" "1|[\"readers/dir.js:1
 dpj "$R1" a/b/c/deep.txt
 expect "52.3b ancestor directory hit one level above the leaf directory: read" "1|[\"readers/ancestor2.js:1\"]" "$RC|$(jx "$OUT" 'j.candidates[0].readers')"
 dpj "$R1" public/x/y.txt
-expect "52.4 the root segment alone is not counted: unread although 'public' appears in a reader" "0|unread|[]" "$RC|$(st "$OUT" public/x/y.txt)|$(jx "$OUT" 'j.candidates[0].readers')"
+expect "52.4 the root segment as a glued substring is not a token (publicly, contents): unread" "0|unread|[]" "$RC|$(st "$OUT" public/x/y.txt)|$(jx "$OUT" 'j.candidates[0].readers')"
 dpj "$R1" content/listings/a.txt
-expect_lacks "52.4b (control) the lone word 'content' in readers/root-only.js is not what made it read" "root-only.js" "$OUT"
+expect_lacks "52.4b (control) the glued words in readers/root-only.js are not what made it read" "root-only.js" "$OUT"
 
 # Markdown readers do not count (they document, they do not read)
 put "$R1" notes/md-reader.md 'mentions own.json and data/full.json and sole-md.json

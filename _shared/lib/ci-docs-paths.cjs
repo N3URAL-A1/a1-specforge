@@ -14,7 +14,23 @@
 //                A leading `./` is dropped; an absolute path is accepted only when it lies under the repo root
 //                (made repo-relative). Candidates are de-duplicated and sorted by path.
 //   needles      per candidate: full path, basename, and every ancestor directory path of at least two
-//                segments ("a/b" counts, the root segment "a" alone does not).
+//                segments ("a/b" counts), all as fixed strings. In addition, for a candidate below a top-level
+//                directory, the FIRST path segment `seg` counts in two forms, because a directory read by a glob
+//                (`glob('content/**/*.md')`), a config key (`docs_dir: docs`) or a loop (`for f in docs/*.md`)
+//                names only `seg`:
+//                  1. `seg/` followed by a character that cannot continue a name (end of line, or anything but
+//                     a letter, digit, `_`, `.`, `-`), and preceded by such a character or the line start:
+//                     `docs/*.md`, `content/**`, `docs/"`, `docs/${f}`, `./docs/` read the directory;
+//                     `docs/ops/run.md` names one path and is covered by the full-path and ancestor needles.
+//                  2. `seg` as a whole token: preceded by a quote (`"` `'` backtick), a slash, whitespace or the
+//                     line start, and followed by a quote, whitespace or the line end: `docs_dir: docs`,
+//                     `"content"`, `cd notes`, `root + '/content'`.
+//                Wider than the other needles on purpose: a lone word such as `docs` in a comment reads a
+//                path below `docs/`, which over-reports (CI keeps running). So does a quoted path component:
+//                `join(cwd, '.a1', 'runbooks', 'x.md')` makes every path below `.a1/` read (measured on a real repo:
+//                `.a1/phases/**` read through such a call). The owner may then decide by hand. Not covered: `seg` glued to other
+//                characters (`dir=content`, `(content)`, `docs.`), a segment assembled from parts, a path built
+//                at run time and `seg/name` without an extension for a file `seg/name.ext`; those stay `unread`.
 //   readers      a tracked, non-Markdown (`*.md`), non-binary file other than the candidate that contains a
 //                needle as a fixed string (`git grep -F -I`, one process for all candidates). Per candidate
 //                at most 5 readers are listed as file:line (first matching line per file), sorted by path;
@@ -30,10 +46,14 @@
 // backslash, absolute path outside the repo, over-long value), or an internal error.
 //
 // Process use: this is the only `ci` module that spawns a process; it does so only through git-safe.cjs
-// (git, argv array, no shell). The no-process scan of part 04 covers ci-yaml, ci-cli and ci-audit*.cjs and
-// does not include this file. The environment is cleaned for git: GIT_* variables are dropped, global and
+// (git, argv array, no shell; two `git grep` runs, one fixed-string and one extended-regex for the first
+// segments). The no-process scan of part 04 covers ci-yaml, ci-cli and ci-audit*.cjs and does not include this file. The environment is cleaned for git: GIT_* variables are dropped, global and
 // system config are ignored and core.fsmonitor is off, so neither the host nor a planted repo config runs code.
-// Limits: a tracked file name with a control character is skipped (never a candidate, never a reader);
+// Display: a candidate or reader name with an invisible or control character (C0, DEL, C1, line/paragraph
+// separator, zero-width, bidi, BOM) is printed with each such character as \uXXXX in the text AND the JSON
+// output, so a tracked file name cannot drive the terminal. The reader still counts (status, reader_count): an
+// escaped name can only make a path `read`, never hide a reader.
+// Limits: a tracked file name with a C0 control character is skipped as a candidate;
 // git-safe trims the output, so a reader whose name starts with whitespace may be listed trimmed.
 
 const fs = require('fs');
@@ -46,6 +66,9 @@ const MAX_CANDIDATES = 1000;
 const MAX_READERS = 5;
 const MAX_GREP_BYTES = 256 * 1024 * 1024;
 const CTRL = /[\u0000-\u001f\u007f]/;
+// Characters that must not reach a terminal raw: C0, DEL, C1, line/paragraph separator, zero-width and bidi marks, BOM.
+const UNSAFE_RE = /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
+const shown = (s) => String(s).replace(UNSAFE_RE, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 const MARKDOWN = /\.md$/;
 
 function gitEnv() {
@@ -133,9 +156,30 @@ function needlesFor(file) {
   return [...new Set(out)];
 }
 
-/** One git grep for all needles; returns [{file, line, text}] (first match per file and per record). */
-function grepAll(root, needles) {
-  const args = ['grep', '-F', '-n', '-I', '-z'];
+/** The first segment of a candidate below a top-level directory, else null (a top-level file is its own basename). */
+function firstSegment(file) {
+  const i = file.indexOf('/');
+  return i > 0 ? file.slice(0, i) : null;
+}
+
+const escapeRegex = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const NAME_CHAR = 'A-Za-z0-9_.-';
+
+/** Source of the first-segment pattern, both forms of the module header. */
+function segmentSource(seg) {
+  const e = escapeRegex(seg);
+  return `(?:^|[^${NAME_CHAR}])${e}/(?:$|[^${NAME_CHAR}])|(?:^|["'\`/\\s])${e}(?:["'\`\\s]|$)`;
+}
+
+/** ERE for git grep -E, same meaning as segmentSource (every special character in brackets or escaped). */
+function segmentEre(seg) {
+  const e = seg.replace(/[.*+?${}()|[\]^\\]/g, (c) => (c === '^' || c === '\\' ? `\\${c}` : c === ']' ? '[]]' : `[${c}]`));
+  return `(^|[^${NAME_CHAR}])${e}/($|[^${NAME_CHAR}])|(^|["'\`/[:space:]])${e}(["'\`[:space:]]|$)`;
+}
+
+/** One git grep (fixed strings, or extended regexes with `ere`); returns [{file, line, text}] (every matching line). */
+function grepAll(root, needles, ere) {
+  const args = ['grep', ere ? '-E' : '-F', '-n', '-I', '-z'];
   for (const n of needles) args.push('-e', n);
   args.push('--', '.', ':(exclude)*.md');
   const out = git(root, args);
@@ -150,11 +194,14 @@ function grepAll(root, needles) {
   return hits;
 }
 
-function readersFor(candidate, hits, needles) {
+function readersFor(candidate, hits, needles, segHits) {
   const first = new Map();
-  for (const h of hits) {
-    if (h.file === candidate || MARKDOWN.test(h.file)) continue;
-    if (!needles.some((n) => h.text.includes(n))) continue;
+  const seg = firstSegment(candidate);
+  const segRx = seg === null ? null : new RegExp(segmentSource(seg));
+  const matches = (h, test) => h.file !== candidate && !MARKDOWN.test(h.file) && test(h.text);
+  const found = hits.filter((h) => matches(h, (t) => needles.some((n) => t.includes(n))))
+    .concat(segRx === null ? [] : segHits.filter((h) => matches(h, (t) => segRx.test(t))));
+  for (const h of found) {
     const prev = first.get(h.file);
     if (prev === undefined || h.line < prev) first.set(h.file, h.line);
   }
@@ -164,13 +211,15 @@ function readersFor(candidate, hits, needles) {
 function buildReport(root, candidates) {
   const needleMap = new Map(candidates.map((c) => [c, needlesFor(c)]));
   const all = [...new Set([].concat(...needleMap.values()))];
-  const hits = grepAll(root, all);
+  const hits = grepAll(root, all, false);
+  const segs = [...new Set(candidates.map(firstSegment).filter((x) => x !== null))];
+  const segHits = segs.length === 0 ? [] : grepAll(root, segs.map(segmentEre), true);
   const entries = candidates.map((c) => {
-    const readers = readersFor(c, hits, needleMap.get(c));
+    const readers = readersFor(c, hits, needleMap.get(c), segHits);
     return {
-      path: c,
+      path: shown(c),
       status: readers.length > 0 ? 'read' : 'unread',
-      readers: readers.slice(0, MAX_READERS).map((r) => `${r.file}:${r.line}`),
+      readers: readers.slice(0, MAX_READERS).map((r) => `${shown(r.file)}:${r.line}`),
       reader_count: readers.length,
     };
   });
@@ -203,4 +252,4 @@ function cmdCiDocsPaths(rest) {
   });
 }
 
-module.exports = { cmdCiDocsPaths, needlesFor, globToRegExp };
+module.exports = { cmdCiDocsPaths, needlesFor, globToRegExp, segmentSource, segmentEre };
