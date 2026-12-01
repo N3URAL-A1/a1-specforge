@@ -427,5 +427,157 @@
     "review_reason": "Round 1 + 2: the lstat site now calls notChecked; EV13 guards it (red under its mutant).",
     "reviewed_at": "2026-11-26T16:14:38.737Z",
     "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/fidelity-ci-runners.cjs:2421519c55480f2c",
+    "reason": "quote check on a CI runner token, read-only, never re-serialized",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/gate-ids.cjs:491d081e82440e95",
+    "reason": "not a quote strip: slices an array or bracket body, unrelated to string escaping (markdown table cells)",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/intent-parse.cjs:97d04913e5434c71",
+    "reason": "intent parse uses JSON.parse + JSON.stringify with a parse-back check (intent-lifecycle.cjs:149-170); correct per diagnosis",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/io-frontmatter.cjs:1d9df8d2c8b47a19",
+    "reason": "list-item fallback only after JSON.parse failed (invalid JSON escape); stable after the first rewrite, same as the new top-level fallback",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/io-frontmatter.cjs:58f90956bd832224",
+    "reason": "not a quote strip: slices an array or bracket body, unrelated to string escaping (inline array [a, b] body)",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/io-scalar.cjs:2e9b65ac4b1fd719",
+    "reason": "unquoteSingle: single-quote unescaping ('' -> '), correct for YAML single quotes",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/io-scalar.cjs:ca683c84cf7ecf53",
+    "reason": "not a quote strip: slices an array or bracket body, unrelated to string escaping (inline array body in parseScalarToken)",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/io-scalar.cjs:862ad08db015fbfc",
+    "reason": "parseScalarToken: :105 is the single-quote case (serializeScalar never emits single quotes, no growth; '' handling is a separate small asymmetry), :107 is the JSON-failure fallback; double quotes go through JSON.parse at :104",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/pack.cjs:e9d9d73f41ec5567",
+    "reason": "read-only parse, value never re-serialized through serializeScalar, so no escape growth (Falk diagnosis 2026-12-01) (pack manifests are read-only, writes are generated text)",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/pack.cjs:7618a32b4c4309dd",
+    "reason": "not a quote strip: slices an array or bracket body, unrelated to string escaping (inline array body in pack manifest)",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/probe-config.cjs:374056da073b5389",
+    "reason": "regex admits no backslash or quote inside the value, so nothing to unescape; read-only",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/probe-config.cjs:23474a3c81d96be3",
+    "reason": "not a quote strip: slices an array or bracket body, unrelated to string escaping (numeric list body)",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/product-schema.cjs:f3b26347552dc9cb",
+    "reason": "not a quote strip: slices an array or bracket body, unrelated to string escaping (inline array body in product schema)",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/profile-nfr.cjs:c40917fb0d63b3fb",
+    "reason": "not a quote strip: slices an array or bracket body, unrelated to string escaping (strips delimiters of a threshold token for a message)",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/profile-stride.cjs:7e030776258c6bc8",
+    "reason": "not a quote strip: slices an array or bracket body, unrelated to string escaping (markdown table cells)",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/quality-invariants.cjs:28a190b94d3c4cf1",
+    "reason": "read-only parse, value never re-serialized through serializeScalar, so no escape growth (Falk diagnosis 2026-12-01)",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/realpath-check.cjs:bdc73a58ef66f442",
+    "reason": "git-quoted path: strips quotes and DOES unescape octal/char escapes right after; correct",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/vault-writer.cjs:032249aa33ffcca8",
+    "reason": "read-only parse, value never re-serialized through serializeScalar, so no escape growth (Falk diagnosis 2026-12-01) (host id compared after normalizeHostId)",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/xprov-preflight.cjs:6703f8cbc904469c",
+    "reason": "read-only parse, value never re-serialized through serializeScalar, so no escape growth (Falk diagnosis 2026-12-01) (TOML value read for a preflight check)",
+    "date": "2026-12-01",
+    "by": "orchestrator",
+    "review": "pending"
   }
 ]
