@@ -36,3 +36,22 @@ gate3: FR-002 PASS @wave3 2026-12-01
 gate3: FR-003 PASS @wave3 2026-12-01
 gate3: FR-004 PASS @wave3 2026-12-01
 gate3: FR-020 PASS @wave4 2026-12-01
+
+## Waves 5-6 — done (2026-12-01, parallel batch B)
+
+gate0: commits 34bf60f, 02fb17e (wave 5), 04ece22, ed9828c, 04e12ae (wave 6) exist → git log
+gate0: a1-ci-audit suite passes → exit 0 (724 passed, 0 failed)
+gate0: `ci audit` on this repo → exit 0 (error 0, warn 7 of one rule on the fixture jobs, waived 8 by the file waiver in test.yml)
+gate0: `gates lint` → exit 0 with row ci-audit; `workflow lint` → exit 0
+gate0: `--help` names ci audit, ci template, ci docs-paths → help lines 699, 716, 723; README section "CI cost guard (spec 036)" → README.md:130
+gate0: rule table only in the owner doc (grep over *.md outside _shared/ci-cost-guard.md and .a1/phases) → no hit
+gate0: wave 5 reported 3 gaps outside its files → help block came with wave 6; reading budgets raised by the added lines (236/725/931) and case 03.1g scoped to the audit's own stderr by the session (587e78b)
+wave checks 5/6: ok true (realpath 0, schema skipped no_migrations, test-fidelity 0)
+gate-1-build: covered by the full `verify run --out` of Phase 6 (selection would be full anyway: runner config changed)
+gate2: not applicable (CLI feature, nothing to deploy)
+note wave 6: checks and enforcement get timeout 5 (floor) instead of 2x p95 = 1 minute.
+gate3: FR-011 PASS @wave5 2026-12-01
+gate3: FR-012 PASS @wave5 2026-12-01
+gate3: FR-016 PASS @wave6 2026-12-01
+gate3: FR-017 PASS @wave6 2026-12-01
+gate3: FR-019 PASS @wave6 2026-12-01
