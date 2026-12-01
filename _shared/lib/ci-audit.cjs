@@ -3,8 +3,8 @@
 // them with ci-yaml.cjs and reports findings (spec 036-ci-cost-guard FR-005..FR-010). Node built-ins
 // only: no process is spawned and no network API is touched. Same tree in, same bytes out.
 //
-// HOOKS (Waves 2 and 3 add the modules; each is loaded lazily and only when the file exists. A module
-// that exists but throws, lacks its export or returns a malformed finding makes the audit exit 2):
+// HOOKS (both modules are REQUIRED: a missing, throwing or export-less module, or one that returns a
+// malformed finding, makes the audit exit 2 - an audit without its rules must never report "clean"):
 //
 //   ci-audit-rules.cjs   exports evaluate(workflow) -> finding[]
 //   ci-audit-waiver.cjs  exports applyWaivers(workflow, findings) -> finding[]
@@ -57,15 +57,6 @@ function finding(id, severity, file, line, message) {
   return { id, severity, file, line, message };
 }
 const ci000 = (file, line, message) => finding('CI-000', 'error', file, line, message);
-
-function optionalModule(name) {
-  try {
-    return require(name);
-  } catch (e) {
-    if (e && e.code === 'MODULE_NOT_FOUND' && String(e.message).includes(name.replace('./', ''))) return null;
-    throw e;
-  }
-}
 
 /** Workflow directory problems and names. { none } | { problem: finding } | { names: [...] }. */
 function discover(root) {
@@ -130,22 +121,15 @@ function normalize(f, file) {
 }
 
 function hooksFor(workflow, rules, waiver) {
-  let list = [];
-  if (rules) {
-    if (typeof rules.evaluate !== 'function') throw new Error('ci-audit-rules.cjs does not export evaluate()');
-    const got = rules.evaluate(workflow);
-    if (!Array.isArray(got)) throw new Error('ci-audit-rules.cjs evaluate() must return an array');
-    got.forEach((f) => checkFinding(f, 'ci-audit-rules.cjs'));
-    list = got.map((f) => normalize(f, workflow.path));
-  }
-  if (waiver) {
-    if (typeof waiver.applyWaivers !== 'function') throw new Error('ci-audit-waiver.cjs does not export applyWaivers()');
-    const got = waiver.applyWaivers(workflow, list);
-    if (!Array.isArray(got)) throw new Error('ci-audit-waiver.cjs applyWaivers() must return an array');
-    got.forEach((f) => checkFinding(f, 'ci-audit-waiver.cjs'));
-    list = got.map((f) => normalize(f, workflow.path));
-  }
-  return list;
+  if (typeof rules.evaluate !== 'function') throw new Error('ci-audit-rules.cjs does not export evaluate()');
+  const found = rules.evaluate(workflow);
+  if (!Array.isArray(found)) throw new Error('ci-audit-rules.cjs evaluate() must return an array');
+  found.forEach((f) => checkFinding(f, 'ci-audit-rules.cjs'));
+  if (typeof waiver.applyWaivers !== 'function') throw new Error('ci-audit-waiver.cjs does not export applyWaivers()');
+  const got = waiver.applyWaivers(workflow, found.map((f) => normalize(f, workflow.path)));
+  if (!Array.isArray(got)) throw new Error('ci-audit-waiver.cjs applyWaivers() must return an array');
+  got.forEach((f) => checkFinding(f, 'ci-audit-waiver.cjs'));
+  return got.map((f) => normalize(f, workflow.path));
 }
 
 const cmpStr = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -167,8 +151,8 @@ function countFindings(findings) {
 function auditRepo(root) {
   const realRoot = fs.realpathSync(root);
   const disc = discover(realRoot);
-  const rules = optionalModule('./ci-audit-rules.cjs');
-  const waiver = optionalModule('./ci-audit-waiver.cjs');
+  const rules = require('./ci-audit-rules.cjs');
+  const waiver = require('./ci-audit-waiver.cjs');
   const files = [];
   let findings = [];
   if (disc.problem) {

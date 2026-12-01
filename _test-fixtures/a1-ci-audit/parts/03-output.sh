@@ -44,7 +44,7 @@ mk_libcopy L21 out-partial-hook
 cat > "$L21/ci-audit-rules.cjs" <<'JS'
 exports.evaluate = (wf) => [{ id: 'CI-903', severity: 'warn', line: 1, message: 'hook saw ' + wf.path }];
 JS
-lib_audit "$L21" "$O4" --json
+lib_audit_stubbed "$L21" "$O4" --json
 expect "03.3f the valid file is still audited, the unparsed one is not handed to the rules" '[["CI-000",".github/workflows/a-anchor.yml"],["CI-903",".github/workflows/b-ok.yml"]]' "$(jx "$OUT" 'j.findings.map(f => [f.id, f.file])')"
 
 # --- documented hook interface: what the rules module receives ---
@@ -60,7 +60,7 @@ exports.evaluate = (wf) => {
   return [];
 };
 JS
-lib_audit "$L22" "$O1" --json
+lib_audit_stubbed "$L22" "$O1" --json
 expect "03.4 rules hook gets {path, parsed, value, node, comments, text}" '{"keys":["path","parsed","value","node","comments","text"],"path":".github/workflows/ok.yml","parsed":true,"onKey":"on","commentCount":0,"hasText":true,"nodeKind":"m","line":7}' "$(cat "$WORK/hook-shape.json")"
 
 # --- determinism: byte-identical runs, and hook order cannot leak into the output ---
@@ -88,8 +88,8 @@ exports.evaluate = () => [
   { id: 'CI-901', severity: 'error', line: 2, message: 'm' }, { id: 'CI-902', severity: 'warn', line: 9, message: 'm' },
 ];
 JS
-lib_audit "$L23" "$O5" --json; out_a="$OUT"
-lib_audit "$L24" "$O5" --json; out_b="$OUT"
+lib_audit_stubbed "$L23" "$O5" --json; out_a="$OUT"
+lib_audit_stubbed "$L24" "$O5" --json; out_b="$OUT"
 [[ "$out_a" == "$out_b" ]] && ok "03.5d finding order does not depend on the order the hook returns them" || bad "03.5d output depends on hook order"
 expect "03.5e findings sort by file, line, id, job" '["CI-901","CI-901","CI-903","CI-902"]' "$(jx "$out_a" 'j.findings.filter(f => f.file.endsWith("m.yml")).map(f => f.id)')"
 expect "03.5f job-less finding sorts before the job-level one on the same line and id" '[null,"b"]' "$(jx "$out_a" 'j.findings.filter(f => f.file.endsWith("m.yml") && f.id === "CI-901").map(f => f.job === undefined ? null : f.job)')"
