@@ -32,11 +32,14 @@ for forbidden in '**/*.md' '*.md' 'docs/**' 'LICENSE'; do
   expect_lacks "41.8 the template never contains $forbidden" "$forbidden" "$SHAPE_TEXT"
 done
 expect_lacks "41.8b the workflows directory is not in the docs list" ".github/workflows/**" "$(jx "$SHAPE" 'j.env.DOCS_PATHS')"
-expect_has "41.8c the classifier short-circuits the workflows directory" "case \"\$f\" in .github/workflows/*|" "$SHAPE_TEXT"
+expect_has "41.8c the classifier short-circuits the workflows directory" "case \"\$1\" in .github/workflows/*|" "$SHAPE_TEXT"
 expect "41.9 a comment tells projects to extend the list only with unread paths from ci docs-paths" "true" "$(printf '%s\n' "$SHAPE_TEXT" | grep -E '^ *#' | grep -q 'ci docs-paths' && echo true || echo false)"
 expect "41.9b the comment names the word unread" "true" "$(printf '%s\n' "$SHAPE_TEXT" | grep -E '^ *#.*unread' >/dev/null && echo true || echo false)"
 expect "41.10 the classifier passes expression values through env, never into the script text" "true" "$(jx "$SHAPE" 'j.jobs.changes.steps.every(s => !String(s.run || "").includes("${{"))')"
 expect "41.10b every expression is read through env in the classifier step" "true" "$(jx "$SHAPE" 'Object.values(j.jobs.changes.steps[0].env).filter(v => String(v).includes("${{")).length === 5')"
+
+expect_has "41.10c the classifier also checks the previous name of a rename" "renamed from a non-docs path" "$SHAPE_TEXT"
+expect_has "41.10d the classifier asks the API for previous_filename" "previous_filename" "$SHAPE_TEXT"
 
 # --- FR-004: cheap and heavy job, skip conditions ---
 expect "41.11 cheap job: timeout < 15, needs [changes]" '{"needs":["changes"],"lt15":true}' "$(jx "$SHAPE" '(x => ({needs: x.needs, lt15: x["timeout-minutes"] < 15}))(j.jobs.lint)')"
@@ -51,3 +54,9 @@ expect_lacks "41.14b no paths filter anywhere in the text" "paths-ignore" "$SHAP
 expect "41.15 every command of the cheap and heavy job carries A1_CI_PLACEHOLDER" "true" "$(jx "$SHAPE" '["lint","test"].every(n => j.jobs[n].steps.filter(s => s.run).length >= 1 && j.jobs[n].steps.filter(s => s.run).every(s => s.run.includes("A1_CI_PLACEHOLDER")))')"
 expect "41.15b a placeholder command fails (a no-op job would be a gate that cannot fail)" "true" "$(jx "$SHAPE" '["lint","test"].every(n => j.jobs[n].steps.filter(s => s.run).every(s => /exit 1\s*$/.test(s.run)))')"
 expect "41.16 the only third-party-free action is checkout, without persisted credentials" "true" "$(jx "$SHAPE" 'Object.values(j.jobs).flatMap(x => x.steps).filter(s => s.uses).every(s => /^actions\/checkout@v\d+$/.test(s.uses) && s.with["persist-credentials"] === false)')"
+
+# --- required checks: a skipped test counts as success, so changes and lint must be required as well ---
+expect "41.17 a comment at the test job says all three jobs are required status checks, never test alone" "true" "$(printf '%s\n' "$SHAPE_TEXT" | grep -E '^ *#' | grep -q 'make changes, lint and test ALL required status checks' && echo true || echo false)"
+expect "41.17b the comment gives the reason (a failed lint skips test, a skipped required check is success)" "true" "$(printf '%s\n' "$SHAPE_TEXT" | grep -E '^ *#' | grep -q 'a skipped required check counts as' && echo true || echo false)"
+expect "41.17c the comment names the pull_request own-workflow limit (mistakes, not a malicious author)" "true" "$(printf '%s\n' "$SHAPE_TEXT" | grep -E '^ *#' | grep -q 'not against a$' && printf '%s\n' "$SHAPE_TEXT" | grep -E '^ *#' | grep -q 'malicious author' && echo true || echo false)"
+expect "41.17d the comment sits directly above the test job" "true" "$(printf '%s\n' "$SHAPE_TEXT" | awk '/^  test:/{print NR; exit}' | { read -r n; printf '%s\n' "$SHAPE_TEXT" | sed -n "$((n-8)),$((n-1))p" | grep -q 'ALL required status checks' && echo true || echo false; })"

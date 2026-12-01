@@ -15,29 +15,51 @@ require("fs").writeFileSync(process.argv[4], r.value.env.DOCS_PATHS);
 ' "$LIB/ci-yaml.cjs" "$WORK/shape-main.yml" "$CL_DIR/classify.sh" "$CL_DIR/docs-paths.txt"
 expect "42.0 the classifier run block and docs list were extracted from the render" "0" "$([[ -s "$CL_DIR/classify.sh" && -s "$CL_DIR/docs-paths.txt" ]] && echo 0 || echo 1)"
 
-# The stub reproduces the real gh failure modes: nonzero exit with a multi-line message on stdout and
-# stderr, exit 0 with empty output (silent), exit 0 with an error body, and a normal file list.
+# The stub reproduces the real `gh api --paginate --jq` shape: the API body is an array of objects with
+# `filename`, `status` and (renames only) `previous_filename`; the --jq program from the call runs over it
+# with the real jq. It also reproduces the failure modes: nonzero exit with a multi-line message on stdout
+# and stderr, exit 0 with empty output (silent), and an error body (an object, so the program errors).
 cat > "$CL_DIR/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "${STUB_LOG:?}"
+prog=""; prev=""
+for a in "$@"; do [[ "$prev" == "--jq" ]] && prog="$a"; prev="$a"; done
+[[ -n "$prog" ]] || { echo "stub gh: no --jq program" >&2; exit 64; }
 case "${STUB_MODE:-ok}" in
-  ok) cat "${STUB_FILES:?}" ;;
+  ok) jq -r "$prog" "${STUB_FILES:?}" ;;
   fail) printf 'gh: HTTP 502\nline two of the error\n'; printf 'gh: HTTP 502\n' >&2; exit 1 ;;
-  partial-fail) head -n 1 "${STUB_FILES:?}"; exit 1 ;;
+  partial-fail) jq -r "$prog" "${STUB_FILES:?}" | head -n 1; exit 1 ;;
   silent) exit 0 ;;
-  errbody) printf '{"message":"Not Found"}\n' ;;
+  errbody) printf '{"message":"Not Found"}\n' | jq -r "$prog" ;;
 esac
 STUB
 chmod +x "$CL_DIR/bin/gh"
+expect "42.0b jq is available (the stub runs the real --jq program)" "0" "$(command -v jq >/dev/null && echo 0 || echo 1)"
+
+# to_api <lines> — one line per file: `path` (added), `R <old> <new>` (renamed), `D <path>` (removed);
+# a text starting with `[` is already the API JSON. Prints the API array.
+to_api() {
+  node -e '
+const t = process.argv[1];
+if (t.startsWith("[")) { process.stdout.write(t); process.exit(0); }
+const out = t.split("\n").filter(Boolean).map((l) => {
+  let m;
+  if ((m = /^R (\S+) (\S+)$/.exec(l))) return { filename: m[2], status: "renamed", previous_filename: m[1] };
+  if ((m = /^D (\S+)$/.exec(l))) return { filename: m[1], status: "removed" };
+  return { filename: l, status: "added" };
+});
+process.stdout.write(JSON.stringify(out));
+' "$1"
+}
 
 # classify <name> <expected> <files-text> [VAR=value ...] — sets defaults, applies overrides, runs bash -e
 # (the GitHub default shell), compares the LAST docs_only line of $GITHUB_OUTPUT.
 classify() {
   local name="$1" expected="$2" files="$3"; shift 3
-  printf '%s' "$files" > "$CL_DIR/files.txt"
+  to_api "$files" > "$CL_DIR/files.json"
   : > "$CL_DIR/output.txt"; : > "$CL_DIR/gh.log"
   local envs=(
-    "PATH=$CL_DIR/bin:$PATH" "GITHUB_OUTPUT=$CL_DIR/output.txt" "STUB_FILES=$CL_DIR/files.txt" "STUB_LOG=$CL_DIR/gh.log"
+    "PATH=$CL_DIR/bin:$PATH" "GITHUB_OUTPUT=$CL_DIR/output.txt" "STUB_FILES=$CL_DIR/files.json" "STUB_LOG=$CL_DIR/gh.log"
     "GITHUB_REPOSITORY=owner/repo" "GH_TOKEN=stub" "EVENT_NAME=pull_request" "PR_NUMBER=7" "BASE_REF=main"
     "CHANGED_FILES=1" "DEFAULT_BRANCH=main" "DOCS_PATHS=$(cat "$CL_DIR/docs-paths.txt")"
   )
@@ -81,9 +103,27 @@ classify "42.9d missing changed_files: false" false "$TPL" CHANGED_FILES=
 classify "42.9e non-numeric changed_files: false" false "$TPL" CHANGED_FILES=abc
 classify "42.9f empty docs list: false" false "$TPL" DOCS_PATHS=
 classify "42.9g blank lines in the docs list do not match everything: false" false $'src/app.js\n' $'DOCS_PATHS=\n\n.github/ISSUE_TEMPLATE/**\n'
-classify "42.9h a file name with a newline splits into two entries and breaks the count: false" false $'.github/pull_request_template.md\n' CHANGED_FILES=1 STUB_FILES="$CL_DIR/newline-files.txt"
-printf '.github/ISSUE_TEMPLATE/a\nsrc/b.yml\n' > "$CL_DIR/newline-files.txt"
-classify "42.9i a name with a newline is one changed file: still false (second part is code)" false "$(cat "$CL_DIR/newline-files.txt")" CHANGED_FILES=1
+# File names with control characters (the API returns them as JSON escapes) are one entry each and give a full run,
+# whatever their text looks like; the count stays the number of entries, not of lines.
+classify "42.9h a name holding a newline (docs prefix, then a code path) is one entry: false" false '[{"filename":".github/ISSUE_TEMPLATE/a\nsrc/b.yml","status":"added"}]'
+classify "42.9i a docs-looking name that ends in a newline: false" false '[{"filename":".github/ISSUE_TEMPLATE/a.yml\n","status":"added"}]'
+classify "42.9j a name holding a tab (it would split the tab-separated entry): false" false '[{"filename":".github/ISSUE_TEMPLATE/a\tsrc/b.yml","status":"added"}]'
+classify "42.9k a previous_filename holding a newline: false" false '[{"filename":".github/pull_request_template.md","status":"renamed","previous_filename":".github/ISSUE_TEMPLATE/a\nb"}]'
+classify "42.9l a name with an ESC byte: false" false '[{"filename":".github/ISSUE_TEMPLATE/a\u001b[2Jb","status":"added"}]'
+classify "42.9n truncated list (1 entry of 2 changed) whose one name holds a newline would inflate a LINE count to 2: false" false '[{"filename":".github/ISSUE_TEMPLATE/a\n.github/ISSUE_TEMPLATE/b","status":"added"}]' CHANGED_FILES=2
+classify "42.9m control: a normal docs name in the same JSON shape is docs-only (the JSON path works)" true '[{"filename":".github/ISSUE_TEMPLATE/a.yml","status":"added"}]'
+
+# --- renames and removals (the API lists a rename once, with previous_filename) ---
+classify "42.13 rename code -> docs path: the old name was code, full run" false $'R src/app.js .github/ISSUE_TEMPLATE/app.yml\n'
+classify "42.13b rename docs -> code path: false" false $'R .github/ISSUE_TEMPLATE/a.yml src/a.yml\n'
+classify "42.13c rename docs -> docs path (one entry, changed_files=1): docs-only" true $'R .github/ISSUE_TEMPLATE/a.yml .github/ISSUE_TEMPLATE/b.yml\n'
+classify "42.13d rename out of the workflows directory into docs: false" false $'R .github/workflows/ci.yml .github/ISSUE_TEMPLATE/ci.yml\n'
+classify "42.13e rename docs -> docs next to a docs file, changed_files=2 (a rename counts once): docs-only" true $'R .github/ISSUE_TEMPLATE/a.yml .github/ISSUE_TEMPLATE/b.yml\n.github/pull_request_template.md\n' CHANGED_FILES=2
+classify "42.13f the same rename with changed_files=3 (truncated list): false" false $'R .github/ISSUE_TEMPLATE/a.yml .github/ISSUE_TEMPLATE/b.yml\n.github/pull_request_template.md\n' CHANGED_FILES=3
+classify "42.13g rename with a .. in the old name: false" false $'R .github/ISSUE_TEMPLATE/../../src/a.js .github/ISSUE_TEMPLATE/a.yml\n'
+classify "42.14 removed docs file: docs-only" true $'D .github/pull_request_template.md\n'
+classify "42.14b removed code file: false" false $'D src/app.js\n'
+classify "42.14c removed workflow file: false" false $'D .github/workflows/ci.yml\n'
 
 # Hostile values in env are data, not code: a command substitution in the branch name must not run.
 rm -f "$CL_DIR/pwned"
