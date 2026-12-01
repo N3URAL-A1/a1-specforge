@@ -16,13 +16,18 @@ const DRAFT_READ = 'github.event.pull_request.draft';
 const PR_TRIGGERS = Object.freeze(['pull_request', 'pull_request_target']);
 const BLANKET_DOCS = Object.freeze(['*.md', '**/*.md', 'docs/**', '**/docs/**', 'LICENSE']);
 const DOCS_KEY_RE = /docs|ignore/i;
-const OUTPUTS_RE = /needs\.[A-Za-z0-9_-]+\.outputs/;
+const OUTPUTS_RE = /needs\.([A-Za-z0-9_-]+)\.outputs/g;
 // Any status function in a job's own `if` replaces the implicit success() and so ends inheritance of a
 // skip from a `needs` ancestor (GitHub function names are case-insensitive).
 const STATUS_RE = /\b(always|cancelled|failure|success)\s*\(/i;
 // A positive equality between the event name and a PR event, in either order, either quote style.
-const PR_EVENT_EQ_RE = /(?:github\.event_name\s*==\s*(['"])pull_request(?:_target)?\1|(['"])pull_request(?:_target)?\2\s*==\s*github\.event_name)/;
+const PR_EVENT_EQ_RE = /(?:github\.event_name\s*==\s*(['"])pull_request(?:_target)?\1|(['"])pull_request(?:_target)?\2\s*==\s*github\.event_name)/g;
+// Any other positive comparison of the event name with a string literal: a harmless further `||` term.
+const OTHER_EVENT_EQ_RE = /(?:github\.event_name\s*==\s*(['"])[A-Za-z0-9_]+\1|(['"])[A-Za-z0-9_]+\2\s*==\s*github\.event_name)/g;
+// What may be left of a cancel-in-progress expression once the comparisons and `true` are removed.
+const RESIDUE_RE = /^(?:\|\|)*$/;
 const TRUE_EXPR_RE = /^\s*\$\{\{\s*true\s*\}\}\s*$/i;
+const WHOLE_EXPR_RE = /^\s*\$\{\{([\s\S]*)\}\}\s*$/;
 
 /** id, severity, scope: 'all' = every workflow, 'trigger' = only workflows with a PR or push trigger. */
 const RULES = Object.freeze([
@@ -141,15 +146,22 @@ function detectPushWithPr(ctx) {
 }
 
 /**
- * true, or an expression that is true for a PR event as far as a conservative text check can tell: a
- * positive `github.event_name == 'pull_request'`, alone or in an `||` chain. Any `!` (negation, `!=`),
- * any `&&` (the other terms may be false for a PR) and anything else is unclear and does not count.
+ * true, or a whole `${{ }}` expression that is true for a PR event as far as a conservative text check can
+ * tell: after removing every positive `github.event_name == 'pull_request[_target]'` comparison (either
+ * order, either quote style; at least one must be there), every other positive comparison of the event
+ * name with a string literal, and the literal `true`, only `||`, parentheses and whitespace may remain, and
+ * at least one comparison must have been there. Anything wrapped around or after a comparison (`!`,
+ * `== false`, `!= true`, `&&`, a function call ...) is unclear and does not count.
  */
 function cancelsPrRuns(v) {
   if (v === true) return true;
   if (typeof v !== 'string') return false;
   if (TRUE_EXPR_RE.test(v)) return true;
-  return v.includes('${{') && PR_EVENT_EQ_RE.test(v) && !v.includes('!') && !v.includes('&&');
+  const m = WHOLE_EXPR_RE.exec(v);
+  if (!m) return false;
+  const rest = m[1].replace(PR_EVENT_EQ_RE, ' ');
+  if (rest === m[1]) return false;
+  return RESIDUE_RE.test(rest.replace(OTHER_EVENT_EQ_RE, ' ').replace(/\btrue\b/g, ' ').replace(/[\s()]/g, ''));
 }
 const cancels = (c) => isMap(c) && cancelsPrRuns(c['cancel-in-progress']);
 
@@ -169,17 +181,29 @@ function pathsFilterGates(job) {
     .map((s) => s.id);
   return ids.some((id) => job.steps.some((s) => isMapStep(s) && typeof s.if === 'string' && s.if.includes(`steps.${id}.outputs`)));
 }
-const ownDocsSkip = (job) => OUTPUTS_RE.test(ifText(job)) || pathsFilterGates(job);
+/**
+ * A job-level docs skip: the job's own `if` reads `needs.<job>.outputs`, and every job it reads is among
+ * the job's own `needs` (otherwise GitHub evaluates the output as empty and the job always runs).
+ */
+function ownIfSkip(job) {
+  const ids = [...ifText(job).matchAll(OUTPUTS_RE)].map((m) => m[1]);
+  const needs = needsOf(job);
+  return ids.length > 0 && ids.every((id) => needs.includes(id));
+}
 
-/** Every heavy job must carry the docs skip itself or inherit it from a needs ancestor. */
+/**
+ * Every heavy job must carry the docs skip itself (an own `if` skip or an own paths-filter step gate) or
+ * inherit a job-level skip from a needs ancestor. A paths-filter step gate only gates later steps of its
+ * own job: the job still succeeds, so it is never passed down the needs chain.
+ */
 function detectNoDocsSkip(ctx) {
   if (ctx.pr.length === 0) return [];
   const heavy = ctx.jobs.filter((j) => isHeavy(j.job));
   if (heavy.length === 0) return [];
-  const skipped = inheritedSet(ctx, ownDocsSkip);
+  const skipped = inheritedSet(ctx, ownIfSkip);
   return heavy
-    .filter((j) => !skipped.has(j.id))
-    .map((j) => mk('CI-003', j.line, 'heavy job on a PR trigger has no docs-only skip: no own or needs-ancestor if reads needs.<job>.outputs and no dorny/paths-filter step with an id gates a step', j.id));
+    .filter((j) => !skipped.has(j.id) && !pathsFilterGates(j.job))
+    .map((j) => mk('CI-003', j.line, 'heavy job on a PR trigger has no docs-only skip: no own or needs-ancestor if reads needs.<job>.outputs (of a job in its needs) and no own dorny/paths-filter step with an id gates a step', j.id));
 }
 
 function detectPathsOnPr(ctx) {

@@ -28,6 +28,12 @@ expect_ids "13.13 an always() job does not inherit the skip, but its own paths-f
 ci_run "$C/inherit-failure.yml"
 expect "13.14 failure() in the own if ends inheritance: e2e is flagged" "CI-003|e2e" "$IDS|$(ci_jobs CI-003)"
 expect_ids "13.15 a needs cycle with one member carrying the skip: both heavy members covered" "$C/inherit-cycle.yml" ""
+
+# --- Fix round 3: a paths-filter STEP gate is not a job skip; a needs.<job>.outputs read needs <job> in needs ---
+expect_ids "13.16 red: a paths-filter step gate in a needs ancestor is not passed down (the job still succeeds)" "$C/filter-step-inherited.yml" "CI-003"
+expect "13.16b names the dependent heavy job (test), not lint" "test" "$(ci_jobs CI-003)"
+expect_ids "13.17 red: the if reads needs.changes.outputs but changes is not in the job's needs (always empty, the job always runs)" "$C/outputs-not-in-needs.yml" "CI-003"
+expect "13.17b names test" "test" "$(ci_jobs CI-003)"
 # RED proof: in detectNoDocsSkip() of ci-audit-rules.cjs replace `.filter((j) => !skipped.has(j.id))` with `.filter(() => skipped.size === 0)`
 # (the old any-job rule): 13.9, 13.10, 13.11, 13.14 red. Drop `|| STATUS_RE.test(...)` in inheritedSet(): 13.14 red.
 # Drop the `typeof s.id` / `steps.${id}.outputs` requirement of pathsFilterGates(): 13.3, 13.3c red.
