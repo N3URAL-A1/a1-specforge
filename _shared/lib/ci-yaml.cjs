@@ -165,102 +165,146 @@ function rejectStart(t, line) {
   if (/^[%@`\],}]/.test(t)) fail(line, 'an indicator character cannot start a plain scalar');
 }
 
-/** Flow collection on one line: text starts with [ or {. */
-function parseFlowText(text, line) {
-  let p = 0;
-  const ws = () => { while (p < text.length && (text[p] === ' ' || text[p] === '\t')) p++; };
-  const atEnd = () => fail(line, 'multi-line flow collection or unbalanced bracket');
-  function plain(stops, isKey) {
-    const start = p;
-    while (p < text.length) {
-      if (text.startsWith('${{', p)) { const e = text.indexOf('}}', p); if (e < 0) atEnd(); p = e + 2; continue; }
+/** Single-line flow collection reader: `p` is the cursor into `text`; every method leaves it after what it read. */
+class FlowReader {
+  constructor(text, line) {
+    this.text = text;
+    this.line = line;
+    this.p = 0;
+  }
+
+  fail(reason) { return fail(this.line, reason); }
+
+  ws() {
+    while (this.p < this.text.length && (this.text[this.p] === ' ' || this.text[this.p] === '\t')) this.p++;
+  }
+
+  /** Cursor at the end where a token must follow: the collection did not close on this line. */
+  needMore() {
+    if (this.p >= this.text.length) this.fail('multi-line flow collection or unbalanced bracket');
+  }
+
+  plain(stops, isKey) {
+    const { text } = this;
+    const start = this.p;
+    while (this.p < text.length) {
+      const p = this.p;
+      if (text.startsWith('${{', p)) {
+        const e = text.indexOf('}}', p);
+        if (e < 0) this.fail('multi-line flow collection or unbalanced bracket');
+        this.p = e + 2;
+        continue;
+      }
       if (stops.includes(text[p])) break;
       if (text[p] === ':' && (p + 1 >= text.length || ' \t,]}'.includes(text[p + 1]))) {
         if (isKey) break;
-        fail(line, 'mapping entry inside a flow sequence is not supported');
+        this.fail('mapping entry inside a flow sequence is not supported');
       }
-      if (text[p] === ':' && (text[p + 1] === '[' || text[p + 1] === '{')) fail(line, 'a flow indicator directly after a colon is not supported');
-      p++;
+      if (text[p] === ':' && (text[p + 1] === '[' || text[p + 1] === '{')) this.fail('a flow indicator directly after a colon is not supported');
+      this.p++;
     }
-    return text.slice(start, p).trim();
+    return text.slice(start, this.p).trim();
   }
+
   /** Where a plain scalar starts: YAML reads these as something else (or rejects them); never as text. */
-  function plainStart() {
-    const ch = text[p];
-    const nx = text[p + 1];
-    if (ch === '?' && (nx === undefined || ' \t,[]{}'.includes(nx))) fail(line, 'complex mapping key is not supported');
-    if (ch === '-' && (nx === undefined || ' \t,[]{}'.includes(nx))) fail(line, 'a block sequence entry inside a flow collection is not supported');
-    if ('|>%@`'.includes(ch)) fail(line, 'an indicator character cannot start a plain scalar');
+  plainStart() {
+    const ch = this.text[this.p];
+    const nx = this.text[this.p + 1];
+    if (ch === '?' && (nx === undefined || ' \t,[]{}'.includes(nx))) this.fail('complex mapping key is not supported');
+    if (ch === '-' && (nx === undefined || ' \t,[]{}'.includes(nx))) this.fail('a block sequence entry inside a flow collection is not supported');
+    if ('|>%@`'.includes(ch)) this.fail('an indicator character cannot start a plain scalar');
   }
-  function item(depth, stops) {
-    if (depth > MAX_DEPTH) fail(line, 'nesting too deep');
-    ws();
-    if (p >= text.length) atEnd();
-    const ch = text[p];
-    if (ch === '[') return seqF(depth);
-    if (ch === '{') return mapF(depth);
-    if (ch === '&' || ch === '*' || ch === '!') fail(line, 'anchor, alias or tag is not supported');
-    if (ch === '"' || ch === "'") { const q = readQuoted(text, p, line); p = q.end; return sc(q.value, line); }
-    plainStart();
-    const raw = plain(stops, false);
-    if (raw === '') fail(line, 'empty flow entry');
-    return sc(typedScalar(raw), line);
+
+  quoted() {
+    const q = readQuoted(this.text, this.p, this.line);
+    this.p = q.end;
+    return q.value;
   }
-  function seqF(depth) {
-    p++;
+
+  item(depth, stops) {
+    if (depth > MAX_DEPTH) this.fail('nesting too deep');
+    this.ws();
+    this.needMore();
+    const ch = this.text[this.p];
+    if (ch === '[') return this.seq(depth);
+    if (ch === '{') return this.map(depth);
+    if (ch === '&' || ch === '*' || ch === '!') this.fail('anchor, alias or tag is not supported');
+    if (ch === '"' || ch === "'") return sc(this.quoted(), this.line);
+    this.plainStart();
+    const raw = this.plain(stops, false);
+    if (raw === '') this.fail('empty flow entry');
+    return sc(typedScalar(raw), this.line);
+  }
+
+  /** After an entry: consume `,` (more follow, true) or the closer (done, false); anything else fails. */
+  separator(closer, what) {
+    this.ws();
+    this.needMore();
+    const c = this.text[this.p];
+    if (c === ',') { this.p++; return true; }
+    if (c === closer) { this.p++; return false; }
+    return this.fail(`unexpected character in a flow ${what}`);
+  }
+
+  seq(depth) {
+    this.p++;
     const items = [];
     for (;;) {
-      ws();
-      if (p >= text.length) atEnd();
-      if (text[p] === ']') { p++; break; }
-      items.push(item(depth + 1, ',]'));
-      ws();
-      if (p >= text.length) atEnd();
-      if (text[p] === ',') { p++; continue; }
-      if (text[p] === ']') { p++; break; }
-      fail(line, 'unexpected character in a flow sequence');
+      this.ws();
+      this.needMore();
+      if (this.text[this.p] === ']') { this.p++; break; }
+      items.push(this.item(depth + 1, ',]'));
+      if (!this.separator(']', 'sequence')) break;
     }
-    return sq(items, line);
+    return sq(items, this.line);
   }
-  function mapKey() {
-    if (text[p] === '"' || text[p] === "'") { const q = readQuoted(text, p, line); p = q.end; return q.value; }
-    if (/[&*!]/.test(text[p])) fail(line, 'anchor, alias or tag is not supported');
-    plainStart();
-    const key = plain(',}', true);
-    if (key === MERGE_KEY) fail(line, 'merge key is not supported');
+
+  mapKey() {
+    const c = this.text[this.p];
+    if (c === '"' || c === "'") return this.quoted();
+    if (/[&*!]/.test(c)) this.fail('anchor, alias or tag is not supported');
+    this.plainStart();
+    const key = this.plain(',}', true);
+    if (key === MERGE_KEY) this.fail('merge key is not supported');
     return key;
   }
-  function mapF(depth) {
-    p++;
+
+  /** The value after a key: nothing (null) when no colon, or when `,` / `}` follows it. */
+  mapValue(depth) {
+    this.ws();
+    if (this.text[this.p] !== ':') return sc(null, this.line);
+    this.p++;
+    this.ws();
+    this.needMore();
+    const c = this.text[this.p];
+    return c === ',' || c === '}' ? sc(null, this.line) : this.item(depth + 1, ',}');
+  }
+
+  map(depth) {
+    this.p++;
     const entries = [];
     const seen = new Set();
     for (;;) {
-      ws();
-      if (p >= text.length) atEnd();
-      if (text[p] === '}') { p++; break; }
-      const key = mapKey();
-      if (key === '') fail(line, 'empty mapping key');
-      if (seen.has(key)) fail(line, 'duplicate mapping key');
+      this.ws();
+      this.needMore();
+      if (this.text[this.p] === '}') { this.p++; break; }
+      const key = this.mapKey();
+      if (key === '') this.fail('empty mapping key');
+      if (seen.has(key)) this.fail('duplicate mapping key');
       seen.add(key);
-      ws();
-      let node = sc(null, line);
-      if (text[p] === ':') {
-        p++; ws();
-        if (p >= text.length) atEnd();
-        if (text[p] !== ',' && text[p] !== '}') node = item(depth + 1, ',}');
-      }
-      entries.push({ key, line, node });
-      ws();
-      if (p >= text.length) atEnd();
-      if (text[p] === ',') { p++; continue; }
-      if (text[p] === '}') { p++; break; }
-      fail(line, 'unexpected character in a flow mapping');
+      entries.push({ key, line: this.line, node: this.mapValue(depth) });
+      if (!this.separator('}', 'mapping')) break;
     }
-    return mp(entries, line);
+    return mp(entries, this.line);
   }
-  const node = item(0, ',');
-  ws();
-  if (p < text.length) fail(line, 'unexpected content after a flow collection');
+}
+
+/** Flow collection on one line: text starts with [ or {. */
+function parseFlowText(text, line) {
+  const r = new FlowReader(text, line);
+  const node = r.item(0, ',');
+  r.ws();
+  if (r.p < text.length) fail(line, 'unexpected content after a flow collection');
   return node;
 }
 
@@ -286,51 +330,51 @@ function parse(input) {
   }
 }
 
-function run(input) {
-  const text = input.replace(/^\uFEFF/, '');
-  const bad = BAD_CHAR_RE.exec(text);
-  if (bad) fail(text.slice(0, bad.index).split(/\r\n|\n|\r/).length, 'control character or byte order mark in the file');
-  const raw = text.split(/\r\n|\n/);
-  const cr = raw.findIndex((l) => l.includes('\r'));
-  if (cr >= 0) fail(cr + 1, 'lone carriage return is not supported');
-  const comments = [];
-  let i = 0;
-  let cache = null;
-  let seenContent = false;
-  let sawMarker = false;
+/** Block-structure reader over the physical lines; `cur()` is the next content line, `adv()` consumes it. */
+class BlockReader {
+  constructor(raw) {
+    this.raw = raw;
+    this.i = 0;
+    this.cache = null;
+    this.comments = [];
+    this.seenContent = false;
+    this.sawMarker = false;
+  }
 
-  function cur() {
-    if (cache) return cache;
-    while (i < raw.length) {
-      const n = i + 1;
-      const indent = /^ */.exec(raw[i])[0].length;
-      const rest = raw[i].slice(indent);
-      if (rest.trim() === '') { i++; continue; }
+  adv() { this.i++; this.cache = null; }
+
+  /** Next content line { n, indent, text } (comments and blank lines skipped, comments collected) or null. */
+  cur() {
+    if (this.cache) return this.cache;
+    while (this.i < this.raw.length) {
+      const n = this.i + 1;
+      const indent = /^ */.exec(this.raw[this.i])[0].length;
+      const rest = this.raw[this.i].slice(indent);
+      if (rest.trim() === '') { this.i++; continue; }
       if (rest[0] === '\t') fail(n, 'tab character in indentation');
       const s = stripComment(rest);
-      if (s.comment !== null) comments.push({ line: n, text: s.comment });
-      if (s.text === '') { i++; continue; }
+      if (s.comment !== null) this.comments.push({ line: n, text: s.comment });
+      if (s.text === '') { this.i++; continue; }
       if (indent === 0 && /^(---|\.\.\.)(\s|$)/.test(s.text)) {
-        if (s.text === '---' && !seenContent && !sawMarker) { sawMarker = true; i++; continue; }
+        if (s.text === '---' && !this.seenContent && !this.sawMarker) { this.sawMarker = true; this.i++; continue; }
         fail(n, 'document marker (more than one document) is not supported');
       }
-      if (indent === 0 && s.text[0] === '%' && !seenContent) fail(n, 'directive is not supported');
-      seenContent = true;
-      cache = { n, indent, text: s.text };
-      return cache;
+      if (indent === 0 && s.text[0] === '%' && !this.seenContent) fail(n, 'directive is not supported');
+      this.seenContent = true;
+      this.cache = { n, indent, text: s.text };
+      return this.cache;
     }
     return null;
   }
-  const adv = () => { i++; cache = null; };
 
-  function blockScalar(header, n, parentInd) {
+  blockScalar(header, n, parentInd) {
     const m = /^([|>])([-+]?)$/.exec(header);
     if (!m) fail(n, 'unsupported block scalar header');
     const body = [];
     let blockInd = -1;
-    let j = i;
-    for (; j < raw.length; j++) {
-      const line = raw[j];
+    let j = this.i;
+    for (; j < this.raw.length; j++) {
+      const line = this.raw[j];
       if (line.trim() === '') { body.push(line); continue; }
       const ws = /^ */.exec(line)[0].length;
       if (ws <= parentInd) break;
@@ -338,7 +382,7 @@ function run(input) {
       else if (ws < blockInd) fail(j + 1, 'bad block scalar indentation');
       body.push(line);
     }
-    i = j; cache = null;
+    this.i = j; this.cache = null;
     const lines = body.map((l) => (l.trim() === '' ? (blockInd >= 0 && l.length > blockInd ? l.slice(blockInd) : '') : l.slice(blockInd)));
     let end = lines.length;
     while (end > 0 && lines[end - 1] === '') end--;
@@ -350,11 +394,12 @@ function run(input) {
     return sc(value, n);
   }
 
-  function inline(rest, n, parentInd) {
+  /** A value written on the key's / dash's own line. */
+  inline(rest, n, parentInd) {
     rejectStart(rest, n);
     const c = rest[0];
     if (isSeqLine(rest)) fail(n, 'a block sequence entry is not allowed in this position');
-    if (c === '|' || c === '>') return blockScalar(rest, n, parentInd);
+    if (c === '|' || c === '>') return this.blockScalar(rest, n, parentInd);
     if (c === '[' || c === '{') return parseFlowText(rest, n);
     if (c === '"' || c === "'") {
       const q = readQuoted(rest, 0, n);
@@ -365,36 +410,36 @@ function run(input) {
     return sc(typedScalar(rest), n);
   }
 
-  function value(rest, L, parentInd, ctx, depth) {
-    adv();
+  value(rest, L, parentInd, ctx, depth) {
+    this.adv();
     if (rest === '') {
-      const nx = cur();
-      if (nx && nx.indent > parentInd) return block(depth + 1);
-      if (ctx === 'map' && nx && nx.indent === parentInd && isSeqLine(nx.text)) return seq(parentInd, depth + 1);
+      const nx = this.cur();
+      if (nx && nx.indent > parentInd) return this.block(depth + 1);
+      if (ctx === 'map' && nx && nx.indent === parentInd && isSeqLine(nx.text)) return this.seq(parentInd, depth + 1);
       return sc(null, L.n);
     }
-    const node = inline(rest, L.n, parentInd);
-    const nx = cur();
+    const node = this.inline(rest, L.n, parentInd);
+    const nx = this.cur();
     if (nx && nx.indent > parentInd) fail(nx.n, 'continuation line or unexpected indentation is not supported');
     return node;
   }
 
-  function block(depth) {
-    if (depth > MAX_DEPTH) fail(cur().n, 'nesting too deep');
-    const L = cur();
+  block(depth) {
+    if (depth > MAX_DEPTH) fail(this.cur().n, 'nesting too deep');
+    const L = this.cur();
     rejectStart(L.text, L.n);
-    if (isSeqLine(L.text)) return seq(L.indent, depth);
-    if (keySplit(L.text, L.n)) return map(L.indent, depth);
-    adv();
-    return inline(L.text, L.n, L.indent - 1);
+    if (isSeqLine(L.text)) return this.seq(L.indent, depth);
+    if (keySplit(L.text, L.n)) return this.map(L.indent, depth);
+    this.adv();
+    return this.inline(L.text, L.n, L.indent - 1);
   }
 
-  function map(ind, depth) {
+  map(ind, depth) {
     const entries = [];
     const seen = new Set();
-    const first = cur().n;
+    const first = this.cur().n;
     for (;;) {
-      const L = cur();
+      const L = this.cur();
       if (!L || L.indent < ind) break;
       if (L.indent > ind) fail(L.n, 'unexpected indentation');
       rejectStart(L.text, L.n);
@@ -402,16 +447,16 @@ function run(input) {
       if (!ks) fail(L.n, 'expected a mapping key');
       if (seen.has(ks.key)) fail(L.n, 'duplicate mapping key');
       seen.add(ks.key);
-      entries.push({ key: ks.key, line: L.n, node: value(ks.rest, L, ind, 'map', depth + 1) });
+      entries.push({ key: ks.key, line: L.n, node: this.value(ks.rest, L, ind, 'map', depth + 1) });
     }
     return mp(entries, first);
   }
 
-  function seq(ind, depth) {
+  seq(ind, depth) {
     const items = [];
-    const first = cur().n;
+    const first = this.cur().n;
     for (;;) {
-      const L = cur();
+      const L = this.cur();
       if (!L || L.indent < ind) break;
       if (L.indent > ind) fail(L.n, 'unexpected indentation');
       if (!isSeqLine(L.text)) break;
@@ -420,18 +465,32 @@ function run(input) {
       const rest = after.replace(/^ +/, '');
       const col = ind + 1 + (after.length - rest.length);
       if (rest !== '' && (isSeqLine(rest) || (!/^[&*!]/.test(rest) && keySplit(rest, L.n)))) {
-        cache = { n: L.n, indent: col, text: rest };
-        items.push(block(depth + 1));
-      } else items.push(value(rest, L, ind, 'seq', depth + 1));
+        this.cache = { n: L.n, indent: col, text: rest };
+        items.push(this.block(depth + 1));
+      } else items.push(this.value(rest, L, ind, 'seq', depth + 1));
     }
     return sq(items, first);
   }
+}
 
-  const first = cur();
-  const root = first ? block(0) : sc(null, 1);
-  const extra = cur();
+/** Rejects what YAML 1.2 does not read as text; returns the lines of the BOM-less input. */
+function splitLines(input) {
+  const text = input.replace(/^\uFEFF/, '');
+  const bad = BAD_CHAR_RE.exec(text);
+  if (bad) fail(text.slice(0, bad.index).split(/\r\n|\n|\r/).length, 'control character or byte order mark in the file');
+  const raw = text.split(/\r\n|\n/);
+  const cr = raw.findIndex((l) => l.includes('\r'));
+  if (cr >= 0) fail(cr + 1, 'lone carriage return is not supported');
+  return raw;
+}
+
+function run(input) {
+  const reader = new BlockReader(splitLines(input));
+  const first = reader.cur();
+  const root = first ? reader.block(0) : sc(null, 1);
+  const extra = reader.cur();
   if (extra) fail(extra.n, 'unexpected content after the document root');
-  return { ok: true, value: toValue(root), node: root, comments };
+  return { ok: true, value: toValue(root), node: root, comments: reader.comments };
 }
 
 module.exports = { parse, lineOf, entryOf, MAX_DEPTH };
