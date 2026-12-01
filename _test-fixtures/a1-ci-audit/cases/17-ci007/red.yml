@@ -1,0 +1,19 @@
+name: CI
+on:
+  pull_request:
+concurrency:
+  group: g-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo changes
+  build:
+    needs: [changes]
+    if: needs.changes.outputs.docs_only != 'true' && github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - run: echo build

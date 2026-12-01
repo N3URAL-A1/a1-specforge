@@ -1,0 +1,20 @@
+# Part 11 (Wave 2) — CI-001: push without branch filter plus a PR trigger. Sourced by run-tests.sh.
+C="$CASES/11-ci001"
+expect_ids "11.1 red: bare push + pull_request is CI-001 (error)" "$C/red.yml" "CI-001"
+expect "11.1b severity error, line of the push key, job-less" "error|3|undefined" "$(jx "$OUT" 'j.findings[0].severity + "|" + j.findings[0].line + "|" + j.findings[0].job')"
+expect "11.1c exit 1 for the error" "1" "$RC"
+expect_ids "11.2 green: push limited to main" "$C/main-only.yml" ""
+expect_ids "11.3 green: push with tags only is not CI-001" "$C/tags-only.yml" ""
+expect_ids "11.4 green: branches [main, 'release/*'] is not CI-001 (no bare wildcard)" "$C/release-glob.yml" ""
+expect_ids "11.5 red: branches ['*'] is CI-001" "$C/star.yml" "CI-001"
+expect_ids "11.6 red: branches ['**'] is CI-001" "$C/dstar.yml" "CI-001"
+expect_ids "11.7 red: branches-ignore is CI-001" "$C/branches-ignore.yml" "CI-001"
+expect_ids "11.8 red: push with only paths (no branch filter) is CI-001" "$C/paths-only.yml" "CI-001"
+expect_ids "11.9 green: push with only tags-ignore is not a branch push (GitHub starts no run for a branch push), so no double run" "$C/tags-ignore-only.yml" ""
+expect_ids "11.10 green: bare push without any PR trigger has no double trigger" "$C/push-without-pr.yml" ""
+expect_ids "11.11 green: tags plus paths (no branch filter) is still tags-only" "$C/tags-and-paths.yml" ""
+expect_ids "11.12 green: tags-ignore plus paths-ignore is still tags-only" "$C/tags-ignore-paths.yml" ""
+expect_ids "11.13 red: an empty tags list is no evidence of a tag-only trigger (fail closed)" "$C/tags-empty.yml" "CI-001"
+expect_ids "11.14 red: branches-ignore next to tags still runs for branch pushes" "$C/branches-ignore-tags.yml" "CI-001"
+# RED proof (11.9, 11.11, 11.12): in pushIsUnfiltered() of ci-audit-rules.cjs drop `&& asList(cfg['tags-ignore']).length === 0` (11.9, 11.12 red);
+# 11.13 / 11.14: return false when `has(cfg, 'tags')` before the branch checks (11.13, 11.14 red).

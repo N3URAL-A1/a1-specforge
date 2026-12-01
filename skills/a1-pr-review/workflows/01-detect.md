@@ -38,9 +38,17 @@ If the worktree path is gone (registry drift), tell the user. Suggest
 
 ### 1.4 Prepare review directory
 
+The branch can commit a symlink at `.a1-review`; a write through it leaves the tree. Refuse first (as 2.1b):
+
 ```bash
-mkdir -p "<worktree_path>/.a1-review"
-printf '*\n' > "<worktree_path>/.a1-review/.gitignore"   # self-ignoring: clean-tree checks never list review files
+RD="<worktree_path>/.a1-review"
+if [ -L "$RD" ] || [ -L "$RD/.gitignore" ]; then echo "STOP: .a1-review or .a1-review/.gitignore is a symlink"; exit 1; fi
+TRACKED="$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "<worktree_path>" ls-files -- .a1-review ':(icase).a1-review')"; RC=$?
+if [ "$RC" -ne 0 ]; then echo "STOP: git ls-files exit=$RC"; exit "$RC"; fi
+if [ -n "$TRACKED" ]; then echo "STOP: the branch tracks .a1-review"; exit 1; fi
+mkdir -p "$RD"; RC=$?
+if [ "$RC" -ne 0 ] || [ ! -d "$RD" ]; then echo "STOP: cannot create .a1-review (exit=$RC)"; exit 1; fi
+printf '*\n' > "$RD/.gitignore"   # self-ignoring: clean-tree checks never list review files
 ```
 
 ### 1.5 Update registry

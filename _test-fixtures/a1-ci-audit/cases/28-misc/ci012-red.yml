@@ -1,0 +1,9 @@
+name: CI
+on: workflow_dispatch
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo ok
+      - run: echo A1_CI_PLACEHOLDER npm test

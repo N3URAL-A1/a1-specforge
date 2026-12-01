@@ -1,0 +1,8 @@
+name: anchored
+base: &base
+  runs-on: ubuntu-latest
+on:
+  workflow_dispatch:
+jobs:
+  a:
+    <<: *base

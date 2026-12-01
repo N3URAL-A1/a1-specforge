@@ -12,6 +12,9 @@ over month (July 3,030, August 4,123, September 9,093); one repo caused ~95 %
 of them at ~16 billed minutes per PR push. In a September sample, single
 branches had 21–23 CI runs because review fixes were pushed one at a time.
 
+The workflow files themselves (triggers, concurrency, draft and docs skips, timeouts) are audited
+under `_shared/ci-cost-guard.md`; this file stays the owner of when agents push.
+
 ## P1 — Feature and fix branches
 
 1. **First push = PR opening.** The branch is pushed once, directly before

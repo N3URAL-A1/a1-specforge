@@ -1,0 +1,9 @@
+name: push
+on:
+  push:
+jobs:
+  nightly:
+    runs-on: ubuntu-latest
+    timeout-minutes:
+    steps:
+      - run: sleep 1800

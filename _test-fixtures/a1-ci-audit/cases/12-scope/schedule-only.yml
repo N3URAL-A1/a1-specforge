@@ -1,0 +1,10 @@
+name: nightly
+on:
+  schedule:
+    - cron: '0 3 * * *'
+jobs:
+  nightly:
+    runs-on: ubuntu-latest
+    timeout-minutes:
+    steps:
+      - run: sleep 1800

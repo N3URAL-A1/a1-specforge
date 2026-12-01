@@ -127,6 +127,16 @@ Nine commands turn the pipeline's self-reports into measured results. Only calls
 
 Every new command exits 2 on an internal error and never 0. Details: [`docs/adr/2026-10-14-gate-invoke-and-log.md`](docs/adr/2026-10-14-gate-invoke-and-log.md); how to run them as a contributor: [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
+### CI cost guard (spec 036)
+
+Three offline commands keep a repository's GitHub Actions bill under control. The rules (CI-000..CI-013), severities, waiver syntax and enforcement points live in [`_shared/ci-cost-guard.md`](_shared/ci-cost-guard.md).
+
+| Command | What it does |
+|---|---|
+| `ci audit [--repo-root <abs>] [--json] [--fail-on error\|warn] [--phase <scope>]` | Audits `.github/workflows/*.yml\|yaml` against the 14 cost rules (double runs, missing cancelling concurrency, no docs-only skip or draft gate for heavy jobs, no `timeout-minutes`, ...). A finding is waived in the file with `# ci-audit-waive: <IDs> reason: <text>`. Exit 0 no unwaived finding at or above `--fail-on` (default `error`), 1 at least one, 2 usage or internal error. This repo runs it in the `checks` job. |
+| `ci template [--default-branch <name>] [--write <path>]` | Renders the reference workflow that audits clean, with the default branch filled in (default `main`). `--write` creates the file and never overwrites (exit 1 if it exists). |
+| `ci docs-paths [--repo-root <abs>] [--json] <path-or-glob>...` | Before a docs-only skip: lists for each path whether anything in the tracked tree reads it (`read` / `unread`). `unread` is necessary evidence, not proof. Exit 0 all unread, 1 at least one read, 2 usage error. |
+
 ### Live probes (spec 020)
 
 | Command | What it does |
@@ -181,7 +191,7 @@ English-first; German trigger phrases remain supported as aliases. Some workflow
 
 ## Testing
 
-63 fixture runners live under `_test-fixtures/*/run*.sh` (counted with `ls _test-fixtures/*/run*.sh | wc -l`; this includes the vault-fallback, phantom and `run-wave13.sh` runners) plus one nested runner, `_test-fixtures/a1-schema-check/parser/run-parser.sh`. Run them all:
+64 fixture runners live under `_test-fixtures/*/run*.sh` (counted with `ls _test-fixtures/*/run*.sh | wc -l`; this includes the vault-fallback, phantom and `run-wave13.sh` runners) plus one nested runner, `_test-fixtures/a1-schema-check/parser/run-parser.sh`. Run them all:
 
 ```bash
 bash bin/run-suites.sh

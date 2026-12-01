@@ -1,0 +1,12 @@
+name: CI
+on:
+  pull_request:
+concurrency:
+  group: g
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || true }}
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo lint

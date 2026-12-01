@@ -1,0 +1,115 @@
+# CI cost guard template (a1-specforge, spec 032-ci-cost-guard). Render with: a1-tools ci template.
+# Safe by default: push only on the default branch, PR runs cancel their predecessor, a docs-only PR
+# and a draft PR skip the heavy job, every job has a timeout. Owner document: _shared/ci-cost-guard.md.
+name: ci
+
+env:
+  # Paths that count as docs-only, one glob per line (bash pattern, a star also crosses a slash).
+  # Keep this list short. A project extends it only with paths that `a1-tools ci docs-paths <path>`
+  # reports as unread: Markdown is often built into the site or read by tests, and a docs-only
+  # PR skips the heavy job. A path under the workflows directory is never docs (the classifier checks first).
+  DOCS_PATHS: |
+    .github/ISSUE_TEMPLATE/**
+    .github/pull_request_template.md
+
+on:
+  push:
+    branches: [{{DEFAULT_BRANCH}}]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+# PR runs of one ref cancel their predecessor. A push to the default branch gets one group per
+# commit, so every default-branch commit keeps its own result.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Classifier: no checkout, no third-party action. docs_only is true only on positive proof;
+  # an API error, a truncated list, an unknown path or any non-PR event gives false (full run).
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+    steps:
+      - id: classify
+        name: Classify changed files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
+          DEFAULT_BRANCH: {{DEFAULT_BRANCH}}
+        run: |
+          set -u
+          : "${GITHUB_OUTPUT:?GITHUB_OUTPUT is not set}"
+          # Default first: a later line wins, so any early exit below leaves a full run.
+          echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          full() { echo "full run: $1"; exit 0; }
+          [ "${EVENT_NAME:-}" = "pull_request" ] || full "event is not pull_request"
+          [ -n "${DEFAULT_BRANCH:-}" ] && [ "${BASE_REF:-}" = "$DEFAULT_BRANCH" ] || full "base is not the default branch"
+          case "${PR_NUMBER:-}" in ''|*[!0-9]*) full "no pull request number";; esac
+          case "${CHANGED_FILES:-}" in ''|*[!0-9]*|0) full "no changed_files count";; esac
+          # One entry per changed file: "<filename><TAB><previous_filename or empty>". A rename is ONE
+          # entry (changed_files counts it once) and both of its names must be docs paths. A name with
+          # a control character (newline, tab, ...) becomes the single marker "!" and gives a full run.
+          jq_entry='.[] | if ((.filename + (.previous_filename // "")) | test("[\\x00-\\x1f\\x7f]")) then "!" else .filename + "\t" + (.previous_filename // "") end'
+          list="$(gh api --paginate "repos/${GITHUB_REPOSITORY:?}/pulls/${PR_NUMBER}/files" --jq "$jq_entry")" || full "file list unavailable"
+          is_docs() {
+            case "$1" in .github/workflows/*|*..*) return 1;; esac
+            while IFS= read -r pattern; do
+              [ -n "$pattern" ] || continue
+              # shellcheck disable=SC2053
+              if [[ "$1" == $pattern ]]; then return 0; fi
+            done <<< "${DOCS_PATHS:-}"
+            return 1
+          }
+          count=0
+          while IFS=$'\t' read -r name previous; do
+            count=$((count + 1))
+            [ -n "$name" ] && [ "$name" != "!" ] || full "empty or unsafe file name"
+            is_docs "$name" || full "not a docs path: ${name}"
+            [ -z "$previous" ] || is_docs "$previous" || full "renamed from a non-docs path: ${previous}"
+          done <<< "$list"
+          [ "$count" -gt 0 ] && [ "$count" -eq "$CHANGED_FILES" ] || full "file list is empty or truncated"
+          echo "docs-only pull request: $count file(s)"
+          echo "docs_only=true" >> "$GITHUB_OUTPUT"
+
+  # Cheap job: runs on every event, also on drafts and docs-only PRs. Replace the command.
+  lint:
+    needs: [changes]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Lint
+        run: echo "A1_CI_PLACEHOLDER set the lint command for this project" >&2; exit 1
+
+  # Heavy job: skipped (a skipped job counts as success for a required check) on a docs-only PR
+  # and on a draft PR; always runs on a default-branch push. Replace the command.
+  # BRANCH PROTECTION: make changes, lint and test ALL required status checks, never test alone.
+  # A failed or cancelled changes or lint job skips test, and a skipped required check counts as
+  # success: with test alone required, a red lint would let the PR merge. On pull_request the PR's
+  # own copy of this workflow runs, so the classifier guards against mistakes, not against a
+  # malicious author. Owner document: _shared/ci-cost-guard.md, section Required checks.
+  test:
+    needs: [changes, lint]
+    if: needs.changes.outputs.docs_only != 'true' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test
+        run: echo "A1_CI_PLACEHOLDER set the test command for this project" >&2; exit 1

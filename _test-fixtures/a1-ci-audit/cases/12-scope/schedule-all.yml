@@ -1,0 +1,11 @@
+name: nightly
+on:
+  schedule:
+    - cron: '0 3 * * *'
+env:
+  DOCS_PATHS: ['docs/**']
+jobs:
+  nightly:
+    runs-on: ubuntu-latest
+    steps:
+      - run: A1_CI_PLACEHOLDER

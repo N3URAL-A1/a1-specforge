@@ -1,0 +1,16 @@
+name: nightly
+on:
+  schedule:
+    - cron: '0 3 * * *'
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo
+  heavy:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - run: echo
