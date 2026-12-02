@@ -1,6 +1,9 @@
 # shellcheck shell=bash
 # Wave 2 (spec 033): `verify map init|check|sync`. Mutation proofs live here, not in run-tests.sh (a shared file of Wave 1).
-# Inputs: corpus/map-a1-tools.cjs.txt is a copy of the REAL _shared/a1-tools.cjs and corpus/map-lib-files.txt a copy of the
+# Inputs: corpus/map-a1-tools.cjs.txt is a byte-exact EXCERPT of the REAL _shared/a1-tools.cjs (`sed -n 405,790p`: function main()
+# through the closing `emitExit(0, ...)`, i.e. the whole dispatcher chain with its 40 `group ===` branches, their require lines and the
+# unknown-group usage branch; the file header, help text and helper functions are left out because the derivation reads none of them
+# and their prose trips the realpath-check `rls` signature). It is still copied, not derived; I-live compares it with the live file. And corpus/map-lib-files.txt a copy of the
 # real _shared/lib listing; fixtures plant one extra dispatcher branch or delete a module by text edit (corpus/map-helpers.sh).
 # The expected group list comes from a grep of the dispatcher text, never from the derivation under test.
 #
