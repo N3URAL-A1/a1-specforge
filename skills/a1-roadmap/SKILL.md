@@ -143,7 +143,7 @@ node <repo>/_shared/a1-tools.cjs product stage --by <###-slug> --set done
 
 `product stage --set done` derives `status: done`, stamps `finished`, and
 auto-appends its own changelog line — do not add a duplicate manual entry
-for a plain done-marking.
+for a plain done-marking. Drop a whole milestone with `product cancel --milestone <m-slug> --reason <why>`.
 
 **Conflict handling (FR-020):** when adopt mode finds legacy state that
 disagrees with newer evidence (e.g. a stale `.planning/` directory, or a

@@ -4,7 +4,7 @@
 # counters. Cases S1–S10 from the wave plan's Wave 1 fixture table; every
 # case names the single production change that turns it red.
 #
-# Literals below are the contract at version 1, typed here by hand from the
+# Literals below are the contract at version 2 (spec 034 added the milestone status cancelled), typed here by hand from the
 # spec (FR-016, FR-020, FR-027, SCHEMA.md §1) — NOT read from
 # status-constants.cjs or vault-contract.cjs.
 
@@ -18,15 +18,15 @@ caseS1() {
   local tmp; mk_tmpfile tmp tmp
   node "$TOOLS" schema export --json > "$tmp" 2>/dev/null
   assert_rc "S1a schema export --json exits 0" 0 "$S_RC"
-  if [[ -f "$GOLDEN" ]] && cmp -s "$tmp" "$GOLDEN"; then ok "S1b export bytes equal golden/schema-export.v1.json"
-  else bad "S1b export differs from golden/schema-export.v1.json (or golden missing) — bump VAULT_CONTRACT_VERSION and regenerate together"; fi
+  if [[ -f "$GOLDEN" ]] && cmp -s "$tmp" "$GOLDEN"; then ok "S1b export bytes equal golden/schema-export.v2.json"
+  else bad "S1b export differs from golden/schema-export.v2.json (or golden missing) — bump VAULT_CONTRACT_VERSION and regenerate together"; fi
   rm -f "$tmp"
 }
 
 # ---------- S2 version literal ----------
 # Red-making change: bumping VAULT_CONTRACT_VERSION without touching this
 # fixture (proves S1 and S2 guard independently).
-caseS2() { assert_json "S2 contract_version is the literal 1" "$S_OUT" "j.contract_version" "1"; }
+caseS2() { assert_json "S2 contract_version is the literal 2" "$S_OUT" "j.contract_version" "2"; }
 
 # ---------- S3 deterministic: two runs are byte-identical ----------
 # Red-making change: adding a `generated: nowIso()` key to the export.
@@ -81,11 +81,11 @@ caseS7() {
 
 # ---------- S8 alias: schema_version written from the one constant ----------
 # Red-making change: writing schema_version as a second hardcoded literal —
-# then "bump VAULT_CONTRACT_VERSION to 2" leaves the alias at 1 and S8 goes
+# then "bump VAULT_CONTRACT_VERSION to 2" leaves the alias at 2 and S8 goes
 # red (S2 goes red too, as designed).
 caseS8() {
-  assert_json "S8 schema_version === contract_version === 1" "$S_OUT" \
-    "j.schema_version === j.contract_version && j.contract_version === 1" "true"
+  assert_json "S8 schema_version === contract_version === 2" "$S_OUT" \
+    "j.schema_version === j.contract_version && j.contract_version === 2" "true"
 }
 
 # ---------- S9 sizes: export AND spec set-size read the same set ----------
@@ -108,8 +108,8 @@ caseS9() {
 # `product validate` reads — the mutation "rename paused in the moved
 # constant" must flip S10b and S10c together.
 caseS10() {
-  assert_json "S10a milestone_statuses is the literal [done,in-progress,planned]" "$S_OUT" \
-    "JSON.stringify(j.milestone_statuses)" '["done","in-progress","planned"]'
+  assert_json "S10a milestone_statuses is the literal [done,in-progress,planned,cancelled]" "$S_OUT" \
+    "JSON.stringify(j.milestone_statuses)" '["done","in-progress","planned","cancelled"]'
   assert_json "S10b project_statuses is the literal [active,paused,done]" "$S_OUT" \
     "JSON.stringify(j.project_statuses)" '["active","paused","done"]'
   local work rc
@@ -150,6 +150,7 @@ caseS11() {
 # schema-export.v2.json without a pin line (S12b red).
 S_GOLDEN_PINS=(
   "schema-export.v1.json 41fcf4231e5c76251a93be14a8550879a6e43343c8b4820c711d88ce5755c4b2"
+  "schema-export.v2.json a87a8fa9050eb9cad26dce47c0e37e22b0a22f05660a5a5b01e7811640e3159f"
 )
 s_sha256() {
   if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | awk '{print $1}'

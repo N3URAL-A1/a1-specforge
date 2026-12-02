@@ -368,10 +368,16 @@ function cmdProductMarkersSet(flags) {
     if (idx === -1) {
       failWithLock(lockPath, `product markers: milestone '${flags.id}' not found in ${roadmapFile}`);
     }
+    if (milestones[idx].status === 'cancelled') {
+      failWithLock(
+        lockPath,
+        `product markers: milestone '${flags.id}' is cancelled; a cancelled milestone is not changed through markers (use 'product cancel --milestone')`
+      );
+    }
     if (!MILESTONE_STATUS_VALUES.includes(flags.set)) {
       failWithLock(
         lockPath,
-        `product markers --level milestone --set must be one of: ${MILESTONE_STATUS_VALUES.join('|')} (got: ${flags.set})`
+        `product markers --level milestone --set must be one of: ${MILESTONE_STATUS_VALUES.join('|')} (got: ${flags.set}); a milestone is cancelled only through 'product cancel --milestone'`
       );
     }
     const updatedMilestones = milestones.map((m, i) => (i === idx ? { ...m, status: flags.set } : m));

@@ -15,14 +15,15 @@ Two sources, one truth:
   checked against the code by `_test-fixtures/a1-intent/cases/09-schema.sh` (K5, K6), so a
   catalog change that does not update this file fails the suite.
 
-Versions: the schema carries `x-contract-version` (this contract, currently `3`) and
-`x-vault-contract-version` (spec 010's `VAULT_CONTRACT_VERSION`, currently `1`). a1 bumps
+Versions: the schema carries `x-contract-version` (this contract, currently `4`) and
+`x-vault-contract-version` (spec 010's `VAULT_CONTRACT_VERSION`, currently `2`). a1 bumps
 `x-contract-version` whenever the exported shape or a value changes. A Lumen build should
 compare the number with the one it was built against and show "Schema-Version weicht ab" on a
 mismatch instead of guessing. Version 2 (spec 011 round 6) added `target_sha256` for `approve`
 intents, the value forms of a1's lifecycle keys, and the eighth refusal code `display_unsafe`.
 Version 3 (spec 011 round 8) added the reject reason `intent_worktree_limit`, the result
 keys `branch` and `worktree_path`, and the limit `INTENT_MAX_OPEN_WORKTREES` (3) in `x-limits`.
+Version 4 (spec 034) changes only `x-vault-contract-version` to 2.
 
 ## Folders
 
