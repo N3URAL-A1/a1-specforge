@@ -17,6 +17,14 @@
 //   the spec-done skip removed                                 -> FC2
 //   recordRuns records only pr-<n> and the spec id             -> FC16
 //   pendingSharedState removed                                 -> FC17
+// Measured red 2026-12-02 (feature close advances docs/product; scratch copy of feature-close.cjs, one edit each, this file run):
+//   advanceProduct removed from the plan                       -> FCP1-FCP10 (all)
+//   the not-listed check removed (a missing id is advanced)    -> FCP4, FCP3 (and every case without docs/product)
+//   the forward-only filter removed (every target is called)   -> FCP2, FCP6
+//   advanceProduct placed after closeSpec                      -> FCP1, FCP8
+//   the cancelled check removed                                -> FCP9
+//   productPending removed from pendingSharedState             -> FCP1, FCP10
+// Measured red 2026-12-02 (review round 1): the status done guard removed -> FCP11
 
 const fs = require('fs');
 const path = require('path');
@@ -29,10 +37,11 @@ const TOOLS = path.join(LIB, '..', 'a1-tools.cjs');
 const SPEC_ID = 'fx-spec';
 const BASE_ENV = { PATH: process.env.PATH, HOME: path.join(WORK, 'home'), TMPDIR: process.env.TMPDIR || '/tmp', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0' };
 fs.mkdirSync(BASE_ENV.HOME, { recursive: true });
-const SPEC_TEXT = [
-  '---', `id: ${SPEC_ID}`, 'project: proj-a', 'feature_slug: fx', 'title: "Fixture spec"', 'status: implementing', 'created: 2026-11-14', 'phase_history:',
+const PROD_ID = '041-fx';
+const specText = (id) => [
+  '---', `id: ${id}`, 'project: proj-a', 'feature_slug: fx', 'title: "Fixture spec"', 'status: implementing', 'created: 2026-11-14', 'phase_history:',
   '  - "phase=discover completed=2026-11-14T16:41:06.178Z"', '  - "phase=plan completed=2026-11-14T17:05:38.297Z"', 'verify_failures: []', 'size: L', 'type: spec', '---', '',
-  '# Fixture spec', '', '> Spec ID: `fx-spec` - Project: `proj-a` - Status: `implementing`', '',
+  '# Fixture spec', '', `> Spec ID: \`${id}\` - Project: \`proj-a\` - Status: \`implementing\``, '',
 ].join('\n');
 const FAKE_GH = [
   '#!/usr/bin/env node', "const fs = require('fs');", "const st = JSON.parse(fs.readFileSync(process.env.FAKE_GH_STATE, 'utf8'));", 'const a = process.argv.slice(2);',
@@ -58,21 +67,33 @@ const commit = (cwd, file, text) => { fs.writeFileSync(path.join(cwd, file), tex
 /** One tree: bare origin, primary clone `proj-a`, a worktree for feature/feat (two real gate logs), the branch squash-merged on origin. */
 function build(name, o = {}) {
   const root = path.join(WORK, name);
+  const sid = o.product ? PROD_ID : SPEC_ID; // docs/product feature ids are ###-slug
   fs.mkdirSync(root, { recursive: true });
   const t = {
+    sid, args: ['--by', sid, '--pr', '7'], product: path.join(root, 'proj-a', 'docs', 'product'),
     root, A: path.join(root, 'proj-a'), origin: path.join(root, 'origin.git'), B: path.join(root, 'proj-b'),
-    reg: path.join(root, 'registry.json'), spec: path.join(root, 'vault', 'project', 'proj-a', 'spec', `${SPEC_ID}.md`), state: path.join(root, 'gh-state.json'),
+    reg: path.join(root, 'registry.json'), spec: path.join(root, 'vault', 'project', 'proj-a', 'spec', `${sid}.md`), state: path.join(root, 'gh-state.json'),
   };
   t.env = { ...BASE_ENV, A1_WORKTREE_REGISTRY: t.reg, A1_VAULT_ROOT: path.join(root, 'vault'), A1_GH_BIN: path.join(root, 'gh.cjs'), A1_FEATURE_CLOSE_TEST: '1', FAKE_GH_STATE: t.state };
   fs.mkdirSync(path.join(root, 'vault', 'pattern', 'a1-learnings'), { recursive: true });
   fs.mkdirSync(path.dirname(t.spec), { recursive: true });
-  fs.writeFileSync(t.spec, SPEC_TEXT);
+  fs.writeFileSync(t.spec, specText(sid));
   fs.writeFileSync(t.env.A1_GH_BIN, FAKE_GH, { mode: 0o755 });
   git(root, 'init', '-q', '--bare', '-b', 'main', t.origin);
   git(root, 'clone', '-q', t.origin, t.A);
   commit(t.A, 'README.md', 'base\n');
   git(t.A, 'push', '-q', '-u', 'origin', 'main');
   fs.appendFileSync(path.join(t.A, '.git', 'info', 'exclude'), '.a1/\n');
+  const initProduct = () => {
+    const p = (...a) => { const r = tools(t.A, t.env, ['product', ...a, '--dir', t.product]); if (r.status !== 0) throw new Error(`product ${a.join(' ')}: ${r.stderr}`); };
+    p('init', '--project', 'proj-a', '--title', 'Proj A');
+    p('add-milestone', '--id', 'm1', '--title', 'M1');
+    p('add-feature', '--id', PROD_ID, '--milestone', 'm1', '--title', 'Fx');
+    p('feature-init', '--id', PROD_ID);
+    if (o.stage !== null) p('stage', '--by', PROD_ID, '--set', o.stage || 'verify');
+    if (!o.untrackedProduct) { git(t.A, 'add', 'docs/product'); git(t.A, 'commit', '-q', '-m', 'product'); git(t.A, 'push', '-q', 'origin', 'main'); }
+  };
+  if (o.product && !o.untrackedProduct) initProduct();
   const prep = tools(t.A, t.env, ['worktree', 'prepare', t.A, 'feat']);
   const id = JSON.parse(prep.stdout).id;
   t.id = id; t.wt = path.join(root, 'a1-worktrees', 'feat');
@@ -80,7 +101,7 @@ function build(name, o = {}) {
   t.tip = commit(t.wt, 'f.txt', 'feature\n');
   git(t.wt, 'push', '-q', 'origin', 'feature/feat');
   fs.writeFileSync(path.join(root, 'plan.md'), '- [x] Add `b` in `a.js`\n');
-  for (const scope of ['pr-7', SPEC_ID, ...(o.extraScopes || [])]) {
+  for (const scope of ['pr-7', sid, ...(o.extraScopes || [])]) {
     tools(t.wt, t.env, ['phantom', 'check', path.join(root, 'plan.md'), '--repo-path', t.wt, '--since', 'HEAD', '--phase', scope]);
   }
   if (o.cloneB) { git(root, 'clone', '-q', t.origin, t.B); git(t.B, 'branch', 'feature/feat', 'origin/feature/feat'); }
@@ -90,8 +111,9 @@ function build(name, o = {}) {
   git(m, 'commit', '-q', '-m', 'squash feature');
   git(m, 'push', '-q', 'origin', 'main');
   git(m, 'push', '-q', 'origin', '--delete', 'feature/feat');
-  tools(t.A, t.env, ['code-scope', 'claim', '--by', SPEC_ID, '--scope', 'f.txt']);
-  tools(t.A, t.env, ['code-scope', 'stage', '--by', SPEC_ID, '--set', 'verify']);
+  tools(t.A, t.env, ['code-scope', 'claim', '--by', sid, '--scope', 'f.txt']);
+  tools(t.A, t.env, ['code-scope', 'stage', '--by', sid, '--set', 'verify']);
+  if (o.product && o.untrackedProduct) initProduct(); // after the worktree exists: an untracked docs/product would make `worktree prepare` refuse
   t.gh = { view: { 7: { state: 'MERGED', headRefName: 'feature/feat', baseRefName: 'main', headRefOid: t.tip } }, merged: { 'feature/feat': [{ headRefOid: t.tip }] }, list_fail: false };
   t.saveGh = () => fs.writeFileSync(t.state, JSON.stringify(t.gh));
   t.saveGh();
@@ -372,6 +394,120 @@ const stepResult = (j, name) => (j.steps.find((s) => s.step === name) || {}).res
   fs.rmSync(t.spec);
   const r3 = close(t, [...ARGS, '--check-only']);
   check('FC23 a missing spec: exit 1 spec_not_found', r3.rc === 1 && r3.json && r3.json.reason === 'spec_not_found', `rc=${r3.rc} out=${r3.out}`);
+}
+
+// FCP1-FCP10 (feature close advances docs/product): the fixture drives the real `product` CLI (init, add-milestone, add-feature, stage).
+const rm = (t) => path.join(t.product, 'ROADMAP.md');
+const productBytes = (t) => ['ROADMAP.md', 'NEXT.md', 'index.json', 'CHANGELOG-archive.md'].map((n) => read(path.join(t.product, n)));
+const roadmapFeature = (t) => { const m = /\n  - id: 041-fx\n([\s\S]*?)\n  - |\n  - id: 041-fx\n([\s\S]*?)\nnext:/.exec(read(rm(t))); const b = m ? (m[1] || m[2]) : ''; return { stage: (/\n? *stage: (\S+)/.exec(b) || [])[1], status: (/\n? *status: (\S+)/.exec(b) || [])[1], finished: (/finished: (\S+)/.exec(b) || [])[1] }; };
+const changelogLines = (t, what) => (read(rm(t)).match(new RegExp(`^- \\*\\*\\d{4}-\\d{2}-\\d{2}\\*\\* — 041-fx -> ${what} `, 'gm')) || []).length;
+const commitProduct = (t, msg) => { git(t.A, 'add', 'docs/product'); git(t.A, 'commit', '-q', '-m', msg); };
+const stepNames = (j) => j.steps.map((x) => x.step);
+const noteOf = (j) => ((j && j.warnings) || []).join('\n');
+
+{
+  const t = build('fcp1', { product: true });
+  const head = git(t.A, 'rev-parse', 'HEAD');
+  const r = close(t, t.args);
+  const f = roadmapFeature(t);
+  check('FCP1 exit 0, product step done', r.rc === 0 && r.json && r.json.ok && stepResult(r.json, 'product') === 'done', `rc=${r.rc} out=${r.out} err=${r.err}`);
+  const today = new Date().toISOString().slice(0, 10);
+  check('FCP1 ROADMAP stage done, status done, finished is today, feature.md mirrors it', f.stage === 'done' && f.status === 'done' && f.finished === today && /\nstage: done\n/.test(read(path.join(t.product, 'features', PROD_ID, 'feature.md'))), JSON.stringify(f));
+  eq('FCP1 three changelog lines (merge, origin-cleanup, done)', [changelogLines(t, 'merge'), changelogLines(t, 'origin-cleanup'), changelogLines(t, 'done')], [1, 1, 1]);
+  const names = stepNames(r.json);
+  check('FCP1 step order: release, product, spec', names.indexOf('release') < names.indexOf('product') && names.indexOf('product') < names.indexOf('spec'), names.join(','));
+  eq('FCP1 product_commit_pending lists the changed docs/product files', r.json && r.json.product_commit_pending, ['docs/product/NEXT.md', 'docs/product/ROADMAP.md', 'docs/product/features/041-fx/feature.md', 'docs/product/index.json']);
+  check('FCP1 warning names docs/product, stderr carries the commit hint', /docs\/product has 4 changed/.test(noteOf(r.json)) && /feature close: commit docs\/product on main/.test(r.err), `${noteOf(r.json)} | ${r.err}`);
+  eq('FCP1 HEAD unchanged (nothing committed), spec done', [git(t.A, 'rev-parse', 'HEAD'), /\nstatus: done\n/.test(read(t.spec))], [head, true]);
+  // FCP2 a second close is byte-identical.
+  const before = [...productBytes(t), ...files(t)];
+  const r2 = close(t, t.args);
+  check('FCP2 second close: product skipped, every docs/product, registry, reservation and spec byte equal', r2.rc === 0 && stepResult(r2.json, 'product') === 'skipped' && JSON.stringify(before) === JSON.stringify([...productBytes(t), ...files(t)]), `rc=${r2.rc} out=${r2.out}`);
+}
+
+// FCP3 no docs/product: skipped silently, no pending key, nothing created.
+{
+  const t = build('fcp3');
+  const r = close(t, ARGS);
+  check('FCP3 exit 0, product skipped, no warning about product, no product_commit_pending, no docs/product', r.rc === 0 && stepResult(r.json, 'product') === 'skipped' && !/product/.test(noteOf(r.json)) && r.json.product_commit_pending === undefined && !exists(path.join(t.A, 'docs')), `rc=${r.rc} out=${r.out} err=${r.err}`);
+}
+
+// FCP4 docs/product does not list the id: skipped silently, files untouched.
+{
+  const t = build('fcp4', { product: true });
+  fs.writeFileSync(rm(t), read(rm(t)).split('041-fx').join('042-other')); commitProduct(t, 'other id');
+  const before = productBytes(t);
+  const r = close(t, t.args);
+  check('FCP4 exit 0, product skipped without warning, docs/product byte equal, nothing pending', r.rc === 0 && stepResult(r.json, 'product') === 'skipped' && !/product/.test(noteOf(r.json)) && JSON.stringify(before) === JSON.stringify(productBytes(t)) && r.json.product_commit_pending === undefined, `rc=${r.rc} out=${r.out} err=${r.err}`);
+}
+
+// FCP5 partially advanced (stage merge): only origin-cleanup and done are called.
+{
+  const t = build('fcp5', { product: true, stage: 'merge' });
+  const r = close(t, t.args);
+  eq('FCP5 stage done, no second merge line, one origin-cleanup and one done line', [r.rc, roadmapFeature(t).stage, changelogLines(t, 'merge'), changelogLines(t, 'origin-cleanup'), changelogLines(t, 'done')], [0, 'done', 1, 1, 1]);
+}
+
+// FCP6 already done: no call, bytes unchanged, nothing pending.
+{
+  const t = build('fcp6', { product: true, stage: 'done' });
+  const before = productBytes(t);
+  const r = close(t, t.args);
+  check('FCP6 exit 0, product skipped, docs/product byte equal, nothing pending', r.rc === 0 && stepResult(r.json, 'product') === 'skipped' && JSON.stringify(before) === JSON.stringify(productBytes(t)) && r.json.product_commit_pending === undefined, `rc=${r.rc} out=${r.out} err=${r.err}`);
+}
+
+// FCP7 resume after the reservation was released: the product step does not depend on it.
+{
+  const t = build('fcp7', { product: true });
+  tools(t.A, t.env, ['code-scope', 'release', '--by', t.sid]);
+  const r = close(t, t.args);
+  check('FCP7 release skipped, product done, stage done, spec done', r.rc === 0 && stepResult(r.json, 'release') === 'skipped' && stepResult(r.json, 'product') === 'done' && roadmapFeature(t).stage === 'done' && /\nstatus: done\n/.test(read(t.spec)), `rc=${r.rc} out=${r.out} err=${r.err}`);
+}
+
+// FCP8 a failing `product stage` stops before the spec is closed; the re-run resumes. (docs/product made read-only: the stage lock cannot be created.)
+{
+  const t = build('fcp8', { product: true });
+  fs.chmodSync(t.product, 0o555);
+  const r = close(t, t.args);
+  fs.chmodSync(t.product, 0o755);
+  check('FCP8 exit 1 step_failed at product, spec not done, reservation already released', r.rc === 1 && r.json && r.json.reason === 'step_failed' && r.json.step === 'product' && /\nstatus: implementing\n/.test(read(t.spec)) && !/"by": "041-fx"/.test(read(path.join(t.A, '.a1', 'reservations.json')) || ''), `rc=${r.rc} out=${r.out} err=${r.err}`);
+  const r2 = close(t, t.args);
+  check('FCP8 the re-run exits 0, product stage done, spec done', r2.rc === 0 && roadmapFeature(t).stage === 'done' && /\nstatus: done\n/.test(read(t.spec)), `rc=${r2.rc} out=${r2.out} err=${r2.err}`);
+}
+
+// FCP9 a cancelled feature is left alone, with a warning; the spec still closes.
+{
+  const t = build('fcp9', { product: true });
+  const c = tools(t.A, t.env, ['product', 'cancel', '--by', t.sid, '--dir', t.product]);
+  commitProduct(t, 'cancel');
+  const before = productBytes(t);
+  const r = close(t, t.args);
+  check('FCP9 cancel fixture ok, exit 0, product skipped with a cancelled warning, docs/product byte equal, spec done', c.status === 0 && r.rc === 0 && stepResult(r.json, 'product') === 'skipped' && /cancelled/.test(noteOf(r.json)) && JSON.stringify(before) === JSON.stringify(productBytes(t)) && /\nstatus: done\n/.test(read(t.spec)), `cancel=${c.status} ${c.stderr} rc=${r.rc} out=${r.out} err=${r.err}`);
+}
+
+// FCP11 a legacy done feature (status done, no stage) is not restaged: ROADMAP bytes unchanged, step skipped.
+{
+  const t = build('fcp11', { product: true });
+  fs.writeFileSync(rm(t), read(rm(t)).replace('    status: in-flight\n    stage: verify\n', '    status: done\n    stage: null\n')); commitProduct(t, 'legacy done');
+  const before = productBytes(t);
+  const r = close(t, t.args);
+  check('FCP11 exit 0, product skipped, docs/product byte equal, nothing pending', r.rc === 0 && stepResult(r.json, 'product') === 'skipped' && JSON.stringify(before) === JSON.stringify(productBytes(t)) && r.json.product_commit_pending === undefined, `rc=${r.rc} out=${r.out} err=${r.err}`);
+}
+
+// FCP12 docs/product entirely untracked: the whole tree is reported (files, not just the directory).
+{
+  const t = build('fcp12', { product: true, untrackedProduct: true });
+  const r = close(t, t.args);
+  eq('FCP12 every docs/product file is listed as pending', r.json && r.json.product_commit_pending, ['docs/product/NEXT.md', 'docs/product/ROADMAP.md', 'docs/product/features/041-fx/feature.md', 'docs/product/index.json']);
+}
+
+// FCP10 a changelog that overflows 100 entries rotates into CHANGELOG-archive.md; the new file is reported as pending.
+{
+  const t = build('fcp10', { product: true });
+  const filler = Array.from({ length: 97 }, (_v, i) => `- **2026-11-01** — filler ${i} — fixture`).join('\n');
+  fs.writeFileSync(rm(t), read(rm(t)).replace('\n- **', `\n${filler}\n- **`)); commitProduct(t, 'long changelog');
+  const r = close(t, t.args);
+  check('FCP10 exit 0, CHANGELOG-archive.md exists and is in product_commit_pending', r.rc === 0 && exists(path.join(t.product, 'CHANGELOG-archive.md')) && (r.json.product_commit_pending || []).includes('docs/product/CHANGELOG-archive.md'), `rc=${r.rc} out=${r.out} err=${r.err}`);
 }
 
 // FC-help `--help` prints the usage only (stdout, exit 0), no error line before it.

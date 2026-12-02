@@ -275,7 +275,7 @@ const SPAWNS_PROCESSES = 'spawns non-git processes; runs owner-side (SEC-5)';
 // Spec 027 slice 4 PR B: `wave checks` runs the realpath, schema and test-fidelity gates as node children of the facade and writes their gate-log lines (a write).
 const WAVE_CHECKS = 'spawns the three per-wave gates as node child processes (a write: one gate-log line each); runs owner-side (SEC-5, as verify run)';
 // Spec 027 slice 4 PR B: `feature close` is a WRITE: it deletes local branches, exits the worktree, edits the registry, the scope reservation and the spec, and runs git/gh children. Owner-side only, never on the allowlist.
-const FEATURE_CLOSE = 'deletes branches, exits the worktree, edits the registry, the reservation and the spec, and spawns gh and git children; runs owner-side after the merge (spec 027 FR-026)';
+const FEATURE_CLOSE = 'deletes branches, exits the worktree, edits the registry, the reservation, docs/product and the spec, and spawns gh and git children; runs owner-side after the merge (spec 027 FR-026)';
 const DASHBOARD = 'writes the generated vault note project/<slug>/dashboard.md; vault writes run owner-side on the writer host (spec 021)';
 const NETWORK = 'opens outbound network connections to declared hosts; runs owner-side after the merge (spec 020 FR-018)';
 const NEW_FEATURE_EXCLUDED = Object.freeze({
