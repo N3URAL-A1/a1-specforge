@@ -69,7 +69,8 @@ function workTreeDenyRules(cwd) {
 // Spec 017 review (SEC-2/SEC-3): the repo files that decide what the merge check and the self-checks accept. A child that could write them
 // would clear its own findings or widen its own checks; the owner (or Reinhard, outside the child) edits them. One Edit and one Write rule each.
 // `.a1/verify-cache/**` joined in review round C (defense in depth): merge-check runs with noCache, but a forged cache must not exist at all.
-const INTENT_OWNER_CONFIG_PATHS = Object.freeze(['.a1/dispositions.json', '.a1/verify.json', '.a1/fidelity.json', '.a1/verify-cache/**']);
+// `.a1/verify/**` (feature map and fixtures, spec 033) joined in PR #158 review round 1: a map entry is an argv the reviewer's `verify feature` runs with the owner's env.
+const INTENT_OWNER_CONFIG_PATHS = Object.freeze(['.a1/dispositions.json', '.a1/verify.json', '.a1/fidelity.json', '.a1/verify-cache/**', '.a1/verify/**']);
 function ownerConfigDenyRules(cwd) {
   if (typeof cwd !== 'string' || !cwd.startsWith('/')) throw new Error('ownerConfigDenyRules: the project path must be absolute');
   return Object.freeze(INTENT_OWNER_CONFIG_PATHS.flatMap((p) => [`Edit(/${cwd}/${p})`, `Write(/${cwd}/${p})`]));
@@ -279,12 +280,14 @@ const FEATURE_CLOSE = 'deletes branches, exits the worktree, edits the registry,
 const DASHBOARD = 'writes the generated vault note project/<slug>/dashboard.md; vault writes run owner-side on the writer host (spec 021)';
 const NETWORK = 'opens outbound network connections to declared hosts; runs owner-side after the merge (spec 020 FR-018)';
 const VERIFY_MAP = 'Phase-6 report-only step (spec 033 FR-013) that runs once owner-side before done; kept off the child allowlist so the sandbox surface does not grow';
+const VERIFY_FEATURE = 'runs the feature-map entries as non-git processes with the owner env (spec 033 FR-004); runs owner-side (SEC-5, as verify run)';
 const NEW_FEATURE_EXCLUDED = Object.freeze({
   'cost run': TRANSCRIPTS,
   'retro validate': OUTSIDE_STORE,
   'vault link-hub': VAULT_WIDE,
   ...DISPOSITIONS,
   'verify map': VERIFY_MAP,
+  'verify feature': VERIFY_FEATURE,
   'verify run': SPAWNS_PROCESSES,
   'wave checks': WAVE_CHECKS,
   'feature close': FEATURE_CLOSE,
