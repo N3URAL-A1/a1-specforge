@@ -60,3 +60,5 @@ Rotated entries beyond the 100-entry ROADMAP.md Changelog window (append-only, o
 - **2026-10-20** — 016-xprov-autonomy -> merge — stage transition via `product stage`
 - **2026-10-20** — 016-xprov-autonomy -> origin-cleanup — stage transition via `product stage`
 - **2026-10-20** — 019-depth-pass-planning -> merge — stage transition via `product stage`
+- **2026-10-20** — 019-depth-pass-planning -> origin-cleanup — stage transition via `product stage`
+- **2026-10-20** — 017-enforced-self-checks -> started — stage transition via `product stage`

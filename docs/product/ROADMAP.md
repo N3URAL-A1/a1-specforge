@@ -376,13 +376,13 @@ features:
   - id: 037-verify-skill
     milestone: continuous
     title: "a1-verify: per-project verification CLI plus feature map (create and maintain), used by the verifier and the reviewer instead of ad-hoc probes"
-    status: planned
-    stage: null
+    status: in-flight
+    stage: started
     depends_on: []
-    started: null
+    started: 2026-12-02
     finished: null
-    spec_path: null
-    plan_path: null
+    spec_path: project/a1-specforge/spec/033-verify-skill.md
+    plan_path: project/a1-specforge/plans/033-verify-skill-wave-plan.md
   - id: 038-finding-to-gate
     milestone: continuous
     title: "Finding becomes a gate: a1-fix postmortem and a1-evolve first check whether a finding can be a lint, CI check or gate; a lesson only when not"
@@ -501,8 +501,6 @@ None.
 
 ## Changelog
 
-- **2026-10-20** — 019-depth-pass-planning -> origin-cleanup — stage transition via `product stage`
-- **2026-10-20** — 017-enforced-self-checks -> started — stage transition via `product stage`
 - **2026-10-20** — feature.md created for '001-roadmap-gate-parallel-features' — formal spec/plan attached via `product feature-init`
 - **2026-10-20** — feature.md created for '002-product-docs-layer' — formal spec/plan attached via `product feature-init`
 - **2026-10-20** — feature.md created for '010-vault-cockpit-contract' — formal spec/plan attached via `product feature-init`
@@ -601,6 +599,8 @@ None.
 - **2026-12-02** — feature '039-skill-evals-hidden' added — new feature via `product add-feature`
 - **2026-12-02** — feature '040-post-merge-sampling' added — new feature via `product add-feature`
 - **2026-12-02** — 037-040 added from the Lauren Tan masterclass analysis (2026-11-28) — Source and comparison: vault reference/lauren-tan-agent-masterclass.md. First proposed as 036-039 in PR #146; renumbered because 036 went to ci-cost-guard. Order proposed: 037 first (largest gap: no per-project verification skill, no feature map), then 038 and 039; 040 needs 037. Not taken: a verifier swarm per PR (token budget). The signal intake (outer loop) belongs to the ai-harness roadmap. Owner decision on order and scope is open.
+- **2026-12-02** — feature.md created for '037-verify-skill' — formal spec/plan attached via `product feature-init`
+- **2026-12-02** — 037-verify-skill -> started — stage transition via `product stage`
 
 ## Appendix — migrated details
 
