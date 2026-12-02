@@ -8,7 +8,8 @@
 #   pilot entry `touch`es a file in the repo (the P-readonly-control plants exactly this)       : P-readonly-control (detector fires), P-readonly when present in the map
 #   pilot entry sets A1_VAULT_ROOT to a sentinel and runs `vault lint`-style writer subcommand   : P-readonly (sentinel not empty)
 #   one pilot entry's expect.stdout pattern changed to text the command does not print            : P-all-pass (stdout_mismatch)
-#   one pilot entry loses expect.stdout but is not titled weak                                    : P-strong
+#   one pilot entry loses expect.stdout (or is titled weak again)                                  : P-strong
+#   the primary module of any pilot entry replaced by `throw` (40 entries, one at a time)         : P-mutation (the entry must fail; a survivor is named)
 #   feature-map.json untracked or listed in .gitignore                                            : P-tracked
 #   a group added to the dispatcher without a map entry                                           : P-current (`verify map check` exit 1)
 
@@ -42,9 +43,35 @@ pfeature "$PWORK/ctl" "$PWORK/sentinel"
 cafter="$(pstate "$PWORK/ctl")"
 [[ "$cbefore" != "$cafter" ]] && ok "P-readonly-control: a planted writing entry changes the state the detector compares" || bad "P-readonly-control: detector blind to a write"
 
-# P-strong: only entries titled weak may lack a stdout pattern
-OUT="$(node -e 'const m=require(process.argv[1]);process.stdout.write(JSON.stringify({bare:m.features.filter(f=>!f.expect||f.expect.stdout===undefined).map(f=>f.title),weak:m.features.filter(f=>/\(weak: help only\)$/.test(f.title)).length,proposed:m.features.filter(f=>f.proposed).length}))' "$PMAP")"
-check "P-strong: every entry without a stdout pattern is titled weak; none is still proposed" "j.bare.every(t=>/\\(weak: help only\\)\$/.test(t))+'|'+j.proposed" "true|0"
+# P-mutation (PR #158 review M3): a probe that stays green on a broken module proves nothing. For EVERY pilot entry the primary module
+# (the first .cjs file its `paths` match, in sorted order) is replaced by `throw new Error("broken")` in a copy of the tree, and the
+# entry is run through the real `verify feature <id>`; it must fail. An entry that survives is a test failure and is named.
+MUT="$WORK/pilot-mut"; rm -rf "${MUT:?}"; cp -R "$PWORK/tree" "$MUT"
+PRIMARIES="$(node -e '
+  const fs=require("fs"), path=require("path"), cp=require("child_process");
+  const { pathMatches } = require(path.join(process.argv[1], "_shared/lib/verify-feature-map.cjs"));
+  const map = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+  const files = cp.execFileSync("git", ["-C", process.argv[3], "ls-files"], { encoding: "utf8" }).split("\n").filter((f) => f.endsWith(".cjs")).sort();
+  for (const e of map.features) {
+    const hit = files.find((f) => e.paths.some((g) => pathMatches(g, f)));
+    console.log(e.id + "\t" + (hit || "NONE"));
+  }' "$LIBROOT" "$PMAP" "$MUT")"
+survivors=""; nprim=0; t0=$SECONDS
+while IFS=$'\t' read -r pid pfile; do
+  [[ -n "$pid" ]] || continue
+  nprim=$((nprim + 1))
+  if [[ "$pfile" == NONE ]]; then survivors="$survivors $pid(no .cjs matches its paths)"; continue; fi
+  printf '"use strict";\nthrow new Error("broken");\n' > "$MUT/$pfile"
+  mres="$(cd "$MUT" && A1_VAULT_ROOT= node "$TOOLS" verify feature "$pid" --no-cache 2>/dev/null)"; mrc=$?
+  git -C "$MUT" checkout -q -- "$pfile"
+  [[ "$mrc" == 1 ]] || survivors="$survivors $pid($pfile,rc=$mrc)"
+done <<< "$PRIMARIES"
+MUT_SECONDS=$((SECONDS - t0))
+[[ -z "$survivors" && "$nprim" -ge 40 ]] && ok "P-mutation: all $nprim pilot entries fail when their primary module throws (${MUT_SECONDS}s)" || bad "P-mutation: $nprim entries, survivors:$survivors"
+
+# P-strong: every entry carries a stdout pattern (no help-only probe is left), none is titled weak, none is still proposed
+OUT="$(node -e 'const m=require(process.argv[1]);process.stdout.write(JSON.stringify({bare:m.features.filter(f=>!f.expect||f.expect.stdout===undefined).map(f=>f.id),weak:m.features.filter(f=>/weak/.test(f.title)).map(f=>f.id),proposed:m.features.filter(f=>f.proposed).length}))' "$PMAP")"
+check "P-strong: every entry has a stdout pattern; none is titled weak; none is still proposed" "j.bare.length+'|'+j.weak.length+'|'+j.proposed" "0|0|0"
 
 # P-current: the map is in step with the dispatcher
 OUT="$(cd "$PWORK/tree" && node "$TOOLS" verify map check 2>/dev/null)"; RC=$?

@@ -92,16 +92,13 @@
         "_shared/lib/help-ci.cjs"
       ],
       "reach": [
-        "node",
-        "_shared/a1-tools.cjs",
-        "ci",
-        "template",
-        "--default-branch",
-        "main"
+        "bash",
+        "-c",
+        "A1_GATE_LOG_SKIP_ROOT=\"$PWD\" node _shared/a1-tools.cjs ci template --default-branch main; A1_GATE_LOG_SKIP_ROOT=\"$PWD\" node _shared/a1-tools.cjs ci audit --repo-root \"$PWD/.a1/verify/fixtures/ci-repo\" --json 2>&1"
       ],
       "expect": {
-        "exit": 0,
-        "stdout": "\\nname: ci\\n[\\s\\S]*timeout-minutes: 5"
+        "exit": 1,
+        "stdout": "\\nname: ci\\n[\\s\\S]*timeout-minutes: 5[\\s\\S]*\"id\": \"CI-005\""
       },
       "timeout_ms": 30000
     },
@@ -175,7 +172,7 @@
     },
     {
       "id": "dashboard",
-      "title": "a1-tools dashboard (weak: help only)",
+      "title": "a1-tools dashboard",
       "kind": "cli",
       "paths": [
         "_shared/lib/dashboard-cost.cjs",
@@ -186,20 +183,19 @@
         "_shared/lib/help-dashboard.cjs"
       ],
       "reach": [
-        "node",
-        "_shared/a1-tools.cjs",
-        "dashboard",
-        "build",
-        "--bogus"
+        "bash",
+        "-c",
+        "A1_VAULT_ROOT=\"$PWD/.a1/verify/fixtures/vault\" node _shared/a1-tools.cjs dashboard build demo 2>&1"
       ],
       "expect": {
-        "exit": 1
+        "exit": 2,
+        "stdout": "bad_slug: slug mismatch: argument \"demo\" but docs/product/ROADMAP\\.md says project"
       },
       "timeout_ms": 30000
     },
     {
       "id": "disposition",
-      "title": "a1-tools disposition (weak: help only)",
+      "title": "a1-tools disposition",
       "kind": "cli",
       "paths": [
         "_shared/lib/disposition-store.cjs",
@@ -207,13 +203,13 @@
         "_shared/lib/help-disposition.cjs"
       ],
       "reach": [
-        "node",
-        "_shared/a1-tools.cjs",
-        "disposition",
-        "review"
+        "bash",
+        "-c",
+        "node _shared/a1-tools.cjs disposition add --kind fidelity --fingerprint rule-x:src/a.js:abc123def4567890 --reason probe --by pilot --project \"$TMPDIR\" 2>&1"
       ],
       "expect": {
-        "exit": 2
+        "exit": 2,
+        "stdout": "rule \"rule-x\" does not belong to kind fidelity \\(mock-of-subject"
       },
       "timeout_ms": 30000
     },
@@ -227,15 +223,13 @@
         "_shared/lib/feature.cjs"
       ],
       "reach": [
-        "node",
-        "_shared/a1-tools.cjs",
-        "feature",
-        "plan-steps",
-        "_test-fixtures/a1-vault-cockpit/spec-drift/010-vault-cockpit-contract.md"
+        "bash",
+        "-c",
+        "node _shared/a1-tools.cjs feature plan-steps _test-fixtures/a1-vault-cockpit/spec-drift/010-vault-cockpit-contract.md; node _shared/a1-tools.cjs feature close 2>&1"
       ],
       "expect": {
-        "exit": 0,
-        "stdout": "\"size\":\"L\",\"steps\":\\[\\{\"id\":\"roadmap-gate\""
+        "exit": 2,
+        "stdout": "\"size\":\"L\",\"steps\":\\[\\{\"id\":\"roadmap-gate\"[\\s\\S]*feature close: --by must be a safe spec id"
       },
       "timeout_ms": 30000
     },
@@ -250,15 +244,11 @@
       "reach": [
         "bash",
         "-c",
-        "A1_VAULT_ROOT=\"$PWD/.a1/verify/fixtures/vault\" exec node _shared/a1-tools.cjs \"$@\"",
-        "a1",
-        "fix",
-        "list",
-        "demo"
+        "A1_VAULT_ROOT=\"$PWD/.a1/verify/fixtures/vault\" node _shared/a1-tools.cjs fix list demo; A1_GATE_LOG_SKIP_ROOT=\"$PWD\" node _shared/a1-tools.cjs fix class-sweep 2>&1"
       ],
       "expect": {
-        "exit": 0,
-        "stdout": "\"count\": 2[\\s\\S]*leading-glob-overmatch"
+        "exit": 2,
+        "stdout": "\"count\": 2[\\s\\S]*leading-glob-overmatch[\\s\\S]*fix class-sweep: need --record or --verify"
       },
       "timeout_ms": 30000
     },
@@ -285,7 +275,7 @@
     },
     {
       "id": "git",
-      "title": "a1-tools git (weak: help only)",
+      "title": "a1-tools git",
       "kind": "cli",
       "paths": [
         "_shared/lib/git-env.cjs",
@@ -293,13 +283,13 @@
         "_shared/lib/intent-git.cjs"
       ],
       "reach": [
-        "node",
-        "_shared/a1-tools.cjs",
-        "git",
-        "status"
+        "bash",
+        "-c",
+        "node _shared/a1-tools.cjs git status 2>&1"
       ],
       "expect": {
-        "exit": 2
+        "exit": 2,
+        "stdout": "a1-tools git exists only in intent child mode"
       },
       "timeout_ms": 30000
     },
@@ -527,14 +517,11 @@
       "reach": [
         "bash",
         "-c",
-        "HOME=\"$PWD/.a1/verify/fixtures/home\" exec node _shared/a1-tools.cjs \"$@\"",
-        "a1",
-        "pr",
-        "list-handoff"
+        "HOME=\"$PWD/.a1/verify/fixtures/home\" node _shared/a1-tools.cjs pr list-handoff; A1_GATE_LOG_SKIP_ROOT=\"$PWD\" node _shared/a1-tools.cjs pr merge-check 2>&1"
       ],
       "expect": {
-        "exit": 0,
-        "stdout": "\"count\": 1[\\s\\S]*\"slug\": \"pilot-fixture\""
+        "exit": 2,
+        "stdout": "\"count\": 1[\\s\\S]*\"slug\": \"pilot-fixture\"[\\s\\S]*--pr <number> is required"
       },
       "timeout_ms": 30000
     },
@@ -588,16 +575,13 @@
         "_shared/lib/product.cjs"
       ],
       "reach": [
-        "node",
-        "_shared/a1-tools.cjs",
-        "product",
-        "validate",
-        "--dir",
-        "docs/product"
+        "bash",
+        "-c",
+        "node _shared/a1-tools.cjs product validate --dir docs/product; node _shared/a1-tools.cjs product bogus 2>&1; node -e \"console.log(require('./_shared/lib/help-product.cjs').PRODUCT_MODULES_HELP.split('\\\\n')[0])\""
       ],
       "expect": {
         "exit": 0,
-        "stdout": "\"valid\": true,\\s+\"errors\": \\[\\]"
+        "stdout": "\"valid\": true,\\s+\"errors\": \\[\\][\\s\\S]*unknown product subcommand: bogus[\\s\\S]*Product modules \\(spec 023-module-roadmap-views\\)"
       },
       "timeout_ms": 30000
     },
@@ -734,20 +718,20 @@
     },
     {
       "id": "run",
-      "title": "a1-tools run (weak: help only)",
+      "title": "a1-tools run",
       "kind": "cli",
       "paths": [
         "_shared/lib/help-run.cjs",
         "_shared/lib/run-record.cjs"
       ],
       "reach": [
-        "node",
-        "_shared/a1-tools.cjs",
-        "run",
-        "record"
+        "bash",
+        "-c",
+        "node _shared/a1-tools.cjs run record 2>&1"
       ],
       "expect": {
-        "exit": 2
+        "exit": 2,
+        "stdout": "run record: --repo is required"
       },
       "timeout_ms": 30000
     },
@@ -805,15 +789,11 @@
       "reach": [
         "bash",
         "-c",
-        "A1_VAULT_ROOT=\"$PWD/.a1/verify/fixtures/vault\" exec node _shared/a1-tools.cjs \"$@\"",
-        "a1",
-        "spec",
-        "list",
-        "demo"
+        "A1_VAULT_ROOT=\"$PWD/.a1/verify/fixtures/vault\" node _shared/a1-tools.cjs spec list demo; cp -R .a1/verify/fixtures/vault \"$TMPDIR/v\" && A1_VAULT_ROOT=\"$TMPDIR/v\" node _shared/a1-tools.cjs spec update-status \"$TMPDIR/v/project/demo/spec/001-login.md\" done 2>&1"
       ],
       "expect": {
         "exit": 0,
-        "stdout": "\"status\": \"clarified\",\\s+\"title\": \"Login Feature\""
+        "stdout": "\"status\": \"clarified\",\\s+\"title\": \"Login Feature\"[\\s\\S]*\"status\": \"done\",\\s+\"phase_history\""
       },
       "timeout_ms": 30000
     },
@@ -916,20 +896,13 @@
         "_shared/lib/wave.cjs"
       ],
       "reach": [
-        "node",
-        "_shared/a1-tools.cjs",
-        "wave",
-        "next-check",
-        "demo",
-        "1",
-        "--since",
-        "2026-01-01T00:00:00Z",
-        "--project",
-        "_test-fixtures/a1-phantom/phantoms"
+        "bash",
+        "-c",
+        "node _shared/a1-tools.cjs wave next-check demo 1 --since 2026-01-01T00:00:00Z --project _test-fixtures/a1-phantom/phantoms; A1_GATE_LOG_SKIP_ROOT=\"$PWD\" node _shared/a1-tools.cjs wave checks 2>&1"
       ],
       "expect": {
-        "exit": 1,
-        "stdout": "^stop:gate_red"
+        "exit": 2,
+        "stdout": "^stop:gate_red[\\s\\S]*wave checks: --phase value is not a safe scope name"
       },
       "timeout_ms": 30000
     },
@@ -949,16 +922,11 @@
       "reach": [
         "bash",
         "-c",
-        "A1_GATE_LOG_SKIP_ROOT=\"$PWD\" exec node _shared/a1-tools.cjs \"$@\"",
-        "a1",
-        "workflow",
-        "lint",
-        "--root",
-        "."
+        "A1_GATE_LOG_SKIP_ROOT=\"$PWD\" node _shared/a1-tools.cjs workflow lint --root .; node _shared/a1-tools.cjs workflow budget"
       ],
       "expect": {
         "exit": 0,
-        "stdout": "\"findings\":\\[\\]"
+        "stdout": "\"findings\":\\[\\][\\s\\S]*\"rule\":\"Lines are counted"
       },
       "timeout_ms": 30000
     },
@@ -974,15 +942,11 @@
       "reach": [
         "bash",
         "-c",
-        "HOME=\"$PWD/.a1/verify/fixtures/home\" exec node _shared/a1-tools.cjs \"$@\"",
-        "a1",
-        "worktree",
-        "status",
-        "20260101-0000-pilot-fixture"
+        "HOME=\"$PWD/.a1/verify/fixtures/home\" node _shared/a1-tools.cjs worktree status 20260101-0000-pilot-fixture; node -e \"console.log('gatelogs=' + JSON.stringify(require('./_shared/lib/worktree-gatelog.cjs').listGateLogs('.a1/verify/fixtures/wt-gatelogs')))\""
       ],
       "expect": {
         "exit": 0,
-        "stdout": "\"status\": \"handoff\",\\s+\"worktree_exists_on_disk\": false"
+        "stdout": "\"status\": \"handoff\",\\s+\"worktree_exists_on_disk\": false[\\s\\S]*gatelogs=\\[\"pilot-scope\"\\]"
       },
       "timeout_ms": 30000
     },
