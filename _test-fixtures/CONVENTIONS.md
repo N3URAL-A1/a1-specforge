@@ -306,3 +306,14 @@ repo and runs on a `git archive` snapshot without `.git`. The suite header lists
 | Loader hardening (malformed map, symlink out, 1 MiB, directory) | S-bad-json | Each of the three checks removed turns exactly its case red. Spy marker proves zero entries ran (trivially true until the Wave 3 runner exists; Wave 3 re-asserts it through `verify feature`). |
 | Config keys read only by new code (FR-010) | S-bad-config, C1, C2, C3, C3b | `feature_verify`/`feature_map` check off: S-bad-config. `verify run` rejecting the keys: C3, C3b. Any extra key in the `verify run` record: C2 against `golden/verify-run.json`, captured from a `git archive main` snapshot before spec 033 (C2n proves the compare detects a planted key and a planted exit code). |
 | Lazy dispatch of `verify map` / `verify feature` | D1..D4 | Masking every error as `not_available`: D3. Not handling `MODULE_NOT_FOUND`: D1, D1b. Dropping the args: D2. Usage string edit: D4. |
+
+Wave 4 adds `cases-pilot.sh` (the committed a1-specforge map, `.a1/verify/feature-map.json`, run for real in a git-initialised copy of the tree):
+
+| Guard | Case(s) | Named red-making change |
+|---|---|---|
+| Pilot map passes and stays read-only (spec 033 edge case "side effects on real data") | P-all-pass, P-readonly, P-readonly-control | An entry pattern changed to text the command does not print: P-all-pass (measured with the `spec` entry). An entry that writes into the tree or a vault: P-readonly (state compare incl. ignored files, empty sentinel vault). P-readonly-control plants a `touch` entry and asserts the compare sees it, so the green P-readonly cannot be a blind check. A pilot entry that runs a gate-logging subcommand without `A1_GATE_LOG_SKIP_ROOT` writes `.a1/phases/_unscoped/gate-log.jsonl` and turns P-readonly red (measured: 8 entries needed the seam). |
+| No facade entries | P-strong | An entry without `expect.stdout` that is not titled `(weak: help only)` (measured by deleting the `fix` pattern). |
+| Map in step with the dispatcher | P-current | A new dispatcher group without a map entry: `verify map check` exit 1. |
+| Map travels with every worktree (edge case "worktrees") | P-tracked | `feature-map.json` untracked or git-ignored. Not applicable on a git-archive snapshot (no `.git`); the case says so instead of passing silently. |
+
+Pilot fixtures live in `.a1/verify/fixtures/` (a `reservations.json`, a one-project vault with fixes/spec/analyses/modernize/constitution/drift notes, a `home/` with a worktree registry, a docs-only paths list). Entries read them through `A1_VAULT_ROOT`/`HOME` set inside the entry, never the host's. Do not run `reconcile parse-spec` as an entry: it rewrites the drift note it parses.

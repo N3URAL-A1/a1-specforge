@@ -1,0 +1,11 @@
+{
+  "reservations": [
+    {
+      "type": "code_scope",
+      "paths": ["src/alpha/", "docs/alpha.md"],
+      "by": "900-pilot-fixture",
+      "at": "2026-01-01T00:00:00.000Z",
+      "stage": "started"
+    }
+  ]
+}

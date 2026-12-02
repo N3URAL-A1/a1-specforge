@@ -1,0 +1,1062 @@
+{
+  "schema_version": 1,
+  "features": [
+    {
+      "id": "analyze",
+      "title": "a1-tools analyze",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/analyze.cjs"
+      ],
+      "reach": [
+        "bash",
+        "-c",
+        "A1_VAULT_ROOT=\"$PWD/.a1/verify/fixtures/vault\" exec node _shared/a1-tools.cjs \"$@\"",
+        "a1",
+        "analyze",
+        "list",
+        "demo"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "\"focus\": \"quality\"[\\s\\S]*\"title\": \"Fixture Analysis\""
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "check",
+      "title": "a1-tools check",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/check-reservations.cjs",
+        "_shared/lib/check.cjs"
+      ],
+      "reach": [
+        "bash",
+        "-c",
+        "A1_GATE_LOG_SKIP_ROOT=\"$PWD\" exec node _shared/a1-tools.cjs \"$@\"",
+        "a1",
+        "check",
+        "reservations",
+        "--list",
+        "--file",
+        ".a1/verify/fixtures/reservations.json"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "\"by\": \"900-pilot-fixture\""
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "checklist",
+      "title": "a1-tools checklist",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/checklist-clauses.cjs",
+        "_shared/lib/checklist.cjs",
+        "_shared/lib/reuse-hash.cjs"
+      ],
+      "reach": [
+        "bash",
+        "-c",
+        "A1_VAULT_ROOT=\"$PWD/.a1/verify/fixtures/vault\" A1_GATE_LOG_SKIP_ROOT=\"$PWD\" exec node _shared/a1-tools.cjs \"$@\"",
+        "a1",
+        "checklist",
+        "run",
+        "demo",
+        "--format",
+        "json",
+        "--only",
+        "9,10"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "\"status\": \"PASS\"[\\s\\S]*\"feature\": \"001-login\""
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "ci",
+      "title": "a1-tools ci",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/ci-audit-rules.cjs",
+        "_shared/lib/ci-audit-waiver.cjs",
+        "_shared/lib/ci-audit.cjs",
+        "_shared/lib/ci-cli.cjs",
+        "_shared/lib/ci-docs-paths.cjs",
+        "_shared/lib/ci-docs-self-lines.cjs",
+        "_shared/lib/ci-template.cjs",
+        "_shared/lib/ci-yaml.cjs",
+        "_shared/lib/help-ci.cjs"
+      ],
+      "reach": [
+        "node",
+        "_shared/a1-tools.cjs",
+        "ci",
+        "template",
+        "--default-branch",
+        "main"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "\\nname: ci\\n[\\s\\S]*timeout-minutes: 5"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "code-scope",
+      "title": "a1-tools code-scope",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/code-scope.cjs"
+      ],
+      "reach": [
+        "node",
+        "_shared/a1-tools.cjs",
+        "code-scope",
+        "check",
+        "--by",
+        "other",
+        "--scope",
+        "src/alpha/x.ts",
+        "--file",
+        ".a1/verify/fixtures/reservations.json"
+      ],
+      "expect": {
+        "exit": 1,
+        "stdout": "\"status\": \"CONFLICT\"[\\s\\S]*\"with\": \"src/alpha/\""
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "constitution",
+      "title": "a1-tools constitution",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/constitution.cjs"
+      ],
+      "reach": [
+        "bash",
+        "-c",
+        "A1_VAULT_ROOT=\"$PWD/.a1/verify/fixtures/vault\" exec node _shared/a1-tools.cjs \"$@\"",
+        "a1",
+        "constitution",
+        "list"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "\"version\": 3[\\s\\S]*\"title\": \"Demo Constitution\""
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "cost",
+      "title": "a1-tools cost",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/cost.cjs"
+      ],
+      "reach": [
+        "node",
+        "_shared/a1-tools.cjs",
+        "cost",
+        "run",
+        "--project",
+        "_test-fixtures/a1-cost",
+        "--json"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "\"events\": 6,\\s+\"input\": 9200"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "dashboard",
+      "title": "a1-tools dashboard (weak: help only)",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/dashboard-cost.cjs",
+        "_shared/lib/dashboard-read.cjs",
+        "_shared/lib/dashboard-render.cjs",
+        "_shared/lib/dashboard-sources.cjs",
+        "_shared/lib/dashboard.cjs",
+        "_shared/lib/help-dashboard.cjs"
+      ],
+      "reach": [
+        "node",
+        "_shared/a1-tools.cjs",
+        "dashboard",
+        "build",
+        "--bogus"
+      ],
+      "expect": {
+        "exit": 1
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "disposition",
+      "title": "a1-tools disposition (weak: help only)",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/disposition-store.cjs",
+        "_shared/lib/disposition.cjs",
+        "_shared/lib/help-disposition.cjs"
+      ],
+      "reach": [
+        "node",
+        "_shared/a1-tools.cjs",
+        "disposition",
+        "review"
+      ],
+      "expect": {
+        "exit": 2
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "feature",
+      "title": "a1-tools feature",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/feature-close.cjs",
+        "_shared/lib/feature-plan-steps.cjs",
+        "_shared/lib/feature.cjs"
+      ],
+      "reach": [
+        "node",
+        "_shared/a1-tools.cjs",
+        "feature",
+        "plan-steps",
+        "_test-fixtures/a1-vault-cockpit/spec-drift/010-vault-cockpit-contract.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "\"size\":\"L\",\"steps\":\\[\\{\"id\":\"roadmap-gate\""
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "fix",
+      "title": "a1-tools fix",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/fix-class-sweep.cjs",
+        "_shared/lib/fix.cjs"
+      ],
+      "reach": [
+        "bash",
+        "-c",
+        "A1_VAULT_ROOT=\"$PWD/.a1/verify/fixtures/vault\" exec node _shared/a1-tools.cjs \"$@\"",
+        "a1",
+        "fix",
+        "list",
+        "demo"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "\"count\": 2[\\s\\S]*leading-glob-overmatch"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "gates",
+      "title": "a1-tools gates",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/gates-cli.cjs",
+        "_shared/lib/gates-lint.cjs",
+        "_shared/lib/help-gates.cjs"
+      ],
+      "reach": [
+        "node",
+        "_shared/a1-tools.cjs",
+        "gates",
+        "lint"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "\"findings\":\\[\\],\"invariants\":\\{\"status\":\"checked\""
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "git",
+      "title": "a1-tools git (weak: help only)",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/git-env.cjs",
+        "_shared/lib/git-safe.cjs",
+        "_shared/lib/intent-git.cjs"
+      ],
+      "reach": [
+        "node",
+        "_shared/a1-tools.cjs",
+        "git",
+        "status"
+      ],
+      "expect": {
+        "exit": 2
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "intent",
+      "title": "a1-tools intent",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/help-intent.cjs",
+        "_shared/lib/intent-agent.cjs",
+        "_shared/lib/intent-approval.cjs",
+        "_shared/lib/intent-approve.cjs",
+        "_shared/lib/intent-argv.cjs",
+        "_shared/lib/intent-child.cjs",
+        "_shared/lib/intent-cli.cjs",
+        "_shared/lib/intent-constants.cjs",
+        "_shared/lib/intent-devices.cjs",
+        "_shared/lib/intent-doctor.cjs",
+        "_shared/lib/intent-git.cjs",
+        "_shared/lib/intent-ledger.cjs",
+        "_shared/lib/intent-lifecycle.cjs",
+        "_shared/lib/intent-list.cjs",
+        "_shared/lib/intent-log.cjs",
+        "_shared/lib/intent-parse.cjs",
+        "_shared/lib/intent-post-update.cjs",
+        "_shared/lib/intent-prepare.cjs",
+        "_shared/lib/intent-redact.cjs",
+        "_shared/lib/intent-result.cjs",
+        "_shared/lib/intent-run.cjs",
+        "_shared/lib/intent-sandbox.cjs",
+        "_shared/lib/intent-schema.cjs",
+        "_shared/lib/intent-seal.cjs",
+        "_shared/lib/intent-sign.cjs",
+        "_shared/lib/intent-spawn.cjs",
+        "_shared/lib/intent-steps.cjs",
+        "_shared/lib/intent-tick.cjs",
+        "_shared/lib/intent-validate.cjs",
+        "_shared/lib/intent-worktree.cjs",
+        "_shared/lib/intent.cjs"
+      ],
+      "reach": [
+        "node",
+        "_shared/a1-tools.cjs",
+        "intent",
+        "schema",
+        "--json"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "\"title\": \"a1 intent note frontmatter"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "lane-split",
+      "title": "a1-tools lane-split",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/lane-split.cjs"
+      ],
+      "reach": [
+        "bash",
+        "-c",
+        "A1_GATE_LOG_SKIP_ROOT=\"$PWD\" exec node _shared/a1-tools.cjs \"$@\"",
+        "a1",
+        "lane-split",
+        "check",
+        "--plan",
+        "_test-fixtures/a1-kritis-profile/fixtures/plan-depth-check/021-dashboard-wave-plan.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "\"status\": \"PASS\"[\\s\\S]*\"lanes\": 0"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "learnings",
+      "title": "a1-tools learnings",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/learnings.cjs"
+      ],
+      "reach": [
+        "node",
+        "_shared/a1-tools.cjs",
+        "learnings",
+        "count-since-watermark",
+        "--projects-root",
+        "_test-fixtures/a1-learnings/valid-count-mixed",
+        "--json"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "\"count\": 6,"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "metrics",
+      "title": "a1-tools metrics",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/help-metrics.cjs",
+        "_shared/lib/metrics-cost.cjs",
+        "_shared/lib/metrics-escaped.cjs",
+        "_shared/lib/metrics-phase-time.cjs",
+        "_shared/lib/metrics-runs.cjs",
+        "_shared/lib/metrics.cjs"
+      ],
+      "reach": [
+        "bash",
+        "-c",
+        "A1_VAULT_ROOT=\"$PWD/.a1/verify/fixtures/vault\" exec node _shared/a1-tools.cjs \"$@\"",
+        "a1",
+        "metrics",
+        "escaped",
+        "--project",
+        "demo"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "runs: 2\\n"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "modernize",
+      "title": "a1-tools modernize",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/modernize.cjs"
+      ],
+      "reach": [
+        "bash",
+        "-c",
+        "A1_VAULT_ROOT=\"$PWD/.a1/verify/fixtures/vault\" exec node _shared/a1-tools.cjs \"$@\"",
+        "a1",
+        "modernize",
+        "list",
+        "demo"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "\"mode\": \"spec-only\"[\\s\\S]*\"title\": \"Demo modernize run\""
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "pack",
+      "title": "a1-tools pack",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/pack.cjs"
+      ],
+      "reach": [
+        "node",
+        "_shared/a1-tools.cjs",
+        "pack",
+        "validate",
+        "_test-fixtures/a1-pack/valid-pack"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "VALID . valid-pack@1\\.0\\.0"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "phantom",
+      "title": "a1-tools phantom",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/phantom.cjs"
+      ],
+      "reach": [
+        "node",
+        "_shared/a1-tools.cjs",
+        "phantom",
+        "list-tasks",
+        "_test-fixtures/a1-phantom/phantoms/PLAN.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "\"completed\": true[\\s\\S]*sendEmail"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "plan",
+      "title": "a1-tools plan",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/depth-pass.cjs"
+      ],
+      "reach": [
+        "bash",
+        "-c",
+        "A1_GATE_LOG_SKIP_ROOT=\"$PWD\" exec node _shared/a1-tools.cjs \"$@\"",
+        "a1",
+        "plan",
+        "depth-check",
+        "--plan",
+        "_test-fixtures/a1-kritis-profile/fixtures/plan-depth-check/021-dashboard-wave-plan.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "\"verdict\": \"pass\""
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "pr",
+      "title": "a1-tools pr",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/pr-ci-evidence.cjs",
+        "_shared/lib/pr-merge-check.cjs",
+        "_shared/lib/pr-merge-guards.cjs",
+        "_shared/lib/pr-review-record.cjs",
+        "_shared/lib/pr.cjs"
+      ],
+      "reach": [
+        "bash",
+        "-c",
+        "HOME=\"$PWD/.a1/verify/fixtures/home\" exec node _shared/a1-tools.cjs \"$@\"",
+        "a1",
+        "pr",
+        "list-handoff"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "\"count\": 1[\\s\\S]*\"slug\": \"pilot-fixture\""
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "probe",
+      "title": "a1-tools probe",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/help-probe.cjs",
+        "_shared/lib/probe-config-file.cjs",
+        "_shared/lib/probe-config.cjs",
+        "_shared/lib/probe-net.cjs",
+        "_shared/lib/probe.cjs"
+      ],
+      "reach": [
+        "bash",
+        "-c",
+        "A1_GATE_LOG_SKIP_ROOT=\"$PWD\" exec node _shared/a1-tools.cjs \"$@\"",
+        "a1",
+        "probe",
+        "run",
+        "--project",
+        "_test-fixtures/a1-probe/fixtures",
+        "--json"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "\"no_probes\":true"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "product",
+      "title": "a1-tools product",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/help-product.cjs",
+        "_shared/lib/product-audit-mirror.cjs",
+        "_shared/lib/product-audit.cjs",
+        "_shared/lib/product-cmd-edit.cjs",
+        "_shared/lib/product-cmd-progress.cjs",
+        "_shared/lib/product-cmd-scaffold.cjs",
+        "_shared/lib/product-derived.cjs",
+        "_shared/lib/product-import.cjs",
+        "_shared/lib/product-modules.cjs",
+        "_shared/lib/product-schema.cjs",
+        "_shared/lib/product-txn.cjs",
+        "_shared/lib/product-validate-ci.cjs",
+        "_shared/lib/product-validate.cjs",
+        "_shared/lib/product-vision.cjs",
+        "_shared/lib/product.cjs"
+      ],
+      "reach": [
+        "node",
+        "_shared/a1-tools.cjs",
+        "product",
+        "validate",
+        "--dir",
+        "docs/product"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "\"valid\": true,\\s+\"errors\": \\[\\]"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "profile",
+      "title": "a1-tools profile",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/help-profile.cjs",
+        "_shared/lib/profile-ears.cjs",
+        "_shared/lib/profile-nfr.cjs",
+        "_shared/lib/profile-resolve.cjs",
+        "_shared/lib/profile-simulate.cjs",
+        "_shared/lib/profile-stride.cjs",
+        "_shared/lib/profile-triggers.cjs",
+        "_shared/lib/profile.cjs"
+      ],
+      "reach": [
+        "bash",
+        "-c",
+        "A1_GATE_LOG_SKIP_ROOT=\"$PWD\" exec node _shared/a1-tools.cjs profile ears-check --spec \"$PWD/_test-fixtures/a1-kritis-profile/fixtures/ears/spec-006-ears-tagged.md\""
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "checked 8 requirement\\(s\\), 0 finding\\(s\\)"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "quick",
+      "title": "a1-tools quick",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/quick.cjs"
+      ],
+      "reach": [
+        "bash",
+        "-c",
+        "A1_GATE_LOG_SKIP_ROOT=\"$PWD\" exec node _shared/a1-tools.cjs \"$@\"",
+        "a1",
+        "quick",
+        "eligibility",
+        "--intent",
+        "Fix the typo.",
+        "--files",
+        "3",
+        "--diff-lines",
+        "10",
+        "--scope",
+        "a.txt",
+        "--no-migration",
+        "--no-new-route",
+        "--no-new-dep",
+        "--file",
+        ".a1/verify/fixtures/reservations.json",
+        "--by",
+        "pilot"
+      ],
+      "expect": {
+        "exit": 1,
+        "stdout": "\"status\": \"NOT_ELIGIBLE\"[\\s\\S]*exceeds the 2-file cap"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "realpath-check",
+      "title": "a1-tools realpath-check",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/realpath-check.cjs"
+      ],
+      "reach": [
+        "bash",
+        "-c",
+        "A1_GATE_LOG_SKIP_ROOT=\"$PWD\" exec node _shared/a1-tools.cjs \"$@\"",
+        "a1",
+        "realpath-check",
+        "run",
+        "--diff-base",
+        "HEAD"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "^realpath-check: PASS"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "reconcile",
+      "title": "a1-tools reconcile",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/reconcile.cjs"
+      ],
+      "reach": [
+        "bash",
+        "-c",
+        "A1_VAULT_ROOT=\"$PWD/.a1/verify/fixtures/vault\" exec node _shared/a1-tools.cjs \"$@\"",
+        "a1",
+        "reconcile",
+        "list",
+        "demo"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "\"scope_mode\": \"single\"[\\s\\S]*\"title\": \"Drift Check"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "retro",
+      "title": "a1-tools retro",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/retro-bind.cjs",
+        "_shared/lib/retro-gatelog.cjs",
+        "_shared/lib/retro-validate.cjs",
+        "_shared/lib/retro-view.cjs"
+      ],
+      "reach": [
+        "bash",
+        "-c",
+        "A1_GATE_LOG_SKIP_ROOT=\"$PWD\" exec node _shared/a1-tools.cjs \"$@\"",
+        "a1",
+        "retro",
+        "validate",
+        "_test-fixtures/a1-retro-validate/corpus/retro-clean.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "\"valid\":3,\"drift\":0,\"unknown\":0"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "run",
+      "title": "a1-tools run (weak: help only)",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/help-run.cjs",
+        "_shared/lib/run-record.cjs"
+      ],
+      "reach": [
+        "node",
+        "_shared/a1-tools.cjs",
+        "run",
+        "record"
+      ],
+      "expect": {
+        "exit": 2
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "schema",
+      "title": "a1-tools schema",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/schema-check.cjs",
+        "_shared/lib/vault-cli.cjs"
+      ],
+      "reach": [
+        "node",
+        "_shared/a1-tools.cjs",
+        "schema",
+        "export",
+        "--json"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "\"artifact_types\""
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "schema-check",
+      "title": "a1-tools schema-check",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/schema-check.cjs"
+      ],
+      "reach": [
+        "node",
+        "_shared/a1-tools.cjs",
+        "schema-check",
+        "parse",
+        "--migrations",
+        "_test-fixtures/a1-schema-check/pass/migrations",
+        "--json"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "\"users\"[\\s\\S]*\"pk\""
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "spec",
+      "title": "a1-tools spec",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/spec-coherence.cjs",
+        "_shared/lib/spec.cjs"
+      ],
+      "reach": [
+        "bash",
+        "-c",
+        "A1_VAULT_ROOT=\"$PWD/.a1/verify/fixtures/vault\" exec node _shared/a1-tools.cjs \"$@\"",
+        "a1",
+        "spec",
+        "list",
+        "demo"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "\"status\": \"clarified\",\\s+\"title\": \"Login Feature\""
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "test-fidelity",
+      "title": "a1-tools test-fidelity",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/test-fidelity.cjs"
+      ],
+      "reach": [
+        "bash",
+        "-c",
+        "A1_GATE_LOG_SKIP_ROOT=\"$PWD\" exec node _shared/a1-tools.cjs \"$@\"",
+        "a1",
+        "test-fidelity",
+        "--diff-base",
+        "HEAD"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "\"ok\":true"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "vault",
+      "title": "a1-tools vault",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/help-vault.cjs",
+        "_shared/lib/vault-cli.cjs",
+        "_shared/lib/vault-common.cjs",
+        "_shared/lib/vault-contract.cjs",
+        "_shared/lib/vault-hub.cjs",
+        "_shared/lib/vault-lint.cjs",
+        "_shared/lib/vault-mirror.cjs",
+        "_shared/lib/vault-product-hook.cjs",
+        "_shared/lib/vault-sync.cjs",
+        "_shared/lib/vault-writer.cjs"
+      ],
+      "reach": [
+        "bash",
+        "-c",
+        "A1_VAULT_ROOT=\"$PWD/.a1/verify/fixtures/vault\" exec node _shared/a1-tools.cjs \"$@\"",
+        "a1",
+        "vault",
+        "lint"
+      ],
+      "expect": {
+        "exit": 1,
+        "stdout": "type_missing\\tproject/demo/spec/001-login\\.md"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "verify",
+      "title": "a1-tools verify",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/help-verify.cjs",
+        "_shared/lib/verify-affected-map.cjs",
+        "_shared/lib/verify-affected.cjs",
+        "_shared/lib/verify-base.cjs",
+        "_shared/lib/verify-check.cjs",
+        "_shared/lib/verify-cli.cjs",
+        "_shared/lib/verify-feature-check.cjs",
+        "_shared/lib/verify-feature-cli.cjs",
+        "_shared/lib/verify-feature-map.cjs",
+        "_shared/lib/verify-feature-run.cjs",
+        "_shared/lib/verify-host.cjs",
+        "_shared/lib/verify-lock.cjs",
+        "_shared/lib/verify-map-cli.cjs",
+        "_shared/lib/verify-map-derive.cjs",
+        "_shared/lib/verify-reporters.cjs",
+        "_shared/lib/verify-reuse.cjs",
+        "_shared/lib/verify-run.cjs",
+        "_shared/lib/verify-runner-path.cjs"
+      ],
+      "reach": [
+        "node",
+        "_shared/a1-tools.cjs",
+        "verify",
+        "map",
+        "check"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "\"stale\":\\[\\],\"missing\":\\[\\]"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "wave",
+      "title": "a1-tools wave",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/wave-checks.cjs",
+        "_shared/lib/wave-next-check.cjs",
+        "_shared/lib/wave.cjs"
+      ],
+      "reach": [
+        "node",
+        "_shared/a1-tools.cjs",
+        "wave",
+        "next-check",
+        "demo",
+        "1",
+        "--since",
+        "2026-01-01T00:00:00Z",
+        "--project",
+        "_test-fixtures/a1-phantom/phantoms"
+      ],
+      "expect": {
+        "exit": 1,
+        "stdout": "^stop:gate_red"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "workflow",
+      "title": "a1-tools workflow",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/workflow-budget.cjs",
+        "_shared/lib/workflow-lint-budget.cjs",
+        "_shared/lib/workflow-lint-flow.cjs",
+        "_shared/lib/workflow-lint-parallel.cjs",
+        "_shared/lib/workflow-lint-read.cjs",
+        "_shared/lib/workflow-lint-verify.cjs",
+        "_shared/lib/workflow-lint.cjs"
+      ],
+      "reach": [
+        "bash",
+        "-c",
+        "A1_GATE_LOG_SKIP_ROOT=\"$PWD\" exec node _shared/a1-tools.cjs \"$@\"",
+        "a1",
+        "workflow",
+        "lint",
+        "--root",
+        "."
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "\"findings\":\\[\\]"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "worktree",
+      "title": "a1-tools worktree",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/worktree-gatelog.cjs",
+        "_shared/lib/worktree-registry.cjs",
+        "_shared/lib/worktree.cjs"
+      ],
+      "reach": [
+        "bash",
+        "-c",
+        "HOME=\"$PWD/.a1/verify/fixtures/home\" exec node _shared/a1-tools.cjs \"$@\"",
+        "a1",
+        "worktree",
+        "status",
+        "20260101-0000-pilot-fixture"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "\"status\": \"handoff\",\\s+\"worktree_exists_on_disk\": false"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "xprov",
+      "title": "a1-tools xprov",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/help-xprov.cjs",
+        "_shared/lib/xprov-accept.cjs",
+        "_shared/lib/xprov-allowlist.cjs",
+        "_shared/lib/xprov-approve.cjs",
+        "_shared/lib/xprov-artifacts.cjs",
+        "_shared/lib/xprov-audit.cjs",
+        "_shared/lib/xprov-common.cjs",
+        "_shared/lib/xprov-consent-allowlist.cjs",
+        "_shared/lib/xprov-consent-answer.cjs",
+        "_shared/lib/xprov-consent-asked.cjs",
+        "_shared/lib/xprov-consent-decline.cjs",
+        "_shared/lib/xprov-consent-hits.cjs",
+        "_shared/lib/xprov-consent-ludwig.cjs",
+        "_shared/lib/xprov-consent-marker.cjs",
+        "_shared/lib/xprov-consent-question.cjs",
+        "_shared/lib/xprov-consent-record.cjs",
+        "_shared/lib/xprov-consent-store.cjs",
+        "_shared/lib/xprov-consent-targets.cjs",
+        "_shared/lib/xprov-consent-waive.cjs",
+        "_shared/lib/xprov-consent.cjs",
+        "_shared/lib/xprov-decline.cjs",
+        "_shared/lib/xprov-delta.cjs",
+        "_shared/lib/xprov-denials.cjs",
+        "_shared/lib/xprov-design.cjs",
+        "_shared/lib/xprov-dispose.cjs",
+        "_shared/lib/xprov-egress-audit.cjs",
+        "_shared/lib/xprov-feedback.cjs",
+        "_shared/lib/xprov-filter.cjs",
+        "_shared/lib/xprov-gate-nopermit.cjs",
+        "_shared/lib/xprov-gate.cjs",
+        "_shared/lib/xprov-hit-approvals.cjs",
+        "_shared/lib/xprov-hit-cover.cjs",
+        "_shared/lib/xprov-homemark.cjs",
+        "_shared/lib/xprov-hook-paths.cjs",
+        "_shared/lib/xprov-hook-rules.cjs",
+        "_shared/lib/xprov-normalize.cjs",
+        "_shared/lib/xprov-observe.cjs",
+        "_shared/lib/xprov-owner-home.cjs",
+        "_shared/lib/xprov-permit.cjs",
+        "_shared/lib/xprov-permits.cjs",
+        "_shared/lib/xprov-preflight.cjs",
+        "_shared/lib/xprov-recover.cjs",
+        "_shared/lib/xprov-repo-identity.cjs",
+        "_shared/lib/xprov-run.cjs",
+        "_shared/lib/xprov-runrecord.cjs",
+        "_shared/lib/xprov-scan-records.cjs",
+        "_shared/lib/xprov-scope.cjs",
+        "_shared/lib/xprov-session-tools.cjs",
+        "_shared/lib/xprov-snapshot-exclude.cjs",
+        "_shared/lib/xprov-snapshot.cjs",
+        "_shared/lib/xprov-waivers.cjs",
+        "_shared/lib/xprov.cjs"
+      ],
+      "reach": [
+        "bash",
+        "-c",
+        "A1_GATE_LOG_SKIP_ROOT=\"$PWD\" exec node _shared/a1-tools.cjs \"$@\"",
+        "a1",
+        "xprov",
+        "scope",
+        "--paths",
+        ".a1/verify/fixtures/paths-docs.txt"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "\"docs_only\": true,\\s+\"total\": 2"
+      },
+      "timeout_ms": 30000
+    }
+  ]
+}

@@ -54,6 +54,7 @@ SKILLS=(
   "a1-modernize"
   "a1-new-project"
   "a1-ux-studio"
+  "a1-verify"
 )
 
 echo "Skills:"
