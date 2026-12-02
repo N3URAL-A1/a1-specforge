@@ -278,11 +278,13 @@ const WAVE_CHECKS = 'spawns the three per-wave gates as node child processes (a 
 const FEATURE_CLOSE = 'deletes branches, exits the worktree, edits the registry, the reservation, docs/product and the spec, and spawns gh and git children; runs owner-side after the merge (spec 027 FR-026)';
 const DASHBOARD = 'writes the generated vault note project/<slug>/dashboard.md; vault writes run owner-side on the writer host (spec 021)';
 const NETWORK = 'opens outbound network connections to declared hosts; runs owner-side after the merge (spec 020 FR-018)';
+const VERIFY_MAP = 'Phase-6 report-only step (spec 033 FR-013) that runs once owner-side before done; kept off the child allowlist so the sandbox surface does not grow';
 const NEW_FEATURE_EXCLUDED = Object.freeze({
   'cost run': TRANSCRIPTS,
   'retro validate': OUTSIDE_STORE,
   'vault link-hub': VAULT_WIDE,
   ...DISPOSITIONS,
+  'verify map': VERIFY_MAP,
   'verify run': SPAWNS_PROCESSES,
   'wave checks': WAVE_CHECKS,
   'feature close': FEATURE_CLOSE,
