@@ -12,6 +12,8 @@
 //   /deny        403
 //   /anon        200 normally, 401 with --fixed      (shape of the 2026-10-15 a1-office postmortem)
 //   /hang        never answers
+//   /stall-once* the FIRST request per exact path is held without an answer (a dead connect on the client side),
+//                every later one gets 200 {"ok":true}; both are counted (fault injection for the nhr retry proof)
 //   /slow        trickles one byte per 200 ms        (slow-loris)
 //   /big         5 MiB body
 //   /echo-secret 200, echoes the request Authorization header in the body
@@ -24,6 +26,7 @@ const net = require('net');
 
 const FIXED = process.argv.includes('--fixed');
 const counts = Object.create(null);
+const stalled = new Set();
 let flaky = 0;
 const bump = (k) => { counts[k] = (counts[k] || 0) + 1; };
 
@@ -44,6 +47,7 @@ function route(req, res) {
   else if (p === '/deny') send(403, '{"error":"forbidden"}');
   else if (p === '/anon') { if (FIXED) send(401, '{"error":"unauthorized"}'); else send(200, '{"rows":[]}'); }
   else if (p === '/hang') { /* never answers */ }
+  else if (p.startsWith('/stall-once')) { if (stalled.has(p)) send(200, '{"ok":true}'); else stalled.add(p); }
   else if (p === '/slow') {
     res.writeHead(200, { 'content-type': 'text/plain' });
     const t = setInterval(() => { if (res.writableEnded || res.destroyed) { clearInterval(t); return; } res.write('x'); }, 200);

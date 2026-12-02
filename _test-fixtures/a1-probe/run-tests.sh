@@ -37,7 +37,15 @@ pass=0; fail=0; skipped=0
 ok()  { echo "PASS  $1"; pass=$((pass + 1)); }
 bad() { echo "FAIL  $1"; fail=$((fail + 1)); }
 skip() { echo "SKIP  $1"; skipped=$((skipped + 1)); }   # a skipped case is never counted as a pass
-expect() { if [[ "$2" == "$3" ]]; then ok "$1"; else bad "$1 (expected '$2', got '$3')"; fi; }
+# A failing expect names the probe `reason` of the last JSON read by jf (02-net), so a flake explains itself.
+# The note is cleared on every expect, so an assertion that reads no result never shows a stale reason.
+LAST_REASON_FILE="$WORK/last.reason"
+expect() {
+  local note=""
+  [[ -s "$LAST_REASON_FILE" ]] && note=" [reason: $(cat "$LAST_REASON_FILE")]"
+  rm -f "$LAST_REASON_FILE"
+  if [[ "$2" == "$3" ]]; then ok "$1"; else bad "$1 (expected '$2', got '$3')$note"; fi
+}
 # expect_has <name> <haystack> <fixed-string> / expect_lacks (same args)
 expect_has()   { if grep -qF -- "$3" <<<"$2"; then ok "$1"; else bad "$1 (missing '$3' in: ${2:0:200})"; fi; }
 expect_lacks() { if grep -qF -- "$3" <<<"$2"; then bad "$1 (found '$3')"; else ok "$1"; fi; }
@@ -70,8 +78,25 @@ start_server() {
 }
 
 # srv_total — requests the loopback server has counted so far (not counting /__count itself).
+# One GET with its own short timeout (SRV_TOTAL_TMO_MS, default 2000), retried once: this host loses about one
+# loopback connect in several thousand, and an unbounded get then waits ~127 s for the kernel (fix probe-n18-timeout).
+# /__count is not counted, so the retry never moves the number. A second failure is never papered over: it prints
+# -1 (no real count is negative, so every equality assert on it fails), writes to stderr and marks the run failed
+# (a final harness failure is added even where -1 - -1 would cancel out).
+SRV_TOTAL_TMO_MS="${SRV_TOTAL_TMO_MS:-2000}"
+SRV_TOTAL_FAILED="$WORK/srv_total.failed"
+srv_total_once() {
+  node -e 'const t=+process.argv[2];const q=require("http").get({host:"127.0.0.1",port:+process.argv[1],path:"/__count",timeout:t},r=>{let b="";r.on("data",d=>b+=d);r.on("end",()=>{try{process.stdout.write(String(JSON.parse(b).total))}catch(e){process.exit(1)}})});q.on("timeout",()=>q.destroy(new Error("timeout")));q.on("error",()=>process.exit(1))' "$HTTP_PORT" "$SRV_TOTAL_TMO_MS" 2>/dev/null
+}
 srv_total() {
-  node -e 'require("http").get({host:"127.0.0.1",port:+process.argv[1],path:"/__count"},r=>{let b="";r.on("data",d=>b+=d);r.on("end",()=>process.stdout.write(String(JSON.parse(b).total)))}).on("error",()=>process.stdout.write("ERR"))' "$HTTP_PORT"
+  local n
+  n="$(srv_total_once)" || n="$(srv_total_once)" || {
+    echo "ERROR  harness: srv_total failed twice (port $HTTP_PORT, ${SRV_TOTAL_TMO_MS} ms each)" >&2
+    echo "srv_total failed (port $HTTP_PORT)" >> "$SRV_TOTAL_FAILED"
+    printf '%s' -1
+    return 0
+  }
+  printf '%s' "$n"
 }
 
 # put <case> — stdin becomes <WORK>/<case>/.a1/live-probes.yaml; sets D to the project dir.
@@ -112,5 +137,6 @@ for part in "$SUITE_DIR"/parts/[0-9][0-9]-*.sh; do
 done
 stop_server
 
+if [[ -s "$SRV_TOTAL_FAILED" ]]; then bad "harness: srv_total failed ($(wc -l < "$SRV_TOTAL_FAILED" | tr -d ' ') time(s)), counts were not measured"; fi
 echo "a1-probe: $pass passed, $fail failed, skipped=$skipped"
 [[ $fail -eq 0 ]]
