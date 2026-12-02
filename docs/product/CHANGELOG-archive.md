@@ -52,3 +52,6 @@ Rotated entries beyond the 100-entry ROADMAP.md Changelog window (append-only, o
 - **2026-10-18** — feature '019-depth-pass-planning' added — Every planner answers the four depth questions and rewrites its brief before decomposing; a deterministic gate enforces the section
 - **2026-10-18** — feature.md created for '019-depth-pass-planning' — formal spec/plan attached via `product feature-init`
 - **2026-10-19** — 019-depth-pass-planning -> complete — stage transition via `product stage`
+- **2026-10-19** — 019-depth-pass-planning -> review — stage transition via `product stage`
+- **2026-10-19** — 019-depth-pass-planning -> verify — stage transition via `product stage`
+- **2026-10-19** — 016-xprov-autonomy -> complete — stage transition via `product stage`
