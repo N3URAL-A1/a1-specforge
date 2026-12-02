@@ -1,0 +1,56 @@
+{
+ "ok": true,
+ "scope": "full",
+ "verdict": "pass",
+ "reason": null,
+ "reasons": [],
+ "no_tests_reason": null,
+ "host": "host",
+ "skipped_on_host": [],
+ "source": "verify.json",
+ "head_sha": "de7fa6ebbd3b438373947631ce35a46ba9f914ea",
+ "config_digest": "64558cc02ca6dc53af522895cc900037e52152358dcd4c8ae83d8955094b3090",
+ "base_sha": "de7fa6ebbd3b438373947631ce35a46ba9f914ea",
+ "tree_clean": true,
+ "touches_source": false,
+ "changed_files": 0,
+ "flaky": [],
+ "pre_existing_red": [],
+ "cache": {
+  "head": "miss",
+  "base": "none"
+ },
+ "commands": [
+  {
+   "id": "unit",
+   "argv": [
+    "./bin/ok"
+   ],
+   "exit_code": 0,
+   "signal": null,
+   "timed_out": false,
+   "passed": null,
+   "failed": null,
+   "skipped": null,
+   "failed_ids": [],
+   "duration_ms": 0,
+   "reason": null,
+   "flaky_ids": [],
+   "pre_existing_red_ids": [],
+   "retried": false,
+   "retry_duration_ms": null,
+   "base_duration_ms": null
+  }
+ ],
+ "lock": "held",
+ "lock_wait_ms": 0,
+ "duration_ms": {
+  "head": 0,
+  "base": null,
+  "total": 0
+ },
+ "out": null,
+ "report_copy": {
+  "path": "de7fa6ebbd3b438373947631ce35a46ba9f914ea-full.json"
+ }
+}

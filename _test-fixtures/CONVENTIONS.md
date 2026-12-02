@@ -293,3 +293,16 @@ part headers list a change, but STATUS records them as covered only indirectly.
   is skipped, so a case that appends a line and expects exit 0 stays green. A case that wants the budget check plants an empty
   `_shared/a1-tools.cjs` (see `rpOptIn` in `a1-workflow-lint/cases-read.sh`, case RP4). The permanent rule is `lines <= budget`; equality is
   checked once per slice, in STATUS.md, not in a suite.
+
+## Feature map and `verify map|feature` (spec 033, `a1-feature-verify/run-tests.sh`)
+
+The runner sources every `a1-feature-verify/cases-*.sh` in sorted order; later waves only add files. Each case builds its own temp
+repo and runs on a `git archive` snapshot without `.git`. The suite header lists every measured mutation. Wave 1 red cases:
+
+| Guard | Case(s) | Named red-making change |
+|---|---|---|
+| Closed `kind` set (`unsupported_kind`, FR-005) | S-kind | Disabling the kind loop in `validateFeatureMap()` (4 cases red); removing the `kind is required` check turns only the missing-kind case red. |
+| Map schema: unique kebab id, argv `reach`, closed keys (FR-002) | S-dup, S-kebab, S-reach, S-cli, S-shape | Dup check off: S-dup. `ID_RE` off: 8 S-kebab cases. `Array.isArray` off: S-reach. Unknown-key rejection off: the S-cli selector control and S-shape. Requiring a selector on `cli` entries turns S-cli and every valid-load case red. |
+| Loader hardening (malformed map, symlink out, 1 MiB, directory) | S-bad-json | Each of the three checks removed turns exactly its case red. Spy marker proves zero entries ran (trivially true until the Wave 3 runner exists; Wave 3 re-asserts it through `verify feature`). |
+| Config keys read only by new code (FR-010) | S-bad-config, C1, C2, C3, C3b | `feature_verify`/`feature_map` check off: S-bad-config. `verify run` rejecting the keys: C3, C3b. Any extra key in the `verify run` record: C2 against `golden/verify-run.json`, captured from a `git archive main` snapshot before spec 033 (C2n proves the compare detects a planted key and a planted exit code). |
+| Lazy dispatch of `verify map` / `verify feature` | D1..D4 | Masking every error as `not_available`: D3. Not handling `MODULE_NOT_FOUND`: D1, D1b. Dropping the args: D2. Usage string edit: D4. |

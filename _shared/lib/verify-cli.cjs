@@ -79,13 +79,31 @@ function cmdVerifyRun(args) {
   return emitExit(record.verdict === 'pass' ? 0 : 1, text, '');
 }
 
+/** Lazy-loads a feature-layer CLI module (spec 033); a module that has not landed yet is a clean exit 2, not a crash. */
+function featureModule(file, label) {
+  try {
+    return require(file);
+  } catch (e) {
+    if (e && e.code === 'MODULE_NOT_FOUND' && String(e.message).includes(file.replace('./', ''))) return fail('not_available', `verify ${label} is not available in this install`);
+    throw e;
+  }
+}
+
 /** @param {string|undefined} sub @param {string[]} rest */
 function cmdVerify(sub, rest) {
   if (sub === 'run') return cmdVerifyRun(rest);
   if (sub === 'check') return cmdVerifyCheck(rest);
   if (sub === 'reuse') return cmdVerifyReuse(rest);
   if (sub === 'affected-map') return require('./verify-affected-map.cjs').cmdAffectedMap(rest);
-  return emitExit(2, '', 'usage: a1-tools verify run [--project <dir>] [--base <ref>] [--out <VERIFICATION.md>] [--timeout-ms <n>] [--no-cache] [--affected] | verify check <VERIFICATION.md> | verify reuse --head <sha> [--project <dir>] | verify affected-map (--traces <dir> [--allow-red <id,...>] | --check | --list-ids) [--project <dir>]\n');
+  if (sub === 'map') {
+    const m = featureModule('./verify-map-cli.cjs', 'map');
+    return m && m.cmdVerifyMap(rest);
+  }
+  if (sub === 'feature') {
+    const m = featureModule('./verify-feature-cli.cjs', 'feature');
+    return m && m.cmdVerifyFeature(rest);
+  }
+  return emitExit(2, '', 'usage: a1-tools verify run [--project <dir>] [--base <ref>] [--out <VERIFICATION.md>] [--timeout-ms <n>] [--no-cache] [--affected] | verify check <VERIFICATION.md> | verify reuse --head <sha> [--project <dir>] | verify map (init [--write] | check | sync [--prune]) [--project <dir>] | verify feature (<id> | --all | --affected) [--base <ref>] [--out <VERIFICATION.md>] [--no-cache] [--project <dir>] | verify affected-map (--traces <dir> [--allow-red <id,...>] | --check | --list-ids) [--project <dir>]\n');
 }
 
 module.exports = { cmdVerify, writeOut };
