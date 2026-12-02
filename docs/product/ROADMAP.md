@@ -373,6 +373,48 @@ features:
     finished: 2026-12-02
     spec_path: project/a1-specforge/spec/032-ci-cost-guard.md
     plan_path: null
+  - id: 037-verify-skill
+    milestone: continuous
+    title: "a1-verify: per-project verification CLI plus feature map (create and maintain), used by the verifier and the reviewer instead of ad-hoc probes"
+    status: planned
+    stage: null
+    depends_on: []
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
+  - id: 038-finding-to-gate
+    milestone: continuous
+    title: "Finding becomes a gate: a1-fix postmortem and a1-evolve first check whether a finding can be a lint, CI check or gate; a lesson only when not"
+    status: planned
+    stage: null
+    depends_on: []
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
+  - id: 039-skill-evals-hidden
+    milestone: continuous
+    title: "Skill evals: hidden runs with a rubric, a judge on another model, loop until the score holds; run on every skill change"
+    status: planned
+    stage: null
+    depends_on:
+      - 034-skill-trace-grading
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
+  - id: 040-post-merge-sampling
+    milestone: continuous
+    title: "Review by sampling after the merge for reversible changes, with an environment fix (skill, lint, gate) as the outcome"
+    status: planned
+    stage: null
+    depends_on:
+      - 037-verify-skill
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
 next: 006-specforge-kritis-profile
 ---
 
@@ -459,11 +501,6 @@ None.
 
 ## Changelog
 
-- **2026-10-20** — 016-xprov-autonomy -> review — stage transition via `product stage`
-- **2026-10-20** — 016-xprov-autonomy -> verify — stage transition via `product stage`
-- **2026-10-20** — 016-xprov-autonomy -> merge — stage transition via `product stage`
-- **2026-10-20** — 016-xprov-autonomy -> origin-cleanup — stage transition via `product stage`
-- **2026-10-20** — 019-depth-pass-planning -> merge — stage transition via `product stage`
 - **2026-10-20** — 019-depth-pass-planning -> origin-cleanup — stage transition via `product stage`
 - **2026-10-20** — 017-enforced-self-checks -> started — stage transition via `product stage`
 - **2026-10-20** — feature.md created for '001-roadmap-gate-parallel-features' — formal spec/plan attached via `product feature-init`
@@ -559,6 +596,11 @@ None.
 - **2026-12-02** — 036-ci-cost-guard -> merge — stage transition via `product stage`
 - **2026-12-02** — 036-ci-cost-guard -> origin-cleanup — stage transition via `product stage`
 - **2026-12-02** — 036-ci-cost-guard -> done — stage transition via `product stage`
+- **2026-12-02** — feature '037-verify-skill' added — new feature via `product add-feature`
+- **2026-12-02** — feature '038-finding-to-gate' added — new feature via `product add-feature`
+- **2026-12-02** — feature '039-skill-evals-hidden' added — new feature via `product add-feature`
+- **2026-12-02** — feature '040-post-merge-sampling' added — new feature via `product add-feature`
+- **2026-12-02** — 037-040 added from the Lauren Tan masterclass analysis (2026-11-28) — Source and comparison: vault reference/lauren-tan-agent-masterclass.md. First proposed as 036-039 in PR #146; renumbered because 036 went to ci-cost-guard. Order proposed: 037 first (largest gap: no per-project verification skill, no feature map), then 038 and 039; 040 needs 037. Not taken: a verifier swarm per PR (token budget). The signal intake (outer loop) belongs to the ai-harness roadmap. Owner decision on order and scope is open.
 
 ## Appendix — migrated details
 

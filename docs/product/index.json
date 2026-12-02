@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-02T06:57:42.009Z",
+  "generated": "2026-12-02T07:13:28.382Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -461,6 +461,58 @@
       "started": "2026-12-01",
       "finished": "2026-12-02",
       "spec_path": "project/a1-specforge/spec/032-ci-cost-guard.md",
+      "plan_path": null
+    },
+    {
+      "id": "037-verify-skill",
+      "milestone": "continuous",
+      "title": "a1-verify: per-project verification CLI plus feature map (create and maintain), used by the verifier and the reviewer instead of ad-hoc probes",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [],
+      "started": null,
+      "finished": null,
+      "spec_path": null,
+      "plan_path": null
+    },
+    {
+      "id": "038-finding-to-gate",
+      "milestone": "continuous",
+      "title": "Finding becomes a gate: a1-fix postmortem and a1-evolve first check whether a finding can be a lint, CI check or gate; a lesson only when not",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [],
+      "started": null,
+      "finished": null,
+      "spec_path": null,
+      "plan_path": null
+    },
+    {
+      "id": "039-skill-evals-hidden",
+      "milestone": "continuous",
+      "title": "Skill evals: hidden runs with a rubric, a judge on another model, loop until the score holds; run on every skill change",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [
+        "034-skill-trace-grading"
+      ],
+      "started": null,
+      "finished": null,
+      "spec_path": null,
+      "plan_path": null
+    },
+    {
+      "id": "040-post-merge-sampling",
+      "milestone": "continuous",
+      "title": "Review by sampling after the merge for reversible changes, with an environment fix (skill, lint, gate) as the outcome",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [
+        "037-verify-skill"
+      ],
+      "started": null,
+      "finished": null,
+      "spec_path": null,
       "plan_path": null
     }
   ],
