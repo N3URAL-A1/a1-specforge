@@ -687,7 +687,10 @@
     "reason": "Definition of code-scope stage (usage message); the command itself is not a lifecycle closer.",
     "date": "2026-12-02",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-02: definition, help text, sandbox list or cancel hint checked against the source line; not a lifecycle closer",
+    "reviewed_at": "2026-12-02T16:15:37.456Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -695,7 +698,10 @@
     "reason": "Definition of code-scope stage (stage validation message); not a closer.",
     "date": "2026-12-02",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-02: definition, help text, sandbox list or cancel hint checked against the source line; not a lifecycle closer",
+    "reviewed_at": "2026-12-02T16:15:37.484Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -703,7 +709,10 @@
     "reason": "Definition of code-scope stage (no-reservation error); not a closer.",
     "date": "2026-12-02",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-02: definition, help text, sandbox list or cancel hint checked against the source line; not a lifecycle closer",
+    "reviewed_at": "2026-12-02T16:15:37.511Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -711,7 +720,10 @@
     "reason": "Definition of code-scope stage (backward-transition error); not a closer.",
     "date": "2026-12-02",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-02: definition, help text, sandbox list or cancel hint checked against the source line; not a lifecycle closer",
+    "reviewed_at": "2026-12-02T16:15:37.542Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -719,7 +731,10 @@
     "reason": "Definition of code-scope release (usage message); not a closer.",
     "date": "2026-12-02",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-02: definition, help text, sandbox list or cancel hint checked against the source line; not a lifecycle closer",
+    "reviewed_at": "2026-12-02T16:15:37.574Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -727,7 +742,10 @@
     "reason": "code-scope list stale-reservation hint text; reads only, closes nothing.",
     "date": "2026-12-02",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-02: definition, help text, sandbox list or cancel hint checked against the source line; not a lifecycle closer",
+    "reviewed_at": "2026-12-02T16:15:37.604Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -735,7 +753,10 @@
     "reason": "Help text of feature close; updated in this fix to name the product step and product_commit_pending.",
     "date": "2026-12-02",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-02: definition, help text, sandbox list or cancel hint checked against the source line; not a lifecycle closer",
+    "reviewed_at": "2026-12-02T16:15:37.635Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -743,7 +764,10 @@
     "reason": "Help text: code-scope stage usage line; documentation, not a call.",
     "date": "2026-12-02",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-02: definition, help text, sandbox list or cancel hint checked against the source line; not a lifecycle closer",
+    "reviewed_at": "2026-12-02T16:15:37.666Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -751,7 +775,10 @@
     "reason": "Help text: code-scope release usage line; documentation, not a call.",
     "date": "2026-12-02",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-02: definition, help text, sandbox list or cancel hint checked against the source line; not a lifecycle closer",
+    "reviewed_at": "2026-12-02T16:15:37.696Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -759,7 +786,10 @@
     "reason": "Help text: stale-reservation hint quoted in code-scope list help; documentation.",
     "date": "2026-12-02",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-02: definition, help text, sandbox list or cancel hint checked against the source line; not a lifecycle closer",
+    "reviewed_at": "2026-12-02T16:15:37.728Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -767,7 +797,10 @@
     "reason": "Sandbox allowlist of command names (WRITE_SCOPE); classifies commands, does not run a lifecycle transition.",
     "date": "2026-12-02",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-02: definition, help text, sandbox list or cancel hint checked against the source line; not a lifecycle closer",
+    "reviewed_at": "2026-12-02T16:15:37.759Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -775,7 +808,10 @@
     "reason": "Sandbox allowlist of command names; classification only.",
     "date": "2026-12-02",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-02: definition, help text, sandbox list or cancel hint checked against the source line; not a lifecycle closer",
+    "reviewed_at": "2026-12-02T16:15:37.790Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -783,7 +819,10 @@
     "reason": "Sandbox row table mapping command names to access rows; classification only.",
     "date": "2026-12-02",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-02: definition, help text, sandbox list or cancel hint checked against the source line; not a lifecycle closer",
+    "reviewed_at": "2026-12-02T16:15:37.822Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -791,6 +830,9 @@
     "reason": "product cancel output listing reservations with a release hint; cancel already writes docs/product itself.",
     "date": "2026-12-02",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-02: definition, help text, sandbox list or cancel hint checked against the source line; not a lifecycle closer",
+    "reviewed_at": "2026-12-02T16:15:37.850Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   }
 ]
