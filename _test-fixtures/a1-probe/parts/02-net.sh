@@ -68,7 +68,7 @@ nhr R http "$(hp /redirect '{"status":[302],"json":{"path":"ok","equals":true}}'
 expect "N6 invalid json body" "json_invalid" "$(jf "$R" reason)"
 for seg in __proto__ constructor prototype; do
   EXP="{\"status\":[200],\"json\":{\"path\":\"$seg.x\",\"equals\":true}}"
-  R="$(nh http "$(hp /ok "$EXP")" 1)"
+  nhr R http "$(hp /ok "$EXP")" 1
   expect "N7 json path segment $seg refused" "json_path_invalid" "$(jf "$R" reason)"
 done
 nhr R http "$(hp /ok '{"status":[200],"json":{"path":"ok.missing","equals":true}}')" 1
@@ -167,8 +167,9 @@ R="$(env -u PROBE_TOK A1_PROBE_ALLOW_LOOPBACK=1 node "$NETH" http "$P" 2>/dev/nu
 expect "N17 unset env -> env_missing" "env_missing" "$(jf "$R" reason)"
 expect "N17 not_measured" "true" "$(jf "$R" not_measured)"
 expect "N17 no socket opened" "$before" "$(srv_total)"
-R="$(PROBE_TOK=s3cr3t-value A1_PROBE_ALLOW_LOOPBACK=1 node "$NETH" http "$P" 2>/dev/null)"
+PROBE_TOK=s3cr3t-value nhr R http "$P" 1   # the prefix assignment reaches nh's node child: an unset var would be env_missing, not pass
 expect "N18 set env -> request goes out" "true" "$(jf "$R" pass)"
+expect "N18 goes through the delayed retry (nhr), so a stall window cannot fail it" "1" "$(grep -c '^PROBE_TOK=s3cr3t-value nhr R http "\$P" 1' "$SUITE_DIR/parts/02-net.sh")"
 expect_lacks "N18 secret absent from result" "$R" "s3cr3t-value"
 P='{"kind":"http","url":"http://127.0.0.1:'"$HTTP_PORT"'/ok","host":"127.0.0.1","host_class":"staging","method":"GET","headers":{"X-Api":{"env":"PROBE_TOK"}},"query":{},"expect":{"status":[200]},"timeout_ms":5000}'
 R="$(PROBE_TOK=$'a\r\nInjected: 1' A1_PROBE_ALLOW_LOOPBACK=1 node "$NETH" http "$P" 2>/dev/null)"
