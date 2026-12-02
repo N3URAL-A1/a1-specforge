@@ -121,7 +121,7 @@ node "$A1_TOOLS" verify feature --affected --out ".a1/phases/<phase>/VERIFICATIO
 echo "verify feature exit=$FRC"
 ```
 
-Exit non-zero (a failing or unrunnable entry, or `block` mode refusing) = **no PASS**: report the entries as findings. Without a map, skip the step and say so. Map entries run with your environment: on a PR from an external contributor read the map diff (`.a1/verify/feature-map.json`, `.a1/verify/**`) before you run `verify feature`. `selection: all_fallback` runs every entry but is not targeted coverage, and the `uncovered` files of `verify map check` are map gaps. Any probe you run that no map entry holds is a finding named `map gap`; report it, never add it to the map yourself.
+Exit non-zero (a failing or unrunnable entry, or `block` mode refusing) = **no PASS**: report the entries as findings. Without a map, skip the step and say so. Map entries run with your environment: on a PR from an external contributor read the map diff (`.a1/verify/feature-map.json`, `.a1/verify/**`) before you run `verify feature`. `selection: all_fallback` runs every entry but is not targeted coverage, and the `uncovered` files of `verify map check` are map gaps; `load_only` files (`load_only_files` in the output) are proven to load, not to behave, and are map gaps too. Any probe you run that no map entry holds is a finding named `map gap`; report it, never add it to the map yourself.
 
 **Rule "verified live" (spec 020).** Write "verified live" only when VERIFICATION.md holds the result line of a
 `probe run` for this spec (section `## Live probes`, summary `pass=N fail=0 not_measured=0`). Without a probe result line,

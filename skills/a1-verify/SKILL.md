@@ -90,6 +90,6 @@ this skill's.
 
 - No hand-written `feature_verify` block, no hand-edited cache.
 - An unrunnable (`proposed`) entry is a finding, never a pass: `verify map check` lists it (exit 1), `verify feature --all|<id>` exits 1, and an affected one is `feature_verify_missing` under `verify check`.
-- A probe the map does not hold, and any `uncovered` file of `map check`, is a
-  `map gap`: report it, do not add it silently.
+- A probe the map does not hold, any `uncovered` file and any `load_only` file
+  of `map check` is a `map gap` (load-only proves it loads, not what it does).
 - No screenshots, no browser, no Codex.

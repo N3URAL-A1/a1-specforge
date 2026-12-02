@@ -68,6 +68,11 @@
 #   verify-cli.cjs / verify-feature-cli.cjs: --out validated only at write time (entries/commands already ran)                  : W-12 (both writers)
 #   verify-base.cjs isCodeForReuse(): .a1/verify/** not code (tree_clean, reuse)                                                  : C-4
 #   feature-map.json: 78 (entry, module) pairs whose module can throw while the entry stays green (round-1 map)                  : P-mutation
+# PR #158 review round 3 (load_only), measured red on a git-archive of the round-2 production tree (A1_FX_TOOLS): 19 cases
+#   verify-feature-map.cjs: load_only key unknown / not validated                                                             : L-1
+#   verify-feature-run.cjs: no load step (a throwing load_only module stays green)                                              : L-2, P-mutation
+#   verify-map-cli.cjs: load_only not covered / not listed / dead glob not stale / pruned                                       : L-3
+#   verify-feature-run.cjs, verify-feature-cli.cjs: changed load-only files not selected / not named in output and record        : L-4
 # Waves 2 and 3 only ADD files named cases-*.sh in this directory; this runner sources them in sorted order.
 unset A1_VAULT_ROOT A1_VAULT_WRITER_HOST A1_HOST_ID
 set -u
