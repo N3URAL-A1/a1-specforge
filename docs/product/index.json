@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-02T15:42:42.617Z",
+  "generated": "2026-12-02T19:00:34.831Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -468,7 +468,7 @@
       "milestone": "continuous",
       "title": "a1-verify: per-project verification CLI plus feature map (create and maintain), used by the verifier and the reviewer instead of ad-hoc probes",
       "status": "in-flight",
-      "stage": "started",
+      "stage": "complete",
       "depends_on": [],
       "started": "2026-12-02",
       "finished": null,

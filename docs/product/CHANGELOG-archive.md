@@ -65,3 +65,4 @@ Rotated entries beyond the 100-entry ROADMAP.md Changelog window (append-only, o
 - **2026-10-20** — feature.md created for '001-roadmap-gate-parallel-features' — formal spec/plan attached via `product feature-init`
 - **2026-10-20** — feature.md created for '002-product-docs-layer' — formal spec/plan attached via `product feature-init`
 - **2026-10-20** — feature.md created for '010-vault-cockpit-contract' — formal spec/plan attached via `product feature-init`
+- **2026-10-20** — feature.md created for '011-intent-queue-consumer' — formal spec/plan attached via `product feature-init`
