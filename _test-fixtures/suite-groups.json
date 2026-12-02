@@ -123,7 +123,7 @@
       "a1-vault-cockpit/run-tests.sh": 25,
       "a1-cli-output/run-tests.sh": 20,
       "a1-verify/run-tests.sh": 16,
-      "a1-feature-verify/run-tests.sh": 4,
+      "a1-feature-verify/run-tests.sh": 53,
       "a1-pr-merge-check/run-tests.sh": 13,
       "a1-test-fidelity/run-tests.sh": 12,
       "a1-dashboard/run-tests.sh": 8,

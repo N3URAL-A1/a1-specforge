@@ -341,8 +341,10 @@
         "_shared/lib/intent.cjs"
       ],
       "reach": [
-        "node",
-        "_shared/a1-tools.cjs",
+        "bash",
+        "-c",
+        "HOME=\"$(node -p 'require(\"os\").userInfo().homedir')\" exec node _shared/a1-tools.cjs \"$@\"",
+        "a1",
         "intent",
         "schema",
         "--json"
