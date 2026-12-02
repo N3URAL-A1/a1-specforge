@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-02T07:13:28.382Z",
+  "generated": "2026-12-02T07:50:59.946Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -467,13 +467,13 @@
       "id": "037-verify-skill",
       "milestone": "continuous",
       "title": "a1-verify: per-project verification CLI plus feature map (create and maintain), used by the verifier and the reviewer instead of ad-hoc probes",
-      "status": "planned",
-      "stage": null,
+      "status": "in-flight",
+      "stage": "started",
       "depends_on": [],
-      "started": null,
+      "started": "2026-12-02",
       "finished": null,
-      "spec_path": null,
-      "plan_path": null
+      "spec_path": "project/a1-specforge/spec/033-verify-skill.md",
+      "plan_path": "project/a1-specforge/plans/033-verify-skill-wave-plan.md"
     },
     {
       "id": "038-finding-to-gate",
