@@ -46,7 +46,7 @@ worktree. `kind: web` projects are refused by the CLI (`unsupported_kind`).
 4. With the owner, fill `reach`, `expect` and `title` for every entry, then
    clear `proposed`. Use read-only invocations only: no mutating subcommand,
    no network, no real data. An entry the owner cannot fill yet stays
-   `proposed` and is reported as unrunnable.
+   `proposed` (unrunnable; `verify check` demands it once a diff touches it).
 5. Run every entry:
    ```bash
    node <repo>/_shared/a1-tools.cjs verify feature --all --project <dir>
@@ -89,7 +89,7 @@ this skill's.
 ## Rules
 
 - No hand-written `feature_verify` block, no hand-edited cache.
-- An unrunnable entry is a finding, never a pass.
+- An unrunnable (`proposed`) entry is a finding, never a pass: `verify map check` lists it (exit 1), `verify feature --all|<id>` exits 1, and an affected one is `feature_verify_missing` under `verify check`.
 - A probe the map does not hold is a `map gap`: report it, do not add it
   silently.
 - No screenshots, no browser, no Codex.

@@ -182,9 +182,9 @@ caseI() {
   covered_count="$(grep -c '	covered:' "$GOLDEN/inventory.txt")"
   excluded_count="$(grep -c '	excluded:' "$GOLDEN/inventory.txt")"
   if [[ "$covered_count" -eq 10 && "$excluded_count" -eq 12 ]]; then
-    ok "I inventory 10+11: $covered_count covered, $excluded_count excluded (spec 027 slice 4: wave next-check, wave checks replaces three rows; PR B: feature plan-steps added, code-scope release dropped for feature close; spec 033: verify map added as excluded)"
+    ok "I inventory 10+12: $covered_count covered, $excluded_count excluded (spec 027 slice 4: wave next-check, wave checks replaces three rows; PR B: feature plan-steps added, code-scope release dropped for feature close; spec 033: verify map added as excluded)"
   else
-    bad "I inventory 10+11: got $covered_count covered, $excluded_count excluded (want 10 and 12)"
+    bad "I inventory 10+12: got $covered_count covered, $excluded_count excluded (want 10 and 12)"
   fi
 }
 caseI

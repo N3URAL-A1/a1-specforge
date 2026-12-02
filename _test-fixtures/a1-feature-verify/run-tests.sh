@@ -55,6 +55,14 @@
 #   verify-feature-check.cjs featureVerifyCheck(): failed-record detection removed                 : V-4, V-6
 #   verify-feature-check.cjs affectedEntries(): every entry affected / no base -> none affected    : V-1, V-2, V-4, V-5 / V-11
 #   Spy markers: every entry appends its id to a spy file, so "ran / did not run" is a line count (K-2, F-all, F-unrunnable, F-bad).
+# PR #158 review round 1, measured red on a git-archive of the pre-fix production tree (A1_FX_TOOLS pointing at it), see the PR notes:
+#   verify-feature-check.cjs: map/.a1/verify/** not code for staleness, map_hash unchecked, proposed not demanded, missing map  : V-7, V-9, V-12, V-13
+#   verify-feature-run.cjs cleanTree(): a dirty map or .a1/verify/** file still a clean tree                                    : K-7, K-12
+#   verify-feature-run.cjs selectEntries(): unmapped changed CLI file does not fall back to all; scope label of one id          : F-fallback, F-scope
+#   verify-feature-run.cjs failureReason(): expect.stdout evaluated unbounded                                                    : R-1
+#   verify-base.cjs assertSafeOut() absent (both --out writers follow a symlink)                                                 : W-1..W-11
+#   verify-map-cli.cjs cmdCheck(): proposed entries not a finding, uncovered not listed                                          : D-proposed, D-uncovered
+#   feature-map.json: ten entries whose first probe never loaded the entry's primary module                                      : P-mutation
 # Waves 2 and 3 only ADD files named cases-*.sh in this directory; this runner sources them in sorted order.
 unset A1_VAULT_ROOT A1_VAULT_WRITER_HOST A1_HOST_ID
 set -u
