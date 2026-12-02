@@ -81,7 +81,7 @@ caseS7() {
 
 # ---------- S8 alias: schema_version written from the one constant ----------
 # Red-making change: writing schema_version as a second hardcoded literal —
-# then "bump VAULT_CONTRACT_VERSION to 2" leaves the alias at 2 and S8 goes
+# then "bump VAULT_CONTRACT_VERSION to 3" leaves the alias at 2 and S8 goes
 # red (S2 goes red too, as designed).
 caseS8() {
   assert_json "S8 schema_version === contract_version === 2" "$S_OUT" \

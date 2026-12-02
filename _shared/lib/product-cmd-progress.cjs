@@ -206,6 +206,8 @@ const CANCEL_DEFAULT_REASON = 'via product cancel';
 function cancelMilestone(flags) {
   if (typeof flags.milestone !== 'string' || flags.milestone === '') usage('product cancel --milestone requires a <milestone-id>');
   if (typeof flags.reason !== 'string' || flags.reason.trim() === '') usage('product cancel --milestone requires a non-blank --reason <text>');
+  // parseFlags takes the next argv token as the value: a flag-shaped reason means the value was forgotten
+  if (flags.reason.trim().startsWith('--')) usage('product cancel --milestone: --reason value looks like a flag; pass the reason text after --reason');
   assertSlug(flags.milestone, 'milestone-id');
   const id = flags.milestone;
   const dir = productDirFromFlags(flags);
@@ -239,8 +241,10 @@ function cancelMilestone(flags) {
  * index.json and the module views, with exactly one changelog line. Dependents stay blocked and are listed. */
 function cmdProductCancel(args) {
   const flags = parseFlags(args, { by: 'value', milestone: 'value', reason: 'value', dir: 'value' });
-  if (flags.by && flags.milestone) usage('product cancel takes either --by <feature-id> or --milestone <milestone-id>, not both');
-  if (flags.milestone) return cancelMilestone(flags);
+  // presence, not truthiness: an empty --milestone value must reach cancelMilestone's usage error, never a feature cancel
+  const milestoneMode = flags.milestone !== undefined;
+  if (flags.by && milestoneMode) usage('product cancel takes either --by <feature-id> or --milestone <milestone-id>, not both');
+  if (milestoneMode) return cancelMilestone(flags);
   if (!flags.by) usage('product cancel requires --by <feature-id> [--reason <text>] or --milestone <milestone-id> --reason <text>');
   assertSlug(flags.by, 'feature-id');
   const id = flags.by;

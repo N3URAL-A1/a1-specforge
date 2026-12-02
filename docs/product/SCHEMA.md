@@ -50,7 +50,7 @@ source: <string>                 # provenance, e.g. "migrated from docs/roadmap.
 milestones:                      # authoritative machine index: milestones[].status in this frontmatter is authoritative (spec 034)
   - id: <m-slug>                 # stable kebab-case slug, never recycled
     title: <short>               # human title
-    status: done|in-progress|planned|cancelled   # planned|in-progress|done|cancelled; cancelled only via `product cancel --milestone`
+    status: planned|in-progress|done|cancelled   # cancelled only via `product cancel --milestone`
     target: YYYY-MM | null       # target month, or null if unscheduled
 features:                        # rolling wave: ALL features named upfront, 1-sentence goal each
   - id: <###-feature-slug>       # 3-digit zero-padded sequence + kebab-slug, never recycled
@@ -71,9 +71,9 @@ next: <id> | null                # id of the recommended next feature, or null
 ```
 
 Notes:
-- `milestones[]` and `features[]` are the machine index; the body sections under `## Milestones`
-  render the same data for humans and MUST stay in sync (the CLI regenerates both together —
-  see Wave 2/3; this document only defines the shape).
+- `milestones[]` and `features[]` are the machine index; frontmatter `milestones[].status` is
+  authoritative. The body `## Milestones` text is free-form and not maintained by any product
+  command.
 - `spec_path` / `plan_path` are optional at the ROADMAP.md level because not every feature has
   a formal spec/plan (pre-schema or trivial features) — when present they point at the same
   paths recorded in the feature's own `feature.md` frontmatter (see §2) and in `index.json` (§3).

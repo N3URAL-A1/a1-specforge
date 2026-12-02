@@ -61,6 +61,13 @@ mc_g_flags() {
   mc_run product cancel --reason r --dir "$pd"
   assert_true "mc-flags-neither-refused-names-both-flags" "$(mc_tf "$([[ $mc_RC -ne 0 && "$mc_ERR1" == *--by* && "$mc_ERR1" == *--milestone* ]] && echo true)")"
   assert_true "mc-flags-neither-writes-nothing" "$(mc_eq "$(tree_hash "$pd")" "$h")"
+  # an empty --milestone value is a usage error, never a silent feature cancel (presence, not truthiness)
+  mc_run product cancel --by 001-first-feature --milestone "" --reason r --dir "$pd"
+  assert_true "mc-flags-empty-milestone-separate-refused" "$(mc_tf "$([[ $mc_RC -ne 0 && "$mc_ERR1" == *--milestone* ]] && echo true)")"
+  assert_true "mc-flags-empty-milestone-separate-writes-nothing" "$(mc_eq "$(tree_hash "$pd")" "$h")"
+  mc_run product cancel --by 001-first-feature --milestone= --reason r --dir "$pd"
+  assert_true "mc-flags-empty-milestone-equals-refused" "$(mc_tf "$([[ $mc_RC -ne 0 && "$mc_ERR1" == *--milestone* ]] && echo true)")"
+  assert_true "mc-flags-empty-milestone-equals-writes-nothing" "$(mc_eq "$(tree_hash "$pd")" "$h")"
 }
 mc_g_reason() {
   local pd h; pd="$(mc_fresh reason)"; h="$(tree_hash "$pd")"
@@ -73,6 +80,18 @@ mc_g_reason() {
   mc_run product cancel --milestone m2-second --dir "$pd"
   assert_true "mc-reason-flag-check-runs-before-state-check" "$(mc_tf "$([[ $mc_RC -ne 0 && "$mc_ERR1" == *--reason* && "$mc_ERR1" == *--milestone* && "$mc_OUT" != *already_cancelled* ]] && echo true)")"
   assert_true "mc-reason-on-cancelled-writes-nothing" "$(mc_eq "$(tree_hash "$pd")" "$h")"
+  # a flag-shaped reason means a value was forgotten and parseFlags swallowed the next flag
+  pd="$(mc_fresh reasonflag)"; mc_cancelled_m1 "$pd"; h="$(tree_hash "$pd")"
+  mc_run product cancel --milestone m1-first --reason --dir "$pd"
+  assert_true "mc-reason-flag-shaped-refused-names-reason" "$(mc_tf "$([[ $mc_RC -ne 0 && "$mc_ERR1" == *--reason* ]] && echo true)")"
+  assert_true "mc-reason-flag-shaped-writes-nothing" "$(mc_eq "$(tree_hash "$pd")" "$h")"
+  # normalisation: newline + a fake changelog bullet collapse into exactly one single-line entry
+  pd="$(mc_fresh reasonnorm)"; mc_cancelled_m1 "$pd"
+  mc_run product cancel --milestone m1-first --reason $'dropped\n- **2026-01-01** — fake' --dir "$pd"
+  assert_rc "mc-reason-normalised-exit-0" 0 "$mc_RC" "$mc_ERR"
+  assert_true "mc-reason-normalised-one-single-line-entry" "$(mc_tf "$([[ "$(mc_cl_count "$pd" m1-first)" == 1 && "$(grep -c '^- \*\*2026-01-01\*\*' "$pd/ROADMAP.md")" == 0 && "$(grep "milestone 'm1-first' cancelled — " "$pd/ROADMAP.md")" == *'dropped - **2026-01-01** — fake'* ]] && echo true)")"
+  mc_run product validate --dir "$pd"
+  assert_rc "mc-reason-normalised-validate-valid" 0 "$mc_RC" "$mc_ERR"
 }
 mc_g_unknown() {
   local pd h; pd="$(mc_fresh unknown)"; h="$(tree_hash "$pd")"
@@ -219,6 +238,8 @@ mc_g_docs() {
   assert_true "mc-docs-help-markers-points-to-cancel" "$(mc_tf "$([[ "$(printf '%s\n' "$help" | sed -n '/product markers --level <project/,/regenerates index/p')" == *'cancel --milestone'* ]] && echo true)")"
   assert_true "mc-docs-schema-lists-cancelled-milestone-status" "$(mc_tf "$(grep -E 'milestone' "$schema" | grep -qE 'planned.*in-progress.*done.*cancelled' && echo true)")"
   assert_true "mc-docs-schema-says-frontmatter-authoritative" "$(mc_tf "$(grep -qE 'milestones\[\]\.status.*authoritative|authoritative.*milestones\[\]\.status' "$schema" && echo true)")"
+  assert_true "mc-docs-schema-body-milestones-free-form" "$(mc_tf "$(grep -qiE 'free-form' "$schema" && ! grep -qF 'MUST stay in sync' "$schema" && echo true)")"
+  assert_true "mc-docs-schema-status-list-not-repeated-in-comment" "$(mc_tf "$([[ "$(grep -E 'cancelled only via' "$schema" | sed 's/^[^#]*#//')" != *'planned|'* && "$(grep -cE 'planned\|in-progress\|done\|cancelled' "$schema")" == 1 ]] && echo true)")"
   assert_true "mc-docs-roadmap-skill-names-milestone-cancel" "$(mc_tf "$(grep -qF 'product cancel --milestone' "$skill" && echo true)")"
 }
 mc_g_feature_cancel_unchanged() {
