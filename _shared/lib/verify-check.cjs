@@ -92,6 +92,9 @@ function checkVerification(file) {
   if (late.length > 0) return { exit: 1, reasons: ['code_changed_after_run'], changed_after_run: late.length, sample: late.slice(0, 5) };
   if (run.scope !== undefined && run.scope !== 'full') return { exit: 1, reasons: ['scope_not_full'] };
   if (run.affected !== undefined || run.not_run !== undefined) return { exit: 1, reasons: ['scope_not_full'] };
+  // Spec 033 FR-008: the feature-map rule; null (no map file) keeps today's result untouched.
+  const fv = require('./verify-feature-check.cjs').featureVerifyCheck({ top, abs, fm, headSha: run.head_sha });
+  if (fv !== null && (fv.exit !== 0 || fv.warnings.length > 0)) return { exit: fv.exit, reasons: fv.reasons, ...(fv.detail ? { detail: fv.detail } : {}), ...(fv.warnings.length > 0 ? { warnings: fv.warnings } : {}) };
   return { exit: 0, reasons: [] };
 }
 
@@ -106,7 +109,8 @@ function cmdVerifyCheck(args) {
   try { res = checkVerification(files[0]); } catch (e) {
     return emitExit(2, '', `verify check: ${e.message}\n`);
   }
-  const err = res.exit === 1 ? `verify check: refused - ${res.reasons.join(', ')}\n` : '';
+  const warn = (res.warnings || []).map((w) => `verify check: warning - ${w}\n`).join('');
+  const err = (res.exit === 1 ? `verify check: refused - ${res.reasons.join(', ')}${res.detail ? ` (${res.detail.join('; ')})` : ''}\n` : '') + warn;
   return emitExit(res.exit, `${JSON.stringify({ ok: res.exit === 0, ...res, exit: undefined })}\n`, err);
 }
 

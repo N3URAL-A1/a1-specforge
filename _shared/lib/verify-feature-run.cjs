@@ -1,0 +1,177 @@
+'use strict';
+
+// Runner for `a1-tools verify feature` (spec 033, FR-004, FR-006): selection, isolated execution, result cache.
+//
+// Entries run as argv without a shell (through `runCommand` of verify-run.cjs: detached process group, group SIGKILL
+// on timeout), cwd = repo root, env without the vault variables (the group runner drops them via its suiteEnv) and a
+// fresh TMPDIR per run that is removed in `finally`. A single failed attempt is retried once through the
+// `settle()` rule of verify-base.cjs; red-then-green settles `flaky` (reported, not a failure).
+// Every function returns new objects; nothing here mutates its input.
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const vb = require('./verify-base.cjs');
+const { VerifyError, runCommand, statusPaths } = require('./verify-run.cjs');
+const { gitRaw, headSha, diffNames } = require('./verify-check.cjs');
+const { pathMatches } = require('./verify-feature-map.cjs');
+
+const DEFAULT_TIMEOUT_MS = 60 * 1000;
+const BASE_CANDIDATES = Object.freeze(['origin/main', 'main', 'master']);
+const KIND_PLAIN = 'custom'; // no reporter flags are injected into a map entry's argv
+const CACHE_PREFIX = 'feature-';
+const MAX_STDOUT_BYTES = 1024 * 1024;
+
+const isRunnable = (e) => e.proposed !== true && Array.isArray(e.reach);
+
+/** First of origin/main, main, master that resolves (merge-base with HEAD), or the explicit ref; null when none resolves. */
+function resolveBase(project, ref) {
+  if (ref !== undefined) return vb.resolveMergeBase(project, ref);
+  for (const c of BASE_CANDIDATES) {
+    const sha = gitRaw(project, ['rev-parse', '--verify', `${c}^{commit}`]);
+    if (sha === null) continue;
+    const mb = gitRaw(project, ['merge-base', sha.trim(), 'HEAD']);
+    return (mb || sha).trim();
+  }
+  return null;
+}
+
+/** Committed changes since `baseSha` plus the working-tree changes. */
+function changedPaths(project, baseSha) {
+  const committed = baseSha ? diffNames(project, baseSha, 'HEAD') || [] : [];
+  return [...new Set([...committed, ...statusPaths(project)])];
+}
+
+/**
+ * Which entries to run.
+ * @param {{features: ReadonlyArray<object>}} map
+ * @param {{mode: 'id'|'all'|'affected', id?: string, base?: string, project: string}} sel
+ * @returns {{entries: object[], selection: 'id'|'all'|'affected', base_sha: string|null}}
+ * @throws {VerifyError} usage (unknown id), base_unresolved
+ */
+function selectEntries(map, sel) {
+  if (sel.mode === 'id') {
+    const hit = map.features.filter((f) => f.id === sel.id);
+    if (hit.length === 0) throw new VerifyError('usage', `no feature ${JSON.stringify(sel.id)} in the map`);
+    return { entries: hit, selection: 'id', base_sha: null };
+  }
+  if (sel.mode === 'all') return { entries: [...map.features], selection: 'all', base_sha: null };
+  const baseSha = resolveBase(sel.project, sel.base);
+  if (baseSha === null) return { entries: [...map.features], selection: 'all', base_sha: null };
+  const changed = changedPaths(sel.project, baseSha);
+  const entries = map.features.filter((f) => f.paths.some((g) => changed.some((p) => pathMatches(g, p))));
+  return { entries, selection: 'affected', base_sha: baseSha };
+}
+
+function readStdout(file) {
+  try {
+    const st = fs.statSync(file);
+    if (!st.isFile()) return '';
+    const fd = fs.openSync(file, 'r');
+    try {
+      const buf = Buffer.alloc(Math.min(st.size, MAX_STDOUT_BYTES));
+      fs.readSync(fd, buf, 0, buf.length, 0);
+      return buf.toString('utf8');
+    } finally { fs.closeSync(fd); }
+  } catch (_e) { return ''; }
+}
+
+function failureReason(rec, expect, stdout) {
+  if (rec.timed_out) return 'timeout';
+  if (rec.signal !== null) return 'signal';
+  if (rec.exit_code !== expect.exit) return 'command_failed';
+  if (expect.stdout !== undefined && !new RegExp(expect.stdout).test(stdout)) return 'stdout_mismatch';
+  return null;
+}
+
+/** One attempt: a finished record with `reason` (null = matches `expect`). */
+function attempt(entry, project, tmp, label, env) {
+  const cmd = { id: entry.id, argv: entry.reach, kind: KIND_PLAIN, timeoutMs: entry.timeout_ms || DEFAULT_TIMEOUT_MS };
+  let rec;
+  try { rec = runCommand(cmd, project, tmp, label, env); } catch (e) {
+    if (!(e instanceof VerifyError) || e.reason !== 'spawn_failed') throw e;
+    return { id: entry.id, argv: entry.reach, exit_code: null, signal: null, timed_out: false, duration_ms: 0, reason: 'spawn_failed', failed_ids: [entry.id] };
+  }
+  const reason = failureReason(rec, entry.expect, readStdout(path.join(tmp, `stdout-${label}`)));
+  return { ...rec, reason, failed_ids: reason === null ? [] : [entry.id] };
+}
+
+function runEntry(entry, project, tmp, env) {
+  if (!isRunnable(entry)) return { id: entry.id, status: 'unrunnable', exit_code: null, reason: entry.proposed === true ? 'proposed' : 'no_reach', duration_ms: 0, retried: false };
+  const first = attempt(entry, project, tmp, `${entry.id}-1`, env);
+  const settled = vb.settle(first, () => attempt(entry, project, tmp, `${entry.id}-2`, env), null, [entry.id]);
+  const flaky = settled.reason === null && settled.flaky_ids.includes(entry.id);
+  let status = 'fail';
+  if (settled.reason === null) status = flaky ? 'flaky' : 'pass';
+  else if (settled.reason === 'timeout') status = 'timeout';
+  return { id: entry.id, status, exit_code: settled.exit_code, reason: settled.reason, duration_ms: settled.duration_ms, retried: settled.retried };
+}
+
+/**
+ * Runs the entries one after another in one fresh temp dir, removed on every way out.
+ * @returns {object[]} one result per entry: { id, status: pass|flaky|fail|timeout|unrunnable, exit_code, reason, duration_ms, retried }
+ */
+function executeEntries(entries, project) {
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'a1-fx-feature-')));
+  const release = vb.cleanupOnExit(tmp);
+  try {
+    const env = { ...process.env, TMPDIR: tmp };
+    return entries.map((e) => runEntry(e, project, tmp, env));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+    release();
+  }
+}
+
+function cacheKey(mapHash, entries) {
+  const h = crypto.createHash('sha256').update(JSON.stringify([mapHash, process.version, entries.map((e) => e.id)])).digest('hex');
+  return `${CACHE_PREFIX}${h.slice(0, 32 - CACHE_PREFIX.length)}`;
+}
+
+function cleanTree(project) {
+  return vb.dirtyPaths(statusPaths(project)).length === 0;
+}
+
+/** Cached all-pass results for exactly this HEAD + map + entry set, or null. Never hits on a dirty tree. */
+function readFeatureCache(project, sha, mapHash, entries) {
+  if (sha === null || entries.length === 0 || !cleanTree(project)) return null;
+  const hit = vb.readCache(project, sha, cacheKey(mapHash, entries), entries);
+  if (hit === null) return null;
+  return entries.map((e) => ({ ...hit[e.id].raw, id: e.id }));
+}
+
+/** Stores an all-`pass` result set; anything else (fail, flaky, unrunnable) is never cached. */
+function writeFeatureCache(project, sha, mapHash, entries, results) {
+  if (sha === null || entries.length === 0 || !cleanTree(project)) return false;
+  if (!results.every((r) => r.status === 'pass')) return false;
+  const stored = Object.fromEntries(results.map((r) => [r.id, { raw: r }]));
+  vb.writeCache(project, sha, cacheKey(mapHash, entries), stored);
+  return true;
+}
+
+/**
+ * Selects, runs (or serves from cache) and verdicts. Exit: 0 all pass/flaky, 1 any fail/timeout or an unrunnable entry
+ * under `all`/`id`; an `affected` selection only lists unrunnable entries.
+ * @param {{path: string, hash: string, map: object}} loaded result of loadFeatureMap
+ * @param {{mode: string, id?: string, base?: string, noCache: boolean, project: string}} opts
+ */
+function runFeatures(loaded, opts) {
+  const sel = selectEntries(loaded.map, opts);
+  const sha = headSha(opts.project);
+  const cached = opts.noCache ? null : readFeatureCache(opts.project, sha, loaded.hash, sel.entries);
+  const results = cached || executeEntries(sel.entries, opts.project);
+  const wrote = !opts.noCache && cached === null && writeFeatureCache(opts.project, sha, loaded.hash, sel.entries, results);
+  const failed = results.some((r) => r.status === 'fail' || r.status === 'timeout');
+  const strictUnrunnable = opts.mode !== 'affected' && results.some((r) => r.status === 'unrunnable');
+  let cache = 'miss';
+  if (opts.noCache) cache = 'off';
+  else if (cached !== null) cache = 'hit';
+  return {
+    exit: failed || strictUnrunnable ? 1 : 0,
+    selection: sel.selection, scope: opts.mode === 'all' ? 'all' : 'affected', base_sha: sel.base_sha, head_sha: sha,
+    map_hash: loaded.hash, cache, cache_written: wrote, features: results,
+  };
+}
+
+module.exports = { selectEntries, executeEntries, runFeatures, resolveBase, changedPaths, isRunnable, DEFAULT_TIMEOUT_MS };

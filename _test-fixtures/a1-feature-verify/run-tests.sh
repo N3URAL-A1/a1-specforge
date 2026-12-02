@@ -35,6 +35,26 @@
 #   verify-run.cjs runVerify(): an extra `feature_map` key in the record                           : C2 (golden)
 #   fixture-run.sh: the lock isolation (token unset + private A1_VERIFY_LOCK_DIR) removed, suite run as a command of an outer `verify run` : C2 (`lock: "nested"` vs "held"); standalone stays green, so only the nested run proves it
 #
+# Wave 3 (cases-feature-run/cache/check.sh), measured red 2026-12-02 on a copy of the tree with one production line changed per run:
+#   verify-feature-run.cjs failureReason(): `timed_out` rule removed                              : F-timeout
+#   verify-feature-run.cjs runEntry(): the single retry (settle's retry callback) replaced by the first record : F-fail, F-flaky, K-9, K-10
+#   verify-feature-run.cjs attempt(): reach joined into one `bash -c` string                       : F-meta and 50+ more
+#   verify-feature-run.cjs executeEntries(): temp dir not removed in finally                       : F-iso
+#   verify-feature-run.cjs executeEntries(): TMPDIR not set per run                                : F-iso, F-flaky
+#   verify-run.cjs SUITE_ENV_DROP emptied (snapshot only, Wave 1 file; the group runner is the drop point) : F-iso
+#   verify-feature-run.cjs cacheKey(): entry selection left out / map hash left out                : K-5 / K-7
+#   verify-feature-run.cjs readFeatureCache(): HEAD sha replaced by a constant                     : K-2, K-3, K-7
+#   verify-feature-run.cjs readFeatureCache() / writeFeatureCache(): clean-tree check removed      : K-8 (each)
+#   verify-feature-run.cjs writeFeatureCache(): only-all-pass rule removed                         : K-9, K-10, K-11
+#   verify-feature-run.cjs runFeatures(): --no-cache still reads / still writes                    : K-3 / K-4
+#   verify-feature-run.cjs runFeatures(): unrunnable never fails --all/id; isRunnable ignores `proposed` : F-unrunnable (each)
+#   verify-feature-run.cjs selectEntries(): affected selects everything / no base runs nothing     : F-affected, F-overlap / F-nobase
+#   verify-feature-cli.cjs spliceFeatureLine(): drops the verify_run line / mergeRecord forgets other features : O-2, O-3, O-5 / O-3
+#   verify-feature-check.cjs featureVerifyCheck(): block mode ignored                              : V-1, V-3, V-4, V-5, V-11
+#   verify-feature-check.cjs recordCurrent(): staleness check removed                              : V-5
+#   verify-feature-check.cjs featureVerifyCheck(): failed-record detection removed                 : V-4, V-6
+#   verify-feature-check.cjs affectedEntries(): every entry affected / no base -> none affected    : V-1, V-2, V-4, V-5 / V-11
+#   Spy markers: every entry appends its id to a spy file, so "ran / did not run" is a line count (K-2, F-all, F-unrunnable, F-bad).
 # Waves 2 and 3 only ADD files named cases-*.sh in this directory; this runner sources them in sorted order.
 unset A1_VAULT_ROOT A1_VAULT_WRITER_HOST A1_HOST_ID
 set -u
