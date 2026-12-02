@@ -8,11 +8,12 @@
 # loopback ports send no RST. So an immediate retry lands in the same window. Tolerance: srv_total makes up to 4 attempts
 # (2 s timeout, 1 s pause, ~11 s total) and fails visibly (-1 + stderr + end-of-run FAIL); nhr (success-path calls only)
 # retries once on reason: timeout after a 3 s pause; failing net asserts print the reason. Deterministic proof, no load:
-# server.cjs /__hold holds every request for N ms, /stall-once-* holds the first request of a path. S6: srv_total survives a
-# 6 s window; S7: a window beyond its budget gives -1 and a failure flag; S8: nhr survives a 3.5 s window; S1: single stall,
-# retry delta is 1; S2/S4 use blocked_host (no socket) so a stall cannot turn them into a timeout; S3: a real hang retries once.
-# Mutation (snapshot, attempts=1 and nhr pause=0): S6 (2), S8 and the harness guard go red, plus 4 count asserts that read
-# srv_total inside S6's window. N14 "within 2 s" is untouched (nh, not nhr). N14, N15, T3, T4 never retry.
+# server.cjs /__hold holds every request for N ms, /stall-once-* holds the first request of a path. ST6: srv_total survives a
+# 6 s window; ST7: a window beyond its budget gives -1 and a failure flag; ST8: nhr survives a 3.5 s window; ST1: single stall,
+# retry delta is 1; ST2/ST4 use blocked_host (no socket) so a stall cannot turn them into a timeout; ST3: a real hang retries once.
+# Mutation (snapshot, attempts=1 and nhr pause=0): ST6 (2), ST8 and the harness guard go red, plus count asserts that read
+# srv_total inside ST6's window. Provoked failures (ST5, ST7) use their own flag file, so a real srv_total failure earlier in
+# the run still ends in a harness FAIL (mutation: a failing srv_total before ST5 keeps that FAIL). N14 "within 2 s" is untouched (nh, not nhr). N14, N15, T3, T4 never retry.
 NETH="$SUITE_DIR/fixtures/net/harness.cjs"
 # jf <json> <field> — one field of a result. Also leaves the result's `reason` for a failing `expect` to print (run-tests.sh).
 jf() { node -e 'const o=JSON.parse(process.argv[1]);const v=o[process.argv[2]];if(o.reason!==undefined)require("fs").writeFileSync(process.argv[3],String(o.reason));process.stdout.write(v===undefined?"<undef>":String(v))' "$1" "$2" "$LAST_REASON_FILE"; }
@@ -28,16 +29,17 @@ nh() { # nh <mode> <json> [ALLOW=1]
 # NEVER use it for deliberate-timeout cases (N14, N15), dead-port cases (T3, T4) or anything that must stay a timeout.
 NHR_RETRY_PAUSE_S="${NHR_RETRY_PAUSE_S:-3}"
 nhr() {
-  local out; NH_ATTEMPTS=1; NH_RETRY_BEFORE=""
-  out="$(nh "$2" "$3" "${4:-0}")"
-  if [[ "$(jf "$out" reason 2>/dev/null)" == "timeout" ]]; then
+  # Caller var names must not collide with this function's locals (nhr_out) or the NH_* globals.
+  local nhr_out; NH_ATTEMPTS=1; NH_RETRY_BEFORE=""
+  nhr_out="$(nh "$2" "$3" "${4:-0}")"
+  if [[ "$(jf "$nhr_out" reason 2>/dev/null)" == "timeout" ]]; then
     echo "NOTE  nhr: '$2' call timed out, retrying once (host loopback stall tolerance)" >&2
     sleep "$NHR_RETRY_PAUSE_S"   # stalls come in windows of seconds: leave the window before the one retry
     NH_ATTEMPTS=2; NH_RETRY_BEFORE="$(srv_total)"
-    out="$(nh "$2" "$3" "${4:-0}")"
+    nhr_out="$(nh "$2" "$3" "${4:-0}")"
   fi
   rm -f "$LAST_REASON_FILE"
-  printf -v "$1" '%s' "$out"
+  printf -v "$1" '%s' "$nhr_out"
 }
 hp() { # hp <path> <expect-json> [extra-json-members]  -> normalized http probe on the loopback server
   printf '{"kind":"http","url":"http://127.0.0.1:%s%s","host":"127.0.0.1","host_class":"staging","method":"GET","headers":{},"query":{},"expect":%s,"timeout_ms":%s%s}' \
@@ -206,41 +208,41 @@ expect "TLS1 reason tls_error" "tls_error" "$(jf "$R" reason)"
 # /stall-once-* holds the FIRST request of a path unanswered, which is what one lost connect looks like to the client
 # (reason: timeout); the second request is a normal 200. Both requests are counted by the server.
 SB="$(srv_total)"
-nhr R http "$(TMO=1500 hp /stall-once-a '{"status":[200]}')" 1
-expect "S1 nhr: first attempt stalls, the retry passes" "true" "$(jf "$R" pass)"
-expect "S1 two attempts were made" "2" "$NH_ATTEMPTS"
-expect "S1 server counted both attempts" "$((SB + 2))" "$(srv_total)"
-expect "S1 the retried attempt alone sent exactly one request (delta of the successful attempt)" "$((NH_RETRY_BEFORE + 1))" "$(srv_total)"
-# S2/S4 need no socket (allow=0: blocked_host before any connect), so a stall can never turn them into a timeout.
+NHR_RETRY_PAUSE_S=0 nhr R http "$(TMO=1500 hp /stall-once-a '{"status":[200]}')" 1
+expect "ST1 nhr: first attempt stalls, the retry passes" "true" "$(jf "$R" pass)"
+expect "ST1 two attempts were made" "2" "$NH_ATTEMPTS"
+expect "ST1 server counted both attempts" "$((SB + 2))" "$(srv_total)"
+expect "ST1 the retried attempt alone sent exactly one request (delta of the successful attempt)" "$((NH_RETRY_BEFORE + 1))" "$(srv_total)"
+# ST2/ST4 need no socket (allow=0: blocked_host before any connect), so a stall can never turn them into a timeout.
 nhr R http "$(hp /ok '{"status":[200]}')" 0
-expect "S2 nhr: no timeout, no retry" "1" "$NH_ATTEMPTS"
-expect "S2 retry marker is empty without a retry" "" "$NH_RETRY_BEFORE"
-expect "S4 nhr never retries a non-timeout failure and keeps its verdict" "blocked_host" "$(jf "$R" reason)"
+expect "ST2 nhr: no timeout, no retry" "1" "$NH_ATTEMPTS"
+expect "ST2 retry marker is empty without a retry" "" "$NH_RETRY_BEFORE"
+expect "ST4 nhr never retries a non-timeout failure and keeps its verdict" "blocked_host" "$(jf "$R" reason)"
 NHR_RETRY_PAUSE_S=0 nhr R http "$(TMO=500 hp /hang '{"status":[200]}')" 1
-expect "S3 nhr: a genuine hang is still a timeout after the single retry" "timeout" "$(jf "$R" reason)"
-expect "S3 retried exactly once" "2" "$NH_ATTEMPTS"
+expect "ST3 nhr: a genuine hang is still a timeout after the single retry" "timeout" "$(jf "$R" reason)"
+expect "ST3 retried exactly once" "2" "$NH_ATTEMPTS"
 # srv_total is bounded: a dead port returns -1 within its attempts x timeout, never after the ~127 s kernel wait
 HP_SAVE="$HTTP_PORT"; HTTP_PORT="$DEAD"; t0=$(date +%s)
-SRV_BAD="$(SRV_TOTAL_TMO_MS=500 SRV_TOTAL_PAUSE_S=0 srv_total 2>/dev/null)"
+SRV_BAD="$(SRV_TOTAL_FAILED="$WORK/provoked.flag" SRV_TOTAL_ATTEMPTS=2 SRV_TOTAL_TMO_MS=500 SRV_TOTAL_PAUSE_S=0 srv_total 2>/dev/null)"
 t1=$(date +%s); HTTP_PORT="$HP_SAVE"
-rm -f "$SRV_TOTAL_FAILED"   # this failure was provoked on purpose; the end-of-run guard must not count it
-expect "S5 srv_total on a dead port reports -1, not a number" "-1" "$SRV_BAD"
-[[ $((t1 - t0)) -le 5 ]] && ok "S5 srv_total gave up within its own budget" || bad "S5 srv_total gave up within its own budget (took $((t1 - t0)) s)"
+rm -f "$WORK/provoked.flag"   # provoked on purpose; it has its own flag file, a REAL failure in $SRV_TOTAL_FAILED is never wiped
+expect "ST5 srv_total on a dead port reports -1, not a number" "-1" "$SRV_BAD"
+[[ $((t1 - t0)) -le 3 ]] && ok "ST5 srv_total gave up within its own budget" || bad "ST5 srv_total gave up within its own budget (took $((t1 - t0)) s)"
 # Stall WINDOWS (server.cjs /__hold: every request is held, a client that gave up is never counted).
-# S6 default budget (4 attempts x 2 s, 1 s pauses): a 6 s window ends before the 3rd attempt starts (>= 6.1 s), so the count is read.
-SW="$(srv_total)"; srv_hold 6000
+# ST6 default budget (4 attempts x 2 s, 1 s pauses): a 6 s window ends before the 3rd attempt starts (>= 6.1 s), so the count is read.
+SW="$(srv_total)"; srv_hold 6000 || bad "harness: srv_hold failed"
 t0=$(date +%s); SW2="$(srv_total 2>/dev/null)"; t1=$(date +%s)
-expect "S6 srv_total survives a 6 s stall window and returns the real count" "$SW" "$SW2"
-[[ $((t1 - t0)) -ge 5 && $((t1 - t0)) -le 11 ]] && ok "S6 it needed the backoff (took $((t1 - t0)) s)" || bad "S6 it needed the backoff (took $((t1 - t0)) s)"
-# S7 scaled budget (4 x 500 ms + 3 x 1 s = 5 s): a 7 s window outlasts it, so it must fail VISIBLY (-1 + harness failure flag).
-srv_hold 7000
-SW3="$(SRV_TOTAL_TMO_MS=500 srv_total 2>/dev/null)"
-expect "S7 a window longer than the whole budget gives -1, never a number" "-1" "$SW3"
-expect "S7 and marks the run failed" "1" "$([[ -s "$SRV_TOTAL_FAILED" ]] && echo 1 || echo 0)"
-rm -f "$SRV_TOTAL_FAILED"   # provoked on purpose
-sleep 2   # let the 7 s window end before the next case
-# S8 nhr: 1 s attempt budget, 3 s pause before the retry: the retry starts >= 4 s after the window began, a 3.5 s window is over.
-srv_hold 3500
+expect "ST6 srv_total survives a 6 s stall window and returns the real count" "$SW" "$SW2"
+[[ $((t1 - t0)) -ge 5 && $((t1 - t0)) -le 11 ]] && ok "ST6 it needed the backoff (took $((t1 - t0)) s)" || bad "ST6 it needed the backoff (took $((t1 - t0)) s)"
+# ST7 short budget (2 attempts x 300 ms, no pause = 0.6 s) against a 3 s window: it must fail VISIBLY (-1 + failure flag).
+# Its flag file is its own (provoked.flag), so the real end-of-run guard in $SRV_TOTAL_FAILED stays untouched.
+srv_hold 3000 || bad "harness: srv_hold failed"
+ST7="$(SRV_TOTAL_FAILED="$WORK/provoked.flag" SRV_TOTAL_ATTEMPTS=2 SRV_TOTAL_PAUSE_S=0 SRV_TOTAL_TMO_MS=300 srv_total 2>/dev/null)"
+expect "ST7 a window longer than the whole budget gives -1, never a number" "-1" "$ST7"
+expect "ST7 and marks the run failed (in its own flag file)" "1" "$([[ -s "$WORK/provoked.flag" ]] && echo 1 || echo 0)"
+rm -f "$WORK/provoked.flag"
+# ST8 nhr: 1 s attempt budget, 3 s pause before the retry: the retry starts >= 4 s after the window began, a 3.5 s window is over.
+srv_hold 3500 || bad "harness: srv_hold failed"
 nhr R http "$(TMO=1000 hp /ok '{"status":[200]}')" 1
-expect "S8 nhr survives a 3.5 s stall window with its delayed retry" "true" "$(jf "$R" pass)"
-expect "S8 two attempts" "2" "$NH_ATTEMPTS"
+expect "ST8 nhr survives a 3.5 s stall window with its delayed retry" "true" "$(jf "$R" pass)"
+expect "ST8 two attempts" "2" "$NH_ATTEMPTS"

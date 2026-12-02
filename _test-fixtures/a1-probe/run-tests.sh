@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Fixture suite: a1-probe — live probes (spec 020).
 #
-# HARNESS ONLY (Wave 1, frozen afterwards): isolation, helpers, loopback server, counters, summary.
-# Every case lives in parts/NN-<group>.sh, sourced below in NN order. Later waves add a part, never edit
-# this file. The only network the suite touches is server.cjs on 127.0.0.1 (ephemeral ports); the server
+# HARNESS ONLY: isolation, helpers, loopback server, counters, summary (frozen after Wave 1; reopened once for the
+# loopback stall tolerance, fix probe-n18-timeout 2026-12-02: srv_total backoff, srv_hold, reason notes).
+# Every case lives in parts/NN-<group>.sh, sourced below in NN order. Later waves add a part and keep this
+# file's helper contract. The only network the suite touches is server.cjs on 127.0.0.1 (ephemeral ports); the server
 # is started with `node server.cjs & SRV_PID=$!` and killed by that PID only (never pkill).
 #
 # Mutation proofs run this suite against a git-archive snapshot of the repo (A1_FX_TOOLS points at the
@@ -104,8 +105,10 @@ srv_total() {
   printf '%s' -1
 }
 # srv_hold <ms> — fault injection: the server holds EVERY request (also /__count) for the next <ms> ms, like a stall window.
+# The 5 s timeout really aborts (http.get's `timeout` only emits an event); a non-zero exit means no window was set, so the
+# caller must check it: `srv_hold N || bad "harness: srv_hold failed"`.
 srv_hold() {
-  node -e 'require("http").get({host:"127.0.0.1",port:+process.argv[1],path:"/__hold?ms="+process.argv[2],timeout:5000},r=>{r.resume()}).on("error",()=>process.exit(1))' "$HTTP_PORT" "$1"
+  node -e 'const q=require("http").get({host:"127.0.0.1",port:+process.argv[1],path:"/__hold?ms="+process.argv[2],timeout:5000},r=>{r.resume();r.on("end",()=>process.exit(0))});q.on("timeout",()=>q.destroy(new Error("timeout")));q.on("error",()=>process.exit(1))' "$HTTP_PORT" "$1"
 }
 
 # put <case> — stdin becomes <WORK>/<case>/.a1/live-probes.yaml; sets D to the project dir.
