@@ -62,3 +62,6 @@ Rotated entries beyond the 100-entry ROADMAP.md Changelog window (append-only, o
 - **2026-10-20** — 019-depth-pass-planning -> merge — stage transition via `product stage`
 - **2026-10-20** — 019-depth-pass-planning -> origin-cleanup — stage transition via `product stage`
 - **2026-10-20** — 017-enforced-self-checks -> started — stage transition via `product stage`
+- **2026-10-20** — feature.md created for '001-roadmap-gate-parallel-features' — formal spec/plan attached via `product feature-init`
+- **2026-10-20** — feature.md created for '002-product-docs-layer' — formal spec/plan attached via `product feature-init`
+- **2026-10-20** — feature.md created for '010-vault-cockpit-contract' — formal spec/plan attached via `product feature-init`
