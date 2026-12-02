@@ -13,29 +13,20 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const vb = require('./verify-base.cjs');
-const { VerifyError, runCommand, statusPaths } = require('./verify-run.cjs');
+const vm = require('vm');
+const { VerifyError, runCommand, statusPaths, resolveBase } = require('./verify-run.cjs');
 const { gitRaw, headSha, diffNames } = require('./verify-check.cjs');
-const { pathMatches } = require('./verify-feature-map.cjs');
+const { pathMatches, uncoveredCliFiles } = require('./verify-feature-map.cjs');
 
 const DEFAULT_TIMEOUT_MS = 60 * 1000;
-const BASE_CANDIDATES = Object.freeze(['origin/main', 'main', 'master']);
 const KIND_PLAIN = 'custom'; // no reporter flags are injected into a map entry's argv
 const CACHE_PREFIX = 'feature-';
 const MAX_STDOUT_BYTES = 1024 * 1024;
+const MAX_FALLBACK_FILES = 20;
+const REGEX_TIMEOUT_MS = 500;
+const VERIFY_DIR_PREFIX = '.a1/verify/';
 
 const isRunnable = (e) => e.proposed !== true && Array.isArray(e.reach);
-
-/** First of origin/main, main, master that resolves (merge-base with HEAD), or the explicit ref; null when none resolves. */
-function resolveBase(project, ref) {
-  if (ref !== undefined) return vb.resolveMergeBase(project, ref);
-  for (const c of BASE_CANDIDATES) {
-    const sha = gitRaw(project, ['rev-parse', '--verify', `${c}^{commit}`]);
-    if (sha === null) continue;
-    const mb = gitRaw(project, ['merge-base', sha.trim(), 'HEAD']);
-    return (mb || sha).trim();
-  }
-  return null;
-}
 
 /** Committed changes since `baseSha` plus the working-tree changes. */
 function changedPaths(project, baseSha) {
@@ -47,7 +38,8 @@ function changedPaths(project, baseSha) {
  * Which entries to run.
  * @param {{features: ReadonlyArray<object>}} map
  * @param {{mode: 'id'|'all'|'affected', id?: string, base?: string, project: string}} sel
- * @returns {{entries: object[], selection: 'id'|'all'|'affected', base_sha: string|null}}
+ * @returns {{entries: object[], selection: 'id'|'all'|'affected'|'all_fallback', base_sha: string|null, fallback_files?: string[]}}
+ *   `all_fallback`: the diff holds a CLI file that no entry's paths match, so every entry runs (PR #158 review, M4)
  * @throws {VerifyError} usage (unknown id), base_unresolved
  */
 function selectEntries(map, sel) {
@@ -60,6 +52,8 @@ function selectEntries(map, sel) {
   const baseSha = resolveBase(sel.project, sel.base);
   if (baseSha === null) return { entries: [...map.features], selection: 'all', base_sha: null };
   const changed = changedPaths(sel.project, baseSha);
+  const uncovered = uncoveredCliFiles(map.features, changed);
+  if (uncovered.length > 0) return { entries: [...map.features], selection: 'all_fallback', base_sha: baseSha, fallback_files: uncovered.slice(0, MAX_FALLBACK_FILES) };
   const entries = map.features.filter((f) => f.paths.some((g) => changed.some((p) => pathMatches(g, p))));
   return { entries, selection: 'affected', base_sha: baseSha };
 }
@@ -77,11 +71,22 @@ function readStdout(file) {
   } catch (_e) { return ''; }
 }
 
+/** True/false when the pattern matches; null when evaluating it exceeded REGEX_TIMEOUT_MS (a catastrophic pattern must not hang the runner). */
+function boundedTest(pattern, text) {
+  try {
+    return vm.runInNewContext('new RegExp(p).test(t)', { p: pattern, t: text }, { timeout: REGEX_TIMEOUT_MS });
+  } catch (_e) { return null; }
+}
+
 function failureReason(rec, expect, stdout) {
   if (rec.timed_out) return 'timeout';
   if (rec.signal !== null) return 'signal';
   if (rec.exit_code !== expect.exit) return 'command_failed';
-  if (expect.stdout !== undefined && !new RegExp(expect.stdout).test(stdout)) return 'stdout_mismatch';
+  if (expect.stdout !== undefined) {
+    const hit = boundedTest(expect.stdout, stdout);
+    if (hit === null) return 'stdout_regex_timeout';
+    if (!hit) return 'stdout_mismatch';
+  }
   return null;
 }
 
@@ -129,25 +134,34 @@ function cacheKey(mapHash, entries) {
   return `${CACHE_PREFIX}${h.slice(0, 32 - CACHE_PREFIX.length)}`;
 }
 
-function cleanTree(project) {
-  return vb.dirtyPaths(statusPaths(project)).length === 0;
+/** Clean = no code change and no change to the map or its fixtures: an entry's verdict depends on them (PR #158 review, M2). */
+function cleanTree(project, mapFile) {
+  const mapRel = path.relative(project, mapFile).split(path.sep).join('/');
+  const status = statusPaths(project);
+  return vb.dirtyPaths(status).length === 0 && !status.some((p) => p === mapRel || p.startsWith(VERIFY_DIR_PREFIX));
 }
 
 /** Cached all-pass results for exactly this HEAD + map + entry set, or null. Never hits on a dirty tree. */
-function readFeatureCache(project, sha, mapHash, entries) {
-  if (sha === null || entries.length === 0 || !cleanTree(project)) return null;
+function readFeatureCache(project, sha, mapHash, entries, mapFile) {
+  if (sha === null || entries.length === 0 || !cleanTree(project, mapFile)) return null;
   const hit = vb.readCache(project, sha, cacheKey(mapHash, entries), entries);
   if (hit === null) return null;
   return entries.map((e) => ({ ...hit[e.id].raw, id: e.id }));
 }
 
 /** Stores an all-`pass` result set; anything else (fail, flaky, unrunnable) is never cached. */
-function writeFeatureCache(project, sha, mapHash, entries, results) {
-  if (sha === null || entries.length === 0 || !cleanTree(project)) return false;
+function writeFeatureCache(project, sha, mapHash, entries, results, mapFile) {
+  if (sha === null || entries.length === 0 || !cleanTree(project, mapFile)) return false;
   if (!results.every((r) => r.status === 'pass')) return false;
   const stored = Object.fromEntries(results.map((r) => [r.id, { raw: r }]));
   vb.writeCache(project, sha, cacheKey(mapHash, entries), stored);
   return true;
+}
+
+/** Record scope: `all` for a full run (also the all_fallback), `id` for one named entry, `affected` otherwise. */
+function scopeOf(sel) {
+  if (sel.selection === 'id') return 'id';
+  return sel.selection === 'affected' ? 'affected' : 'all';
 }
 
 /**
@@ -159,9 +173,9 @@ function writeFeatureCache(project, sha, mapHash, entries, results) {
 function runFeatures(loaded, opts) {
   const sel = selectEntries(loaded.map, opts);
   const sha = headSha(opts.project);
-  const cached = opts.noCache ? null : readFeatureCache(opts.project, sha, loaded.hash, sel.entries);
+  const cached = opts.noCache ? null : readFeatureCache(opts.project, sha, loaded.hash, sel.entries, loaded.path);
   const results = cached || executeEntries(sel.entries, opts.project);
-  const wrote = !opts.noCache && cached === null && writeFeatureCache(opts.project, sha, loaded.hash, sel.entries, results);
+  const wrote = !opts.noCache && cached === null && writeFeatureCache(opts.project, sha, loaded.hash, sel.entries, results, loaded.path);
   const failed = results.some((r) => r.status === 'fail' || r.status === 'timeout');
   const strictUnrunnable = opts.mode !== 'affected' && results.some((r) => r.status === 'unrunnable');
   let cache = 'miss';
@@ -169,7 +183,8 @@ function runFeatures(loaded, opts) {
   else if (cached !== null) cache = 'hit';
   return {
     exit: failed || strictUnrunnable ? 1 : 0,
-    selection: sel.selection, scope: opts.mode === 'all' ? 'all' : 'affected', base_sha: sel.base_sha, head_sha: sha,
+    selection: sel.selection, scope: scopeOf(sel), base_sha: sel.base_sha, head_sha: sha,
+    ...(sel.fallback_files ? { fallback_files: sel.fallback_files } : {}),
     map_hash: loaded.hash, cache, cache_written: wrote, features: results,
   };
 }

@@ -51,8 +51,10 @@ N="$(spy_n)"; printf '\n' >> "$P/.a1/verify/feature-map.json"   # uncommitted: .
 vf --all
 check "K-7 a changed map file (same HEAD sha, clean tree, new map hash) is a miss" "j.cache" "miss"
 [[ "$(spy_n)" == "$((N + 2))" ]] && ok "K-7 both entries ran after the map changed" || bad "K-7 spy $(spy_n)"
-vf --all; N="$(spy_n)"
-check "K-7 control: with nothing changed since, the next call hits" "j.cache" "hit"
+vf --all
+check "K-7 the uncommitted map change is dirty: it neither hits nor stores (PR #158 review M2)" "j.cache+'|'+j.cache_written" "miss|false"
+g "$P" commit -q -am 'map newline'; vf --all; N="$(spy_n)"; vf --all
+check "K-7 control: with the map committed and nothing changed since, the next call hits" "j.cache" "hit"
 [[ "$(spy_n)" == "$N" ]] && ok "K-7 control executed nothing" || bad "K-7 control spy moved"
 
 # dirty tree: never read, never written
@@ -61,6 +63,21 @@ FILES="$(cache_files)"; N="$(spy_n)"; vf --all
 check "K-8 a dirty tree does not read the cache (miss) and reports it" "j.cache+'|'+j.cache_written" "miss|false"
 [[ "$(spy_n)" == "$((N + 2))" && "$(cache_files)" == "$FILES" ]] && ok "K-8 entries ran and no cache file was added" || bad "K-8 spy=$(spy_n) files=$(cache_files) was $FILES"
 git -C "$P" checkout -q -- src/b.txt
+
+# K-12: a dirty or untracked file under .a1/verify/** (the entries' fixtures) is a dirty tree too
+frepo kx
+mkdir -p "$P/.a1/verify/fixtures"; printf 'fx\n' > "$P/.a1/verify/fixtures/f.txt"; g "$P" add -A; g "$P" commit -q -m fixture
+fmap <<'JSON'
+[{"id":"alpha","paths":["src/a.txt"]}]
+JSON
+vf --all; vf --all; N="$(spy_n)"
+check "K-12 control: clean fixture, the second call hits" "j.cache" "hit"
+printf 'changed\n' >> "$P/.a1/verify/fixtures/f.txt"; FILES="$(cache_files)"; vf --all
+check "K-12 a modified tracked fixture under .a1/verify/ is dirty: miss, nothing stored" "j.cache+'|'+j.cache_written" "miss|false"
+[[ "$(spy_n)" == "$((N + 1))" && "$(cache_files)" == "$FILES" ]] && ok "K-12 the entry ran again and no cache file was added" || bad "K-12 spy=$(spy_n) files=$(cache_files)"
+git -C "$P" checkout -q -- .a1/verify/fixtures/f.txt; printf 'new\n' > "$P/.a1/verify/fixtures/untracked.txt"; vf --all
+check "K-12 an untracked file under .a1/verify/ is dirty too" "j.cache+'|'+j.cache_written" "miss|false"
+rm -f "$P/.a1/verify/fixtures/untracked.txt"
 
 # only all-pass results are cached: a failing set, a flaky set and an unrunnable one are re-run every time
 frepo kr

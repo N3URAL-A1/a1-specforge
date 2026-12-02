@@ -3,7 +3,8 @@
 // `a1-tools verify map init | check | sync` (spec 033, FR-003, FR-009). No LLM step, no environment read.
 //   init [--write]        prints the proposed map (one `proposed: true` entry per dispatcher group, no `reach`);
 //                         `--write` creates it and exits 1 with the file byte-unchanged when a map already exists.
-//   check                 read-only; reports `stale` and `missing` as JSON, exit 1 on any finding, 0 when clean.
+//   check                 read-only; reports `stale`, `missing` and `proposed` (entries still without reach) as JSON, exit 1 on any of them,
+//                         0 when clean. `uncovered` lists CLI files (`_shared/**/*.cjs`) no entry maps: a report, never an exit 1.
 //   sync [--prune]        adds `proposed: true` entries for `missing` features; removes stale entries only with --prune.
 // Exit 0 ok, 1 findings / map exists, 2 usage, no map, bad map, unsupported kind, no dispatcher.
 
@@ -12,7 +13,7 @@ const path = require('path');
 const { parseFlags, writeTextAtomic } = require('./io.cjs');
 const { emitExit } = require('./emit-exit.cjs');
 const { VerifyError } = require('./verify-base.cjs');
-const { loadFeatureMap, readFeatureConfig, readProjectConfig, pathMatches, SCHEMA_VERSION } = require('./verify-feature-map.cjs');
+const { loadFeatureMap, readFeatureConfig, readProjectConfig, pathMatches, uncoveredCliFiles, SCHEMA_VERSION } = require('./verify-feature-map.cjs');
 const { deriveGroups, DISPATCHER } = require('./verify-map-derive.cjs');
 
 const KNOWN_FLAGS = { project: 'string', write: 'bool', prune: 'bool' };
@@ -119,8 +120,10 @@ function cmdCheck(opts) {
   const { path: file, map } = loadOrThrow(opts);
   const stale = staleFindings(opts.project, map.features, listFiles(opts.project));
   const missing = missingFindings(map.features, requireGroups(opts.project));
-  const clean = stale.length === 0 && missing.length === 0;
-  return out(clean ? 0 : 1, { ok: clean, path: file, stale, missing });
+  const proposed = map.features.filter((f) => f.proposed === true).map((f) => f.id);
+  const uncovered = uncoveredCliFiles(map.features, listFiles(opts.project));
+  const clean = stale.length === 0 && missing.length === 0 && proposed.length === 0;
+  return out(clean ? 0 : 1, { ok: clean, path: file, stale, missing, proposed, uncovered });
 }
 
 function cmdSync(opts) {

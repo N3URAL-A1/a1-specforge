@@ -213,7 +213,22 @@ function pathMatches(glob, file) {
   return globToRegExp(glob).test(file);
 }
 
+const CLI_FILE_RE = /^_shared\/(?:.*\/)?[^/]+\.cjs$/;
+
+/**
+ * CLI source files (`_shared/**\/*.cjs`, the dispatcher included) among `files` that no entry's `paths` match. A change to
+ * one of them cannot be mapped to a feature, so `--affected` must not silently skip it (PR #158 review, M4).
+ * @param {ReadonlyArray<{paths: ReadonlyArray<string>}>} features
+ * @param {ReadonlyArray<string>} files repo-relative paths
+ * @returns {string[]} sorted, unique
+ */
+function uncoveredCliFiles(features, files) {
+  const globs = features.flatMap((f) => f.paths).map((g) => globToRegExp(g));
+  return [...new Set(files.filter((p) => CLI_FILE_RE.test(p) && !globs.some((re) => re.test(p))))].sort();
+}
+
 module.exports = {
+  uncoveredCliFiles,
   KINDS, SCHEMA_VERSION, DEFAULT_MAP_PATH, FEATURE_VERIFY_MODES,
   loadFeatureMap, validateFeatureMap, readFeatureConfig, readProjectConfig, pathMatches, mapHash,
 };

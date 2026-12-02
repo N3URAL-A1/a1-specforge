@@ -67,7 +67,7 @@ vrepo() {
 }
 # vbump <file>: a code commit touching <file>, then verify_run moved to the new HEAD (so only the feature record can be stale)
 vbump() {
-  printf 'x\n' >> "$P/$1"; g "$P" add -A; g "$P" commit -q -m "touch $1"
+  printf '%b' "${2:-x\n}" >> "$P/$1"; g "$P" add -A; g "$P" commit -q -m "touch $1"
   node -e 'const fs=require("fs"); const f=process.argv[1]; fs.writeFileSync(f, fs.readFileSync(f,"utf8").replace(/^(verify_run: .*"head_sha":")[0-9a-f]{40}/m, "$1"+process.argv[2]));' "$VF" "$(git -C "$P" rev-parse HEAD)"
   g "$P" add -A; g "$P" commit -q -m "verify_run bump"
 }
@@ -107,6 +107,30 @@ mkdir -p "$P/.a1/notes"; vbump .a1/notes/n.txt
 vc
 [[ "$RC" == 0 && "$OUT" == "$GREEN" ]] && ok "V-5 control: a later commit that touches only .a1/ keeps the record current (exit 0)" || bad "V-5 control rc=$RC out=$OUT"
 
+# M1 (PR #158 review): the map and .a1/verify/** count as code for staleness; map_hash must match
+vrepo block vm1 <<< "$TWO"
+vf --affected --out "$VF"; g "$P" add -A; g "$P" commit -q -m record
+mkdir -p "$P/.a1/verify/fixtures"; vbump .a1/verify/fixtures/f.txt
+vc
+check "V-12 block: a fixture under .a1/verify/ changed after the record makes it stale (map_hash is unchanged, so only the path rule can refuse)" "$RC+'|'+j.reasons.join()" "1|feature_verify_missing"
+vrepo block vm2 <<< "$TWO"
+vf --affected --out "$VF"; g "$P" add -A; g "$P" commit -q -m record
+vbump .a1/verify/feature-map.json '\n'
+vc
+check "V-12 block: a map-only commit after the record makes it stale" "$RC+'|'+j.reasons.join()" "1|feature_verify_missing"
+vrepo block vm3 <<< "$TWO"
+vf --affected --out "$VF"; g "$P" add -A; g "$P" commit -q -m record
+printf '\n' >> "$P/.a1/verify/feature-map.json"   # uncommitted: no commit after head_sha touches the map, only the hash differs
+vc
+check "V-13 block: the record's map_hash differs from the current map (uncommitted edit): feature_verify_missing" "$RC+'|'+j.reasons.join()" "1|feature_verify_missing"
+git -C "$P" checkout -q -- .a1/verify/feature-map.json; vc
+[[ "$RC" == 0 && "$OUT" == "$GREEN" ]] && ok "V-13 control: with the map restored the same record is current (exit 0)" || bad "V-13 control rc=$RC out=$OUT"
+vrepo warn vm4 <<< "$TWO"
+vf --affected --out "$VF"; g "$P" add -A; g "$P" commit -q -m record
+mkdir -p "$P/.a1/verify/fixtures"; vbump .a1/verify/fixtures/f.txt
+vc
+check "V-12 [warn] the same stale record warns, exit 0" "$RC+'|'+/feature_verify_missing: alpha/.test((j.warnings||[]).join())" "0|true"
+
 # warn mode and the absent key: exit 0, the output names the warning
 for mode in warn none; do
   vrepo "$mode" "vw-$mode" <<< "$TWO"
@@ -125,19 +149,27 @@ g "$P" rm -q -f .a1/verify/feature-map.json; g "$P" commit -q -m 'drop map'
 vc
 [[ "$RC" == 0 && "$OUT" == "$GREEN" && -z "$ERR" ]] && ok "V-7 no map file (no verify.json): exit 0, output exactly as before, no stderr" || bad "V-7 rc=$RC out=$OUT err=$ERR"
 fcfg '{"feature_verify":"block"}'; vc
-[[ "$RC" == 0 && "$OUT" == "$GREEN" && -z "$ERR" ]] && ok "V-7 no map file with feature_verify block: exit 0, unchanged" || bad "V-7 block rc=$RC out=$OUT"
+check "V-7 a configured feature_verify block with the map file missing refuses: feature_map_missing (PR #158 review M1)" "$RC+'|'+j.reasons.join()" "1|feature_map_missing"
+[[ "$ERR" == *feature_map_missing* && "$ERR" == *.a1/verify/feature-map.json* ]] && ok "V-7 the refusal names the missing map path" || bad "V-7 stderr: $ERR"
 fcfg '{"feature_map":"docs/other-map.json","feature_verify":"block"}'; vc
-[[ "$RC" == 0 && "$OUT" == "$GREEN" ]] && ok "V-7 a configured feature_map path that does not exist: exit 0, unchanged" || bad "V-7 cfg path rc=$RC out=$OUT"
+check "V-7 a configured feature_map path that does not exist refuses too and names that path" "$RC+'|'+j.reasons.join()+'|'+/docs\\/other-map.json/.test(j.detail.join())" "1|feature_map_missing|true"
+fcfg '{"feature_verify":"warn"}'; vc
+check "V-7 [warn] a configured warn with the map file missing: exit 0 and a warning" "$RC+'|'+j.ok+'|'+/feature_map_missing/.test((j.warnings||[]).join())" "0|true|true"
+fcfg '{"commands":[{"id":"u","argv":["true"]}]}'; vc
+[[ "$RC" == 0 && "$OUT" == "$GREEN" && -z "$ERR" ]] && ok "V-7 control: a verify.json without feature_verify and no map file is unchanged" || bad "V-7 ctl rc=$RC out=$OUT err=$ERR"
 
 # a VERIFICATION.md that does not claim PASS never reaches the rule
 vrepo block vp <<< "$TWO"
 cp "$VER" "$VF"; vc
 check "V-8 block, verdict PARTIAL: exit 0 with the existing note, rule not applied" "$RC+'|'+j.note" "0|file does not claim PASS"
 
-# a proposed (unrunnable) entry cannot be required
-vrepo block vq <<< '[{"id":"alpha","paths":["src/a.txt"],"proposed":true,"noreach":true}]'
+# an affected proposed (unrunnable) entry has no record and can have none: block demands it (feature_verify_missing), warn warns
+vrepo block vq <<< '[{"id":"alpha","paths":["src/a.txt"],"proposed":true,"noreach":true},{"id":"beta","paths":["src/b.txt"],"proposed":true,"noreach":true}]'
 vc
-[[ "$RC" == 0 ]] && ok "V-9 block: an affected proposed entry (no reach) is not demanded" || bad "V-9 rc=$RC out=$OUT"
+check "V-9 block: an affected proposed entry (no reach) is feature_verify_missing, the unaffected proposed one is not named" "$RC+'|'+j.reasons.join()+'|'+j.detail.join()" "1|feature_verify_missing|feature_verify_missing: alpha"
+vrepo warn vq2 <<< '[{"id":"alpha","paths":["src/a.txt"],"proposed":true,"noreach":true}]'
+vc
+check "V-9 [warn] the same case warns, exit 0" "$RC+'|'+/feature_verify_missing: alpha/.test((j.warnings||[]).join())" "0|true"
 
 # a broken map fails loudly (exit 2), it is not read as "no map"
 vrepo block vr <<< "$TWO"

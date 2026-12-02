@@ -23,6 +23,8 @@ tree_sha() { (cd "$P" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sh
 edit_fx_map() {
   node -e 'const fs=require("fs"); const m=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); const f=m.features; new Function("m","f",process.argv[2])(m,f); fs.writeFileSync(process.argv[1], JSON.stringify(m,null,2)+"\n");' "$MAP" "$1"
 }
+# settle_fx_map: gives every still-proposed entry a reach and expect (the owner's step after `init`), so `check` can be clean
+settle_fx_map() { edit_fx_map 'f.forEach((e)=>{ if (e.proposed) { e.reach=["true"]; e.expect={exit:0}; delete e.proposed; } })'; }
 # add_group <group> <module>: plants one new dispatcher branch (before the `git` branch) and its lib file
 add_group() {
   node -e '
