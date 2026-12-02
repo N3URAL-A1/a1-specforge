@@ -126,10 +126,9 @@ SKILL.md	md	line
 SKILL.md	md	line	After the merge, `feature close --by <spec-id> --pr <n>` (called from
 SKILL.md	md	line	`a1-pr-review` `workflows/05-merge.md`) checks that the PR is MERGED and the
 SKILL.md	md	line	remote branch is gone, records every gate-log scope, exits the worktree,
-SKILL.md	md	line	advances `merge` and `origin-cleanup`, releases the scope and sets the spec
-SKILL.md	md	line	`done`. When its output names `reservations_commit_pending`, the skill then
-SKILL.md	md	line	commits `.a1/reservations.json` (push-cadence P3). A second call is a no-op,
-SKILL.md	md	line	and `feature close --cleanup-only` cleans branches in other clones.
+SKILL.md	md	line	advances `merge` and `origin-cleanup`, releases the scope, advances `docs/product` to `done`
+SKILL.md	md	line	(when it lists the id) and sets the spec `done`. When its output names `reservations_commit_pending`
+SKILL.md	md	line	or `product_commit_pending`, the skill commits those paths (push-cadence P3). A second call is a no-op; `--cleanup-only` cleans other clones.
 02-specify.md	md	insert-after	formality is never dropped.
 02-specify.md	md	line	On S, Step 1 below is skipped: the one Rene spawn of `01-discover.md` Step 3b already wrote the mini-spec; run the `spec set-size` block above and Steps 2-3 (spec 027 FR-025).
 #

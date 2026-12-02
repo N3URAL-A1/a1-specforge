@@ -402,6 +402,7 @@ node <repo>/_shared/a1-tools.cjs code-scope stage \
   --by <spec-id> --set complete
 ```
 
+When `docs/product/ROADMAP.md` lists `<spec-id>`, use `product stage --by <spec-id> --set complete` (it mirrors the reservation).
 This is the "Complete" transition of the Lifecycle Completion Gate (see
 SKILL.md). It does not change the spec's `status` frontmatter — that stays
 `implementing` until Phase 6 closes it — it only advances the code-scope

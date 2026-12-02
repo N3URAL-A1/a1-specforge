@@ -184,7 +184,7 @@ SCOPES="$(cd "<repo_root>" && node <repo>/_shared/a1-tools.cjs code-scope list)"
 if [ "$RC" -ne 0 ]; then echo "STOP: code-scope list exit=$RC"; exit "$RC"; fi
 NEED="$(node -e 'const d=JSON.parse(process.argv[1]);const r=(d.reservations||[]).find((x)=>x.by===process.argv[2]);const O=["started","complete","review","verify","merge","origin-cleanup","done"];const i=r?O.indexOf(r.stage):-1;console.log(i<0?"none":(["review","verify"].filter((t)=>O.indexOf(t)>i).join(" ")||"none"))' "$SCOPES" "$PHASE")"; RC=$?
 if [ "$RC" -ne 0 ]; then echo "STOP: stage lookup exit=$RC"; exit "$RC"; fi
-for S in $NEED; do [ "$S" = none ] && break; (cd "<repo_root>" && node <repo>/_shared/a1-tools.cjs code-scope stage --by "$PHASE" --set "$S"); RC=$?; if [ "$RC" -ne 0 ]; then echo "STOP: code-scope stage $S exit=$RC"; exit "$RC"; fi; done
+for S in $NEED; do [ "$S" = none ] && break; if grep -qxF "  - id: $PHASE" "<repo_root>/docs/product/ROADMAP.md" 2>/dev/null; then SC=(product stage --dir "<repo_root>/docs/product"); else SC=(code-scope stage); fi; (cd "<repo_root>" && node <repo>/_shared/a1-tools.cjs "${SC[@]}" --by "$PHASE" --set "$S"); RC=$?; if [ "$RC" -ne 0 ]; then echo "STOP: ${SC[*]} $S exit=$RC"; exit "$RC"; fi; done
 ```
 
 The block reads `caller_spec_id` through a quoted heredoc (`A1_PHASE_EOF`), as `02-execute.md` does for the phase name: single quotes
