@@ -376,11 +376,11 @@ features:
   - id: 037-verify-skill
     milestone: continuous
     title: "a1-verify: per-project verification CLI plus feature map (create and maintain), used by the verifier and the reviewer instead of ad-hoc probes"
-    status: in-flight
-    stage: complete
+    status: done
+    stage: done
     depends_on: []
     started: 2026-12-02
-    finished: null
+    finished: 2026-12-02
     spec_path: project/a1-specforge/spec/033-verify-skill.md
     plan_path: project/a1-specforge/plans/033-verify-skill-wave-plan.md
   - id: 038-finding-to-gate
@@ -511,11 +511,6 @@ None.
 
 ## Changelog
 
-- **2026-10-21** — 017-enforced-self-checks -> complete — stage transition via `product stage`
-- **2026-10-21** — 016-xprov-autonomy -> done — stage transition via `product stage`
-- **2026-10-21** — 019-depth-pass-planning -> done — stage transition via `product stage`
-- **2026-10-22** — 017-enforced-self-checks -> review — stage transition via `product stage`
-- **2026-10-22** — 017-enforced-self-checks -> verify — stage transition via `product stage`
 - **2026-10-22** — 017-enforced-self-checks -> merge — stage transition via `product stage`
 - **2026-10-22** — 017-enforced-self-checks -> origin-cleanup — stage transition via `product stage`
 - **2026-10-22** — 017-enforced-self-checks -> done — stage transition via `product stage`
@@ -611,6 +606,11 @@ None.
 - **2026-12-02** — feature.md created for '041-milestone-cancel' — formal spec/plan attached via `product feature-init`
 - **2026-12-02** — 041-milestone-cancel -> started — stage transition via `product stage`
 - **2026-12-02** — 037-verify-skill -> complete — stage transition via `product stage`
+- **2026-12-02** — 037-verify-skill -> review — stage transition via `product stage`
+- **2026-12-02** — 037-verify-skill -> verify — stage transition via `product stage`
+- **2026-12-02** — 037-verify-skill -> merge — stage transition via `product stage`
+- **2026-12-02** — 037-verify-skill -> origin-cleanup — stage transition via `product stage`
+- **2026-12-02** — 037-verify-skill -> done — stage transition via `product stage`
 
 ## Appendix — migrated details
 
