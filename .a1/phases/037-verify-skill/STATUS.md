@@ -12,3 +12,4 @@ gate2: n/a (CLI/plugin repo, no deploy)
 gate3: FR-002 PASS @wave1 2026-12-02 (loadFeatureMap loads a cli map, returns hash)
 gate3: FR-005 PASS @wave1 2026-12-02 (kind web → unsupported_kind naming web)
 gate3: FR-010 PASS @wave1 2026-12-02 (C2 golden + C2l live compare green)
+gate1: verify run --affected re-run after fix 671c927 → pass (selection full, 67 suites, 0 red) 2026-12-02
