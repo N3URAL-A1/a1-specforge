@@ -3,11 +3,11 @@ id: 037-verify-skill
 project: a1-specforge
 milestone: continuous
 title: "a1-verify: per-project verification CLI plus feature map (create and maintain), used by the verifier and the reviewer instead of ad-hoc probes"
-status: in-flight
-stage: complete
+status: done
+stage: done
 depends_on: []
 started: 2026-12-02
-finished: null
+finished: 2026-12-02
 spec_path: project/a1-specforge/spec/033-verify-skill.md
 plan_path: project/a1-specforge/plans/033-verify-skill-wave-plan.md
 schema_version: 1
