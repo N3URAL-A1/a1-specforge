@@ -300,6 +300,8 @@ for f in product-cmd-progress.cjs product-cmd-edit.cjs; do
   assert_true "txn-$f-uses-lock-and-writeAllOrNothing" "$(grep -q 'acquireReservationsLock' "$REPO_ROOT/_shared/lib/$f" 2>/dev/null && grep -q 'writeAllOrNothing' "$REPO_ROOT/_shared/lib/$f" && grep -q 'buildRoadmapWritesWithChangelog' "$REPO_ROOT/_shared/lib/$f" && echo true || echo false)"
 done
 
+. "$DIR/../product-milestone-cancel/cases.sh"
+
 echo ""
 echo "product-modules run.sh: $pass passed, $fail failed"
 [[ "$fail" -eq 0 ]]
