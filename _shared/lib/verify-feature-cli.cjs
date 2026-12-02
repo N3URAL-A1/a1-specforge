@@ -97,6 +97,7 @@ function cmdVerifyFeature(args) {
   let result;
   let written = null;
   try {
+    if (opts.out) assertSafeOut(path.resolve(process.cwd(), opts.out), opts.project, true); // before any entry runs
     const loaded = loadFeatureMap(opts.project, readProjectConfig(opts.project));
     if (loaded === null) return fail('no_map', 'no feature map found; create one with: verify map init --write');
     result = runFeatures(loaded, opts);

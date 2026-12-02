@@ -165,10 +165,12 @@ function withSnapshot(project, sha, fn, label = 'base') {
 
 // `.a1/` files that decide what a run covers: for report reuse (and the tree_clean of a run) they are code.
 const CODE_IN_A1 = Object.freeze(['.a1/verify.json', '.a1/dispositions.json']);
+// Directory form (spec 033, PR #158 review round 2): the feature map and the fixtures its entries read live in `.a1/verify/`.
+const CODE_DIRS_IN_A1 = Object.freeze(['.a1/verify/']);
 
-/** True for a path outside `.a1/` and for the command-set files inside it. */
+/** True for a path outside `.a1/`, for the command-set files inside it and for anything under `.a1/verify/`. */
 function isCodeForReuse(p) {
-  return !p.startsWith(A1_PREFIX) || CODE_IN_A1.includes(p);
+  return !p.startsWith(A1_PREFIX) || CODE_IN_A1.includes(p) || CODE_DIRS_IN_A1.some((d) => p.startsWith(d));
 }
 
 /**

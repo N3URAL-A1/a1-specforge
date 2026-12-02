@@ -4,7 +4,7 @@
 // every spec-017 check. Without a feature map file the rule does not apply (returns null: today's output is unchanged),
 // except that a configured `feature_verify` with the map file missing is `feature_map_missing` (block refuses, warn warns).
 // Affected entries = map entries whose `paths` match a file changed between the merge-base and the recorded head; a changed
-// CLI file that no entry maps makes every entry affected (the --affected fallback). An affected entry needs a
+// CLI file that no entry maps, or a change to the map file itself, makes every entry affected (the --affected fallback). An affected entry needs a
 // `feature_verify.features.<id>` record with status pass|flaky, a `head_sha` with no code change up to HEAD, and a
 // `feature_verify.map_hash` equal to the current map. The map file and `.a1/verify/**` (fixtures) count as code for that
 // staleness test. An affected `proposed`/unrunnable entry can have no record, so it is `feature_verify_missing`.
@@ -27,11 +27,12 @@ function readRecord(fm) {
   return { features: ok ? raw.features : {}, mapHash: ok && typeof raw.map_hash === 'string' ? raw.map_hash : null };
 }
 
-function affectedEntries(map, top, headSha) {
+function affectedEntries(map, top, headSha, mapRel) {
   const baseSha = resolveBase(top);
   if (baseSha === null) return [...map.features];
   const changed = [...new Set([...(diffNames(top, baseSha, headSha) || []), ...changedPaths(top, null)])];
-  if (uncoveredCliFiles(map.features, changed).length > 0) return [...map.features];
+  const mapMoved = changed.includes(mapRel) || (diffNames(top, baseSha, 'HEAD') || []).includes(mapRel); // also a map commit made after the recorded head
+  if (mapMoved || uncoveredCliFiles(map.features, changed).length > 0) return [...map.features];
   return map.features.filter((f) => f.paths.some((g) => changed.some((p) => pathMatches(g, p))));
 }
 
@@ -68,7 +69,7 @@ function featureVerifyCheck(ctx) {
   const mapRel = path.posix.normalize(conf.feature_map);
   const self = path.relative(fs.realpathSync(ctx.top), fs.realpathSync(ctx.abs)).split(path.sep).join('/');
   const { features: records, mapHash } = readRecord(ctx.fm);
-  const affectedAll = affectedEntries(loaded.map, ctx.top, ctx.headSha);
+  const affectedAll = affectedEntries(loaded.map, ctx.top, ctx.headSha, mapRel);
   const affected = affectedAll.filter(isRunnable);
   const hashOk = mapHash === loaded.hash;
   const usable = (e) => hashOk && records[e.id] && recordCurrent(records[e.id], ctx.top, self, mapRel);

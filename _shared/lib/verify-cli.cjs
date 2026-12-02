@@ -70,6 +70,7 @@ function cmdVerifyRun(args) {
   let record;
   let text;
   try {
+    if (opts.out) assertSafeOut(path.resolve(process.cwd(), opts.out), opts.project, false); // before any command runs
     record = runVerify(opts);
     const written = opts.out ? writeOut(opts.out, record, opts.project) : null;
     const copy = opts.base === undefined ? writeReportCopy(opts.project, record) : null;

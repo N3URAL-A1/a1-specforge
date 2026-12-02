@@ -37,7 +37,7 @@ function changedPaths(project, baseSha) {
 /**
  * Which entries to run.
  * @param {{features: ReadonlyArray<object>}} map
- * @param {{mode: 'id'|'all'|'affected', id?: string, base?: string, project: string}} sel
+ * @param {{mode: 'id'|'all'|'affected', id?: string, base?: string, project: string, mapFile?: string}} sel
  * @returns {{entries: object[], selection: 'id'|'all'|'affected'|'all_fallback', base_sha: string|null, fallback_files?: string[]}}
  *   `all_fallback`: the diff holds a CLI file that no entry's paths match, so every entry runs (PR #158 review, M4)
  * @throws {VerifyError} usage (unknown id), base_unresolved
@@ -52,7 +52,9 @@ function selectEntries(map, sel) {
   const baseSha = resolveBase(sel.project, sel.base);
   if (baseSha === null) return { entries: [...map.features], selection: 'all', base_sha: null };
   const changed = changedPaths(sel.project, baseSha);
-  const uncovered = uncoveredCliFiles(map.features, changed);
+  const mapRel = sel.mapFile ? path.relative(sel.project, sel.mapFile).split(path.sep).join('/') : null;
+  // The map file itself changed: a path may have been re-pointed to an entry that passes, so every entry is affected.
+  const uncovered = [...(mapRel !== null && changed.includes(mapRel) ? [mapRel] : []), ...uncoveredCliFiles(map.features, changed)];
   if (uncovered.length > 0) return { entries: [...map.features], selection: 'all_fallback', base_sha: baseSha, fallback_files: uncovered.slice(0, MAX_FALLBACK_FILES) };
   const entries = map.features.filter((f) => f.paths.some((g) => changed.some((p) => pathMatches(g, p))));
   return { entries, selection: 'affected', base_sha: baseSha };
@@ -171,7 +173,7 @@ function scopeOf(sel) {
  * @param {{mode: string, id?: string, base?: string, noCache: boolean, project: string}} opts
  */
 function runFeatures(loaded, opts) {
-  const sel = selectEntries(loaded.map, opts);
+  const sel = selectEntries(loaded.map, { ...opts, mapFile: loaded.path });
   const sha = headSha(opts.project);
   const cached = opts.noCache ? null : readFeatureCache(opts.project, sha, loaded.hash, sel.entries, loaded.path);
   const results = cached || executeEntries(sel.entries, opts.project);

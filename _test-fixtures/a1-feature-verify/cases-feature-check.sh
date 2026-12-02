@@ -131,6 +131,17 @@ mkdir -p "$P/.a1/verify/fixtures"; vbump .a1/verify/fixtures/f.txt
 vc
 check "V-12 [warn] the same stale record warns, exit 0" "$RC+'|'+/feature_verify_missing: alpha/.test((j.warnings||[]).join())" "0|true"
 
+# V-14 (round 2): the map file in the changed set makes EVERY entry affected, so re-pointing a path to a passing entry cannot clear it
+vrepo block vmv <<< "$TWO"
+node -e 'const fs=require("fs"); const f=process.argv[1]; const m=JSON.parse(fs.readFileSync(f,"utf8")); m.features[0].paths=["src/none.txt"]; m.features[1].paths=["src/b.txt","src/a.txt"]; fs.writeFileSync(f, JSON.stringify(m,null,2)+"\n");' "$P/.a1/verify/feature-map.json"
+g "$P" add -A; g "$P" commit -q -m 'move a.txt to beta'
+vf beta --out "$VF"; g "$P" add -A; g "$P" commit -q -m record
+vc
+check "V-14 block: src/a.txt re-pointed to beta, record for beta only: alpha is still demanded (map changed => all entries affected)" "$RC+'|'+j.reasons.join()+'|'+j.detail.join()" "1|feature_verify_missing|feature_verify_missing: alpha"
+vf --all --out "$VF"; g "$P" add -A; g "$P" commit -q -m record2
+vc
+[[ "$RC" == 0 && "$OUT" == "$GREEN" ]] && ok "V-14 control: records for both entries make the same state pass" || bad "V-14 control rc=$RC out=$OUT"
+
 # warn mode and the absent key: exit 0, the output names the warning
 for mode in warn none; do
   vrepo "$mode" "vw-$mode" <<< "$TWO"

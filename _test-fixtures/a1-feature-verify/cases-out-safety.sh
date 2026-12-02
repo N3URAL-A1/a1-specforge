@@ -110,3 +110,47 @@ node -e '
   process.stdout.write([rules.includes("Edit(//wt/.a1/verify/**)"), rules.includes("Write(//wt/.a1/verify/**)"),
     ["new-feature", "continue-feature"].every((a) => typeof ex[a]["verify feature"] === "string" && typeof ex[a]["verify map"] === "string"), allowed].join("|"));' "$LIBROOT" > "$WORK/i1.txt" 2>&1
 [[ "$(cat "$WORK/i1.txt")" == "true|true|true|false" ]] && ok "I-1 .a1/verify/** is denied to the intent child (Edit and Write) and verify feature is excluded next to verify map, on no allowlist" || bad "I-1 $(cat "$WORK/i1.txt")"
+
+# F-mapchanged (round 2): a change to the map file (committed or in the working tree) makes --affected run every entry
+frepo fm
+fmap <<'JSON'
+[{"id":"alpha","paths":["src/a.txt"]},{"id":"beta","paths":["src/b.txt"]}]
+JSON
+g "$P" checkout -q -b feat; printf 'a2\n' >> "$P/src/a.txt"; g "$P" commit -q -am 'change a'
+vf --affected --no-cache
+check "F-mapchanged control: only a.txt changed, the map did not: alpha only" "$RC+'|'+j.selection+'|'+$ST" "0|affected|alpha:pass"
+printf '\n' >> "$P/.a1/verify/feature-map.json"; rm -f "$SPY"; vf --affected --no-cache
+check "F-mapchanged a working-tree change of the map: selection all_fallback, the map path named, both entries run" "$RC+'|'+j.selection+'|'+j.fallback_files.join()+'|'+$ST" "0|all_fallback|.a1/verify/feature-map.json|alpha:pass,beta:pass"
+g "$P" commit -q -am 'map whitespace'; rm -f "$SPY"; vf --affected --no-cache
+check "F-mapchanged the same change committed on the branch: all entries" "$RC+'|'+j.selection+'|'+$ST" "0|all_fallback|alpha:pass,beta:pass"
+
+# W-early (round 2): --out is validated BEFORE any entry or command runs (the spy shows nothing ran)
+w_setup we
+ln -s "$OUTSIDE/victim.md" "$P/link.md"; rm -f "$SPY"
+vf --all --out "$P/link.md" --no-cache
+[[ "$RC" == 2 && "$(spy_n)" == 0 ]] && ok "W-12 verify feature: a refused --out stops before any entry ran (spy 0)" || bad "W-12 rc=$RC spy=$(spy_n)"
+w_setup wer
+WSPY="$WORK/wer-spy"; rm -f "$WSPY"
+mkdir -p "$P/bin"; printf '#!/usr/bin/env bash\necho ran >> %s\nexit 0\n' "$WSPY" > "$P/bin/ok"; chmod +x "$P/bin/ok"; cp "$CORPUS/verify.json" "$P/.a1/verify.json"
+g "$P" add -A; g "$P" commit -q -m cfg
+ln -s "$OUTSIDE/victim.md" "$P/.a1/link.md"
+w_run --out "$P/.a1/link.md"
+[[ "$RC" == 2 && ! -e "$WSPY" ]] && ok "W-12 verify run: a refused --out stops before any command ran (no marker)" || bad "W-12 run rc=$RC marker=$(cat "$WSPY" 2>/dev/null)"
+w_run --out "$P/.a1/ok.md"
+[[ "$RC" == 0 && -s "$WSPY" ]] && ok "W-12 control: a valid --out runs the command (marker written)" || bad "W-12 control rc=$RC"
+
+# C: .a1/verify/ counts as code for verify_run staleness and reuse (the real exported predicate and filter)
+node -e '
+  const b = require(process.argv[1] + "/_shared/lib/verify-base.cjs");
+  const code = [".a1/verify/feature-map.json", ".a1/verify/fixtures/vault/x.md", "src/a.txt", ".a1/verify.json"].map(b.isCodeForReuse);
+  const notCode = [".a1/verify-cache/x", ".a1/phases/p/STATUS.md", ".a1/verifyx/f"].map(b.isCodeForReuse);
+  const dirty = b.dirtyPaths([".a1/verify/feature-map.json", ".a1/phases/p/x"]).join();
+  process.stdout.write([code.every(Boolean), notCode.some(Boolean), dirty].join("|"));' "$LIBROOT" > "$WORK/c4.txt" 2>&1
+[[ "$(cat "$WORK/c4.txt")" == "true|false|.a1/verify/feature-map.json" ]] && ok "C-4 isCodeForReuse/dirtyPaths: .a1/verify/** is code, .a1/verify-cache/, phases and lookalikes are not" || bad "C-4 $(cat "$WORK/c4.txt")"
+w_setup wc4
+mkdir -p "$P/bin"; printf '#!/usr/bin/env bash\nexit 0\n' > "$P/bin/ok"; chmod +x "$P/bin/ok"; cp "$CORPUS/verify.json" "$P/.a1/verify.json"; g "$P" add -A; g "$P" commit -q -m cfg
+printf 'x\n' > "$P/.a1/verify/untracked-fixture.txt"
+w_run
+check "C-4 verify run with an untracked file under .a1/verify/: tree_clean false (it is a dirty tree)" "$RC+'|'+j.tree_clean" "0|false"
+rm -f "$P/.a1/verify/untracked-fixture.txt"; printf 'n\n' > "$P/.a1/phases-note.txt"; w_run
+check "C-4 control: an untracked file elsewhere under .a1/ keeps tree_clean true" "$RC+'|'+j.tree_clean" "0|true"
