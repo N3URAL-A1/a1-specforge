@@ -63,6 +63,11 @@
 #   verify-base.cjs assertSafeOut() absent (both --out writers follow a symlink)                                                 : W-1..W-11
 #   verify-map-cli.cjs cmdCheck(): proposed entries not a finding, uncovered not listed                                          : D-proposed, D-uncovered
 #   feature-map.json: ten entries whose first probe never loaded the entry's primary module                                      : P-mutation
+# PR #158 review round 2, measured red on a git-archive of the round-1 production tree (A1_FX_TOOLS):
+#   verify-feature-check.cjs / verify-feature-run.cjs: a changed map file does not make every entry affected                  : V-14, F-mapchanged
+#   verify-cli.cjs / verify-feature-cli.cjs: --out validated only at write time (entries/commands already ran)                  : W-12 (both writers)
+#   verify-base.cjs isCodeForReuse(): .a1/verify/** not code (tree_clean, reuse)                                                  : C-4
+#   feature-map.json: 78 (entry, module) pairs whose module can throw while the entry stays green (round-1 map)                  : P-mutation
 # Waves 2 and 3 only ADD files named cases-*.sh in this directory; this runner sources them in sorted order.
 unset A1_VAULT_ROOT A1_VAULT_WRITER_HOST A1_HOST_ID
 set -u

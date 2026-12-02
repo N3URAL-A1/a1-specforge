@@ -78,7 +78,7 @@ worktree. `kind: web` projects are refused by the CLI (`unsupported_kind`).
 | Call | Use |
 |---|---|
 | `verify feature <id>` | One entry, e.g. after changing that feature |
-| `verify feature --affected [--base <ref>]` | Entries whose files changed against the base (the CLI resolves the default; `--base` overrides) |
+| `verify feature --affected [--base <ref>]` | Entries whose files changed against the base (default resolved by the CLI; `--base` overrides); `all_fallback` runs everything but is not targeted coverage |
 | `verify feature --all [--no-cache]` | Every entry; `--no-cache` forces a fresh run |
 | `... --out <VERIFICATION.md>` | Record the result as `feature_verify` in a VERIFICATION.md |
 
@@ -90,6 +90,6 @@ this skill's.
 
 - No hand-written `feature_verify` block, no hand-edited cache.
 - An unrunnable (`proposed`) entry is a finding, never a pass: `verify map check` lists it (exit 1), `verify feature --all|<id>` exits 1, and an affected one is `feature_verify_missing` under `verify check`.
-- A probe the map does not hold is a `map gap`: report it, do not add it
-  silently.
+- A probe the map does not hold, and any `uncovered` file of `map check`, is a
+  `map gap`: report it, do not add it silently.
 - No screenshots, no browser, no Codex.
