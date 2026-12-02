@@ -6,6 +6,10 @@ set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TOOLS="$1"; WORKDIR="$2"; MODE="${3:-plain}"
 unset A1_VAULT_ROOT A1_VAULT_WRITER_HOST A1_HOST_ID
+# Lock state must not depend on an outer `verify run` that runs this suite: drop its re-entrancy token and use a private lock dir,
+# so the nested run always takes the lock itself (golden `lock: "held"`).
+unset A1_VERIFY_LOCK_TOKEN A1_VERIFY_LOCK_WAIT_MS A1_VERIFY_LOCK_DIR
+mkdir -p "$WORKDIR/vlock-fx"; export A1_VERIFY_LOCK_DIR="$WORKDIR/vlock-fx"
 export GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 GIT_AUTHOR_DATE=2026-01-01T00:00:00Z GIT_COMMITTER_DATE=2026-01-01T00:00:00Z
 P="$WORKDIR/proj-$MODE"; rm -rf "${P:?}"; mkdir -p "$P/bin" "$P/.a1"
 git -C "$P" init -q -b main

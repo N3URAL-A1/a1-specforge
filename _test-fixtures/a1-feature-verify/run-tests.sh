@@ -33,6 +33,7 @@
 #   verify-cli.cjs usage string: `verify feature (` misspelled                                     : D4
 #   verify-run.cjs resolveCommands(): a config with feature_verify rejected                        : C3, C3b
 #   verify-run.cjs runVerify(): an extra `feature_map` key in the record                           : C2 (golden)
+#   fixture-run.sh: the lock isolation (token unset + private A1_VERIFY_LOCK_DIR) removed, suite run as a command of an outer `verify run` : C2 (`lock: "nested"` vs "held"); standalone stays green, so only the nested run proves it
 #
 # Waves 2 and 3 only ADD files named cases-*.sh in this directory; this runner sources them in sorted order.
 unset A1_VAULT_ROOT A1_VAULT_WRITER_HOST A1_HOST_ID
