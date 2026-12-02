@@ -18,6 +18,8 @@
 //   /big         5 MiB body
 //   /echo-secret 200, echoes the request Authorization header in the body
 //   /marker      500, body BODYMARK-7f3a91 and header x-marker (leak proof: must never reach an output)
+//   /__hold?ms=N stall window: every request (also /__count) arriving in the next N ms is held until the window ends;
+//                a client that gave up meanwhile is never counted (what a lost connect looks like). Not counted itself.
 //   /__count     {"total":N,"routes":{path:n}}       (not counted itself)
 // The TCP listener accepts and ends every connection; its connections are counted as "tcp".
 
@@ -27,11 +29,22 @@ const net = require('net');
 const FIXED = process.argv.includes('--fixed');
 const counts = Object.create(null);
 const stalled = new Set();
+let holdUntil = 0;
 let flaky = 0;
 const bump = (k) => { counts[k] = (counts[k] || 0) + 1; };
 
+const gone = (res) => res.writableEnded || res.destroyed || !res.socket || res.socket.destroyed;
+
 function route(req, res) {
   const p = (req.url || '/').split('?')[0];
+  if (p === '/__hold') {
+    const ms = Number((/[?&]ms=(\d+)/.exec(req.url) || [])[1] || 0);
+    holdUntil = Math.max(holdUntil, Date.now() + ms);
+    res.writeHead(200); res.end('held');
+    return;
+  }
+  const wait = holdUntil - Date.now();
+  if (wait > 0) { setTimeout(() => { if (!gone(res)) route(req, res); }, wait); return; }
   if (p === '/__count') {
     const total = Object.values(counts).reduce((a, b) => a + b, 0);
     res.writeHead(200, { 'content-type': 'application/json' });

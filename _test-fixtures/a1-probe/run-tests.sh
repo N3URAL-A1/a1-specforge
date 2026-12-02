@@ -78,25 +78,34 @@ start_server() {
 }
 
 # srv_total — requests the loopback server has counted so far (not counting /__count itself).
-# One GET with its own short timeout (SRV_TOTAL_TMO_MS, default 2000), retried once: this host loses about one
-# loopback connect in several thousand, and an unbounded get then waits ~127 s for the kernel (fix probe-n18-timeout).
-# /__count is not counted, so the retry never moves the number. A second failure is never papered over: it prints
+# One GET per attempt with its own timeout (SRV_TOTAL_TMO_MS, default 2000), up to SRV_TOTAL_ATTEMPTS (default 4) attempts
+# with SRV_TOTAL_PAUSE_S (default 1) between them, so the attempts span ~11 s. Why: this host loses loopback connects in
+# WINDOWS of several seconds under memory pressure (fix probe-n18-timeout, measured 2026-12-02: 27 failures inside one ~6 s
+# window, none outside), so an immediate retry lands in the same window; an unbounded get waits ~127 s for the kernel.
+# /__count is not counted, so a retry never moves the number. When every attempt fails nothing is papered over: it prints
 # -1 (no real count is negative, so every equality assert on it fails), writes to stderr and marks the run failed
 # (a final harness failure is added even where -1 - -1 would cancel out).
 SRV_TOTAL_TMO_MS="${SRV_TOTAL_TMO_MS:-2000}"
+SRV_TOTAL_ATTEMPTS="${SRV_TOTAL_ATTEMPTS:-4}"
+SRV_TOTAL_PAUSE_S="${SRV_TOTAL_PAUSE_S:-1}"
 SRV_TOTAL_FAILED="$WORK/srv_total.failed"
 srv_total_once() {
   node -e 'const t=+process.argv[2];const q=require("http").get({host:"127.0.0.1",port:+process.argv[1],path:"/__count",timeout:t},r=>{let b="";r.on("data",d=>b+=d);r.on("end",()=>{try{process.stdout.write(String(JSON.parse(b).total))}catch(e){process.exit(1)}})});q.on("timeout",()=>q.destroy(new Error("timeout")));q.on("error",()=>process.exit(1))' "$HTTP_PORT" "$SRV_TOTAL_TMO_MS" 2>/dev/null
 }
 srv_total() {
-  local n
-  n="$(srv_total_once)" || n="$(srv_total_once)" || {
-    echo "ERROR  harness: srv_total failed twice (port $HTTP_PORT, ${SRV_TOTAL_TMO_MS} ms each)" >&2
-    echo "srv_total failed (port $HTTP_PORT)" >> "$SRV_TOTAL_FAILED"
-    printf '%s' -1
-    return 0
-  }
-  printf '%s' "$n"
+  local n i=1
+  while :; do
+    n="$(srv_total_once)" && { printf '%s' "$n"; return 0; }
+    [[ $i -ge $SRV_TOTAL_ATTEMPTS ]] && break
+    i=$((i + 1)); sleep "$SRV_TOTAL_PAUSE_S"
+  done
+  echo "ERROR  harness: srv_total failed $SRV_TOTAL_ATTEMPTS times (port $HTTP_PORT, ${SRV_TOTAL_TMO_MS} ms each)" >&2
+  echo "srv_total failed (port $HTTP_PORT)" >> "$SRV_TOTAL_FAILED"
+  printf '%s' -1
+}
+# srv_hold <ms> — fault injection: the server holds EVERY request (also /__count) for the next <ms> ms, like a stall window.
+srv_hold() {
+  node -e 'require("http").get({host:"127.0.0.1",port:+process.argv[1],path:"/__hold?ms="+process.argv[2],timeout:5000},r=>{r.resume()}).on("error",()=>process.exit(1))' "$HTTP_PORT" "$1"
 }
 
 # put <case> — stdin becomes <WORK>/<case>/.a1/live-probes.yaml; sets D to the project dir.
