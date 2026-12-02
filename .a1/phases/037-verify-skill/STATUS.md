@@ -28,3 +28,20 @@ gate3: FR-004 PASS @wave3 2026-12-02 (--all after init exit 1, 40 unrunnable; fi
 gate3: FR-006 PASS @wave3 2026-12-02 (clean tree: 1st cache miss, 2nd hit)
 gate3: FR-007 PASS @wave3 2026-12-02 (--out wrote feature_verify into a PASS VERIFICATION.md)
 gate3: FR-008 PASS @wave3 2026-12-02 (warn/block cases V-* green in suite; not re-driven by hand)
+
+## Wave 4
+
+gate0: commits 0da4092 (A), 0c7c0a4 + 57e46f6 (B), 151ccbb (scope decision), 00e6eec (intent/kritis classification) exist → git log
+gate0: skills/a1-verify/SKILL.md 95 lines; pilot map 40 entries (36 behavioural, 4 marked "weak: help only")
+gate0: verify feature --all --no-cache on the committed pilot map → exit 0, 40/40 pass, tree unchanged (only ignored files)
+gate0: bin/verify-install-sync.sh exit 0; gates lint exit 0; verify map check exit 0
+gate0: agent B full run-suites had 2 guard reds (kritis inventory 28→29, intent H7a unclassified `verify map`) from the new 06-verify.md call → classified (excluded, owner-side), kritis 228/0, intent 1128/0
+gate0.6-0.8: wave checks exit 0
+gate1: verify run --affected → pass (selection full, 0 red) 2026-12-02
+gate2: n/a (CLI/plugin repo)
+gate3: FR-001 PASS @wave4 2026-12-02 (SKILL.md create/maintain, every step an a1-tools verify call)
+gate3: FR-011 PASS @wave4 2026-12-02 (victor step present)
+gate3: FR-012 PASS @wave4 2026-12-02 (reinhard Hard Rule 4 changed)
+gate3: FR-013 PASS @wave4 2026-12-02 (06-verify.md Step 0.65 report-only, intent child excluded)
+gate3: FR-014 PASS @wave4 2026-12-02 (install-sync 19 skills, help-verify entries, suite registered)
+step5b: Playwright E2E n/a (CLI repo, no web surface); golden path = pilot map `verify feature --all` green (cases-pilot P-all-pass) plus the orchestrator clone walkthrough (init → fill → run → cache hit → --out)
