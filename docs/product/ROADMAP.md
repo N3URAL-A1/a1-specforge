@@ -377,7 +377,7 @@ features:
     milestone: continuous
     title: "a1-verify: per-project verification CLI plus feature map (create and maintain), used by the verifier and the reviewer instead of ad-hoc probes"
     status: in-flight
-    stage: started
+    stage: complete
     depends_on: []
     started: 2026-12-02
     finished: null
@@ -511,7 +511,6 @@ None.
 
 ## Changelog
 
-- **2026-10-20** — feature.md created for '011-intent-queue-consumer' — formal spec/plan attached via `product feature-init`
 - **2026-10-21** — 017-enforced-self-checks -> complete — stage transition via `product stage`
 - **2026-10-21** — 016-xprov-autonomy -> done — stage transition via `product stage`
 - **2026-10-21** — 019-depth-pass-planning -> done — stage transition via `product stage`
@@ -611,6 +610,7 @@ None.
 - **2026-12-02** — feature '041-milestone-cancel' added — new feature via `product add-feature`
 - **2026-12-02** — feature.md created for '041-milestone-cancel' — formal spec/plan attached via `product feature-init`
 - **2026-12-02** — 041-milestone-cancel -> started — stage transition via `product stage`
+- **2026-12-02** — 037-verify-skill -> complete — stage transition via `product stage`
 
 ## Appendix — migrated details
 

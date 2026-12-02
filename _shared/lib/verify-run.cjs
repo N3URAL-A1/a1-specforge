@@ -689,4 +689,4 @@ function runVerify(opts) {
 
 if (require.main === module && process.argv[2] === GROUP_RUNNER_FLAG) groupRunnerMain();
 
-module.exports = { VerifyError, runCommand, resolveCommands, gitSource, expandEach, runVerify, commandReason, isSourcePath, statusPaths, MAX_TIMEOUT_MS };
+module.exports = { VerifyError, resolveBase, runCommand, resolveCommands, gitSource, expandEach, runVerify, commandReason, isSourcePath, statusPaths, MAX_TIMEOUT_MS };

@@ -293,3 +293,30 @@ part headers list a change, but STATUS records them as covered only indirectly.
   is skipped, so a case that appends a line and expects exit 0 stays green. A case that wants the budget check plants an empty
   `_shared/a1-tools.cjs` (see `rpOptIn` in `a1-workflow-lint/cases-read.sh`, case RP4). The permanent rule is `lines <= budget`; equality is
   checked once per slice, in STATUS.md, not in a suite.
+
+## Feature map and `verify map|feature` (spec 033, `a1-feature-verify/run-tests.sh`)
+
+The runner sources every `a1-feature-verify/cases-*.sh` in sorted order; later waves only add files. Each case builds its own temp
+repo and runs on a `git archive` snapshot without `.git`. The suite header lists every measured mutation. Wave 1 red cases:
+
+| Guard | Case(s) | Named red-making change |
+|---|---|---|
+| Closed `kind` set (`unsupported_kind`, FR-005) | S-kind | Disabling the kind loop in `validateFeatureMap()` (4 cases red); removing the `kind is required` check turns only the missing-kind case red. |
+| Map schema: unique kebab id, argv `reach`, closed keys (FR-002) | S-dup, S-kebab, S-reach, S-cli, S-shape | Dup check off: S-dup. `ID_RE` off: 8 S-kebab cases. `Array.isArray` off: S-reach. Unknown-key rejection off: the S-cli selector control and S-shape. Requiring a selector on `cli` entries turns S-cli and every valid-load case red. |
+| Loader hardening (malformed map, symlink out, 1 MiB, directory) | S-bad-json | Each of the three checks removed turns exactly its case red. Spy marker proves zero entries ran (trivially true until the Wave 3 runner exists; Wave 3 re-asserts it through `verify feature`). |
+| Config keys read only by new code (FR-010) | S-bad-config, C1, C2, C3, C3b | `feature_verify`/`feature_map` check off: S-bad-config. `verify run` rejecting the keys: C3, C3b. Any extra key in the `verify run` record: C2 against `golden/verify-run.json`, captured from a `git archive main` snapshot before spec 033 (C2n proves the compare detects a planted key and a planted exit code). |
+| Lazy dispatch of `verify map` / `verify feature` | D1..D4 | A reintroduced `not_available` shim that masks a missing module: D1, D1b. A real error inside the module hidden: D3. Dropping the args: D2. Usage string edit: D4. |
+
+Wave 4 adds `cases-pilot.sh` (the committed a1-specforge map, `.a1/verify/feature-map.json`, run for real in a git-initialised copy of the tree):
+
+| Guard | Case(s) | Named red-making change |
+|---|---|---|
+| Pilot map passes and stays read-only (spec 033 edge case "side effects on real data") | P-all-pass, P-readonly, P-readonly-control | An entry pattern changed to text the command does not print: P-all-pass (measured with the `spec` entry). An entry that writes into the tree or a vault: P-readonly (state compare incl. ignored files, empty sentinel vault). P-readonly-control plants a `touch` entry and asserts the compare sees it, so the green P-readonly cannot be a blind check. A pilot entry that runs a gate-logging subcommand without `A1_GATE_LOG_SKIP_ROOT` writes `.a1/phases/_unscoped/gate-log.jsonl` and turns P-readonly red (measured: 8 entries needed the seam). |
+| No facade entries | P-strong | An entry without `expect.stdout` or titled weak again (measured by deleting the `fix` pattern). |
+| No probe stays green on a broken module (PR #158 review M3, round 2) | P-mutation, P-inputs | Round 2 widened the case to EVERY `.cjs` an entry's `paths` match (222 pairs, `corpus/pilot-mutation.cjs`, 6 private tree copies, about 7 s; exit 2 = runner crashed counts as detected; a survivor is named). On the round-1 map 78 pairs survived (xprov 47, intent 10, vault 5, profile 5, verify 4, ci 2, metrics 2, pr, probe, product); round 3 replaced the hand-appended `require` tails by the schema key `load_only` (the runner loads those modules after the entry's own command; a throw is `load_only_failed`; reported apart in `verify map check` and in `--affected`); 144 path pairs and 78 load_only pairs, per-entry counts in the PR notes. Cases L-1..L-4. Round 1 text: for every entry the first `.cjs` its `paths` match is replaced by `throw new Error("broken")` in a copy of the tree and `verify feature <id>` must exit 1; a survivor is named in the failure. Measured on the pre-fix map: ci, disposition, feature, fix, pr, product, spec, wave, workflow and worktree survived; their probes now also call the module that the first probe never loaded. |
+| Map in step with the dispatcher | P-current | A new dispatcher group without a map entry: `verify map check` exit 1. |
+| Map travels with every worktree (edge case "worktrees") | P-tracked | `feature-map.json` untracked or git-ignored. Not applicable on a git-archive snapshot (no `.git`); the case says so instead of passing silently. |
+
+Review round 1 of PR #158 adds `cases-out-safety.sh` (W-*: `--out` symlink, directory, FIFO, escaping realpath for both writers; F-fallback, F-scope, R-1 regex bound), extends `cases-feature-check.sh` (V-7, V-9, V-12, V-13: the map and `.a1/verify/**` count as code, `map_hash`, proposed entries, missing map), `cases-feature-cache.sh` (K-7, K-12: a dirty map or fixture is never a cache hit) and `cases-map-check.sh` (D-proposed, D-uncovered).
+
+Pilot fixtures live in `.a1/verify/fixtures/` (a `reservations.json`, a one-project vault with fixes/spec/analyses/modernize/constitution/drift notes, a `home/` with a worktree registry, a docs-only paths list). Entries read them through `A1_VAULT_ROOT`/`HOME` set inside the entry, never the host's. Do not run `reconcile parse-spec` as an entry: it rewrites the drift note it parses.

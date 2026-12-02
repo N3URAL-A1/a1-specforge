@@ -3,6 +3,31 @@
     {
       "type": "code_scope",
       "paths": [
+        "_test-fixtures/product-milestone-cancel/",
+        "_test-fixtures/product-modules/run.sh",
+        "_shared/lib/status-constants.cjs",
+        "docs/product/index.schema.json",
+        "_test-fixtures/a1-vault-cockpit/run-tests.sh",
+        "_test-fixtures/a1-vault-cockpit/parts/01-schema-export.sh",
+        "_test-fixtures/a1-vault-cockpit/golden/schema-export.v2.json",
+        "_shared/lib/intent-schema.cjs",
+        "_shared/intent-contract.md",
+        "_test-fixtures/a1-intent/cases/09-schema.sh",
+        "_test-fixtures/a1-intent/cases/09-schema.golden.v4.json",
+        "_shared/lib/product-modules.cjs",
+        "_shared/lib/product-cmd-scaffold.cjs",
+        "_shared/lib/product-cmd-progress.cjs",
+        "_shared/lib/help.cjs",
+        "docs/product/SCHEMA.md",
+        "skills/a1-roadmap/SKILL.md"
+      ],
+      "by": "041-milestone-cancel",
+      "at": "2026-12-02T15:42:31.684Z",
+      "stage": "started"
+    },
+    {
+      "type": "code_scope",
+      "paths": [
         "_shared/lib/verify-feature-map.cjs",
         "_shared/lib/verify-map-derive.cjs",
         "_shared/lib/verify-map-cli.cjs",
@@ -26,36 +51,20 @@
         "bin/verify-install-sync.sh",
         "README.md",
         "CLAUDE.md",
-        ".a1/verify/"
+        ".a1/verify/",
+        "_shared/lib/intent-sandbox.cjs",
+        "_test-fixtures/a1-kritis-profile/golden/inventory.txt",
+        "_test-fixtures/a1-kritis-profile/parts/01-golden.sh",
+        "CONTRIBUTING.md",
+        "_shared/lib/verify-run.cjs",
+        "_shared/lib/verify-base.cjs",
+        "_shared/lib/pr-merge-check.cjs",
+        "_test-fixtures/a1-intent/cases/06-run.sh",
+        "_test-fixtures/a1-intent/cases/06a-entry.sh"
       ],
       "by": "037-verify-skill",
-      "at": "2026-12-02T07:50:59.907Z",
-      "stage": "started"
-    },
-    {
-      "type": "code_scope",
-      "paths": [
-        "_test-fixtures/product-milestone-cancel/",
-        "_test-fixtures/product-modules/run.sh",
-        "_shared/lib/status-constants.cjs",
-        "docs/product/index.schema.json",
-        "_test-fixtures/a1-vault-cockpit/run-tests.sh",
-        "_test-fixtures/a1-vault-cockpit/parts/01-schema-export.sh",
-        "_test-fixtures/a1-vault-cockpit/golden/schema-export.v2.json",
-        "_shared/lib/intent-schema.cjs",
-        "_shared/intent-contract.md",
-        "_test-fixtures/a1-intent/cases/09-schema.sh",
-        "_test-fixtures/a1-intent/cases/09-schema.golden.v4.json",
-        "_shared/lib/product-modules.cjs",
-        "_shared/lib/product-cmd-scaffold.cjs",
-        "_shared/lib/product-cmd-progress.cjs",
-        "_shared/lib/help.cjs",
-        "docs/product/SCHEMA.md",
-        "skills/a1-roadmap/SKILL.md"
-      ],
-      "by": "041-milestone-cancel",
-      "at": "2026-12-02T15:42:31.684Z",
-      "stage": "started"
+      "at": "2026-12-02T19:50:09.332Z",
+      "stage": "complete"
     }
   ]
 }
