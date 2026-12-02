@@ -114,6 +114,7 @@ node _shared/a1-tools.cjs gates lint && node _shared/a1-tools.cjs workflow lint
 
 `.a1/verify.json` declares the commands (one per `_test-fixtures/*/run*.sh`, so a new suite is picked up without an edit); its `each` glob must stay consistent with the discovery of `bin/run-suites.sh` (same runners, plus `a1-schema-check/parser/run-parser.sh`).
 A `commands[]` entry may carry `requires_host: ["darwin"]` (os.platform values); on other hosts it is skipped and reported as `skipped_on_host`. A top-level `env_red: [{id, host, reason}]` names suites known red on a platform; under `--base` only a suite red on base and head is excused, and the base config judges. The first PR that adds `.a1/verify.json` reports `verify_config_first`; clear it with a reviewed `config_change` disposition for `suites.config_changed.fingerprint`.
+`.a1/verify/feature-map.json` maps each CLI command group to one read-only check (`verify feature --affected` runs the groups a diff touches). A PR that adds or removes a command group runs `verify map check`, then `verify map sync` and fills the new entry; the `verify.json` key `feature_verify` (`warn` default, `block`) sets how `verify check` treats a missing record. Workflow: `skills/a1-verify/SKILL.md`.
 `.a1/fidelity.json` holds `db_wrappers`, `test_globs` and `ci_globs`.
 
 A finding is never switched off by a flag. Record a reason instead; the entry starts as `review: pending` and the

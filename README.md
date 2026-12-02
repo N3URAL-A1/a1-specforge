@@ -78,7 +78,7 @@ All 19 skills below match the `SKILLS` array in `bin/install.sh` exactly.
 | `a1-worktree` | Isolation | Isolated Git worktree lifecycle: Prepare → Enter → Exit (keep / discard / handoff), so agents work in a parallel checkout. |
 | `a1-evolve` | Learn | Self-optimization engine — reads accumulated observations and `_learning.md` files, clusters recurring patterns, scores by impact, proposes concrete skill diffs. |
 | `a1-ux-studio` | Design | UX/UI design studio: brief, diverge into rendered design variants, converge, assets, a11y gate and handoff. Writes only to the vault run folder, never into the target repo. |
-| `a1-verify` | Verify | Per-feature verification map: `create` derives the feature list from the dispatcher and, with the owner, fills a read-only `reach`/`expect` check per feature; `maintain` keeps the map in step with the code. Every mechanical step is an `a1-tools verify map|feature` call; no agent spawn. |
+| `a1-verify` | Verify | Per-feature verification map: `create` derives the feature list from the dispatcher and, with the owner, fills a read-only `reach`/`expect` check per feature; `maintain` keeps the map in step with the code. Every mechanical step is an `a1-tools verify map` or `verify feature` call; no agent spawn. |
 
 ## Agents (21)
 
@@ -120,7 +120,7 @@ Nine commands turn the pipeline's self-reports into measured results. Only calls
 |---|---|
 | `gates lint` | Every blocking deterministic gate in `_shared/gates-registry.md` has a skill that calls it (`invoke` column). CI step. |
 | `gates fired --log <file>` | Prints the `gates_fired` block of a retro from the gate log. |
-| `verify run` / `verify check` | Runs the project's suites (`.a1/verify.json`), records exit codes in `VERIFICATION.md`, and rejects a PASS claim without a green `verify_run`. Commands with `requires_host` (and `*-bash32` ids off bash 3) are skipped on other hosts and listed as `skipped_on_host`; a run that skips every command fails (`all_commands_skipped_on_host`); suites listed in `env_red` for this platform are named, not hidden. |
+| `verify run` / `verify check` | Runs the project's suites (`.a1/verify.json`), records exit codes in `VERIFICATION.md`, and rejects a PASS claim without a green `verify_run`. Commands with `requires_host` (and `*-bash32` ids off bash 3) are skipped on other hosts and listed as `skipped_on_host`; a run that skips every command fails (`all_commands_skipped_on_host`); suites listed in `env_red` for this platform are named, not hidden. With a committed feature map (`.a1/verify/feature-map.json`), `verify feature <id>\|--all\|--affected` runs its read-only per-feature checks and records `feature_verify`; `verify map check` reports drift; `verify check` then warns (`feature_verify: warn`, default) or refuses (`block`) a PASS without a passing record. |
 | `test-fidelity --diff-base <ref>` | Flags tests that mock the subject, skip, return early, or no CI run reaches. Reports `status` clean, findings, not_applicable or no_scan; no_scan (changed test-like files, none scanned) exits 1 until `test_globs` covers them. |
 | `disposition add` / `review` | The only way to clear a finding: a committed, reviewed entry in `.a1/dispositions.json`. No `--skip` flag exists. |
 | `fix class-sweep` | a1-fix lists every sibling site of a defect class before a bug may be marked fixed. |
