@@ -85,16 +85,18 @@
         "_shared/lib/ci-audit-waiver.cjs",
         "_shared/lib/ci-audit.cjs",
         "_shared/lib/ci-cli.cjs",
-        "_shared/lib/ci-docs-paths.cjs",
-        "_shared/lib/ci-docs-self-lines.cjs",
         "_shared/lib/ci-template.cjs",
         "_shared/lib/ci-yaml.cjs",
         "_shared/lib/help-ci.cjs"
       ],
+      "load_only": [
+        "_shared/lib/ci-docs-paths.cjs",
+        "_shared/lib/ci-docs-self-lines.cjs"
+      ],
       "reach": [
         "bash",
         "-c",
-        "A1_GATE_LOG_SKIP_ROOT=\"$PWD\" node _shared/a1-tools.cjs ci template --default-branch main; A1_GATE_LOG_SKIP_ROOT=\"$PWD\" node _shared/a1-tools.cjs ci audit --repo-root \"$PWD/.a1/verify/fixtures/ci-repo\" --json 2>&1; rc=$?; node -e 'for (const f of process.argv.slice(1)) require(require(\"path\").resolve(f)); console.log(\"loaded \" + (process.argv.length - 1))' _shared/lib/ci-docs-paths.cjs _shared/lib/ci-docs-self-lines.cjs || exit 99; exit $rc"
+        "A1_GATE_LOG_SKIP_ROOT=\"$PWD\" node _shared/a1-tools.cjs ci template --default-branch main; A1_GATE_LOG_SKIP_ROOT=\"$PWD\" node _shared/a1-tools.cjs ci audit --repo-root \"$PWD/.a1/verify/fixtures/ci-repo\" --json 2>&1"
       ],
       "expect": {
         "exit": 1,
@@ -300,41 +302,43 @@
       "kind": "cli",
       "paths": [
         "_shared/lib/help-intent.cjs",
-        "_shared/lib/intent-agent.cjs",
         "_shared/lib/intent-approval.cjs",
-        "_shared/lib/intent-approve.cjs",
         "_shared/lib/intent-argv.cjs",
         "_shared/lib/intent-child.cjs",
         "_shared/lib/intent-cli.cjs",
         "_shared/lib/intent-constants.cjs",
         "_shared/lib/intent-devices.cjs",
-        "_shared/lib/intent-doctor.cjs",
         "_shared/lib/intent-git.cjs",
         "_shared/lib/intent-ledger.cjs",
         "_shared/lib/intent-lifecycle.cjs",
-        "_shared/lib/intent-list.cjs",
         "_shared/lib/intent-log.cjs",
         "_shared/lib/intent-parse.cjs",
-        "_shared/lib/intent-post-update.cjs",
-        "_shared/lib/intent-prepare.cjs",
         "_shared/lib/intent-redact.cjs",
         "_shared/lib/intent-result.cjs",
         "_shared/lib/intent-run.cjs",
         "_shared/lib/intent-sandbox.cjs",
         "_shared/lib/intent-schema.cjs",
-        "_shared/lib/intent-seal.cjs",
         "_shared/lib/intent-sign.cjs",
         "_shared/lib/intent-spawn.cjs",
         "_shared/lib/intent-steps.cjs",
+        "_shared/lib/intent-validate.cjs"
+      ],
+      "load_only": [
+        "_shared/lib/intent-agent.cjs",
+        "_shared/lib/intent-approve.cjs",
+        "_shared/lib/intent-doctor.cjs",
+        "_shared/lib/intent-list.cjs",
+        "_shared/lib/intent-post-update.cjs",
+        "_shared/lib/intent-prepare.cjs",
+        "_shared/lib/intent-seal.cjs",
         "_shared/lib/intent-tick.cjs",
-        "_shared/lib/intent-validate.cjs",
         "_shared/lib/intent-worktree.cjs",
         "_shared/lib/intent.cjs"
       ],
       "reach": [
         "bash",
         "-c",
-        "HOME=\"$(node -p 'require(\"os\").userInfo().homedir')\" node _shared/a1-tools.cjs \"$@\"; rc=$?; node -e 'for (const f of process.argv.slice(1)) require(require(\"path\").resolve(f)); console.log(\"loaded \" + (process.argv.length - 1))' _shared/lib/intent-agent.cjs _shared/lib/intent-approve.cjs _shared/lib/intent-doctor.cjs _shared/lib/intent-list.cjs _shared/lib/intent-post-update.cjs _shared/lib/intent-prepare.cjs _shared/lib/intent-seal.cjs _shared/lib/intent-tick.cjs _shared/lib/intent-worktree.cjs _shared/lib/intent.cjs || exit 99; exit $rc",
+        "HOME=\"$(node -p 'require(\"os\").userInfo().homedir')\" node _shared/a1-tools.cjs \"$@\"",
         "a1",
         "intent",
         "schema",
@@ -397,16 +401,18 @@
       "kind": "cli",
       "paths": [
         "_shared/lib/help-metrics.cjs",
-        "_shared/lib/metrics-cost.cjs",
         "_shared/lib/metrics-escaped.cjs",
-        "_shared/lib/metrics-phase-time.cjs",
         "_shared/lib/metrics-runs.cjs",
         "_shared/lib/metrics.cjs"
+      ],
+      "load_only": [
+        "_shared/lib/metrics-cost.cjs",
+        "_shared/lib/metrics-phase-time.cjs"
       ],
       "reach": [
         "bash",
         "-c",
-        "A1_VAULT_ROOT=\"$PWD/.a1/verify/fixtures/vault\" node _shared/a1-tools.cjs \"$@\"; rc=$?; node -e 'for (const f of process.argv.slice(1)) require(require(\"path\").resolve(f)); console.log(\"loaded \" + (process.argv.length - 1))' _shared/lib/metrics-cost.cjs _shared/lib/metrics-phase-time.cjs || exit 99; exit $rc",
+        "A1_VAULT_ROOT=\"$PWD/.a1/verify/fixtures/vault\" node _shared/a1-tools.cjs \"$@\"",
         "a1",
         "metrics",
         "escaped",
@@ -512,13 +518,15 @@
         "_shared/lib/pr-ci-evidence.cjs",
         "_shared/lib/pr-merge-check.cjs",
         "_shared/lib/pr-merge-guards.cjs",
-        "_shared/lib/pr-review-record.cjs",
         "_shared/lib/pr.cjs"
+      ],
+      "load_only": [
+        "_shared/lib/pr-review-record.cjs"
       ],
       "reach": [
         "bash",
         "-c",
-        "HOME=\"$PWD/.a1/verify/fixtures/home\" node _shared/a1-tools.cjs pr list-handoff; A1_GATE_LOG_SKIP_ROOT=\"$PWD\" node _shared/a1-tools.cjs pr merge-check 2>&1; rc=$?; node -e 'for (const f of process.argv.slice(1)) require(require(\"path\").resolve(f)); console.log(\"loaded \" + (process.argv.length - 1))' _shared/lib/pr-review-record.cjs || exit 99; exit $rc"
+        "HOME=\"$PWD/.a1/verify/fixtures/home\" node _shared/a1-tools.cjs pr list-handoff; A1_GATE_LOG_SKIP_ROOT=\"$PWD\" node _shared/a1-tools.cjs pr merge-check 2>&1"
       ],
       "expect": {
         "exit": 2,
@@ -534,13 +542,15 @@
         "_shared/lib/help-probe.cjs",
         "_shared/lib/probe-config-file.cjs",
         "_shared/lib/probe-config.cjs",
-        "_shared/lib/probe-net.cjs",
         "_shared/lib/probe.cjs"
+      ],
+      "load_only": [
+        "_shared/lib/probe-net.cjs"
       ],
       "reach": [
         "bash",
         "-c",
-        "A1_GATE_LOG_SKIP_ROOT=\"$PWD\" node _shared/a1-tools.cjs \"$@\"; rc=$?; node -e 'for (const f of process.argv.slice(1)) require(require(\"path\").resolve(f)); console.log(\"loaded \" + (process.argv.length - 1))' _shared/lib/probe-net.cjs || exit 99; exit $rc",
+        "A1_GATE_LOG_SKIP_ROOT=\"$PWD\" node _shared/a1-tools.cjs \"$@\"",
         "a1",
         "probe",
         "run",
@@ -570,15 +580,17 @@
         "_shared/lib/product-modules.cjs",
         "_shared/lib/product-schema.cjs",
         "_shared/lib/product-txn.cjs",
-        "_shared/lib/product-validate-ci.cjs",
         "_shared/lib/product-validate.cjs",
         "_shared/lib/product-vision.cjs",
         "_shared/lib/product.cjs"
       ],
+      "load_only": [
+        "_shared/lib/product-validate-ci.cjs"
+      ],
       "reach": [
         "bash",
         "-c",
-        "node _shared/a1-tools.cjs product validate --dir docs/product; node _shared/a1-tools.cjs product bogus 2>&1; node -e \"console.log(require('./_shared/lib/help-product.cjs').PRODUCT_MODULES_HELP.split('\\\\n')[0])\"; rc=$?; node -e 'for (const f of process.argv.slice(1)) require(require(\"path\").resolve(f)); console.log(\"loaded \" + (process.argv.length - 1))' _shared/lib/product-validate-ci.cjs || exit 99; exit $rc"
+        "node _shared/a1-tools.cjs product validate --dir docs/product; node _shared/a1-tools.cjs product bogus 2>&1; node -e \"console.log(require('./_shared/lib/help-product.cjs').PRODUCT_MODULES_HELP.split('\\\\n')[0])\""
       ],
       "expect": {
         "exit": 0,
@@ -593,17 +605,19 @@
       "paths": [
         "_shared/lib/help-profile.cjs",
         "_shared/lib/profile-ears.cjs",
+        "_shared/lib/profile.cjs"
+      ],
+      "load_only": [
         "_shared/lib/profile-nfr.cjs",
         "_shared/lib/profile-resolve.cjs",
         "_shared/lib/profile-simulate.cjs",
         "_shared/lib/profile-stride.cjs",
-        "_shared/lib/profile-triggers.cjs",
-        "_shared/lib/profile.cjs"
+        "_shared/lib/profile-triggers.cjs"
       ],
       "reach": [
         "bash",
         "-c",
-        "A1_GATE_LOG_SKIP_ROOT=\"$PWD\" node _shared/a1-tools.cjs profile ears-check --spec \"$PWD/_test-fixtures/a1-kritis-profile/fixtures/ears/spec-006-ears-tagged.md\"; rc=$?; node -e 'for (const f of process.argv.slice(1)) require(require(\"path\").resolve(f)); console.log(\"loaded \" + (process.argv.length - 1))' _shared/lib/profile-nfr.cjs _shared/lib/profile-resolve.cjs _shared/lib/profile-simulate.cjs _shared/lib/profile-stride.cjs _shared/lib/profile-triggers.cjs || exit 99; exit $rc"
+        "A1_GATE_LOG_SKIP_ROOT=\"$PWD\" node _shared/a1-tools.cjs profile ears-check --spec \"$PWD/_test-fixtures/a1-kritis-profile/fixtures/ears/spec-006-ears-tagged.md\""
       ],
       "expect": {
         "exit": 0,
@@ -828,18 +842,20 @@
         "_shared/lib/help-vault.cjs",
         "_shared/lib/vault-cli.cjs",
         "_shared/lib/vault-common.cjs",
+        "_shared/lib/vault-lint.cjs",
+        "_shared/lib/vault-writer.cjs"
+      ],
+      "load_only": [
         "_shared/lib/vault-contract.cjs",
         "_shared/lib/vault-hub.cjs",
-        "_shared/lib/vault-lint.cjs",
         "_shared/lib/vault-mirror.cjs",
         "_shared/lib/vault-product-hook.cjs",
-        "_shared/lib/vault-sync.cjs",
-        "_shared/lib/vault-writer.cjs"
+        "_shared/lib/vault-sync.cjs"
       ],
       "reach": [
         "bash",
         "-c",
-        "A1_VAULT_ROOT=\"$PWD/.a1/verify/fixtures/vault\" node _shared/a1-tools.cjs \"$@\"; rc=$?; node -e 'for (const f of process.argv.slice(1)) require(require(\"path\").resolve(f)); console.log(\"loaded \" + (process.argv.length - 1))' _shared/lib/vault-contract.cjs _shared/lib/vault-hub.cjs _shared/lib/vault-mirror.cjs _shared/lib/vault-product-hook.cjs _shared/lib/vault-sync.cjs || exit 99; exit $rc",
+        "A1_VAULT_ROOT=\"$PWD/.a1/verify/fixtures/vault\" node _shared/a1-tools.cjs \"$@\"",
         "a1",
         "vault",
         "lint"
@@ -856,15 +872,11 @@
       "kind": "cli",
       "paths": [
         "_shared/lib/help-verify.cjs",
-        "_shared/lib/verify-affected-map.cjs",
         "_shared/lib/verify-affected.cjs",
         "_shared/lib/verify-base.cjs",
         "_shared/lib/verify-check.cjs",
         "_shared/lib/verify-cli.cjs",
-        "_shared/lib/verify-feature-check.cjs",
-        "_shared/lib/verify-feature-cli.cjs",
         "_shared/lib/verify-feature-map.cjs",
-        "_shared/lib/verify-feature-run.cjs",
         "_shared/lib/verify-host.cjs",
         "_shared/lib/verify-lock.cjs",
         "_shared/lib/verify-map-cli.cjs",
@@ -874,11 +886,13 @@
         "_shared/lib/verify-run.cjs",
         "_shared/lib/verify-runner-path.cjs"
       ],
+      "load_only": [
+        "_shared/lib/verify-affected-map.cjs",
+        "_shared/lib/verify-feature-check.cjs",
+        "_shared/lib/verify-feature-cli.cjs",
+        "_shared/lib/verify-feature-run.cjs"
+      ],
       "reach": [
-        "bash",
-        "-c",
-        "\"$@\"; rc=$?; node -e 'for (const f of process.argv.slice(1)) require(require(\"path\").resolve(f)); console.log(\"loaded \" + (process.argv.length - 1))' _shared/lib/verify-affected-map.cjs _shared/lib/verify-feature-check.cjs _shared/lib/verify-feature-cli.cjs _shared/lib/verify-feature-run.cjs || exit 99; exit $rc",
-        "a1",
         "node",
         "_shared/a1-tools.cjs",
         "verify",
@@ -963,12 +977,17 @@
       "kind": "cli",
       "paths": [
         "_shared/lib/help-xprov.cjs",
+        "_shared/lib/xprov-common.cjs",
+        "_shared/lib/xprov-owner-home.cjs",
+        "_shared/lib/xprov-scope.cjs",
+        "_shared/lib/xprov.cjs"
+      ],
+      "load_only": [
         "_shared/lib/xprov-accept.cjs",
         "_shared/lib/xprov-allowlist.cjs",
         "_shared/lib/xprov-approve.cjs",
         "_shared/lib/xprov-artifacts.cjs",
         "_shared/lib/xprov-audit.cjs",
-        "_shared/lib/xprov-common.cjs",
         "_shared/lib/xprov-consent-allowlist.cjs",
         "_shared/lib/xprov-consent-answer.cjs",
         "_shared/lib/xprov-consent-asked.cjs",
@@ -999,7 +1018,6 @@
         "_shared/lib/xprov-hook-rules.cjs",
         "_shared/lib/xprov-normalize.cjs",
         "_shared/lib/xprov-observe.cjs",
-        "_shared/lib/xprov-owner-home.cjs",
         "_shared/lib/xprov-permit.cjs",
         "_shared/lib/xprov-permits.cjs",
         "_shared/lib/xprov-preflight.cjs",
@@ -1008,17 +1026,15 @@
         "_shared/lib/xprov-run.cjs",
         "_shared/lib/xprov-runrecord.cjs",
         "_shared/lib/xprov-scan-records.cjs",
-        "_shared/lib/xprov-scope.cjs",
         "_shared/lib/xprov-session-tools.cjs",
         "_shared/lib/xprov-snapshot-exclude.cjs",
         "_shared/lib/xprov-snapshot.cjs",
-        "_shared/lib/xprov-waivers.cjs",
-        "_shared/lib/xprov.cjs"
+        "_shared/lib/xprov-waivers.cjs"
       ],
       "reach": [
         "bash",
         "-c",
-        "A1_GATE_LOG_SKIP_ROOT=\"$PWD\" node _shared/a1-tools.cjs \"$@\"; rc=$?; node -e 'for (const f of process.argv.slice(1)) require(require(\"path\").resolve(f)); console.log(\"loaded \" + (process.argv.length - 1))' _shared/lib/xprov-accept.cjs _shared/lib/xprov-allowlist.cjs _shared/lib/xprov-approve.cjs _shared/lib/xprov-artifacts.cjs _shared/lib/xprov-audit.cjs _shared/lib/xprov-consent-allowlist.cjs _shared/lib/xprov-consent-answer.cjs _shared/lib/xprov-consent-asked.cjs _shared/lib/xprov-consent-decline.cjs _shared/lib/xprov-consent-hits.cjs _shared/lib/xprov-consent-ludwig.cjs _shared/lib/xprov-consent-marker.cjs _shared/lib/xprov-consent-question.cjs _shared/lib/xprov-consent-record.cjs _shared/lib/xprov-consent-store.cjs _shared/lib/xprov-consent-targets.cjs _shared/lib/xprov-consent-waive.cjs _shared/lib/xprov-consent.cjs _shared/lib/xprov-decline.cjs _shared/lib/xprov-delta.cjs _shared/lib/xprov-denials.cjs _shared/lib/xprov-design.cjs _shared/lib/xprov-dispose.cjs _shared/lib/xprov-egress-audit.cjs _shared/lib/xprov-feedback.cjs _shared/lib/xprov-filter.cjs _shared/lib/xprov-gate-nopermit.cjs _shared/lib/xprov-gate.cjs _shared/lib/xprov-hit-approvals.cjs _shared/lib/xprov-hit-cover.cjs _shared/lib/xprov-homemark.cjs _shared/lib/xprov-hook-paths.cjs _shared/lib/xprov-hook-rules.cjs _shared/lib/xprov-normalize.cjs _shared/lib/xprov-observe.cjs _shared/lib/xprov-permit.cjs _shared/lib/xprov-permits.cjs _shared/lib/xprov-preflight.cjs _shared/lib/xprov-recover.cjs _shared/lib/xprov-repo-identity.cjs _shared/lib/xprov-run.cjs _shared/lib/xprov-runrecord.cjs _shared/lib/xprov-scan-records.cjs _shared/lib/xprov-session-tools.cjs _shared/lib/xprov-snapshot-exclude.cjs _shared/lib/xprov-snapshot.cjs _shared/lib/xprov-waivers.cjs || exit 99; exit $rc",
+        "A1_GATE_LOG_SKIP_ROOT=\"$PWD\" node _shared/a1-tools.cjs \"$@\"",
         "a1",
         "xprov",
         "scope",

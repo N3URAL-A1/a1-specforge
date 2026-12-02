@@ -51,6 +51,7 @@ t0=$SECONDS
 MUTRES="$(node "$CORPUS/pilot-mutation.cjs" "$LIBROOT" "$TOOLS" "$PMAP" "$PWORK/tree" "$WORK/pilot-mut" 6 2>"$WORK/mut.err")"
 OUT="$MUTRES"; MUT_SECONDS=$((SECONDS - t0))
 check "P-mutation: every .cjs module of every entry's paths breaks that entry (survivors named; runner crashes accepted explicitly; ${MUT_SECONDS}s)" "j.survivors.join(' ')+'|'+(j.pairs>=200)+'|'+(j.entry_failed+j.runner_crashed===j.pairs)" "|true|true"
+check "P-mutation: the load_only pairs are reported apart ($(node -e 'const j=JSON.parse(process.argv[1]);process.stdout.write(j.path_pairs+" path pairs, "+j.load_only_pairs+" load_only pairs")' "$MUTRES")) and every one fails through the CLI's load step" "(j.load_only_pairs>=70)+'|'+(j.load_only_failed===j.load_only_pairs)+'|'+(j.path_pairs+j.load_only_pairs===j.pairs)" "true|true|true"
 
 # P-strong: every entry carries a stdout pattern (no help-only probe is left), none is titled weak, none is still proposed
 OUT="$(node -e 'const m=require(process.argv[1]);process.stdout.write(JSON.stringify({bare:m.features.filter(f=>!f.expect||f.expect.stdout===undefined).map(f=>f.id),weak:m.features.filter(f=>/weak/.test(f.title)).map(f=>f.id),proposed:m.features.filter(f=>f.proposed).length}))' "$PMAP")"
