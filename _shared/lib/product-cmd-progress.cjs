@@ -212,17 +212,26 @@ function cancelMilestone(flags) {
   const lockPath = acquireReservationsLock(path.join(dir, '.product-stage.lock.json'));
   const roadmapFile = path.join(dir, 'ROADMAP.md');
   if (!fs.existsSync(roadmapFile)) failWithLock(lockPath, `product cancel: ${roadmapFile} not found`);
-  const { fm } = parseNestedFrontmatter(fs.readFileSync(roadmapFile, 'utf8'));
+  const { fm, body } = parseNestedFrontmatter(fs.readFileSync(roadmapFile, 'utf8'));
   const milestones = Array.isArray(fm.milestones) ? fm.milestones : [];
   const features = Array.isArray(fm.features) ? fm.features : [];
   const existing = milestones.find((m) => m.id === id);
   if (!existing) failWithLock(lockPath, `product cancel: milestone '${id}' not found in ${roadmapFile}`);
+  if (existing.status === 'cancelled') {
+    return emitExitWithLock(lockPath, 0, JSON.stringify({ status: 'already_cancelled', milestone: id }, null, 2) + '\n', '');
+  }
   if (existing.status === 'done') failWithLock(lockPath, `product cancel: milestone '${id}' is done and cannot be cancelled`);
   const open = features.filter((f) => f.milestone === id && (f.status === 'planned' || f.status === 'in-flight')).map((f) => f.id);
   if (open.length > 0) {
     failWithLock(lockPath, `product cancel: milestone '${id}' still has open features (cancel them first with product cancel --by): ${open.join(', ')}`);
   }
-  return failWithLock(lockPath, 'product cancel --milestone: write path not implemented yet');
+  const reason = flags.reason.replace(/\s+/g, ' ').trim();
+  const updatedMilestones = milestones.map((m) => (m.id === id ? { ...m, status: 'cancelled' } : m));
+  const updatedFm = { ...fm, updated: nowIso().slice(0, 10), milestones: updatedMilestones };
+  const { writes } = buildRoadmapWritesWithChangelog(dir, updatedFm, body, `milestone '${id}' cancelled`, reason, lockPath);
+  const vaultMirror = writeAllOrNothing(lockPath, writes, 'product cancel', productMirrorHook(dir));
+  const out = { status: 'OK', milestone: id, files_written: writes.map((w) => w.target), vault_mirror: vaultMirror };
+  return emitExitWithLock(lockPath, 0, JSON.stringify(out, null, 2) + '\n', '');
 }
 
 /** product cancel --by <feature-id> [--reason <text>] [--dir docs/product] (spec 028 FR-025/FR-027).
