@@ -208,7 +208,7 @@ stops the run before the remote delete; a dirty worktree is only found at the wo
 what `a1-worktree` 03-exit Step 4.5 allows anyway). The remote delete runs only for a MERGED PR from this repository (`isCrossRepository` is `false`) whose
 `headRefOid` equals the tip `ls-remote` shows (a branch that moved after the merge is left, with a WARN) and carries a lease on that tip; `feature close` itself
 refuses while the remote branch exists or the PR is not MERGED. It exits the worktree (plain `discard`), advances `merge` and `origin-cleanup`, releases the
-scope and sets the spec `done`; a second call is a no-op. When its output names `reservations_commit_pending`, commit `.a1/reservations.json` on the
+scope, advances `docs/product` to `done` (when it lists the id) and sets the spec `done`; a second call is a no-op. When its output names `reservations_commit_pending` or `product_commit_pending`, commit `.a1/reservations.json` and the `docs/product` paths listed there (review the list first: it holds every changed or untracked docs/product path) on the
 primary checkout's `main` and push it as the finish step of `_shared/push-cadence.md` P3 (protected `main`: chore PR `chore/<spec-id>-finish`, then the
 reset/rebase rule there). `feature close` commits nothing itself. The orchestrator strips all newlines from the spec id before it substitutes it; the block repeats the check (`none` and an unreplaced `<...>` are a SKIP, decided first).
 

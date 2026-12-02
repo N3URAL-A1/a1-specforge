@@ -9,7 +9,10 @@
 // change. Every child is an argv-only process (no shell); git runs without GIT_* redirects. A1_GH_BIN replaces gh for the
 // fixtures: it must be absolute, is reported (`gh_bin: "override"`), and its merged-PR verdicts delete only when the fixture
 // marker A1_FEATURE_CLOSE_TEST=1 is set; otherwise only the git-provable ancestry rule deletes.
-// Shared state is never committed here (push-cadence P3): a tracked, changed .a1/reservations.json is only reported.
+// Shared state is never committed here (push-cadence P3): a tracked, changed .a1/reservations.json and changed or untracked
+// docs/product paths are only reported (reservations_commit_pending, product_commit_pending).
+// advanceProduct mirrors merge, origin-cleanup and done into docs/product through `product stage` (forward-only, silent when
+// docs/product is missing or does not list the id). `--check-only` does not plan it.
 // Spec 027 slice 5 (FR-031, plan D6): the close plan is checkPr, checkRemote, findWorktree, recordRuns, machineRetro, exitWorktree, ...
 // machineRetro appends ONE machine record per PR to the learning store before the worktree (and its gate logs) is gone; it is not
 // part of the delete path and fails closed (an exit-2 store error stops the run before the worktree exit). `--check-only` ends with
@@ -27,6 +30,7 @@ const { listGateLogs } = require('./worktree-gatelog.cjs');
 const { repoProjectSlug } = require('./project-slug.cjs');
 const { storeDir } = require('./run-record.cjs');
 const MR = require('./machine-retro.cjs');
+const { readProductRoadmap } = require('./product-derived.cjs');
 
 const FACADE = path.join(__dirname, '..', 'a1-tools.cjs');
 const { PR_RE, ISSUES_RE } = MR;
@@ -241,6 +245,36 @@ function releaseScope(ctx) {
   return ctx.steps.push({ step: 'release', result: 'done' });
 }
 
+const PRODUCT_REL = 'docs/product';
+const PRODUCT_TARGETS = Object.freeze(['merge', 'origin-cleanup', 'done']);
+
+/** The product-roadmap entry of the feature: null when docs/product or the id is missing. @returns {object|null} */
+function productFeature(ctx) {
+  const roadmap = readProductRoadmap(path.join(ctx.repo, PRODUCT_REL));
+  const list = roadmap && Array.isArray(roadmap.fm.features) ? roadmap.fm.features : [];
+  return list.find((f) => f && f.id === ctx.opts.by) || null;
+}
+
+/** Step 8b: advance the docs/product stage through merge, origin-cleanup and done, each only when strictly after the current one. */
+function advanceProduct(ctx) {
+  const skip = () => ctx.steps.push({ step: 'product', result: 'skipped' });
+  let feature;
+  try { feature = productFeature(ctx); } catch (e) { throw new CloseError('step_failed', 'product', `reading docs/product/ROADMAP.md: ${String(e.message).slice(0, 200)}`); }
+  if (!feature) return skip();
+  if (feature.status === 'done') return skip(); // a legacy done feature without a stage is not restaged (it would turn in-flight and get a new `started`)
+  if (feature.status === 'cancelled') {
+    ctx.warnings.push(`product: ${ctx.opts.by} is cancelled in docs/product; its stage is left alone`);
+    return skip();
+  }
+  const current = feature.stage === undefined || feature.stage === null ? -1 : STAGES.indexOf(feature.stage);
+  const targets = PRODUCT_TARGETS.filter((t) => STAGES.indexOf(t) > current);
+  for (const target of targets) {
+    const r = cli(ctx.repo, ['product', 'stage', '--by', ctx.opts.by, '--set', target, '--dir', path.join(ctx.repo, PRODUCT_REL)]);
+    if (r.code !== 0) throw new CloseError('step_failed', 'product', `product stage ${target}: ${r.err.trim().slice(0, 200)}`);
+  }
+  return ctx.steps.push({ step: 'product', result: targets.length ? 'done' : 'skipped' });
+}
+
 /** Step 9: the spec goes to `done` unless it already is. */
 function closeSpec(ctx) {
   let status = null;
@@ -339,7 +373,15 @@ function sweepBranches(ctx) {
   ctx.steps.push({ step: 'sweep', result: ctx.deleted.length ? 'done' : 'skipped' });
 }
 
-/** Step 11: report a tracked, changed .a1/reservations.json for the caller to commit; this command never does. */
+/** Changed (against HEAD) and untracked paths under docs/product, repo-relative and sorted. NUL-separated, so no path is quoted or trimmed. */
+function productPending(ctx) {
+  const lines = (r) => (r.code === 0 ? r.out.split('\0').filter(Boolean) : []);
+  const changed = lines(git(ctx.repo, ['diff', '--name-only', '-z', 'HEAD', '--', PRODUCT_REL]));
+  const untracked = lines(git(ctx.repo, ['ls-files', '--others', '--exclude-standard', '-z', '--', PRODUCT_REL]));
+  return [...new Set([...changed, ...untracked])].sort();
+}
+
+/** Step 11: report a tracked, changed .a1/reservations.json and changed docs/product paths for the caller to commit; this command never does. */
 function pendingSharedState(ctx) {
   const rel = '.a1/reservations.json';
   const tracked = git(ctx.repo, ['ls-files', '--error-unmatch', '--', rel]).code === 0;
@@ -348,18 +390,23 @@ function pendingSharedState(ctx) {
     ctx.pending = rel;
     ctx.warnings.push(`${rel} is tracked and changed: commit it on main (push-cadence P3 finish step)`);
   }
-  ctx.steps.push({ step: 'shared-state', result: changed ? 'done' : 'skipped' });
+  const product = productPending(ctx);
+  if (product.length) {
+    ctx.productPending = product;
+    ctx.warnings.push(`${PRODUCT_REL} has ${product.length} changed or untracked path(s): commit them on main (push-cadence P3 finish step)`);
+  }
+  ctx.steps.push({ step: 'shared-state', result: changed || product.length ? 'done' : 'skipped' });
 }
 
-/** @param {object} opts parsed arguments @returns {{ok, mode, steps, deleted, kept, warnings, reservations_commit_pending}} */
+/** @param {object} opts parsed arguments @returns {{ok, mode, steps, deleted, kept, warnings, reservations_commit_pending, product_commit_pending}} */
 function closeFeature(opts) {
-  const ctx = { opts, repo: null, specPath: null, head: null, base: null, entry: null, retro: null, steps: [], warnings: [], deleted: [], kept: [], pending: null };
+  const ctx = { opts, repo: null, specPath: null, head: null, base: null, entry: null, retro: null, steps: [], warnings: [], deleted: [], kept: [], pending: null, productPending: [] };
   const mode = opts.cleanupOnly ? 'cleanup-only' : opts.checkOnly ? 'check-only' : 'close';
   const extra = ghOverride() ? { gh_bin: 'override' } : {};
   try {
     ctx.repo = resolveRepo(opts.repo);
     if (!opts.cleanupOnly) resolveSpec(ctx);
-    const plan = opts.cleanupOnly ? [sweepBranches] : opts.checkOnly ? [checkPr, findWorktree, decideRetro] : [checkPr, checkRemote, findWorktree, recordRuns, machineRetro, exitWorktree, advanceStages, releaseScope, closeSpec, sweepBranches, pendingSharedState];
+    const plan = opts.cleanupOnly ? [sweepBranches] : opts.checkOnly ? [checkPr, findWorktree, decideRetro] : [checkPr, checkRemote, findWorktree, recordRuns, machineRetro, exitWorktree, advanceStages, releaseScope, advanceProduct, closeSpec, sweepBranches, pendingSharedState];
     for (const step of plan) step(ctx);
     if (!opts.cleanupOnly && !opts.checkOnly && !ctx.retro) decideRetro(ctx); // a close run with no worktree left reads the stored record
   } catch (e) {
@@ -369,6 +416,7 @@ function closeFeature(opts) {
   const out = { ok: true, mode, ...extra, pr: opts.pr, spec: ctx.specPath, steps: ctx.steps, deleted: ctx.deleted, kept: ctx.kept, warnings: ctx.warnings };
   if (ctx.retro) out.retro = ctx.retro;
   if (ctx.pending) out.reservations_commit_pending = ctx.pending;
+  if (ctx.productPending.length) out.product_commit_pending = ctx.productPending;
   return out;
 }
 
@@ -383,8 +431,9 @@ function cmdFeatureClose(rest) {
   if (ghOverride() && !path.isAbsolute(process.env.A1_GH_BIN)) return emitExit(2, '', `feature close: A1_GH_BIN must be an absolute path (got ${safeText(process.env.A1_GH_BIN).slice(0, 120)})\n`);
   const notes = ghOverride() ? `feature close: gh binary override A1_GH_BIN=${safeText(process.env.A1_GH_BIN)}\n` : '';
   const out = closeFeature(opts);
-  if (out.ok && out.reservations_commit_pending) {
-    return emitExit(0, `${JSON.stringify(out)}\n`, `${notes}feature close: commit ${out.reservations_commit_pending} on main (push-cadence P3 finish step)\n`);
+  const hints = out.ok ? [out.reservations_commit_pending, ...(out.product_commit_pending ? [PRODUCT_REL] : [])].filter(Boolean) : [];
+  if (hints.length) {
+    return emitExit(0, `${JSON.stringify(out)}\n`, `${notes}feature close: commit ${hints.join(' and ')} on main (push-cadence P3 finish step)\n`);
   }
   if (!out.ok) return emitExit(1, `${JSON.stringify(out)}\n`, `${notes}feature close: ${out.reason} (step ${out.step})${out.detail ? `: ${out.detail}` : ''}\n`);
   return emitExit(0, `${JSON.stringify(out)}\n`, notes);

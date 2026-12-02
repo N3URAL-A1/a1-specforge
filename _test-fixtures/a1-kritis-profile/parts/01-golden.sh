@@ -299,10 +299,9 @@ A1_INS_EOF
 After the merge, `feature close --by <spec-id> --pr <n>` (called from
 `a1-pr-review` `workflows/05-merge.md`) checks that the PR is MERGED and the
 remote branch is gone, records every gate-log scope, exits the worktree,
-advances `merge` and `origin-cleanup`, releases the scope and sets the spec
-`done`. When its output names `reservations_commit_pending`, the skill then
-commits `.a1/reservations.json` (push-cadence P3). A second call is a no-op,
-and `feature close --cleanup-only` cleans branches in other clones.
+advances `merge` and `origin-cleanup`, releases the scope, advances `docs/product` to `done`
+(when it lists the id) and sets the spec `done`. When its output names `reservations_commit_pending`
+or `product_commit_pending`, the skill commits those paths (push-cadence P3). A second call is a no-op; `--cleanup-only` cleans other clones.
 A1_INS_EOF
   sed -e '/^loud when triaging\.$/,+12{/^loud when triaging\.$/!d;}' \
     "$work/simulated-current.stripped" >"$work/simulated-current.s1"

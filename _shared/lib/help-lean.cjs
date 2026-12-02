@@ -45,14 +45,16 @@ const LEAN_HELP = `  a1-tools pr review-record --head <sha> --verdict <pass|fail
                   remote branch gone; record every gate-log scope of the worktree (run record); append one machine record
                   per PR to <learning store>/a1-new-feature.md (spec 027 FR-031: gates_fired from the merged gate logs of every
                   scope except retro-*; no store = warning, an unsafe store path = step_failed before the exit); then \`worktree exit --mode
-                  discard\`; advance the reservation stages and \`code-scope release --by <spec-id>\`; set the spec to done;
+                  discard\`; advance the reservation stages and \`code-scope release --by <spec-id>\`; advance docs/product through merge,
+                  origin-cleanup and done (\`product stage\`, forward-only; skipped when docs/product is missing, does not list the
+                  id or the feature is cancelled); set the spec to done;
                   \`git fetch --prune\` and sweep local branches. A failed step exits 1 {"ok":false,"reason","step"} and runs
                   nothing after it. Branch sweep: a branch is deleted (compare-and-swap on its tip) when its tip is an ancestor of
                   origin/<base> (this also deletes non-PR branches the base already contains, no commit is lost) or when a merged
                   PR's head equals its tip; everything else is listed in kept[] (commit+revert and empty-commit branches too).
                   The default branch and the PR base are never deleted. --check-only runs only the refusals that change nothing
                   (spec file, PR MERGED, branch name, worktree match) and exits 0 without touching state. The command commits nothing: when
-                  .a1/reservations.json is tracked and changed it prints \`reservations_commit_pending\` for the caller to commit.
+                  .a1/reservations.json is tracked and changed it prints \`reservations_commit_pending\`, and \`product_commit_pending\` lists the changed or untracked docs/product paths, for the caller to commit.
                   Output carries \`retro\` {gates_fired, result, prose_required, reasons} in both modes: prose_required is true when a gate
                   caught something (caught:<id>), the result is fail (result:fail), --issues <tags> names an issue (issues; 1-20 comma-
                   separated tags a-z 0-9 _ -, not with --cleanup-only), a gate log is unreadable (gate_log_unreadable) or no record
