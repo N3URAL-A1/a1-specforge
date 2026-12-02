@@ -261,6 +261,7 @@ function advanceProduct(ctx) {
   let feature;
   try { feature = productFeature(ctx); } catch (e) { throw new CloseError('step_failed', 'product', `reading docs/product/ROADMAP.md: ${String(e.message).slice(0, 200)}`); }
   if (!feature) return skip();
+  if (feature.status === 'done') return skip(); // a legacy done feature without a stage is not restaged (it would turn in-flight and get a new `started`)
   if (feature.status === 'cancelled') {
     ctx.warnings.push(`product: ${ctx.opts.by} is cancelled in docs/product; its stage is left alone`);
     return skip();

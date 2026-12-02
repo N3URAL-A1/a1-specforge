@@ -182,7 +182,7 @@ case "$PHASE" in ""|none|"<"*) echo "SKIP: lifecycle stages, no caller spec id";
 case "$PHASE" in [!A-Za-z0-9_]*|*[!A-Za-z0-9._-]*) echo "STOP: bad spec id"; exit 2 ;; esac
 SCOPES="$(cd "<repo_root>" && node <repo>/_shared/a1-tools.cjs code-scope list)"; RC=$?
 if [ "$RC" -ne 0 ]; then echo "STOP: code-scope list exit=$RC"; exit "$RC"; fi
-NEED="$(node -e 'const d=JSON.parse(process.argv[1]);const r=(d.reservations||[]).find((x)=>x.by===process.argv[2]);const O=["started","complete","review","verify","merge","origin-cleanup","done"];const i=r?O.indexOf(r.stage):-1;console.log(i<0?"none":(["review","verify"].filter((t)=>O.indexOf(t)>i).join(" ")||"none"))' "$SCOPES" "$PHASE")"; RC=$?
+NEED="$(node -e 'const d=JSON.parse(process.argv[1]);const r=(d.reservations||[]).find((x)=>x.by===process.argv[2]);const O=["started","complete","review","verify","merge","origin-cleanup","done"];let p=-1;try{const m=require("fs").readFileSync(process.argv[3],"utf8").split("\n  - id: "+process.argv[2]+"\n")[1];const s=m&&/\n? *stage: (\S+)/.exec(m.split("\n  - ")[0]);if(s)p=O.indexOf(s[1])}catch(e){}const i=r?Math.max(O.indexOf(r.stage),p):-1;console.log(i<0?"none":(["review","verify"].filter((t)=>O.indexOf(t)>i).join(" ")||"none"))' "$SCOPES" "$PHASE" "<repo_root>/docs/product/ROADMAP.md")"; RC=$?
 if [ "$RC" -ne 0 ]; then echo "STOP: stage lookup exit=$RC"; exit "$RC"; fi
 for S in $NEED; do [ "$S" = none ] && break; if grep -qxF "  - id: $PHASE" "<repo_root>/docs/product/ROADMAP.md" 2>/dev/null; then SC=(product stage --dir "<repo_root>/docs/product"); else SC=(code-scope stage); fi; (cd "<repo_root>" && node <repo>/_shared/a1-tools.cjs "${SC[@]}" --by "$PHASE" --set "$S"); RC=$?; if [ "$RC" -ne 0 ]; then echo "STOP: ${SC[*]} $S exit=$RC"; exit "$RC"; fi; done
 ```
@@ -192,7 +192,7 @@ would let a value holding a quote (`x'$(...)'`) run at the assignment. The orche
 against `^[A-Za-z0-9_][A-Za-z0-9._-]*$` before it substitutes it; the block repeats that check (`none` and an unreplaced `<...>` are a
 SKIP, decided first; anything else that fails the check is `STOP: bad spec id`, exit 2).
 
-Without a reservation (a1-execute phase, a1-fix, a standalone review) the block prints SKIP or runs no stage call. When the block ran a stage call and `.a1/reservations.json` is tracked and differs from HEAD, commit it on the primary checkout's `main` at once and push it with this session step (`_shared/push-cadence.md` P3, "committed immediately, so the tree is never dirty"); `feature close`'s `reservations_commit_pending` covers only its own later changes.
+Without a reservation (a1-execute phase, a1-fix, a standalone review) the block prints SKIP or runs no stage call. When the block ran a stage call and `.a1/reservations.json` is tracked and differs from HEAD (or `product stage` changed docs/product), commit them together on the primary checkout's `main` at once and push with this session step (`_shared/push-cadence.md` P3, "committed immediately, so the tree is never dirty"); `feature close`'s `reservations_commit_pending` covers only its own later changes.
 
 ### 2.4 Persist findings
 
