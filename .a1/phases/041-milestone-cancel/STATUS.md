@@ -37,3 +37,14 @@ gate0: traversal-shaped milestone id refused → exit 1 (orchestrator spot check
 gate0: product-docs suite → 91 passed, 0 failed (agent)
 wave-checks: gate-0.7 PASS, gate-0.6 skipped, test-fidelity clean → exit 0
 gate1: verify run --affected (full 65/65) → only red _test-fixtures/product-modules/run.sh (20 mc-* of Wave 4), covered by owner decision
+
+## Wave 4 — Cancel milestone mode: write path (2026-12-02, commit 3bbe440)
+
+gate0: only product-cmd-progress.cjs changed → git show --stat 3bbe440 (+11/-2); placeholder removed (grep count 0)
+gate0: product-modules run.sh → 177 passed, 0 failed (all 69 mc-* green)
+gate0: end-to-end in scratch copy → add-milestone, add-feature, refusal with open feature, cancel feature, cancel milestone (hostile reason inert), already_cancelled, validate valid (agent transcript)
+gate0: workflow lint → exit 0
+wave-checks: gate-0.7 PASS, gate-0.6 skipped, test-fidelity clean → exit 0
+wave-checks (whole feature, base 0cf0913): exit 0
+gate1: per-wave affected run superseded by full verify run --out after merging origin/main (22caa94)
+docs-drift (Diana): no stale user-facing doc; optional: plugin version bump at release
