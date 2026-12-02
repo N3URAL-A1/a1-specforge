@@ -158,6 +158,10 @@ verdict from reading alone:
   tree — resource bundling is invisible in tests run from the package root.
 - Read tests as *claims*, not as proof. A green assertion may encode the bug.
 
+Where a committed feature map covers the touched features (spec 033), the
+empirical probes for them are `verify feature --affected`; ad-hoc adversarial
+probes stay for anything the map does not hold and are reported as `map gap`.
+
 Reinhard already has `Bash`; the capability was never missing, only the rule.
 Attribute these runs with `gates_fired: {id: review-empirical-probes, ...}`.
 

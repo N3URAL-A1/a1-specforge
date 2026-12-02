@@ -16,12 +16,9 @@ deploy is known — if not, run `vercel ls` and note the URL.
 
 ## Step 0 — Code review happens once, in a1-pr-review
 
-The full-diff review runs in `a1-pr-review` `workflows/02-review.md`, once per head sha
-(`pr review-evidence` / `pr review-record`); a fix round makes a new head and runs it again.
-Phase 6 spawns no reviewer of its own (spec 027 FR-019).
+The full-diff review runs in `a1-pr-review` `workflows/02-review.md`, once per head sha (`pr review-evidence` / `pr review-record`); a fix round makes a new head and runs it again. Phase 6 spawns no reviewer of its own (spec 027 FR-019).
 
-Why a full-diff review at all: in three consecutive features (2026-07) it caught real functional bugs that
-hundreds of green per-wave tests and the walkthrough missed, and that review still runs before any merge.
+Why a full-diff review at all: in three consecutive features (2026-07) it caught real functional bugs that hundreds of green per-wave tests and the walkthrough missed, and that review still runs before any merge.
 
 ## Step 0.5 — Live-URL Reachability Check
 
@@ -166,6 +163,14 @@ if [ $CHECK_RC -ne 0 ]; then echo "STOP: verify check refused PASS (re-run verif
 
 Exit 1 = no PASS: the spec stays `implementing`. Code changed since the run → re-run `verify run --out`.
 
+## Step 0.65 — Feature map drift (report-only, spec 033)
+
+When `.a1/verify/feature-map.json` exists, run once before status `done` and show the findings to the owner. It never writes the map; the owner decides, then `a1-verify` `maintain` applies it. No agent spawn.
+
+```bash
+node <repo>/_shared/a1-tools.cjs verify map check --project <dir>; echo "verify map check exit=$?"
+```
+
 ## Step 1 — Extract Acceptance Scenarios
 
 Read the spec. Collect every Given/When/Then block under `## Acceptance Scenarios`, grouped
@@ -185,9 +190,7 @@ the divergence itself as a failure entry. Build a per-AC table as you walk throu
 
 ## Step 1.5 — De-duplicate against Gate 3 (don't re-run what per-wave smoke already proved)
 
-Gate 3 (Phase 5) already smoke-tested each FR-AC live against the preview URL, per wave. Phase 6
-must NOT blindly re-run every FR-AC — that is the single biggest redundant cost block in the
-pipeline. Instead, Phase 6 re-runs ONLY:
+Gate 3 (Phase 5) already smoke-tested each FR-AC live against the preview URL, per wave. Phase 6 must NOT blindly re-run every FR-AC — that is the single biggest redundant cost block in the pipeline. Instead, Phase 6 re-runs ONLY:
 
 - **(a)** FR-ACs that FAILED at Gate 3, OR whose code was re-touched after their Gate-3 pass.
 - **(b)** cross-wave integration scenarios (behavior spanning waves that no single Gate 3 covered).
@@ -219,9 +222,7 @@ In the per-AC table (Step 1), referenced ACs get this row form instead of a live
 
 ## Step 2 — Verify scenarios against the running app (not against the user's memory)
 
-Walk through only the FR-ACs classified as RE-RUN in Step 1.5 (failed at Gate 3, re-touched, or
-no `gate3:` line) plus cross-wave integration scenarios. FR-ACs with a ✓-reference row are already
-recorded — skip them here.
+Walk through only the FR-ACs classified as RE-RUN in Step 1.5 (failed at Gate 3, re-touched, or no `gate3:` line) plus cross-wave integration scenarios. FR-ACs with a ✓-reference row are already recorded — skip them here.
 
 For each User Story to verify (P1 first, then P2, P3):
 
@@ -240,8 +241,7 @@ Use browser automation if available (mcp__claude-in-chrome__*), otherwise give t
 >
 > Does it behave like this? (yes / no / partially)"
 
-Do not accept "should work" or "I haven't tested it" as a `yes`.
-Only "I just did it and it works" counts as green.
+Do not accept "should work" or "I haven't tested it" as a `yes`. Only "I just did it and it works" counts as green.
 
 For technical SCs (response time, RLS isolation, error handling):
 Provide a concrete verification command instead of asking a question:

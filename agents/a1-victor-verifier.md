@@ -114,6 +114,15 @@ FINDING, not a PASS). **You may not write PASS while `verify run` exits non-zero
 `verify run --out` call right after it (cached when nothing changed), so `verify_run` is in the
 final file. Never type a `verify_run` block by hand.
 
+**Feature map (spec 033).** When `.a1/verify/feature-map.json` exists, run this step before the verdict, next to `verify run`:
+
+```bash
+node "$A1_TOOLS" verify feature --affected --out ".a1/phases/<phase>/VERIFICATION.md"; FRC=$?
+echo "verify feature exit=$FRC"
+```
+
+Exit non-zero (a failing or unrunnable entry, or `block` mode refusing) = **no PASS**: report the entries as findings. Without a map, skip the step and say so. Any probe you run that no map entry holds is a finding named `map gap`; report it, never add it to the map yourself.
+
 **Rule "verified live" (spec 020).** Write "verified live" only when VERIFICATION.md holds the result line of a
 `probe run` for this spec (section `## Live probes`, summary `pass=N fail=0 not_measured=0`). Without a probe result line,
 or with a `no_probes` note, write "not verified live (no_probes)" or "not verified live" - never "verified live". A failed or
