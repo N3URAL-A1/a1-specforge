@@ -62,13 +62,13 @@ node -e '
   process.stdout.write([a.verdict===b.verdict, strip(a)===strip(b), a.config_digest!==b.config_digest].join(","))' "$WORK/run-plain.json" "$WORK/run-keys.json" > "$WORK/c3.txt"
 [[ "$(cat "$WORK/c3.txt")" == "true,true,true" ]] && ok "C3b with the keys the output differs from the plain run only in config_digest , the commit shas and the sha-named report copy (the digest does differ)" || bad "C3b $(cat "$WORK/c3.txt")"
 
-# D-dispatch: verify map / verify feature reach their lazy modules; usage names both; an absent module is a clean exit 2
+# D-dispatch: verify map / verify feature reach their lazy modules; usage names both; an absent module is not masked
 DSP="$WORK/dispatch"; rm -rf "${DSP:?}"; mkdir -p "$DSP"; cp -R "$LIBROOT/_shared" "$DSP/_shared"
 rm -f "$DSP/_shared/lib/verify-map-cli.cjs" "$DSP/_shared/lib/verify-feature-cli.cjs"
 (cd "$DSP" && node _shared/a1-tools.cjs verify map init >"$WORK/o" 2>"$WORK/e"); RC=$?; OUT="$(cat "$WORK/o")"
-check "D1 verify map with the module absent: exit 2, error not_available (not a crash)" "$RC+\"|\"+j.error" "2|not_available"
+[[ "$RC" -ne 0 && "$(cat "$WORK/e")" == *"Cannot find module"* && "$OUT" != *not_available* ]] && ok "D1 verify map with the module absent fails loudly (no dead not_available shim, PR #158 review)" || bad "D1 rc=$RC out=$OUT err=$(head -c 200 "$WORK/e")"
 (cd "$DSP" && node _shared/a1-tools.cjs verify feature --all >"$WORK/o" 2>"$WORK/e"); RC=$?; OUT="$(cat "$WORK/o")"
-check "D1b verify feature with the module absent: exit 2, error not_available" "$RC+\"|\"+j.error" "2|not_available"
+[[ "$RC" -ne 0 && "$(cat "$WORK/e")" == *"Cannot find module"* && "$OUT" != *not_available* ]] && ok "D1b verify feature with the module absent fails loudly" || bad "D1b rc=$RC out=$OUT err=$(head -c 200 "$WORK/e")"
 printf "'use strict';\nmodule.exports = { cmdVerifyMap: (a) => { process.stdout.write('MAP:' + JSON.stringify(a)); process.exit(0); } };\n" > "$DSP/_shared/lib/verify-map-cli.cjs"
 printf "'use strict';\nmodule.exports = { cmdVerifyFeature: (a) => { process.stdout.write('FEATURE:' + JSON.stringify(a)); process.exit(0); } };\n" > "$DSP/_shared/lib/verify-feature-cli.cjs"
 GOT="$(cd "$DSP" && node _shared/a1-tools.cjs verify map init --write 2>&1)"

@@ -14,6 +14,7 @@ const { parseFlags } = require('./io.cjs');
 const { emitExit } = require('./emit-exit.cjs');
 const { readMd, writeMdAtomic } = require('./io-frontmatter.cjs');
 const { VerifyError, runVerify, MAX_TIMEOUT_MS } = require('./verify-run.cjs');
+const { assertSafeOut } = require('./verify-base.cjs');
 const { cmdVerifyCheck } = require('./verify-check.cjs');
 const { writeReportCopy, cmdVerifyReuse } = require('./verify-reuse.cjs');
 
@@ -41,8 +42,9 @@ function parseArgs(args) {
 }
 
 /** Writes `verify_run` into the frontmatter of `file`, keeping every other key and the body. */
-function writeOut(file, record) {
+function writeOut(file, record, project = process.cwd()) {
   const abs = path.resolve(process.cwd(), file);
+  assertSafeOut(abs, project, false);
   fs.mkdirSync(path.dirname(abs), { recursive: true });
   const existing = fs.existsSync(abs) ? readMd(abs) : { fm: {}, body: '' };
   writeMdAtomic(abs, { ...existing.fm, verify_run: record }, existing.body);
@@ -69,7 +71,7 @@ function cmdVerifyRun(args) {
   let text;
   try {
     record = runVerify(opts);
-    const written = opts.out ? writeOut(opts.out, record) : null;
+    const written = opts.out ? writeOut(opts.out, record, opts.project) : null;
     const copy = opts.base === undefined ? writeReportCopy(opts.project, record) : null;
     text = `${JSON.stringify({ ok: record.verdict === 'pass', ...record, out: written, report_copy: copy })}\n`;
   } catch (e) {
@@ -79,16 +81,6 @@ function cmdVerifyRun(args) {
   return emitExit(record.verdict === 'pass' ? 0 : 1, text, '');
 }
 
-/** Lazy-loads a feature-layer CLI module (spec 033); a module that has not landed yet is a clean exit 2, not a crash. */
-function featureModule(file, label) {
-  try {
-    return require(file);
-  } catch (e) {
-    if (e && e.code === 'MODULE_NOT_FOUND' && String(e.message).includes(file.replace('./', ''))) return fail('not_available', `verify ${label} is not available in this install`);
-    throw e;
-  }
-}
-
 /** @param {string|undefined} sub @param {string[]} rest */
 function cmdVerify(sub, rest) {
   if (sub === 'run') return cmdVerifyRun(rest);
@@ -96,12 +88,10 @@ function cmdVerify(sub, rest) {
   if (sub === 'reuse') return cmdVerifyReuse(rest);
   if (sub === 'affected-map') return require('./verify-affected-map.cjs').cmdAffectedMap(rest);
   if (sub === 'map') {
-    const m = featureModule('./verify-map-cli.cjs', 'map');
-    return m && m.cmdVerifyMap(rest);
+    return require('./verify-map-cli.cjs').cmdVerifyMap(rest);
   }
   if (sub === 'feature') {
-    const m = featureModule('./verify-feature-cli.cjs', 'feature');
-    return m && m.cmdVerifyFeature(rest);
+    return require('./verify-feature-cli.cjs').cmdVerifyFeature(rest);
   }
   return emitExit(2, '', 'usage: a1-tools verify run [--project <dir>] [--base <ref>] [--out <VERIFICATION.md>] [--timeout-ms <n>] [--no-cache] [--affected] | verify check <VERIFICATION.md> | verify reuse --head <sha> [--project <dir>] | verify map (init [--write] | check | sync [--prune]) [--project <dir>] | verify feature (<id> | --all | --affected) [--base <ref>] [--out <VERIFICATION.md>] [--no-cache] [--project <dir>] | verify affected-map (--traces <dir> [--allow-red <id,...>] | --check | --list-ids) [--project <dir>]\n');
 }

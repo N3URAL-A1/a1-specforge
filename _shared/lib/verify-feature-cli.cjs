@@ -11,7 +11,7 @@ const { parseFlags } = require('./io.cjs');
 const { emitExit } = require('./emit-exit.cjs');
 const { readMd } = require('./io-frontmatter.cjs');
 const { writeTextAtomic } = require('./fs-safe.cjs');
-const { VerifyError } = require('./verify-base.cjs');
+const { VerifyError, assertSafeOut } = require('./verify-base.cjs');
 const { loadFeatureMap, readProjectConfig } = require('./verify-feature-map.cjs');
 const { runFeatures } = require('./verify-feature-run.cjs');
 
@@ -43,7 +43,7 @@ function parseArgs(args) {
 /** Per-feature records merged over an earlier `feature_verify` (a record of another feature id is kept as is). */
 function mergeRecord(previous, result) {
   const prior = previous && typeof previous === 'object' && !Array.isArray(previous) && previous.features && typeof previous.features === 'object' ? previous.features : {};
-  const fresh = Object.fromEntries(result.features.map((f) => [f.id, { status: f.status, exit_code: f.exit_code, head_sha: result.head_sha, scope: result.scope }]));
+  const fresh = Object.fromEntries(result.features.map((f) => [f.id, { status: f.status, exit_code: f.exit_code, head_sha: result.head_sha, scope: result.scope, selection: result.selection }]));
   return { map_hash: result.map_hash, features: { ...prior, ...fresh } };
 }
 
@@ -72,8 +72,9 @@ function spliceFeatureLine(text, line) {
 }
 
 /** Writes `feature_verify` into the frontmatter of `file` (created when absent); every other byte stays. */
-function writeFeatureOut(file, result) {
+function writeFeatureOut(file, result, project) {
   const abs = path.resolve(process.cwd(), file);
+  assertSafeOut(abs, project, true);
   const text = fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : '';
   let previous = null;
   if (text !== '') {
@@ -99,7 +100,7 @@ function cmdVerifyFeature(args) {
     const loaded = loadFeatureMap(opts.project, readProjectConfig(opts.project));
     if (loaded === null) return fail('no_map', 'no feature map found; create one with: verify map init --write');
     result = runFeatures(loaded, opts);
-    if (opts.out) written = writeFeatureOut(opts.out, result);
+    if (opts.out) written = writeFeatureOut(opts.out, result, opts.project);
   } catch (e) {
     if (e instanceof VerifyError) return fail(e.reason, e.message);
     return fail('internal', e.message);
