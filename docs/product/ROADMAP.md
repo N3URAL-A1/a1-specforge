@@ -4,7 +4,7 @@ type: roadmap
 project: a1-specforge
 title: "a1-specforge — Roadmap"
 status: active
-updated: 2026-12-01
+updated: 2026-12-02
 source: "migrated from docs/roadmap.md v3.0 (2026-07-10)"
 milestones:
   - id: m0-repo-extract
@@ -366,11 +366,11 @@ features:
   - id: 036-ci-cost-guard
     milestone: continuous
     title: "CI cost guard (templates, ci audit, enforcement)"
-    status: in-flight
-    stage: verify
+    status: done
+    stage: done
     depends_on: []
     started: 2026-12-01
-    finished: null
+    finished: 2026-12-02
     spec_path: project/a1-specforge/spec/032-ci-cost-guard.md
     plan_path: null
 next: 006-specforge-kritis-profile
@@ -459,9 +459,6 @@ None.
 
 ## Changelog
 
-- **2026-10-19** — 019-depth-pass-planning -> review — stage transition via `product stage`
-- **2026-10-19** — 019-depth-pass-planning -> verify — stage transition via `product stage`
-- **2026-10-19** — 016-xprov-autonomy -> complete — stage transition via `product stage`
 - **2026-10-20** — 016-xprov-autonomy -> review — stage transition via `product stage`
 - **2026-10-20** — 016-xprov-autonomy -> verify — stage transition via `product stage`
 - **2026-10-20** — 016-xprov-autonomy -> merge — stage transition via `product stage`
@@ -559,6 +556,9 @@ None.
 - **2026-12-01** — 036-ci-cost-guard -> complete — stage transition via `product stage`
 - **2026-12-01** — 036-ci-cost-guard -> review — stage transition via `product stage`
 - **2026-12-01** — 036-ci-cost-guard -> verify — stage transition via `product stage`
+- **2026-12-02** — 036-ci-cost-guard -> merge — stage transition via `product stage`
+- **2026-12-02** — 036-ci-cost-guard -> origin-cleanup — stage transition via `product stage`
+- **2026-12-02** — 036-ci-cost-guard -> done — stage transition via `product stage`
 
 ## Appendix — migrated details
 
