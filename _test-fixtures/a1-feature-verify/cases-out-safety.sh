@@ -28,8 +28,8 @@ vf --all --out "$P/inlink.md" --no-cache
 [[ "$RC" == 2 && -L "$P/inlink.md" ]] && cmp -s "$P/src/a.txt" "$WORK/a.orig" && ok "W-2 a symlink to a file INSIDE the project is refused too, its target unchanged" || bad "W-2 rc=$RC"
 mkdir "$P/adir"; vf --all --out "$P/adir" --no-cache
 check "W-3 a directory as --out: exit 2" "$RC+'|'+/regular file/.test(j.message)" "2|true"
-mkfifo "$P/fifo.md"; OUT="$(cd "$P" && timeout 20 node "$TOOLS" verify feature --all --out "$P/fifo.md" --no-cache 2>/dev/null)"; RC=$?   # a regression would block on open(): timeout turns it into rc 124
-check "W-3 a FIFO as --out: exit 2, not opened (a hang is rc 124)" "$RC+'|'+/regular file/.test(j.message)" "2|true"
+mkfifo "$P/fifo.md"; OUT="$(cd "$P" && perl -e 'alarm 20; exec @ARGV' node "$TOOLS" verify feature --all --out "$P/fifo.md" --no-cache 2>/dev/null)"; RC=$?   # a regression would block on open(): perl alarm turns it into rc 142
+check "W-3 a FIFO as --out: exit 2, not opened (a hang is rc 142)" "$RC+'|'+/regular file/.test(j.message)" "2|true"
 ln -s "$OUTSIDE" "$P/linkdir"; vf --all --out "$P/linkdir/new.md" --no-cache
 [[ "$RC" == 2 && ! -e "$OUTSIDE/new.md" ]] && ok "W-4 a path through a symlinked directory that leaves the project: exit 2, nothing created outside" || bad "W-4 rc=$RC outside: $(ls "$OUTSIDE")"
 vf --all --out "$OUTSIDE/fresh.md" --no-cache
