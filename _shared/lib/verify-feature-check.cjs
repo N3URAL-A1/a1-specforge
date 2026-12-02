@@ -15,10 +15,10 @@ const path = require('path');
 const { loadFeatureMap, readProjectConfig, readFeatureConfig, pathMatches, uncoveredCliFiles } = require('./verify-feature-map.cjs');
 const { resolveBase, changedPaths, isRunnable } = require('./verify-feature-run.cjs');
 const { diffNames, SHA_RE } = require('./verify-check.cjs');
+const { VERIFY_DIR_PREFIX } = require('./verify-base.cjs');
 
 const PASSING = Object.freeze(['pass', 'flaky']);
 const A1_PREFIX = '.a1/';
-const VERIFY_DIR_PREFIX = '.a1/verify/';
 
 function readRecord(fm) {
   let raw = fm.feature_verify;
@@ -33,7 +33,7 @@ function affectedEntries(map, top, headSha, mapRel) {
   const changed = [...new Set([...(diffNames(top, baseSha, headSha) || []), ...changedPaths(top, null)])];
   const mapMoved = changed.includes(mapRel) || (diffNames(top, baseSha, 'HEAD') || []).includes(mapRel); // also a map commit made after the recorded head
   if (mapMoved || uncoveredCliFiles(map.features, changed).length > 0) return [...map.features];
-  return map.features.filter((f) => f.paths.some((g) => changed.some((p) => pathMatches(g, p))));
+  return map.features.filter((f) => [...f.paths, ...(f.load_only || [])].some((g) => changed.some((p) => pathMatches(g, p))));
 }
 
 /** Code for staleness: everything outside `.a1/`, plus the map file and `.a1/verify/**` (the entries' fixtures). */

@@ -4,7 +4,8 @@
 //   init [--write]        prints the proposed map (one `proposed: true` entry per dispatcher group, no `reach`);
 //                         `--write` creates it and exits 1 with the file byte-unchanged when a map already exists.
 //   check                 read-only; reports `stale`, `missing` and `proposed` (entries still without reach) as JSON, exit 1 on any of them,
-//                         0 when clean. `uncovered` lists CLI files (`_shared/**/*.cjs`) no entry maps: a report, never an exit 1.
+//                         0 when clean. `uncovered` lists CLI files (`_shared/**/*.cjs`) no entry maps and `load_only` the files covered by
+//                         `load_only` globs only (proves they load, not what they do): both are reports, never an exit 1.
 //   sync [--prune]        adds `proposed: true` entries for `missing` features; removes stale entries only with --prune.
 // Exit 0 ok, 1 findings / map exists, 2 usage, no map, bad map, unsupported kind, no dispatcher.
 
@@ -13,7 +14,7 @@ const path = require('path');
 const { parseFlags, writeTextAtomic } = require('./io.cjs');
 const { emitExit } = require('./emit-exit.cjs');
 const { VerifyError } = require('./verify-base.cjs');
-const { loadFeatureMap, readFeatureConfig, readProjectConfig, pathMatches, uncoveredCliFiles, SCHEMA_VERSION } = require('./verify-feature-map.cjs');
+const { loadFeatureMap, readFeatureConfig, readProjectConfig, pathMatches, uncoveredCliFiles, loadOnlyFiles, SCHEMA_VERSION } = require('./verify-feature-map.cjs');
 const { deriveGroups, DISPATCHER } = require('./verify-map-derive.cjs');
 
 const KNOWN_FLAGS = { project: 'string', write: 'bool', prune: 'bool' };
@@ -64,7 +65,9 @@ function staleFindings(project, features, files) {
   const found = [];
   for (const f of features) {
     const reasons = [];
-    if (!f.paths.some((g) => files.some((file) => pathMatches(g, file)))) reasons.push('paths_match_nothing');
+    const hits = (g) => files.some((file) => pathMatches(g, file));
+    if (![...f.paths, ...(f.load_only || [])].some(hits)) reasons.push('paths_match_nothing');
+    for (const g of f.load_only || []) if (!hits(g)) reasons.push('load_only_matches_nothing');
     if (f.reach && !reachResolvable(project, f.reach[0])) reasons.push('reach_unresolvable');
     if (reasons.length > 0) found.push(Object.freeze({ id: f.id, reasons: Object.freeze(reasons) }));
   }
@@ -75,7 +78,7 @@ function staleFindings(project, features, files) {
 function missingFindings(features, groups) {
   const found = [];
   for (const { group, paths } of groups) {
-    const uncovered = paths.filter((p) => !features.some((f) => f.paths.some((g) => pathMatches(g, p))));
+    const uncovered = paths.filter((p) => !features.some((f) => [...f.paths, ...(f.load_only || [])].some((g) => pathMatches(g, p))));
     if (uncovered.length > 0) found.push(Object.freeze({ group, paths: Object.freeze(uncovered) }));
   }
   return found;
@@ -122,15 +125,16 @@ function cmdCheck(opts) {
   const missing = missingFindings(map.features, requireGroups(opts.project));
   const proposed = map.features.filter((f) => f.proposed === true).map((f) => f.id);
   const uncovered = uncoveredCliFiles(map.features, listFiles(opts.project));
+  const loadOnly = [...new Set(map.features.flatMap((f) => loadOnlyFiles(f, listFiles(opts.project))))].sort(); // a map gap, never an exit 1
   const clean = stale.length === 0 && missing.length === 0 && proposed.length === 0;
-  return out(clean ? 0 : 1, { ok: clean, path: file, stale, missing, proposed, uncovered });
+  return out(clean ? 0 : 1, { ok: clean, path: file, stale, missing, proposed, uncovered, load_only: loadOnly });
 }
 
 function cmdSync(opts) {
   const { path: file, map } = loadOrThrow(opts);
   const stale = staleFindings(opts.project, map.features, listFiles(opts.project));
   const missing = missingFindings(map.features, requireGroups(opts.project));
-  const removeIds = new Set(opts.prune ? stale.map((s) => s.id) : []);
+  const removeIds = new Set(opts.prune ? stale.filter((s) => s.reasons.some((r) => r !== 'load_only_matches_nothing')).map((s) => s.id) : []) // a dead load_only glob is the owner's fix, never a reason to drop the entry;
   const kept = map.features.filter((f) => !removeIds.has(f.id));
   const taken = new Set(kept.map((f) => f.id));
   const added = missing.map((m) => proposedEntry(m.group, m.paths, taken));

@@ -3,7 +3,9 @@
 // Feature map for `a1-tools verify map|feature` (spec 033, FR-002, FR-005, FR-010).
 //
 // The map is one JSON file (default `.a1/verify/feature-map.json`):
-//   { "schema_version": 1, "features": [ { id, title, kind, reach?, expect?, paths, spec?, timeout_ms?, proposed? } ] }
+//   { "schema_version": 1, "features": [ { id, title, kind, reach?, expect?, paths, load_only?, spec?, timeout_ms?, proposed? } ] }
+// `load_only` (globs, validated like `paths`): modules the entry loads (the runner `require`s them after the entry's command) but whose
+// behaviour it does not probe. They count as covered for `verify map check` but are reported there as a map gap.
 // `kind` is closed to `cli` in this feature: any other kind throws `unsupported_kind` before any other
 // per-entry check, so a later adapter adds a kind without a schema version bump. `reach` is an argv array,
 // never a shell string. An entry without `reach` (a `proposed` entry from `verify map init`) is valid here;
@@ -32,7 +34,7 @@ const MAX_STRING = 4096;
 const MAX_EXIT_CODE = 255;
 const ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const TOP_KEYS = Object.freeze(['schema_version', 'features']);
-const ENTRY_KEYS = Object.freeze(['id', 'title', 'kind', 'reach', 'expect', 'paths', 'spec', 'timeout_ms', 'proposed']);
+const ENTRY_KEYS = Object.freeze(['id', 'title', 'kind', 'reach', 'expect', 'paths', 'spec', 'timeout_ms', 'proposed', 'load_only']);
 const EXPECT_KEYS = Object.freeze(['exit', 'stdout']);
 
 const bad = (message) => new VerifyError('bad_map', message);
@@ -87,6 +89,7 @@ function validateEntry(e, i) {
     if (e.expect === undefined) throw bad(`${w}: expect is required when reach is set`);
   }
   if (e.expect !== undefined) out.expect = checkExpect(e.expect, w);
+  if (e.load_only !== undefined) out.load_only = checkPaths(e.load_only, `${w}.load_only`);
   if (e.spec !== undefined) {
     if (!plainString(e.spec)) throw bad(`${w}: spec must be a non-empty string`);
     out.spec = e.spec;
@@ -223,12 +226,18 @@ const CLI_FILE_RE = /^_shared\/(?:.*\/)?[^/]+\.cjs$/;
  * @returns {string[]} sorted, unique
  */
 function uncoveredCliFiles(features, files) {
-  const globs = features.flatMap((f) => f.paths).map((g) => globToRegExp(g));
+  const globs = features.flatMap((f) => [...f.paths, ...(f.load_only || [])]).map((g) => globToRegExp(g));
   return [...new Set(files.filter((p) => CLI_FILE_RE.test(p) && !globs.some((re) => re.test(p))))].sort();
 }
 
+/** Files matched by an entry's `load_only` globs only (not by its `paths`): modules the entry loads but whose behaviour it does not probe. */
+function loadOnlyFiles(entry, files) {
+  const own = (entry.paths || []).map((g) => globToRegExp(g));
+  return (entry.load_only || []).length === 0 ? [] : files.filter((f) => entry.load_only.some((g) => pathMatches(g, f)) && !own.some((re) => re.test(f)));
+}
+
 module.exports = {
-  uncoveredCliFiles,
+  uncoveredCliFiles, loadOnlyFiles,
   KINDS, SCHEMA_VERSION, DEFAULT_MAP_PATH, FEATURE_VERIFY_MODES,
   loadFeatureMap, validateFeatureMap, readFeatureConfig, readProjectConfig, pathMatches, mapHash,
 };

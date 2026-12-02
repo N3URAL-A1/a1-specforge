@@ -43,7 +43,7 @@ function parseArgs(args) {
 /** Per-feature records merged over an earlier `feature_verify` (a record of another feature id is kept as is). */
 function mergeRecord(previous, result) {
   const prior = previous && typeof previous === 'object' && !Array.isArray(previous) && previous.features && typeof previous.features === 'object' ? previous.features : {};
-  const fresh = Object.fromEntries(result.features.map((f) => [f.id, { status: f.status, exit_code: f.exit_code, head_sha: result.head_sha, scope: result.scope, selection: result.selection }]));
+  const fresh = Object.fromEntries(result.features.map((f) => [f.id, { status: f.status, exit_code: f.exit_code, head_sha: result.head_sha, scope: result.scope, selection: result.selection, ...(result.load_only_files ? { load_only_files: result.load_only_files } : {}) }]));
   return { map_hash: result.map_hash, features: { ...prior, ...fresh } };
 }
 

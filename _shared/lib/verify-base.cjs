@@ -166,7 +166,8 @@ function withSnapshot(project, sha, fn, label = 'base') {
 // `.a1/` files that decide what a run covers: for report reuse (and the tree_clean of a run) they are code.
 const CODE_IN_A1 = Object.freeze(['.a1/verify.json', '.a1/dispositions.json']);
 // Directory form (spec 033, PR #158 review round 2): the feature map and the fixtures its entries read live in `.a1/verify/`.
-const CODE_DIRS_IN_A1 = Object.freeze(['.a1/verify/']);
+const VERIFY_DIR_PREFIX = '.a1/verify/';
+const CODE_DIRS_IN_A1 = Object.freeze([VERIFY_DIR_PREFIX]);
 
 /** True for a path outside `.a1/`, for the command-set files inside it and for anything under `.a1/verify/`. */
 function isCodeForReuse(p) {
@@ -352,6 +353,6 @@ function applySkipIncrease(commands, baseSkipped, cleared) {
 
 module.exports = {
   verifyGitEnv,
-  VerifyError, assertSafeOut, skipFingerprint, applySkipIncrease, RETRYABLE, NEVER_PRE_EXISTING, canon, CACHE_DIR, CONFIG_FILE, CONFIG_RULE, configChange, envDigest, cleanupOnExit, parseVerifyJson, resolveMergeBase, extractSnapshot, withSnapshot, dirtyPaths, isCodeForReuse, CODE_IN_A1, configDigest, commandHash,
+  VerifyError, assertSafeOut, VERIFY_DIR_PREFIX, skipFingerprint, applySkipIncrease, RETRYABLE, NEVER_PRE_EXISTING, canon, CACHE_DIR, CONFIG_FILE, CONFIG_RULE, configChange, envDigest, cleanupOnExit, parseVerifyJson, resolveMergeBase, extractSnapshot, withSnapshot, dirtyPaths, isCodeForReuse, CODE_IN_A1, configDigest, commandHash,
   readCache, writeCache, failingIds, settle, idSet, flakyBaseGrown, isRetryable,
 };

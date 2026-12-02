@@ -16,7 +16,8 @@ const vb = require('./verify-base.cjs');
 const vm = require('vm');
 const { VerifyError, runCommand, statusPaths, resolveBase } = require('./verify-run.cjs');
 const { gitRaw, headSha, diffNames } = require('./verify-check.cjs');
-const { pathMatches, uncoveredCliFiles } = require('./verify-feature-map.cjs');
+const { pathMatches, uncoveredCliFiles, loadOnlyFiles } = require('./verify-feature-map.cjs');
+const { listFiles } = require('./verify-map-cli.cjs');
 
 const DEFAULT_TIMEOUT_MS = 60 * 1000;
 const KIND_PLAIN = 'custom'; // no reporter flags are injected into a map entry's argv
@@ -24,7 +25,8 @@ const CACHE_PREFIX = 'feature-';
 const MAX_STDOUT_BYTES = 1024 * 1024;
 const MAX_FALLBACK_FILES = 20;
 const REGEX_TIMEOUT_MS = 500;
-const VERIFY_DIR_PREFIX = '.a1/verify/';
+const LOAD_STEP_JS = 'for (const f of process.argv.slice(1)) require(require("path").resolve(f))';
+const LOAD_ONLY_FAILED = 'load_only_failed';
 
 const isRunnable = (e) => e.proposed !== true && Array.isArray(e.reach);
 
@@ -56,8 +58,10 @@ function selectEntries(map, sel) {
   // The map file itself changed: a path may have been re-pointed to an entry that passes, so every entry is affected.
   const uncovered = [...(mapRel !== null && changed.includes(mapRel) ? [mapRel] : []), ...uncoveredCliFiles(map.features, changed)];
   if (uncovered.length > 0) return { entries: [...map.features], selection: 'all_fallback', base_sha: baseSha, fallback_files: uncovered.slice(0, MAX_FALLBACK_FILES) };
-  const entries = map.features.filter((f) => f.paths.some((g) => changed.some((p) => pathMatches(g, p))));
-  return { entries, selection: 'affected', base_sha: baseSha };
+  const globsOf = (f) => [...f.paths, ...(f.load_only || [])];
+  const entries = map.features.filter((f) => globsOf(f).some((g) => changed.some((p) => pathMatches(g, p))));
+  const loadOnly = [...new Set(entries.flatMap((f) => loadOnlyFiles(f, changed)))].sort().slice(0, MAX_FALLBACK_FILES);
+  return { entries, selection: 'affected', base_sha: baseSha, ...(loadOnly.length > 0 ? { load_only_files: loadOnly } : {}) };
 }
 
 function readStdout(file) {
@@ -92,22 +96,40 @@ function failureReason(rec, expect, stdout) {
   return null;
 }
 
+/**
+ * After the entry's own command passed: `require` every `.cjs` module of its `load_only` globs in one node child. A module that throws
+ * on load fails the entry (`load_only_failed`); the entry's own exit code and stdout check were already judged.
+ */
+function loadStepPasses(entry, project, tmp, label, env, files) {
+  const targets = loadOnlyFiles(entry, files).filter((f) => f.endsWith('.cjs'));
+  if (targets.length === 0) return true;
+  const cmd = { id: `${entry.id}-load`, argv: ['node', '-e', LOAD_STEP_JS, ...targets], kind: KIND_PLAIN, timeoutMs: entry.timeout_ms || DEFAULT_TIMEOUT_MS };
+  try {
+    const rec = runCommand(cmd, project, tmp, `${label}-load`, env);
+    return rec.exit_code === 0 && rec.signal === null && !rec.timed_out;
+  } catch (e) {
+    if (!(e instanceof VerifyError) || e.reason !== 'spawn_failed') throw e;
+    return false;
+  }
+}
+
 /** One attempt: a finished record with `reason` (null = matches `expect`). */
-function attempt(entry, project, tmp, label, env) {
+function attempt(entry, project, tmp, label, env, files) {
   const cmd = { id: entry.id, argv: entry.reach, kind: KIND_PLAIN, timeoutMs: entry.timeout_ms || DEFAULT_TIMEOUT_MS };
   let rec;
   try { rec = runCommand(cmd, project, tmp, label, env); } catch (e) {
     if (!(e instanceof VerifyError) || e.reason !== 'spawn_failed') throw e;
     return { id: entry.id, argv: entry.reach, exit_code: null, signal: null, timed_out: false, duration_ms: 0, reason: 'spawn_failed', failed_ids: [entry.id] };
   }
-  const reason = failureReason(rec, entry.expect, readStdout(path.join(tmp, `stdout-${label}`)));
+  let reason = failureReason(rec, entry.expect, readStdout(path.join(tmp, `stdout-${label}`)));
+  if (reason === null && !loadStepPasses(entry, project, tmp, label, env, files)) reason = LOAD_ONLY_FAILED;
   return { ...rec, reason, failed_ids: reason === null ? [] : [entry.id] };
 }
 
-function runEntry(entry, project, tmp, env) {
+function runEntry(entry, project, tmp, env, files) {
   if (!isRunnable(entry)) return { id: entry.id, status: 'unrunnable', exit_code: null, reason: entry.proposed === true ? 'proposed' : 'no_reach', duration_ms: 0, retried: false };
-  const first = attempt(entry, project, tmp, `${entry.id}-1`, env);
-  const settled = vb.settle(first, () => attempt(entry, project, tmp, `${entry.id}-2`, env), null, [entry.id]);
+  const first = attempt(entry, project, tmp, `${entry.id}-1`, env, files);
+  const settled = vb.settle(first, () => attempt(entry, project, tmp, `${entry.id}-2`, env, files), null, [entry.id]);
   const flaky = settled.reason === null && settled.flaky_ids.includes(entry.id);
   let status = 'fail';
   if (settled.reason === null) status = flaky ? 'flaky' : 'pass';
@@ -124,7 +146,8 @@ function executeEntries(entries, project) {
   const release = vb.cleanupOnExit(tmp);
   try {
     const env = { ...process.env, TMPDIR: tmp };
-    return entries.map((e) => runEntry(e, project, tmp, env));
+    const files = entries.some((e) => (e.load_only || []).length > 0) ? listFiles(project) : [];
+    return entries.map((e) => runEntry(e, project, tmp, env, files));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
     release();
@@ -136,11 +159,11 @@ function cacheKey(mapHash, entries) {
   return `${CACHE_PREFIX}${h.slice(0, 32 - CACHE_PREFIX.length)}`;
 }
 
-/** Clean = no code change and no change to the map or its fixtures: an entry's verdict depends on them (PR #158 review, M2). */
+/** Clean = no code change and no change to the map or its fixtures (the map may live outside .a1/verify/): an entry's verdict depends on them (PR #158 review, M2). */
 function cleanTree(project, mapFile) {
   const mapRel = path.relative(project, mapFile).split(path.sep).join('/');
   const status = statusPaths(project);
-  return vb.dirtyPaths(status).length === 0 && !status.some((p) => p === mapRel || p.startsWith(VERIFY_DIR_PREFIX));
+  return vb.dirtyPaths(status).length === 0 && !status.includes(mapRel); // dirtyPaths already counts everything under .a1/verify/
 }
 
 /** Cached all-pass results for exactly this HEAD + map + entry set, or null. Never hits on a dirty tree. */
@@ -187,6 +210,7 @@ function runFeatures(loaded, opts) {
     exit: failed || strictUnrunnable ? 1 : 0,
     selection: sel.selection, scope: scopeOf(sel), base_sha: sel.base_sha, head_sha: sha,
     ...(sel.fallback_files ? { fallback_files: sel.fallback_files } : {}),
+    ...(sel.load_only_files ? { load_only_files: sel.load_only_files } : {}),
     map_hash: loaded.hash, cache, cache_written: wrote, features: results,
   };
 }
