@@ -834,5 +834,137 @@
     "review_reason": "Reinhard 2026-12-02: definition, help text, sandbox list or cancel hint checked against the source line; not a lifecycle closer",
     "reviewed_at": "2026-12-02T16:15:37.850Z",
     "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_test-fixtures/a1-probe/parts/01-config.sh:4441cced560149cc",
+    "reason": "U7 schema upper-bound check (60001 must be refused); a config value, not a request budget; no connect.",
+    "date": "2026-12-02",
+    "by": "claude-main-session",
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-02: checked against the source line; deliberate timeout, pre-connect refusal, schema bound, stubbed or non-loopback case",
+    "reviewed_at": "2026-12-02T20:00:36.205Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_test-fixtures/a1-probe/parts/01-config.sh:a012a9a44f6f5a31",
+    "reason": "U8 schema upper-bound check (60000 accepted); a config value, not a request budget; no connect.",
+    "date": "2026-12-02",
+    "by": "claude-main-session",
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-02: checked against the source line; deliberate timeout, pre-connect refusal, schema bound, stubbed or non-loopback case",
+    "reviewed_at": "2026-12-02T20:00:36.233Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_test-fixtures/a1-probe/parts/02-net.sh:2d4dae6673875404",
+    "reason": "N12b: loopback without allow is blocked by the guard before any TCP connect; no socket, cannot stall.",
+    "date": "2026-12-02",
+    "by": "claude-main-session",
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-02: checked against the source line; deliberate timeout, pre-connect refusal, schema bound, stubbed or non-loopback case",
+    "reviewed_at": "2026-12-02T20:00:36.264Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_test-fixtures/a1-probe/parts/02-net.sh:4ea489f707150cad",
+    "reason": "N12c: localhost name blocked by the lookup guard before connect; no socket, cannot stall.",
+    "date": "2026-12-02",
+    "by": "claude-main-session",
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-02: checked against the source line; deliberate timeout, pre-connect refusal, schema bound, stubbed or non-loopback case",
+    "reviewed_at": "2026-12-02T20:00:36.291Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_test-fixtures/a1-probe/parts/02-net.sh:0b7e016e73cd3dad",
+    "reason": "N14: deliberate timeout case against /hang; must stay single-shot and tight (asserts timeout within 2 s).",
+    "date": "2026-12-02",
+    "by": "claude-main-session",
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-02: checked against the source line; deliberate timeout, pre-connect refusal, schema bound, stubbed or non-loopback case",
+    "reviewed_at": "2026-12-02T20:00:36.322Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_test-fixtures/a1-probe/parts/02-net.sh:485fd1108fa8ef96",
+    "reason": "N15: deliberate slow-loris timeout case; must stay single-shot and tight.",
+    "date": "2026-12-02",
+    "by": "claude-main-session",
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-02: checked against the source line; deliberate timeout, pre-connect refusal, schema bound, stubbed or non-loopback case",
+    "reviewed_at": "2026-12-02T20:00:36.349Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_test-fixtures/a1-probe/parts/02-net.sh:995f2053a1ab5ffe",
+    "reason": "N19: header-injection value refused as bad_request before any connect; no socket, cannot stall.",
+    "date": "2026-12-02",
+    "by": "claude-main-session",
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-02: checked against the source line; deliberate timeout, pre-connect refusal, schema bound, stubbed or non-loopback case",
+    "reviewed_at": "2026-12-02T20:00:36.376Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_test-fixtures/a1-probe/parts/04-runner.sh:b32334991d65c94d",
+    "reason": "P4: deliberate /hang deny half with a 1 s budget; the timeout is the asserted outcome.",
+    "date": "2026-12-02",
+    "by": "claude-main-session",
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-02: checked against the source line; deliberate timeout, pre-connect refusal, schema bound, stubbed or non-loopback case",
+    "reviewed_at": "2026-12-02T20:00:36.404Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_test-fixtures/a1-probe/parts/04-runner.sh:415b5bbf6175e97b",
+    "reason": "B1: deliberate /hang probes with a 1 s budget; the timeout is the asserted outcome.",
+    "date": "2026-12-02",
+    "by": "claude-main-session",
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-02: checked against the source line; deliberate timeout, pre-connect refusal, schema bound, stubbed or non-loopback case",
+    "reviewed_at": "2026-12-02T20:00:36.431Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_test-fixtures/a1-probe/parts/04-runner.sh:ca1b6f99771dd09a",
+    "reason": "B2: runHttp is stubbed in this case; no network, cannot stall.",
+    "date": "2026-12-02",
+    "by": "claude-main-session",
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-02: checked against the source line; deliberate timeout, pre-connect refusal, schema bound, stubbed or non-loopback case",
+    "reviewed_at": "2026-12-02T20:00:36.461Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_test-fixtures/a1-probe/parts/05-leak.sh:2cbc08b1ea0906c0",
+    "reason": "05-leak hang-probe: deliberate 700 ms timeout to check no process is leaked; the timeout is the point.",
+    "date": "2026-12-02",
+    "by": "claude-main-session",
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-02: checked against the source line; deliberate timeout, pre-connect refusal, schema bound, stubbed or non-loopback case",
+    "reviewed_at": "2026-12-02T20:00:36.492Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_test-fixtures/a1-probe/parts/05-leak.sh:a9275c19f8fa7786",
+    "reason": "L4: offline public name, not the loopback server; SKIP unless --network none; not exposed to the loopback stall.",
+    "date": "2026-12-02",
+    "by": "claude-main-session",
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-02: checked against the source line; deliberate timeout, pre-connect refusal, schema bound, stubbed or non-loopback case",
+    "reviewed_at": "2026-12-02T20:00:36.518Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   }
 ]

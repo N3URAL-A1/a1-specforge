@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Fixture suite: a1-probe — live probes (spec 020).
 #
-# HARNESS ONLY (Wave 1, frozen afterwards): isolation, helpers, loopback server, counters, summary.
-# Every case lives in parts/NN-<group>.sh, sourced below in NN order. Later waves add a part, never edit
-# this file. The only network the suite touches is server.cjs on 127.0.0.1 (ephemeral ports); the server
+# HARNESS ONLY: isolation, helpers, loopback server, counters, summary (frozen after Wave 1; reopened once for the
+# loopback stall tolerance, fix probe-n18-timeout 2026-12-02: srv_total backoff, srv_hold, reason notes).
+# Every case lives in parts/NN-<group>.sh, sourced below in NN order. Later waves add a part and keep this
+# file's helper contract. The only network the suite touches is server.cjs on 127.0.0.1 (ephemeral ports); the server
 # is started with `node server.cjs & SRV_PID=$!` and killed by that PID only (never pkill).
 #
 # Mutation proofs run this suite against a git-archive snapshot of the repo (A1_FX_TOOLS points at the
@@ -37,7 +38,15 @@ pass=0; fail=0; skipped=0
 ok()  { echo "PASS  $1"; pass=$((pass + 1)); }
 bad() { echo "FAIL  $1"; fail=$((fail + 1)); }
 skip() { echo "SKIP  $1"; skipped=$((skipped + 1)); }   # a skipped case is never counted as a pass
-expect() { if [[ "$2" == "$3" ]]; then ok "$1"; else bad "$1 (expected '$2', got '$3')"; fi; }
+# A failing expect names the probe `reason` of the last JSON read by jf (02-net), so a flake explains itself.
+# The note is cleared on every expect, so an assertion that reads no result never shows a stale reason.
+LAST_REASON_FILE="$WORK/last.reason"
+expect() {
+  local note=""
+  [[ -s "$LAST_REASON_FILE" ]] && note=" [reason: $(cat "$LAST_REASON_FILE")]"
+  rm -f "$LAST_REASON_FILE"
+  if [[ "$2" == "$3" ]]; then ok "$1"; else bad "$1 (expected '$2', got '$3')$note"; fi
+}
 # expect_has <name> <haystack> <fixed-string> / expect_lacks (same args)
 expect_has()   { if grep -qF -- "$3" <<<"$2"; then ok "$1"; else bad "$1 (missing '$3' in: ${2:0:200})"; fi; }
 expect_lacks() { if grep -qF -- "$3" <<<"$2"; then bad "$1 (found '$3')"; else ok "$1"; fi; }
@@ -70,8 +79,36 @@ start_server() {
 }
 
 # srv_total — requests the loopback server has counted so far (not counting /__count itself).
+# One GET per attempt with its own timeout (SRV_TOTAL_TMO_MS, default 2000), up to SRV_TOTAL_ATTEMPTS (default 4) attempts
+# with SRV_TOTAL_PAUSE_S (default 1) between them, so the attempts span ~11 s. Why: this host loses loopback connects in
+# WINDOWS of several seconds under memory pressure (fix probe-n18-timeout, measured 2026-12-02: 27 failures inside one ~6 s
+# window, none outside), so an immediate retry lands in the same window; an unbounded get waits ~127 s for the kernel.
+# /__count is not counted, so a retry never moves the number. When every attempt fails nothing is papered over: it prints
+# -1 (no real count is negative, so every equality assert on it fails), writes to stderr and marks the run failed
+# (a final harness failure is added even where -1 - -1 would cancel out).
+SRV_TOTAL_TMO_MS="${SRV_TOTAL_TMO_MS:-2000}"
+SRV_TOTAL_ATTEMPTS="${SRV_TOTAL_ATTEMPTS:-4}"
+SRV_TOTAL_PAUSE_S="${SRV_TOTAL_PAUSE_S:-1}"
+SRV_TOTAL_FAILED="$WORK/srv_total.failed"
+srv_total_once() {
+  node -e 'const t=+process.argv[2];const q=require("http").get({host:"127.0.0.1",port:+process.argv[1],path:"/__count",timeout:t},r=>{let b="";r.on("data",d=>b+=d);r.on("end",()=>{try{process.stdout.write(String(JSON.parse(b).total))}catch(e){process.exit(1)}})});q.on("timeout",()=>q.destroy(new Error("timeout")));q.on("error",()=>process.exit(1))' "$HTTP_PORT" "$SRV_TOTAL_TMO_MS" 2>/dev/null
+}
 srv_total() {
-  node -e 'require("http").get({host:"127.0.0.1",port:+process.argv[1],path:"/__count"},r=>{let b="";r.on("data",d=>b+=d);r.on("end",()=>process.stdout.write(String(JSON.parse(b).total)))}).on("error",()=>process.stdout.write("ERR"))' "$HTTP_PORT"
+  local n i=1
+  while :; do
+    n="$(srv_total_once)" && { printf '%s' "$n"; return 0; }
+    [[ $i -ge $SRV_TOTAL_ATTEMPTS ]] && break
+    i=$((i + 1)); sleep "$SRV_TOTAL_PAUSE_S"
+  done
+  echo "ERROR  harness: srv_total failed $SRV_TOTAL_ATTEMPTS times (port $HTTP_PORT, ${SRV_TOTAL_TMO_MS} ms each)" >&2
+  echo "srv_total failed (port $HTTP_PORT)" >> "$SRV_TOTAL_FAILED"
+  printf '%s' -1
+}
+# srv_hold <ms> — fault injection: the server holds EVERY request (also /__count) for the next <ms> ms, like a stall window.
+# The 5 s timeout really aborts (http.get's `timeout` only emits an event); a non-zero exit means no window was set, so the
+# caller must check it: `srv_hold N || bad "harness: srv_hold failed"`.
+srv_hold() {
+  node -e 'const q=require("http").get({host:"127.0.0.1",port:+process.argv[1],path:"/__hold?ms="+process.argv[2],timeout:5000},r=>{r.resume();r.on("end",()=>process.exit(0))});q.on("timeout",()=>q.destroy(new Error("timeout")));q.on("error",()=>process.exit(1))' "$HTTP_PORT" "$1"
 }
 
 # put <case> — stdin becomes <WORK>/<case>/.a1/live-probes.yaml; sets D to the project dir.
@@ -112,5 +149,6 @@ for part in "$SUITE_DIR"/parts/[0-9][0-9]-*.sh; do
 done
 stop_server
 
+if [[ -s "$SRV_TOTAL_FAILED" ]]; then bad "harness: srv_total failed ($(wc -l < "$SRV_TOTAL_FAILED" | tr -d ' ') time(s)), counts were not measured"; fi
 echo "a1-probe: $pass passed, $fail failed, skipped=$skipped"
 [[ $fail -eq 0 ]]
