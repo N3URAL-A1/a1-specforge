@@ -1296,5 +1296,77 @@
     "review_reason": "Reinhard 2026-12-03: checked against the source line (deliberate/provoked outcome, wide budget, or measured reserve)",
     "reviewed_at": "2026-12-03T07:48:54.411Z",
     "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_test-fixtures/a1-intent/cases/05b-child-seal.sh:9d07888828377aa3",
+    "reason": "5b-F1: redaction of 4 MiB must not backtrack catastrophically; 2 s bound is a ReDoS guard far above normal runtime; 0 CI hits.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_test-fixtures/a1-intent/cases/05c-hardening.sh:566c040cf4825d5a",
+    "reason": "Z4: 9000-backtick line must complete < 10 s (ReDoS guard, wide margin); 0 CI hits.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_test-fixtures/a1-intent/cases/05c-hardening.sh:bc48c7fee10eb1c4",
+    "reason": "Z9: 1 MiB line redaction < 2 s is a ReDoS guard; 0 CI hits.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_test-fixtures/a1-intent/cases/05c-hardening.sh:6eaf5243ee6a9b23",
+    "reason": "Z10: 4 MiB stdout line read whole < 5 s; throughput guard with wide margin; 0 CI hits.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_test-fixtures/a1-intent/cases/07-bounds.sh:8e9f335c23644cce",
+    "reason": "B4: timeout 2000 + grace 500 must end with SIGTERM/SIGKILL well before 5 s; the bound is the kill property; 0 CI hits.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_test-fixtures/a1-intent/cases/07-bounds.sh:821a138270ad8875",
+    "reason": "B17: hung gate (budget 2000, grace 500) must be gone before 4.5 s; kill-property bound; 0 CI hits.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_test-fixtures/a1-intent/cases/07b-security.sh:0165b83bd4e4000d",
+    "reason": "B30b: leftover tracked process (sleep 30) must be killed; 15 s bound proves it was not awaited; 0 CI hits.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_test-fixtures/a1-intent/cases/08-tick.sh:0e2e40d3a9a96576",
+    "reason": "T5: SIGTERM shutdown latency bound (1 s) is the asserted property (graceful exit), not a perf measure; 0 hits in 11 red CI runs since 2026-11-20 (Falk 2026-12-03).",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_test-fixtures/product-modules/run-files.sh:c9a6023c974c83d0",
+    "reason": "SC-007: product-modules median overhead <= 1000 ms is a spec success criterion (median of runs, already outlier-tolerant); 0 CI hits.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
   }
 ]
