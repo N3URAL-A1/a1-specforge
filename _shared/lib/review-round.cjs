@@ -83,8 +83,9 @@ function historyFrom(records, kind) {
   for (const r of records) {
     if (r.gate !== GATE || r.round_kind !== kind || r.verdict === 'error') continue;
     if (typeof r.round_decision === 'string') out.push({ decision: r.round_decision });
-    else if (Number.isInteger(r.round_blockers) && Number.isInteger(r.round_majors) && r.round_state !== 'refused') {
-      out.push({ blockers: r.round_blockers, majors: r.round_majors, size: Number.isInteger(r.round_size) ? r.round_size : null });
+    else if (Number.isInteger(r.round_blockers) && Number.isInteger(r.round_majors)) {
+      const size = Number.isInteger(r.round_size) ? r.round_size : null;
+      out.push({ blockers: r.round_blockers, majors: r.round_majors, size, refused: r.round_state === 'refused' });
     }
   }
   return out;
@@ -99,6 +100,9 @@ function streakOf(history, kind) {
   let firstSize = null;
   let last = null;
   for (const h of history) {
+    // A refused round (recorded while a decision was pending) never counts, but it is the newest review result,
+    // so the accept guard reads its BLOCKERs.
+    if (h.refused) { last = h; continue; }
     if (h.decision || roundPassed(h, kind)) { open = 0; firstSize = null; last = null; continue; }
     if (open === 0) firstSize = h.size;
     open += 1;

@@ -60,6 +60,12 @@ rr "$D" --kind pr --decision accept --phase pr-1
 if [ "$RC" = "2" ] && [ "$(field reason)" = "blocker_not_acceptable" ]; then pass_case "RR17 pr accept with an open BLOCKER is refused (exit 2)"; else fail_case "RR17 exit $RC out=$OUT"; fi
 rr "$D" --kind pr --decision split --phase pr-1
 if [ "$RC" = "0" ]; then pass_case "RR17b split stays possible with an open BLOCKER"; else fail_case "RR17b exit $RC out=$OUT"; fi
+new_repo F pracc3
+rr "$F" --kind pr --blockers 0 --majors 2 --phase pr-3
+rr "$F" --kind pr --blockers 0 --majors 1 --phase pr-3
+rr "$F" --kind pr --blockers 1 --majors 0 --phase pr-3; expect "RR17c setup: a BLOCKER round while the decision is pending is refused" 1 owner_decision_pending
+rr "$F" --kind pr --decision accept --phase pr-3
+if [ "$RC" = "2" ] && [ "$(field reason)" = "blocker_not_acceptable" ]; then pass_case "RR17c a BLOCKER found in a refused round still blocks accept (review round 2 of PR #171)"; else fail_case "RR17c exit $RC out=$OUT"; fi
 new_repo E pracc2
 rr "$E" --kind pr --blockers 0 --majors 2 --phase pr-2
 rr "$E" --kind pr --blockers 0 --majors 1 --phase pr-2

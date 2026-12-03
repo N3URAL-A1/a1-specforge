@@ -331,6 +331,6 @@ Pilot fixtures live in `.a1/verify/fixtures/` (a `reservations.json`, a one-proj
 | Limit is 2 rounds without a pass | RR2, RR12 | `MAX_ROUNDS_WITHOUT_PASS = 3`: RR2, RR3, RR3b, RR4, RR12 red. |
 | 0 BLOCKER + MAJOR is a plan pass (PASS-WITH-MAJORS) | RR6, RR7 | `roundPassed` for `plan` also demanding `majors === 0`: RR6, RR7 red. |
 | No decision without a pending stop | RR10 | Dropping the `open < MAX_ROUNDS_WITHOUT_PASS` guard in `evaluateDecision`: RR10 red. |
-| A PR never merges with an open BLOCKER through `accept` (review round 1 of PR #171, M1) | RR17, RR17b, RR18 | Dropping the `blocker_not_acceptable` line in `evaluateDecision`: RR17, RR17b red. |
+| A PR never merges with an open BLOCKER through `accept` (review round 1 of PR #171, M1) | RR17, RR17b, RR17c, RR18 | Dropping the `blocker_not_acceptable` line in `evaluateDecision`: RR17, RR17b, RR17c red. Skipping refused rounds in `streakOf().last` again (round 2 of PR #171): RR17c red. |
 | A refused round never counts (no reset by auditing again) | RR3b | Dropping `r.round_state !== 'refused'` in `historyFrom`: RR3b, RR4 red. |
 | Wiring: a1-plan (04-audit + conditional 04c), a1-pr-review (02-review + conditional 02c), Adam verdict rule, delta re-audit | RW1-RW6 | Removing the fenced call, the decision call, the conditional header, the PASS-WITH-MAJORS sentence or the RE-AUDIT prompt turns its case red (grep on the live files). |
