@@ -144,6 +144,8 @@ Residual risk: the flag is the caller's word; if it is passed and `feature close
 - Takes 2 minutes. Do not skip, and never report a rosier `result:` than the
   run had — `a1-evolve` cross-checks retro claims against verification
   verdicts (`retro_integrity`).
+- `result:` equals the verdict of the evidence artifact (VERIFICATION.md, merge check). An owner-accepted gap stays
+  `partial`; name the acceptance in `one_line_learning`.
 - Every 5th entry for a skill: offer `a1-evolve` to the user (pattern
   synthesis threshold).
 

@@ -50,6 +50,8 @@ Exit 1 with `class_sweep_open`: fix the sibling sites (back to Phase 3), then ru
 
 A fix for a suite that is red on base carries this bug report forward: the PR's merge check runs with `--bug <report-id>`, where the id is the report's file stem `<YYYY-MM-DD>-<bug-slug>` (`a1-pr-review` `workflows/05-merge.md` 5.3).
 
+Before the first push, apply the CI-parity rule of `a1-new-feature` `workflows/06-verify.md` (section "Pre-merge check"): run every PR-workflow command that `.a1/verify.json` lacks once locally.
+
 ## Step 1 — Re-run reproduction
 
 Read the bug report's `## Reproduction Steps` section. Walk the user through
