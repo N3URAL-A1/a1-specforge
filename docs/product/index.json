@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-03T19:39:49.885Z",
+  "generated": "2026-12-03T21:32:04.359Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -526,6 +526,18 @@
       "finished": "2026-12-03",
       "spec_path": "project/a1-specforge/spec/034-milestone-cancel.md",
       "plan_path": null
+    },
+    {
+      "id": "042-plan-major-coverage",
+      "milestone": "continuous",
+      "title": "Gate plan-major-coverage: every open audit MAJOR id is covered in PLAN.md (task or Known Issues)",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [],
+      "started": null,
+      "finished": null,
+      "spec_path": "project/a1-specforge/spec/036-plan-major-coverage.md",
+      "plan_path": "project/a1-specforge/plans/036-plan-major-coverage-wave-plan.md"
     }
   ],
   "next": "006-specforge-kritis-profile",
