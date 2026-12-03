@@ -320,7 +320,7 @@ If no: proceed. Counter accumulates until next run.
 4. Write a suggestion via:
    ```bash
    node <repo>/_shared/a1-tools.cjs fix write-suggestion \
-     "<agent-name>" \
+     "<agent-name>" --kind <check|lesson> [--no-check-reason "<why>"] \
      --title "<lesson title>" \
      --body "<actionable rule text>" \
      --source-postmortem "<path>" \

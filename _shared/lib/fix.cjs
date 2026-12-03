@@ -447,6 +447,30 @@ function cmdFixValidatePostmortem(args) {
   process.exitCode = code;
 }
 
+// Spec 035 FR-016: remedy breakdown of a postmortem file. Never throws: a file whose
+// frontmatter does not parse (or cannot be read) is 'unclassified', like a keyless legacy file.
+const REMEDY_TYPES = new Set(['postmortem', 'bugfix']);
+function classifyRemedy(file) {
+  let fm;
+  try {
+    fm = require('./io-frontmatter.cjs').parseFrontmatter(fs.readFileSync(file, 'utf8')).fm || {};
+  } catch (_e) {
+    return 'unclassified';
+  }
+  if (fm.type !== undefined && !REMEDY_TYPES.has(String(fm.type))) return 'excluded';
+  const kind = fm.remedy_kind;
+  if (kind === undefined || kind === null || String(kind).trim() === '') return 'unclassified';
+  return String(kind).trim() === 'none' ? 'none' : 'backed';
+}
+
+function summarizeRemedy(classes) {
+  const tally = { backed: 0, none: 0, unclassified: 0, excluded: 0 };
+  for (const c of classes) tally[c] += 1;
+  const total = tally.backed + tally.none + tally.unclassified;
+  const share = total === 0 ? '0 of 0' : `${tally.backed} of ${total} (${Math.round((tally.backed / total) * 100)}%)`;
+  return { backed: tally.backed, none: tally.none, unclassified: tally.unclassified, share, excluded: tally.excluded };
+}
+
 function cmdFixCountPostmortemsSince(args) {
   const flags = parseFlags(args, { 'since': 'value' });
   const sinceStr = flags['since'] || flags._[0];
@@ -457,10 +481,11 @@ function cmdFixCountPostmortemsSince(args) {
   if (isNaN(sinceMs)) usage(`invalid timestamp: ${sinceStr}`);
 
   const root = postmortemsDir();
-  if (!fs.existsSync(root)) return { count: 0, since: sinceStr };
+  if (!fs.existsSync(root)) return { count: 0, since: sinceStr, remedy: summarizeRemedy([]) };
 
   let count = 0;
   const found = [];
+  const classes = [];
   for (const projectDir of fs.readdirSync(root)) {
     const pDir = path.join(root, projectDir, 'postmortems');
     if (!fs.existsSync(pDir) || !fs.statSync(pDir).isDirectory()) continue;
@@ -472,11 +497,12 @@ function cmdFixCountPostmortemsSince(args) {
         if (stat.mtimeMs >= sinceMs) {
           count++;
           found.push(path.join(projectDir, entry));
+          classes.push(classifyRemedy(full));
         }
       } catch (_e) {}
     }
   }
-  return { count, since: sinceStr, files: found };
+  return { count, since: sinceStr, files: found, remedy: summarizeRemedy(classes) };
 }
 
 function cmdFixUpdatePromoteState(args) {
@@ -497,9 +523,25 @@ function cmdFixWriteSuggestion(args) {
     'body': 'value',
     'source-postmortem': 'value',
     'skill': 'value',
+    'kind': 'value',
+    'no-check-reason': 'value',
   });
   const agentName = flags._[0];
-  if (!agentName) usage('fix write-suggestion <agent-name> [--title <t>] [--body-file <path>|--body <text>] [--source-postmortem <path>] [--skill <name>]');
+  if (!agentName) usage('fix write-suggestion <agent-name> --kind <check|lesson> [--no-check-reason <t>] [--title <t>] [--body-file <path>|--body <text>] [--source-postmortem <path>] [--skill <name>]');
+  // Spec 035 FR-009..FR-011: validate everything before the dir or file is created.
+  for (const [key, value] of Object.entries(flags)) {
+    if (key !== '_' && typeof value === 'string' && /[\r\n]/.test(value)) {
+      fail(`fix write-suggestion: --${key} must not contain a line break`);
+    }
+  }
+  const kind = flags['kind'];
+  if (kind !== 'check' && kind !== 'lesson') {
+    fail(`fix write-suggestion: --kind must be check or lesson, got ${kind === undefined ? 'nothing' : JSON.stringify(kind)}`);
+  }
+  const reason = typeof flags['no-check-reason'] === 'string' ? flags['no-check-reason'].trim() : '';
+  if (kind === 'lesson' && reason === '') {
+    fail('fix write-suggestion: --kind lesson needs a non-blank --no-check-reason');
+  }
   const title = flags['title'] || 'Untitled suggestion';
   let body = '';
   if (flags['body-file']) {
@@ -518,7 +560,8 @@ type: lesson-suggestion
 agent: ${agentName}
 title: ${serializeScalar(title)}
 status: pending
-date: ${date}
+kind: ${kind}
+${kind === 'lesson' ? `no_check_reason: ${serializeScalar(reason)}\n` : ''}date: ${date}
 source_postmortem: ${serializeScalar(flags['source-postmortem'] || '')}
 skill: ${serializeScalar(flags['skill'] || '')}
 created_at: ${nowIso()}
@@ -529,7 +572,25 @@ created_at: ${nowIso()}
 ${body}
 `;
   fs.writeFileSync(filePath, content, 'utf8');
-  return { path: filePath, agent: agentName, title, date, filename };
+  return { path: filePath, agent: agentName, title, date, filename, kind, pending_in_dir: countSuggestionKinds(dir) };
+}
+
+// Spec 035 FR-020: a suggestion without a (known) kind is a pre-merge prose lesson. Never rewritten.
+function suggestionKind(fm) {
+  return fm && fm.kind === 'check' ? 'check' : 'lesson';
+}
+
+function countSuggestionKinds(dir) {
+  const counts = { check: 0, lesson: 0 };
+  for (const entry of fs.readdirSync(dir)) {
+    if (!entry.endsWith('.md')) continue;
+    let fm = {};
+    try {
+      fm = require('./io-frontmatter.cjs').parseFrontmatter(fs.readFileSync(path.join(dir, entry), 'utf8')).fm || {};
+    } catch (_e) {}
+    counts[suggestionKind(fm)] += 1;
+  }
+  return counts;
 }
 
 module.exports = {

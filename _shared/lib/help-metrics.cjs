@@ -1,7 +1,15 @@
 'use strict';
 
 // Help text of the `metrics` group and `fix validate-postmortem` (spec 018). Kept out of help.cjs (size).
-const METRICS_HELP = `  a1-tools fix validate-postmortem <file> [<file>...]
+const METRICS_HELP = `  a1-tools fix write-suggestion <agent-name> --kind <check|lesson> [--no-check-reason <t>] [--title <t>]
+                  [--body-file <path>|--body <text>] [--source-postmortem <path>] [--skill <name>]
+                  Spec 035. --kind is required: check = a proposed mechanical check, lesson = prose rule
+                  (needs a non-blank --no-check-reason). Writes nothing and exits 1 on a bad kind or reason.
+                  Prints pending_in_dir {check, lesson}; a suggestion without kind counts as lesson.
+  a1-tools fix count-postmortems-since --since <ISO-timestamp>
+                  Prints count, since, files and a remedy breakdown {backed, none, unclassified, share};
+                  postmortems without remedy_kind (legacy) or with unreadable frontmatter are unclassified.
+  a1-tools fix validate-postmortem <file> [<file>...]
                   Spec 018-pipeline-metrics. Checks the postmortem keys found_by and should_have_caught.
                   Prints "<file>: legacy|valid|invalid <reason>" per file. legacy = neither key (old files
                   are fine). Allowed values: found_by in {user, post-merge-ci, production, unknown,
