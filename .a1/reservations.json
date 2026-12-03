@@ -19,10 +19,11 @@
         "_test-fixtures/a1-vault-fallback/run-tests.sh",
         "_test-fixtures/a1-intent/cases/07-bounds.sh",
         "_test-fixtures/CONVENTIONS.md",
-        "README.md"
+        "README.md",
+        "_test-fixtures/a1-fix/corpus/"
       ],
       "by": "038-finding-to-gate",
-      "at": "2026-12-03T12:31:11.833Z",
+      "at": "2026-12-03T12:53:04.546Z",
       "stage": "started"
     }
   ]
