@@ -101,7 +101,10 @@ If a duplicate-of relation was confirmed in Step 1, set `duplicate_of: <vault-pa
 
 Add the defect-class query to the frontmatter with the Write tool (the one documented exception to "frontmatter only via the CLI" in `SKILL.md`; the template carries the placeholders; spec 017; `fix update-status <bug> diagnosed|fixing|fixed`
 refuses the file without it, reason `class_query_missing`). It can never be waived; a query that matches only
-the root site is valid. Fill it at the latest at diagnosis, in exactly this flat shape (the frontmatter parser
+the root site is valid only after a breadth check: write the query from the shared invariant (FK/column, helper
+or tool name, enum value, every exit of the function, every reader of the field), not from the text of the broken
+line, and test it against one second shape (JOIN vs WHERE, a sibling file or branch). Record the shapes tried in
+the diagnosis (a1-evolve 2026-12-03: 9 fixes in 3 projects missed siblings). Fill it at the latest at diagnosis, in exactly this flat shape (the frontmatter parser
 has no nested objects, so the query is a list):
 
 ```yaml

@@ -732,6 +732,35 @@
       "timeout_ms": 30000
     },
     {
+      "id": "review",
+      "title": "a1-tools review",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/review-round.cjs"
+      ],
+      "reach": [
+        "bash",
+        "-c",
+        "A1_GATE_LOG_SKIP_ROOT=\"$PWD\" exec node _shared/a1-tools.cjs \"$@\"",
+        "a1",
+        "review",
+        "round",
+        "--kind",
+        "plan",
+        "--blockers",
+        "1",
+        "--majors",
+        "0",
+        "--phase",
+        "verify-pilot-review"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "\"state\":\"revise\"[\\s\\S]*\"rounds_left\":1"
+      },
+      "timeout_ms": 30000
+    },
+    {
       "id": "run",
       "title": "a1-tools run",
       "kind": "cli",

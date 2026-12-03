@@ -23,11 +23,11 @@ check "I-print shared helpers (io.cjs, emit-exit.cjs) belong to no entry" 'j.map
 vm init
 [[ "$OUT" == "$ONE" ]] && ok "I-same two runs print byte-identical output" || bad "I-same outputs differ"
 
-# I-live: the excerpt has not drifted from the live dispatcher: same group ids, and the real count is 40
+# I-live: the excerpt has not drifted from the live dispatcher: same group ids, and the real count is 41
 mk_fx il2; vm init; EXC="$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).map.features.map(f=>f.id).join(","))' "$OUT")"
 LIVE="$(cd "$LIBROOT" && node "$TOOLS" verify map init --project "$LIBROOT" 2>/dev/null | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>process.stdout.write(JSON.parse(d).map.features.map(f=>f.id).join(",")))')"
 [[ "$EXC" == "$LIVE" ]] && ok "I-live the excerpt and the live dispatcher derive the same group ids" || bad "I-live excerpt drifted (excerpt=$EXC live=$LIVE)"
-[[ "$(echo "$LIVE" | tr ',' '\n' | wc -l | tr -d ' ')" == "40" ]] && ok "I-live the live dispatcher has exactly 40 groups" || bad "I-live live group count changed: $LIVE"
+[[ "$(echo "$LIVE" | tr ',' '\n' | wc -l | tr -d ' ')" == "41" ]] && ok "I-live the live dispatcher has exactly 41 groups" || bad "I-live live group count changed: $LIVE"
 
 # I-valid: the printed map is accepted by the real loader once written
 mk_fx iw; vm init --write; WROTE="$OUT"
