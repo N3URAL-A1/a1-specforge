@@ -181,7 +181,11 @@ into code.
   in-conversation, serial, since a skill cannot be a `subagent_type`). They emit
   findings into the same contract; they never edit code. If a lane's
   agent/command is unavailable, record a Notes entry and continue — never block
-  the phase.
+  the phase. For a question with no code-quality subject (strategy, product,
+  cross-repo migration, blueprint adoption) the owner may scope both lanes out;
+  record `lanes scoped out: <reason>` in Notes. Blueprint findings keep the
+  contract: `category: blueprint-adopt|blueprint-optional|blueprint-do-not-carry`,
+  target repo named in `location`.
 - The `code-simplifier` agent keeps its edit tools when dispatched, so its
   read-only promise is enforced **structurally**, not by prompt alone: Phase 3b
   snapshots `git status --porcelain` of the analyzed tree before the lane and

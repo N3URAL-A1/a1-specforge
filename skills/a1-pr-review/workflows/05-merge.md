@@ -7,8 +7,8 @@ ends the run on a non-zero exit. `gh pr merge` runs only after all three exited 
 
 Preconditions:
 
-- Reinhard reviewed the diff, every BLOCKER and MAJOR is fixed, the last push is done (`_shared/push-cadence.md`).
-- Samuel reviewed the diff when step 2.2b reported `security_surface: true` (`workflows/02-review.md`); every BLOCKER and MAJOR of both reviewers is fixed
+- Reinhard reviewed the diff, every BLOCKER and MAJOR is fixed (except MAJORs the owner accepted at the round limit, `02-review.md` 2.6b, listed under "Known Issues"), the last push is done (`_shared/push-cadence.md`).
+- Samuel reviewed the diff when step 2.2b reported `security_surface: true` or spawned him by judgement (`workflows/02-review.md`); every BLOCKER and MAJOR of both reviewers is fixed (same owner-accepted-MAJOR exception)
   (`reinhard`, `samuel`, `reinhard+samuel` findings alike).
 - `A1_VAULT_ROOT` is set: step 2 reads the vault. An unset root exits 2 and ends the run.
 
@@ -214,7 +214,7 @@ reset/rebase rule there). `feature close` commits nothing itself. The orchestrat
 
 4. `a1-worktree` exit `discard`, then origin cleanup (03-exit Step 4.5 deletes the remote branch). Both need no
    confirmation when the PR is merged and a plain `discard` (no `--force-discard`) passes: the CLI verifies the
-   branch content is on `origin/<base>` and the tree is clean (03-exit Step 4). If it refuses, confirm. Only for callers without a spec id; with one, item 3 (`feature close`) already did this.
+   branch content is on `origin/<base>` and the tree is clean (03-exit Step 4). If it refuses, confirm. Only for callers without a spec id; with one, item 3 (`feature close`) already did this. If `.a1/reservations.json` holds an a1-execute phase claim (Isolation Gate step 1), run `code-scope release --by <that id>` after the merge (that id = the entry whose `paths` equal the merged phase's PLAN.md `code_scope`; in doubt, report instead of releasing) and commit/push it as the P3 finish step.
 5. The caller's remaining stages are done by `feature close` (item 3).
 
 The merge ends the PR, not the feature. Report what was merged and which findings there were.

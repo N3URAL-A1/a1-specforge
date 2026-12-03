@@ -45,7 +45,7 @@ Reinhard reviewed this branch. <X> BLOCKER, <Y> MAJOR, <Z> MINOR.
 
 <If MAJOR list is empty, omit this section entirely.>
 
-### Security review (Samuel) (omit when step 2.2b reported no security surface)
+### Security review (Samuel) (omit when Samuel did not run in Phase 2)
 
 <One bullet per Samuel finding: title - file:line, with its severity. If Samuel found nothing: "Samuel reviewed the security-surface diff: no findings."
 Reason and paths only, never a secret value.>
