@@ -22,10 +22,11 @@
         "README.md",
         "_test-fixtures/a1-fix/corpus/",
         "skills/a1-fix/SKILL.md",
-        "_test-fixtures/a1-gates-lint/corpus/skills/a1-fix/"
+        "_test-fixtures/a1-gates-lint/corpus/skills/a1-fix/",
+        "CONTRIBUTING.md"
       ],
       "by": "038-finding-to-gate",
-      "at": "2026-12-03T14:08:26.002Z",
+      "at": "2026-12-03T17:52:58.021Z",
       "stage": "complete"
     }
   ]
