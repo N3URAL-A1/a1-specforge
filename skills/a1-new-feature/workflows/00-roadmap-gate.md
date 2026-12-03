@@ -42,9 +42,9 @@ number and the feature id can differ, and `product stage` then silently skips th
 A project without `docs/product/` (legacy `.a1/roadmap.md`) uses the spec's `id:` frontmatter (`<###>-<slug>`) in every
 call, consistently.
 
-Every `--by` and `--phase` of a1-new-feature and a1-execute uses it, with three deliberate exceptions: `retro validate`
-runs under `--phase retro-<spec-id>`, `a1-pr-review` logs under `pr-<n>`, and Phase 1 Step 2b (`quick eligibility`)
-runs before any feature id exists.
+Every `--by` and `--phase` of a1-new-feature uses it (a1-execute keys on `<phase_name>`), with three deliberate
+exceptions: `retro validate` runs under `--phase retro-<spec-id>`, `a1-pr-review` logs under `pr-<n>`, and Phase 1
+Step 2b (`quick eligibility`) runs before any feature id exists.
 
 On PASS, load `workflows/01-discover.md` (or the phase indicated by the
 spec's current `status`, per the Routing table in SKILL.md).

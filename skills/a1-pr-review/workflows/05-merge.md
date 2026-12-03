@@ -214,7 +214,7 @@ reset/rebase rule there). `feature close` commits nothing itself. The orchestrat
 
 4. `a1-worktree` exit `discard`, then origin cleanup (03-exit Step 4.5 deletes the remote branch). Both need no
    confirmation when the PR is merged and a plain `discard` (no `--force-discard`) passes: the CLI verifies the
-   branch content is on `origin/<base>` and the tree is clean (03-exit Step 4). If it refuses, confirm. Only for callers without a spec id; with one, item 3 (`feature close`) already did this.
+   branch content is on `origin/<base>` and the tree is clean (03-exit Step 4). If it refuses, confirm. Only for callers without a spec id; with one, item 3 (`feature close`) already did this. If `.a1/reservations.json` holds an a1-execute phase claim (Isolation Gate step 1), run `code-scope release --by <that id>` after the merge (that id = the entry whose `paths` equal the merged phase's PLAN.md `code_scope`; in doubt, report instead of releasing) and commit/push it as the P3 finish step.
 5. The caller's remaining stages are done by `feature close` (item 3).
 
 The merge ends the PR, not the feature. Report what was merged and which findings there were.

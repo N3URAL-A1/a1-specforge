@@ -1296,5 +1296,159 @@
     "review_reason": "Reinhard 2026-12-03: checked against the source line (deliberate/provoked outcome, wide budget, or measured reserve)",
     "reviewed_at": "2026-12-03T07:48:54.411Z",
     "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-execute/SKILL.md:ee5180f766aaaf38",
+    "reason": "Fixed site: claim names --by <roadmap feature id>; step 4 (line 158) releases with the same id.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03 (PR #169): checked against the source line; claim paired with release, prohibition, or release hint",
+    "reviewed_at": "2026-12-03T12:52:47.434Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-execute/SKILL.md:6cc8c143b287589f",
+    "reason": "Fixed site: claim names --by <roadmap feature id>; step 4 (line 158) releases with the same id.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03 (PR #169): checked against the source line; claim paired with release, prohibition, or release hint",
+    "reviewed_at": "2026-12-03T12:52:47.463Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-execute/SKILL.md:5fde9caa7215c492",
+    "reason": "This is the release that pairs the step-1 claim (P3 finish step).",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03 (PR #169): checked against the source line; claim paired with release, prohibition, or release hint",
+    "reviewed_at": "2026-12-03T12:52:47.491Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-fix/SKILL.md:a245046c07db043f",
+    "reason": "Prohibition: a1-fix never claims (dry-run check only), so no release is needed.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03 (PR #169): checked against the source line; claim paired with release, prohibition, or release hint",
+    "reviewed_at": "2026-12-03T12:52:47.521Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-fix/workflows/00-preflight.md:38faed2f4e848147",
+    "reason": "Prohibition: a1-fix never claims (dry-run check only), so no release is needed.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03 (PR #169): checked against the source line; claim paired with release, prohibition, or release hint",
+    "reviewed_at": "2026-12-03T12:52:47.551Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-new-feature/SKILL.md:84a9508a0a3bde03",
+    "reason": "a1-new-feature claim by <spec-id>; released by feature close / Done row (SKILL.md:244).",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03 (PR #169): checked against the source line; claim paired with release, prohibition, or release hint",
+    "reviewed_at": "2026-12-03T12:52:47.583Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-new-feature/SKILL.md:287e9675ad92caff",
+    "reason": "This is the a1-new-feature release (Done row).",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03 (PR #169): checked against the source line; claim paired with release, prohibition, or release hint",
+    "reviewed_at": "2026-12-03T12:52:47.614Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-new-feature/workflows/04-plan.md:0c8137edd730303a",
+    "reason": "Formats the claim string for Phase 5; claim is by <spec-id>, released by feature close.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03 (PR #169): checked against the source line; claim paired with release, prohibition, or release hint",
+    "reviewed_at": "2026-12-03T12:52:47.644Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-new-feature/workflows/05-implement.md:84a9508a0a3bde03",
+    "reason": "a1-new-feature claim by <spec-id>; released by feature close (a1-pr-review 05-merge).",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03 (PR #169): checked against the source line; claim paired with release, prohibition, or release hint",
+    "reviewed_at": "2026-12-03T12:52:47.673Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-progress/SKILL.md:66319987df1c49f6",
+    "reason": "Release hint for a stale reservation, not a claim.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03 (PR #169): checked against the source line; claim paired with release, prohibition, or release hint",
+    "reviewed_at": "2026-12-03T12:52:47.705Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-execute/SKILL.md:652d330d4e0b8ff1",
+    "reason": "a1-execute phase claim with --by <id> --scope; released in a1-pr-review 05-merge Item 4 with the same id.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03 (PR #169 rounds 2-3): claim/release pair checked against the source line",
+    "reviewed_at": "2026-12-03T12:55:38.476Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-execute/SKILL.md:b664e9f8ab49494e",
+    "reason": "Points to the release that pairs the step-1 claim (05-merge Item 4).",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03 (PR #169 rounds 2-3): claim/release pair checked against the source line",
+    "reviewed_at": "2026-12-03T12:55:38.508Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-pr-review/workflows/05-merge.md:4d358d7e0dae5ca0",
+    "reason": "This is the release of the a1-execute phase claim, run after the merge as P3 finish step.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03 (PR #169 rounds 2-3): claim/release pair checked against the source line",
+    "reviewed_at": "2026-12-03T12:55:38.540Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-pr-review/workflows/05-merge.md:ccf674648b00e883",
+    "reason": "Release of the a1-execute phase claim after the merge; the id is resolved by paths == merged PLAN code_scope, else report (no guess).",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03 (PR #169 rounds 2-3): claim/release pair checked against the source line",
+    "reviewed_at": "2026-12-03T12:55:38.574Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   }
 ]
