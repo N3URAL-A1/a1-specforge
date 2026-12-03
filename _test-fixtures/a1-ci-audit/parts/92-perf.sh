@@ -94,7 +94,11 @@ expect "92.5a the flat workflow parses and 80,000+ jobs are flagged CI-005 (exit
 # 92.8: `ci docs-paths` with 1000 candidates sharing one first segment and 200,000 segment hits.
 # RED proof: 92.6 - stripComment()/ytrim() of ci-yaml.cjs back to `.replace(/[ \t]+$/, '')` (timeout 120 kills it);
 # 92.7 - `out.push(...run(ctx))` in evaluate() of ci-audit-rules.cjs (exit 2, RangeError);
-# 92.8 - readersFor() testing the segment regex per candidate again (see the commit message for the measurement).
+# 92.8 - readersFor() rebuilding the segment index per candidate (first line of the function:
+#   `if (segKey !== '') { segIdx = segmentIndex(segKey, memo.segHits, memo.isSelf); segKey += '\0' + candidate; }`, with
+#   `segHits` added to memo in buildReport) in a git archive snapshot: 3 of 3 runs over the bound, best 6842 ms [6938 6982 6842]
+#   (limit 5000; unmutated 1058 ms on the same host), 92.8 red (92.10 turns red too: its metric (full - control) / base is 22.5, limit 10). The lazy path was shown by
+#   sed-mutating the constant in a snapshot (PERF_DP_LIMIT_MS=1): three measurements are taken and 92.8 stays red [1128 1058 1060].
 PERF_WS=1048000
 mk_repo PERF4 perf-ws
 perf_ws_case() { # <label> <whitespace-js-expr> <line-template: %W% marks the run>
@@ -128,6 +132,8 @@ PERF_MANY_LIMIT_MS=8000
 
 PERF_DP_CANDIDATES=1000
 PERF_DP_HITS=200000
+PERF_DP_LIMIT_MS=5000   # CI runner measured 1413-1889 ms
+PERF_DP_RETRIES=2       # extra runs, only when the first one is over the bound
 mk_gitrepo PERF6 perf-docs-paths
 mkdir -p "$PERF6/src"
 node -e '
@@ -135,11 +141,25 @@ const fs = require("fs"); const [dir, n, hits] = [process.argv[1], +process.argv
 for (let i = 0; i < n; i++) fs.writeFileSync(dir + "/src/f" + i + ".json", "{}\n");
 fs.writeFileSync(dir + "/big.txt", "see src/ here\n".repeat(hits));' "$PERF6" "$PERF_DP_CANDIDATES" "$PERF_DP_HITS"
 gx "$PERF6" add -A
-t0="$(date +%s%N)"; (cd "$PERF6" && node "$TOOLS" ci docs-paths --json 'src/*.json' > "$WORK/perf-dp.json" 2>/dev/null); RC=$?; t1="$(date +%s%N)"; dp_ms=$(( (t1 - t0) / 1000000 ))
-echo "INFO  92.8 ${dp_ms} ms for $PERF_DP_CANDIDATES candidates x $PERF_DP_HITS segment hits (limit 5000 ms)"
+# Lazy min-of-3: green costs one run. Only when the first run is over the bound, up to PERF_DP_RETRIES more runs are
+# measured and the minimum counts (an outlier of a noisy runner passes, a real regression is over the bound in all 3).
+# Correctness (92.8a) is read from the first run.
+dp_time() { # <outfile> — one timed run; sets dp_one_ms and RC
+  local a b; a="$(date +%s%N)"; (cd "$PERF6" && node "$TOOLS" ci docs-paths --json 'src/*.json' > "$1" 2>/dev/null); RC=$?; b="$(date +%s%N)"
+  dp_one_ms=$(( (b - a) / 1000000 ))
+}
+dp_time "$WORK/perf-dp.json"; dp_rc="$RC"; dp_ms="$dp_one_ms"; dp_runs="$dp_ms"
+dp_n=1
+while [[ "$dp_ms" -ge "$PERF_DP_LIMIT_MS" && "$dp_n" -le "$PERF_DP_RETRIES" ]]; do
+  dp_time "$WORK/perf-dp-retry.json"; dp_n=$((dp_n + 1))
+  # a retry counts only with the expected exit (1 = read); a crashed run is fast and would pass the bound for the wrong reason
+  if [[ "$RC" -eq 1 ]]; then dp_runs="$dp_runs $dp_one_ms"; [[ "$dp_one_ms" -lt "$dp_ms" ]] && dp_ms="$dp_one_ms"; else dp_runs="$dp_runs (rc=$RC discarded)"; fi
+done
+RC="$dp_rc"
+echo "INFO  92.8 best ${dp_ms} ms of ${dp_n} run(s) [${dp_runs}] for $PERF_DP_CANDIDATES candidates x $PERF_DP_HITS segment hits (limit ${PERF_DP_LIMIT_MS} ms)"
 dp_facts="$(node -e 'const j = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.stdout.write([j.counts.candidates, j.counts.read, j.candidates[0].readers[0]].join("|"))' "$WORK/perf-dp.json")"
 expect "92.8a every candidate is read through the segment hits (exit 1 = read), the reader is the big file" "1|$PERF_DP_CANDIDATES|$PERF_DP_CANDIDATES|big.txt:1" "$RC|$dp_facts"
-[[ "$dp_ms" -lt 5000 ]] && ok "92.8 ${dp_ms} ms is under 5000 ms" || bad "92.8 ${dp_ms} ms is not under 5000 ms"
+[[ "$dp_ms" -lt "$PERF_DP_LIMIT_MS" ]] && ok "92.8 ${dp_ms} ms is under ${PERF_DP_LIMIT_MS} ms" || bad "92.8 ${dp_ms} ms (best of ${dp_n} run(s) [${dp_runs}]) is not under ${PERF_DP_LIMIT_MS} ms"
 
 # --- Fix round C: glob matching is linear, the reader union is memoised --------------------------------------
 # 92.9: `ci docs-paths` with a glob of ten `**/` and a 40-segment path (the former regex translation took 25 s), and

@@ -124,3 +124,27 @@ put "$G5" tests/r.test.ts "readFileSync(join(process.cwd(), '.a1', 'runbooks', '
 "
 dpj "$G5" '.a1/phases/**'
 expect "53.10 a quoted top-level component reads everything below it (documented over-report)" "1|read" "$RC|$(st "$OUT" .a1/phases/x/PLAN.md)"
+
+# 53.11: "one process for all candidates" (the header of ci-docs-paths.cjs): the number of `git grep` runs does not grow with the
+# number of candidates. A `git` shim first on PATH (gitEnv() of the module keeps PATH) logs one line per `grep` call and execs the real git
+# by absolute path. 53.11a proves the shim is the git that node resolves (a probe call is logged); 53.11b/c count.
+# RED proof: in a copy of ci-docs-paths.cjs turn the call in buildReport into a per-candidate loop (`const hits = candidates.flatMap((c) => grepAll(root, needleMap.get(c), false))`):
+# 1 candidate stays at 2 calls, 50 candidates give 51 calls: 53.11c red.
+REAL_GIT="$(command -v git)"
+SHIM="$WORK/git-shim"; SHIMLOG="$WORK/git-shim.log"
+mkdir -p "$SHIM"
+printf '#!/bin/bash\nfor a in "$@"; do if [ "$a" = grep ]; then echo grep >> "%s"; break; fi; done\nexec "%s" "$@"\n' "$SHIMLOG" "$REAL_GIT" > "$SHIM/git"
+chmod +x "$SHIM/git"
+mk_gitrepo G6 dp-one-process
+put "$G6" src/user.js 'read("data/f1.json")
+'
+mkdir -p "$G6/data"; for i in $(seq 1 50); do printf '{}' > "$G6/data/f$i.json"; done; gx "$G6" add -A
+: > "$SHIMLOG"
+(cd "$G6" && PATH="$SHIM:$PATH" node -e 'require("child_process").execFileSync("git", ["-C", ".", "grep", "-q", "x"], { stdio: "ignore" })' 2>/dev/null)
+expect "53.11a the shim is the git that node resolves through env.PATH (probe grep logged)" "1" "$(wc -l < "$SHIMLOG" | tr -d ' ')"
+: > "$SHIMLOG"; PATH="$SHIM:$PATH" dpj "$G6" 'data/f1.json'
+G6_ONE="$(wc -l < "$SHIMLOG" | tr -d ' ')"; G6_ONE_FACTS="$RC|$(jx "$OUT" 'j.counts.candidates')"
+: > "$SHIMLOG"; PATH="$SHIM:$PATH" dpj "$G6" 'data/f*.json'
+G6_MANY="$(wc -l < "$SHIMLOG" | tr -d ' ')"; G6_MANY_FACTS="$RC|$(jx "$OUT" 'j.counts.candidates')"
+expect "53.11b the runs are real (1 and 50 candidates, exit 1 = read)" "1|1 1|50" "$G6_ONE_FACTS $G6_MANY_FACTS"
+expect "53.11c two git grep runs (needles, first segments) for 1 candidate and for 50: one process per kind, not per candidate" "2 2" "$G6_ONE $G6_MANY"
