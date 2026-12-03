@@ -73,8 +73,8 @@ function auditVerdict(r, kind) {
 }
 
 /**
- * Gate-log records of this gate and kind, reduced to round/decision events. Usage errors (no extras) and
- * refused rounds never count.
+ * Gate-log records of this gate and kind, reduced to round/decision events. Usage errors (no extras) are
+ * dropped; refused rounds are kept with `refused: true` and never counted in streakOf (they only feed `last`).
  * @param {object[]} records verified gate-log records, oldest first
  * @param {string} kind
  */
