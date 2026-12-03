@@ -13,6 +13,8 @@ Pattern: missing_wiring
 Impact: 24 (8 occurrences, avg severity: major)
 Confidence: HIGH (5+ occurrences)
 File: agents/a1-pablo-planner.md
+Mechanical check: <suite/lint/gate that would catch the next recurrence, or prose-only>
+Reason (prose-only): <why no check is possible; write n/a when a check is named>
 
 Problem:
 a1-pablo-planner consistently misses "wire to router/index" as an explicit task when
@@ -41,6 +43,8 @@ the planner from omitting wiring tasks.
 - **Minimal diff** — smallest change that fixes the problem
 - **Explain the why** — rationale shows where the data came from
 - **Never propose removing content** unless it's clearly wrong
+- **Name the mechanical check** — every proposal carries a `Mechanical check:` line;
+  `prose-only` without a filled `Reason (prose-only):` line is not allowed (the reason is copied into the changelog row)
 - **Test mentally** — would this change have prevented the observed failures?
 - **Check against the constitution** — every proposed diff is checked against the
   ten invariants in `docs/CONSTITUTION.md`. If a diff would introduce a violation
@@ -60,5 +64,14 @@ Present summary:
 1. [HIGH] missing_wiring → a1-pablo-planner.md (8 occurrences)
 2. [MED]  wave_ordering  → a1-pablo-planner.md (3 occurrences)
 
+Remedy-backed postmortems since last run: <remedy.share>
+
 Proceed to review? [y to see diffs / n to cancel]
 ```
+
+Take `<remedy.share>` (for example `2 of 5 (40%)`) from the `remedy.share` key of:
+```bash
+node <repo>/_shared/a1-tools.cjs fix count-postmortems-since --since "<patterns.md updated: date>"
+```
+Known limit, say it in the summary: the count uses file mtime, so an Obsidian sync that touches
+files can overcount; the share is a trend, not a quota.

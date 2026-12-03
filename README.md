@@ -155,7 +155,7 @@ Two read-only reports over vault markdown. They need `A1_VAULT_ROOT`, make no ne
 | `metrics escaped --project <slug> [--last N] [--json] [--group-by should-have-caught] [--fail-above n]` | Blocker postmortems found by the user, post-merge CI or production that a gate or reviewer should have caught, inside the last N finished runs. Exit 1 only with `--fail-above` and a count above `n`. |
 | `metrics cost [--project <slug>] [--last N] [--json]` | Sums the `Cost:` line of each `VERIFICATION.md` and fixed fix report; prints the total, coverage and the unreported runs. |
 
-`fix init-postmortem` takes `--found-by` and `--should-have-caught`; `fix validate-postmortem <file>` checks them. Usage errors exit 1, a missing vault or an I/O error exits 2.
+`fix init-postmortem` takes `--found-by` and `--should-have-caught`, and requires `--remedy-kind lint|ci|test|gate|guard|none` with `--remedy-target` (or `--remedy-reason` for `none`); `fix write-suggestion --kind check|lesson` records a check proposal or a lesson; `fix validate-postmortem <file>` checks the fields. Usage errors exit 1, a missing vault or an I/O error exits 2.
 
 ### KRITIS profile (spec 006)
 

@@ -78,7 +78,7 @@ Runs started from inside an agent session (a `claude` process is an ancestor, or
 
 ### Metrics suite (spec 018)
 
-`_test-fixtures/a1-metrics/run-tests.sh` covers `metrics escaped`, `metrics cost` and the postmortem `found_by` / `should_have_caught` fields. Its fixtures are byte copies of real vault files (the byte check runs only where `~/N3URAL-Vault` exists). Usage errors of both commands exit 1 (`help.cjs` `usage()`), a missing vault or I/O error exits 2. Before a PR, run it in `docker run --rm -u 1000:1000 -e HOME=/tmp -v <git-archive snapshot>:/w -w /w node:20 bash _test-fixtures/a1-metrics/run-tests.sh`.
+`_test-fixtures/a1-metrics/run-tests.sh` covers `metrics escaped`, `metrics cost`, the postmortem `found_by` / `should_have_caught` fields and the remedy fields (`remedy_kind`, `remedy_target`, `remedy_reason`; `fix write-suggestion --kind`). Its fixtures are byte copies of real vault files (the byte check runs only where `~/N3URAL-Vault` exists). Usage errors of both commands exit 1 (`help.cjs` `usage()`), a missing vault or I/O error exits 2. Before a PR, run it in `docker run --rm -u 1000:1000 -e HOME=/tmp -v <git-archive snapshot>:/w -w /w node:20 bash _test-fixtures/a1-metrics/run-tests.sh`.
 
 ### Live-probes suite (spec 020)
 

@@ -21,7 +21,7 @@ const {
   serializeScalar,
 } = require('./io.cjs');
 const { appendPhaseHistory } = require('./spec.cjs');
-const { validateFieldValue, validateFiles } = require('./postmortem-fields.cjs');
+const { validateFieldValue, validateFiles, validateRemedy } = require('./postmortem-fields.cjs');
 
 // ---------- fix subcommands ----------
 
@@ -225,6 +225,25 @@ function learningsMachineryDir(...segments) {
   return path.join(vaultRoot(), 'pattern', 'a1-learnings', ...segments);
 }
 
+// A positional value that becomes a path segment AND lands in frontmatter: a line break would inject keys
+// (exit 1), a separator or `..` would leave the vault (assertSafeSegment, exit 2).
+function safeSegmentArg(value, label) {
+  if (/[\r\n]/.test(String(value))) fail(`${label} must not contain a line break`);
+  assertSafeSegment(value, label);
+  return value;
+}
+
+// A frontmatter scalar that reads back unchanged through the production parser. serializeScalar leaves
+// `null`, `~`, `true`, `false` bare, and the reader turns them into non-strings; those are quoted instead.
+function roundTripScalar(key, value) {
+  const { parseFrontmatter } = require('./io-frontmatter.cjs');
+  for (const candidate of [serializeScalar(value), JSON.stringify(value)]) {
+    const back = parseFrontmatter(`---\n${key}: ${candidate}\n---\n`).fm[key];
+    if (back === value) return candidate;
+  }
+  return fail(`fix init-postmortem: --${key.replace(/_/g, '-')} ${JSON.stringify(String(value).slice(0, 60))} cannot be written as a frontmatter value`);
+}
+
 function agentsLockPath() {
   return learningsMachineryDir('_canonical', 'agents.lock.json');
 }
@@ -316,6 +335,21 @@ function cmdFixIntegrityCheck(args) {
   };
 }
 
+const REMEDY_KIND_HINT = '(pass --remedy-kind lint|ci|test|gate|guard|none)';
+// Spec 035: say which flag is wrong. A missing kind says so (never "undefined"); only kind errors get the
+// kind hint; target and reason errors name --remedy-target / --remedy-reason.
+function remedyFlagError(r) {
+  if (typeof r.kind !== 'string') return `--remedy-kind is missing ${REMEDY_KIND_HINT}`;
+  const verdict = validateRemedy(r);
+  if (verdict.ok) return null;
+  if (verdict.reason.startsWith('remedy_kind ')) return `${verdict.reason} ${REMEDY_KIND_HINT}`;
+  return verdict.reason.replace(/remedy_(kind|target|reason)/g, '--remedy-$1');
+}
+function failOnBadRemedy(r) {
+  const message = remedyFlagError(r);
+  if (message !== null) fail(`fix init-postmortem: ${message}`);
+}
+
 function cmdFixInitPostmortem(args) {
   const flags = parseFlags(args, {
     'date': 'value',
@@ -330,13 +364,17 @@ function cmdFixInitPostmortem(args) {
     'fix-required-test-first': 'value',
     'found-by': 'value',
     'should-have-caught': 'value',
+    'remedy-kind': 'value',
+    'remedy-target': 'value',
+    'remedy-reason': 'value',
   });
   const bugSlug = flags._[0];
   const projectSlug = flags._[1];
   if (!bugSlug || !projectSlug) {
     usage('fix init-postmortem <bug-slug> <project-slug> [flags]');
   }
-  assertSafeSegment(bugSlug, 'bug slug');
+  safeSegmentArg(bugSlug, 'fix init-postmortem: bug slug');
+  safeSegmentArg(projectSlug, 'fix init-postmortem: project slug');
   const date = flags['date'] || new Date().toISOString().slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) fail(`fix init-postmortem: --date must be YYYY-MM-DD, got ${JSON.stringify(date)}`);
   // Every flag value lands on its own frontmatter line: a line break would
@@ -353,6 +391,26 @@ function cmdFixInitPostmortem(args) {
     const verdict = validateFieldValue(field, value);
     if (!verdict.ok) fail(`fix init-postmortem: ${verdict.reason}`);
   }
+  // Spec 035 FR-001..FR-004/FR-019: remedy is required for every new postmortem, whatever --date says.
+  const remedyKind = flags['remedy-kind'];
+  const remedyTarget = flags['remedy-target'];
+  const remedyReason = flags['remedy-reason'];
+  failOnBadRemedy({ kind: remedyKind, target: remedyTarget, reason: remedyReason });
+  if (remedyKind !== 'none' && remedyReason !== undefined) {
+    process.stderr.write(`fix init-postmortem: warning: --remedy-reason is ignored for kind ${remedyKind}\n`);
+  }
+  if (remedyKind === 'none' && remedyTarget !== undefined) {
+    process.stderr.write('fix init-postmortem: warning: --remedy-target is ignored for kind none\n');
+  }
+  const remedyLines = remedyKind === 'none'
+    ? `remedy_reason: ${roundTripScalar('remedy_reason', remedyReason)}`
+    : `remedy_target: ${roundTripScalar('remedy_target', remedyTarget)}`;
+  const remedySection = remedyKind === 'none'
+    ? `Kind: none\n\nReason: ${remedyReason}`
+    : `Kind: ${remedyKind}\n\nTarget: ${remedyTarget}`;
+  const lessonSection = remedyKind === 'none'
+    ? '<!-- One concrete, actionable rule that would prevent recurrence -->'
+    : `This lesson is replaced by the check proposal in remedy_target: ${remedyTarget}. Build it later via a1-quick or a1-new-feature; the fix run only records it.`;
   const dir = postmortemsDir(projectSlug);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 
@@ -379,6 +437,8 @@ terminal_status: ${terminalStatus}
 root_cause_class: [${rootCauseClass}]
 found_by: ${foundBy}
 should_have_caught: ${shouldHaveCaught}
+remedy_kind: ${remedyKind}
+${remedyLines}
 fix_wave_count: ${fixWaveCount}
 diagnosis_rounds: ${diagnosisRounds}
 phase_that_produced_most_friction: ${phaseFriction}
@@ -423,9 +483,13 @@ created_at: ${nowIso()}
 
 ${oneLineLearning}
 
+## Remedy
+
+${remedySection}
+
 ## Suggested Lesson (for promote-lessons to evaluate)
 
-<!-- One concrete, actionable rule that would prevent recurrence -->
+${lessonSection}
 `;
 
   fs.writeFileSync(filePath, body, 'utf8');
@@ -447,6 +511,33 @@ function cmdFixValidatePostmortem(args) {
   process.exitCode = code;
 }
 
+// Spec 035 FR-016: remedy breakdown of a postmortem file. Never throws: a file whose
+// frontmatter does not parse (or cannot be read) is 'unclassified', like a keyless legacy file.
+const REMEDY_TYPES = new Set(['postmortem', 'bugfix']);
+function classifyRemedy(file) {
+  let fm;
+  try {
+    fm = require('./io-frontmatter.cjs').parseFrontmatter(fs.readFileSync(file, 'utf8')).fm || {};
+  } catch (_e) {
+    return 'unclassified';
+  }
+  if (fm.type !== undefined && !REMEDY_TYPES.has(String(fm.type))) return 'excluded';
+  const kind = fm.remedy_kind;
+  if (kind === undefined || kind === null || String(kind).trim() === '') return 'unclassified';
+  const one = (v) => (Array.isArray(v) ? v.join(',') : v);
+  const verdict = validateRemedy({ kind: one(kind), target: one(fm.remedy_target), reason: one(fm.remedy_reason) });
+  if (!verdict.ok) return 'unclassified';
+  return String(kind).trim() === 'none' ? 'none' : 'backed';
+}
+
+function summarizeRemedy(classes) {
+  const tally = { backed: 0, none: 0, unclassified: 0, excluded: 0 };
+  for (const c of classes) tally[c] += 1;
+  const total = tally.backed + tally.none + tally.unclassified;
+  const share = total === 0 ? '0 of 0' : `${tally.backed} of ${total} (${Math.round((tally.backed / total) * 100)}%)`;
+  return { backed: tally.backed, none: tally.none, unclassified: tally.unclassified, share, excluded: tally.excluded };
+}
+
 function cmdFixCountPostmortemsSince(args) {
   const flags = parseFlags(args, { 'since': 'value' });
   const sinceStr = flags['since'] || flags._[0];
@@ -457,10 +548,11 @@ function cmdFixCountPostmortemsSince(args) {
   if (isNaN(sinceMs)) usage(`invalid timestamp: ${sinceStr}`);
 
   const root = postmortemsDir();
-  if (!fs.existsSync(root)) return { count: 0, since: sinceStr };
+  if (!fs.existsSync(root)) return { count: 0, since: sinceStr, remedy: summarizeRemedy([]) };
 
   let count = 0;
   const found = [];
+  const classes = [];
   for (const projectDir of fs.readdirSync(root)) {
     const pDir = path.join(root, projectDir, 'postmortems');
     if (!fs.existsSync(pDir) || !fs.statSync(pDir).isDirectory()) continue;
@@ -472,11 +564,12 @@ function cmdFixCountPostmortemsSince(args) {
         if (stat.mtimeMs >= sinceMs) {
           count++;
           found.push(path.join(projectDir, entry));
+          classes.push(classifyRemedy(full));
         }
       } catch (_e) {}
     }
   }
-  return { count, since: sinceStr, files: found };
+  return { count, since: sinceStr, files: found, remedy: summarizeRemedy(classes) };
 }
 
 function cmdFixUpdatePromoteState(args) {
@@ -490,6 +583,8 @@ function cmdFixUpdatePromoteState(args) {
   return { last_promote_at: at, path: p };
 }
 
+const SUGGESTION_FRONTMATTER_FLAGS = ['title', 'kind', 'no-check-reason', 'source-postmortem', 'skill'];
+
 function cmdFixWriteSuggestion(args) {
   const flags = parseFlags(args, {
     'title': 'value',
@@ -497,9 +592,27 @@ function cmdFixWriteSuggestion(args) {
     'body': 'value',
     'source-postmortem': 'value',
     'skill': 'value',
+    'kind': 'value',
+    'no-check-reason': 'value',
   });
   const agentName = flags._[0];
-  if (!agentName) usage('fix write-suggestion <agent-name> [--title <t>] [--body-file <path>|--body <text>] [--source-postmortem <path>] [--skill <name>]');
+  if (!agentName) usage('fix write-suggestion <agent-name> --kind <check|lesson> [--no-check-reason <t>] [--title <t>] [--body-file <path>|--body <text>] [--source-postmortem <path>] [--skill <name>]');
+  // Spec 035 FR-009..FR-011: validate everything before the dir or file is created.
+  safeSegmentArg(agentName, 'fix write-suggestion: agent name');
+  // Only flags that land in frontmatter are single-line; --body and --body-file are free-form body text.
+  for (const key of SUGGESTION_FRONTMATTER_FLAGS) {
+    if (typeof flags[key] === 'string' && /[\r\n]/.test(flags[key])) {
+      fail(`fix write-suggestion: --${key} must not contain a line break`);
+    }
+  }
+  const kind = flags['kind'];
+  if (kind !== 'check' && kind !== 'lesson') {
+    fail(`fix write-suggestion: --kind must be check or lesson, got ${kind === undefined ? 'nothing' : JSON.stringify(kind)}`);
+  }
+  const reason = typeof flags['no-check-reason'] === 'string' ? flags['no-check-reason'].trim() : '';
+  if (kind === 'lesson' && reason === '') {
+    fail('fix write-suggestion: --kind lesson needs a non-blank --no-check-reason');
+  }
   const title = flags['title'] || 'Untitled suggestion';
   let body = '';
   if (flags['body-file']) {
@@ -518,7 +631,8 @@ type: lesson-suggestion
 agent: ${agentName}
 title: ${serializeScalar(title)}
 status: pending
-date: ${date}
+kind: ${kind}
+${kind === 'lesson' ? `no_check_reason: ${serializeScalar(reason)}\n` : ''}date: ${date}
 source_postmortem: ${serializeScalar(flags['source-postmortem'] || '')}
 skill: ${serializeScalar(flags['skill'] || '')}
 created_at: ${nowIso()}
@@ -529,7 +643,25 @@ created_at: ${nowIso()}
 ${body}
 `;
   fs.writeFileSync(filePath, content, 'utf8');
-  return { path: filePath, agent: agentName, title, date, filename };
+  return { path: filePath, agent: agentName, title, date, filename, kind, pending_in_dir: countSuggestionKinds(dir) };
+}
+
+// Spec 035 FR-020: a suggestion without a (known) kind is a pre-merge prose lesson. Never rewritten.
+function suggestionKind(fm) {
+  return fm && fm.kind === 'check' ? 'check' : 'lesson';
+}
+
+function countSuggestionKinds(dir) {
+  const counts = { check: 0, lesson: 0 };
+  for (const entry of fs.readdirSync(dir)) {
+    if (!entry.endsWith('.md')) continue;
+    let fm = {};
+    try {
+      fm = require('./io-frontmatter.cjs').parseFrontmatter(fs.readFileSync(path.join(dir, entry), 'utf8')).fm || {};
+    } catch (_e) {}
+    counts[suggestionKind(fm)] += 1;
+  }
+  return counts;
 }
 
 module.exports = {

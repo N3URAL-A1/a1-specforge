@@ -282,6 +282,20 @@ No dedicated mutation exists for U7 (overlapping selectors start a suite twice),
 dropped from the table) and V3 (A1_SUITE_REAL_VAULT exported after the sentinel replaced it). The
 part headers list a change, but STATUS records them as covered only indirectly.
 
+## RED proof instances (spec 035)
+
+Source: the part headers of `a1-metrics/parts/08-remedy-validate.sh` to `11-evolve-remedy.sh` (suite `a1-metrics`) and the
+remedy cases of `a1-fix/run-tests.sh`. Each change was applied to a copy and killed its named arm.
+
+| Guard | Case ids | Red-making change |
+|---|---|---|
+| Remedy rules in `validateRemedy` (W1) | RV1-RV5 | drop a kind from `REMEDY_KINDS`; drop the target / reason / line-break rule; drop or stub the registry lookup; replace the `new:<id>` branch with a reject; drop the `CHARSET_RE` check; cutoff `<` to `<=` |
+| `init-postmortem` requires the remedy (W3) | RI1-RI7 | drop the `validateRemedy()` call; drop `serializeScalar` on the target; drop the reason requirement; let `--date` before the cutoff exempt the call |
+| Flag-named remedy errors (W4) | RI2e-RI2i | drop the missing-kind branch (message says "undefined"); append the kind hint to every error; stop renaming the fields to `--remedy-*` |
+| Template order and replaced-lesson sentence (W4) | RW1a-RW1i | place `## Remedy` after `## Suggested Lesson`; drop the replaced-lesson sentence; write it for kind `none` |
+| `04-verify.md` check-first wording (W4) | RW2a-RW2g, RW3a-RW3f | remove one remedy flag from the fenced call; "it does not build it" reworded; "at least one" reworded to "all"; "one suggestion per group" removed |
+| a1-evolve check first, remedy share (W5) | EV1-EV3 | delete the `Mechanical check:` / `Reason (prose-only):` line or the prose-only rule; delete the same-cell wording; change `classifyRemedy()` / `summarizeRemedy()` |
+
 ## Review logs and budget-aware fixture trees (spec 027 slice 5)
 
 - **`A1_KEEP_REVIEW_LOGS=1` in the a1-xprov harness.** `PLAN-REVIEW-LOG.md` is written only when this variable is `1`. The a1-xprov

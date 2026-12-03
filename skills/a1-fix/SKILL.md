@@ -219,12 +219,14 @@ The skill may ONLY write to these paths inside the Vault:
 **Stage 2 — Fix Execution:** Normal Phase 1–3.
 
 **Stage 3 — Post-Mortem (hard gate in Phase 4):** After every terminal verdict,
-write a structured postmortem via `fix init-postmortem`. Not optional.
+write a structured postmortem via `fix init-postmortem`. Not optional. Name the remedy
+(`lint|ci|test|gate|guard|none`); prefer a mechanical check over a lesson (see `workflows/04-verify.md`).
 
 **Stage 4 — promote-lessons (auto-trigger):** After Phase 4, count postmortems
 since last promote. If ≥5 new postmortems: offer Robert to run promote-lessons.
 Promote-lessons reads all postmortems, clusters patterns, writes suggestions to
-`pattern/a1-learnings/lessons/<agent>/_suggestions/` only. Robert manually promotes to `_active.md`.
+`pattern/a1-learnings/lessons/<agent>/_suggestions/` only, each with `--kind check|lesson` (check proposals first).
+Robert manually promotes to `_active.md`.
 
 ## Agent integration
 

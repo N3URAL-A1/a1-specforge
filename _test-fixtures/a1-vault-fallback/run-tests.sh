@@ -140,7 +140,7 @@ caseF() {
   mk_workdir repo repo
   git -C "$repo" init -q
   out="$(cd "$repo" && env -u A1_VAULT_ROOT HOME="$home" \
-        node "$TOOLS" fix write-suggestion demo-agent --title "Test" --body "b" 2>/tmp/a1vf.errF)"
+        node "$TOOLS" fix write-suggestion demo-agent --kind lesson --no-check-reason "fixture" --title "Test" --body "b" 2>/tmp/a1vf.errF)"
   rc=$?
   err="$(cat /tmp/a1vf.errF)"
   wrote=""

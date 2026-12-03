@@ -50,8 +50,9 @@ Update `patterns.md`:
 3. Append to "Changelog" table — one row per applied change with commit hash. The `File`
    cell also names the **mechanical check** that would catch the pattern's next recurrence
    (a fixture suite, lint rule or CLI gate — e.g. `check: a1-workflow-lint`), or carries the
-   tag `prose-only` when the change is instruction text with no guard. Record `prose-only`
-   honestly; 02-cluster.md 2a reads it — a `prose-only` row whose pattern recurs joins the
+   tag `prose-only — <reason>` (the proposal's `Reason (prose-only):`, same cell) when the change is
+   instruction text with no guard. Record `prose-only` honestly;
+   02-cluster.md 2a reads it — a `prose-only` row whose pattern recurs joins the
    `lesson_without_mechanical_check` cluster (2026-09-25/26
    the BSD-portability class recurred twice after a retro, FR-016 three times — every one a
    prose-only fix).
