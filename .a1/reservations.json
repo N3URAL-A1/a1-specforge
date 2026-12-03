@@ -1,29 +1,3 @@
 {
-  "reservations": [
-    {
-      "type": "code_scope",
-      "paths": [
-        "_test-fixtures/product-milestone-cancel/",
-        "_test-fixtures/product-modules/run.sh",
-        "_shared/lib/status-constants.cjs",
-        "docs/product/index.schema.json",
-        "_test-fixtures/a1-vault-cockpit/run-tests.sh",
-        "_test-fixtures/a1-vault-cockpit/parts/01-schema-export.sh",
-        "_test-fixtures/a1-vault-cockpit/golden/schema-export.v2.json",
-        "_shared/lib/intent-schema.cjs",
-        "_shared/intent-contract.md",
-        "_test-fixtures/a1-intent/cases/09-schema.sh",
-        "_test-fixtures/a1-intent/cases/09-schema.golden.v4.json",
-        "_shared/lib/product-modules.cjs",
-        "_shared/lib/product-cmd-scaffold.cjs",
-        "_shared/lib/product-cmd-progress.cjs",
-        "_shared/lib/help.cjs",
-        "docs/product/SCHEMA.md",
-        "skills/a1-roadmap/SKILL.md"
-      ],
-      "by": "041-milestone-cancel",
-      "at": "2026-12-02T15:42:31.684Z",
-      "stage": "started"
-    }
-  ]
+  "reservations": []
 }
