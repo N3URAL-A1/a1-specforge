@@ -10,6 +10,7 @@
 #  K2: static: the default path built from the temp-dir variable
 #  K3: dead-PID lock not taken over · K4: command-line check dropped (live `sleep` PID blocks)
 #  K5: takeover guard dropped (rs_guard_take always succeeds): racing runners both take the lock
+#  K5d: lock create via the external mkdir (check-then-create): racing runners on a free or a stale lock
 #  K6: release not guarded by the run id (a lock re-owned by someone else is removed)
 #  K7: symlink at the lock path not refused · K8: uncreatable lock dir not exit 2
 #  K9: seam ignored (nested run refused, or the seam directory stays empty)
@@ -182,6 +183,140 @@ while [[ $LK_ROUND -le 3 ]]; do
   LK_ROUND=$((LK_ROUND + 1))
 done
 kill "$LK_RACE_SLEEPER" 2>/dev/null; wait "$LK_RACE_SLEEPER" 2>/dev/null
+
+# ---- K5d: the lock create is atomic by itself, not by the external mkdir (static + racing, check-then-create mkdir) ----
+# Ubuntu 26.04 ships a uutils mkdir that checks, then creates: two concurrent calls both exit 0. A PATH wrapper
+# emulates that with a wide window (any -p call passes straight through; otherwise an existing last argument
+# fails, a missing one is created after 0.3 s). Eight runners start at once on a FREE lock path (two rounds)
+# and once on a planted stale lock (round 3). Each round: one runner exits 0, the suite starts once, no lock or
+# stale copy is left, and no refusal names the refused runner itself as holder.
+assert_eq "K5d-0 no external-mkdir lock site remains in bin/run-suites*.sh" \
+  "$(grep -hE 'if mkdir "\$|mkdir "\$lock"' "$REPO_ROOT"/bin/run-suites*.sh | grep -vc '^[[:space:]]*#')" "0"
+mk_tree T_K5D k5d
+mk_workdir W_K5D k5dw
+mkdir "$W_K5D/cbin"
+LK_REAL_MKDIR="$(command -v mkdir)"
+cat > "$W_K5D/cbin/mkdir" <<EOF
+#!/bin/bash
+for a in "\$@"; do [ "\$a" = "-p" ] && exec $LK_REAL_MKDIR "\$@"; done
+for last in "\$@"; do :; done
+[ -e "\$last" ] && exit 1
+sleep 0.3
+exec $LK_REAL_MKDIR -p "\$@"
+EOF
+chmod +x "$W_K5D/cbin/mkdir"
+sleep 120 &
+LK_CSLEEPER=$!
+plant_suite "$T_K5D" r/run-tests.sh "$(lk_holder_body "$W_K5D/p" 3)"
+LK_ROUND=1
+while [[ $LK_ROUND -le 3 ]]; do
+  rm -f "$W_K5D/p.ran"
+  if [[ $LK_ROUND -eq 3 ]]; then lk_plant_lock "$W_K5D/lock" "$LK_CSLEEPER"; fi
+  LK_R0=$SECONDS
+  for LK_K in 1 2 3 4 5 6 7 8; do
+    LK_ENV="PATH=$W_K5D/cbin:$PATH" lk_start "$T_K5D" "$W_K5D/lock" "$W_K5D/tmp-$LK_ROUND-$LK_K" "$W_K5D/out-$LK_ROUND-$LK_K.txt"
+    echo "$LK_PID" > "$W_K5D/pid-$LK_ROUND-$LK_K"
+  done
+  LK_ZERO=0; LK_SELF=0
+  for LK_K in 1 2 3 4 5 6 7 8; do
+    LK_PR="$(cat "$W_K5D/pid-$LK_ROUND-$LK_K")"
+    lk_finish "$LK_PR"
+    [[ $LK_RC -eq 0 ]] && LK_ZERO=$((LK_ZERO + 1))
+    if grep -q "holder PID $LK_PR[ ,)]" "$W_K5D/out-$LK_ROUND-$LK_K.txt" 2>/dev/null; then LK_SELF=$((LK_SELF + 1)); fi
+  done
+  assert_eq "K5h-g round $LK_ROUND: wall time stays under the hold time + 8 s (no hang)" "$([[ $((SECONDS - LK_R0)) -lt 11 ]] && echo ok || echo hung)" "ok"
+  assert_eq "K5d round $LK_ROUND: the suite started exactly once" "$(grep -c '' "$W_K5D/p.ran" 2>/dev/null)" "1"
+  assert_eq "K5e round $LK_ROUND: exactly one of eight runners exited 0" "$LK_ZERO" "1"
+  assert_eq "K5f round $LK_ROUND: no lock or stale copy is left behind" "$(find "$W_K5D" -maxdepth 1 -name 'lock*' | grep -c '')" "0"
+  assert_eq "K5g round $LK_ROUND: no refusal names the refused runner as holder" "$LK_SELF" "0"
+  LK_ROUND=$((LK_ROUND + 1))
+done
+kill "$LK_CSLEEPER" 2>/dev/null; wait "$LK_CSLEEPER" 2>/dev/null
+
+# ---- K5h: a takeover guard that vanishes while another runner waits on it ends that wait (no 10 s hang) ----
+# A guard directory without a pid counts as "being written" for up to RS_LOCK_INIT_BOUND seconds. When its owner
+# finishes and removes it meanwhile, the waiting runner must notice at once. Before the fix it slept the whole
+# bound, the winner released the lock, and the late runner started the suite a second time.
+# lk_wait_sleeping <pid> — up to 10 s until a `sleep` runs below the runner (it is blocked in a wait loop).
+lk_wait_sleeping() {
+  local n=0
+  while [[ $n -lt 100 ]]; do
+    if ps -eo pid=,ppid=,comm= 2>/dev/null | awk -v p="$1" '{ par[$1] = $2; if ($3 ~ /(^|\/)sleep$/) sl[$1] = 1 }
+      END { for (s in sl) { q = s; for (d = 0; d < 6 && q != ""; d++) { q = par[q]; if (q == p) exit 0 } } exit 1 }'; then return 0; fi
+    sleep 0.1
+    n=$((n + 1))
+  done
+  return 1
+}
+true & LK_DEAD=$!
+wait "$LK_DEAD" 2>/dev/null
+mk_tree T_K5H k5h
+mk_workdir W_K5H k5hw
+plant_suite "$T_K5H" r/run-tests.sh "echo ran >> \"$W_K5H/p.ran\"
+echo 'r: 1 passed, 0 failed'"
+# (a) stale lock + pid-less guard; the guard is removed while the runner waits: takeover, exit 0, quickly
+lk_plant_lock "$W_K5H/lock" "$LK_DEAD"
+mkdir "$W_K5H/lock.takeover"
+LK_T0=$SECONDS
+lk_start "$T_K5H" "$W_K5H/lock" "$W_K5H/tmp-a" "$W_K5H/out-a.txt"
+LK_PA="$LK_PID"
+lk_wait_sleeping "$LK_PA" || bad "K5h the runner never reached its wait loop (a)" "no sleep below pid $LK_PA within 10 s"
+rmdir "$W_K5H/lock.takeover"
+lk_finish "$LK_PA"
+assert_eq "K5h-a runner takes over after the guard vanished (exit 0)" "$LK_RC" "0"
+assert_eq "K5h-b the suite started exactly once" "$(grep -c '' "$W_K5H/p.ran" 2>/dev/null)" "1"
+assert_eq "K5h-c the wait ended within 7 s of the guard going away" "$([[ $((SECONDS - LK_T0)) -lt 7 ]] && echo fast || echo hung)" "fast"
+assert_eq "K5h-d no lock or guard left behind" "$(find "$W_K5H" -maxdepth 1 -name 'lock*' | grep -c '')" "0"
+# (b) same wait, but the lock becomes a live runner's lock meanwhile: refused (exit 2), no suite started
+rm -f "$W_K5H/p.ran"
+lk_plant_lock "$W_K5H/lock" "$LK_DEAD"
+mkdir "$W_K5H/lock.takeover"
+mk_tree T_K5HH k5hh
+plant_suite "$T_K5HH" h/run-tests.sh "$(lk_holder_body "$W_K5H/h" 8)"
+lk_start "$T_K5H" "$W_K5H/lock" "$W_K5H/tmp-b" "$W_K5H/out-b.txt"
+LK_PB="$LK_PID"
+lk_wait_sleeping "$LK_PB" || bad "K5h the runner never reached its wait loop (b)" "no sleep below pid $LK_PB within 10 s"
+rm -rf "$W_K5H/lock"
+lk_start "$T_K5HH" "$W_K5H/lock" "$W_K5H/tmp-h" "$W_K5H/out-h.txt"
+LK_PH="$LK_PID"
+lk_wait_file "$W_K5H/lock/pid"
+rmdir "$W_K5H/lock.takeover"
+lk_finish "$LK_PB"
+assert_eq "K5h-e runner refused while a live runner holds the lock (exit 2)" "$LK_RC" "2"
+assert_eq "K5h-f its suite never started" "$(cat "$W_K5H/p.ran" 2>/dev/null | grep -c '')" "0"
+lk_finish "$LK_PH"
+
+# ---- K5i: a lock that vanishes between the failed create and the directory check is free, not "cannot create" ----
+# The holder's release can land exactly between rs_mkdir_excl failing and the -d check (microseconds). To make that
+# window reachable, a PATH `node` shim runs the real node and, when the exclusive create fails, signals through a
+# marker and holds the runner for 1 s before returning. The test removes the (pid-less) lock inside that hold. No
+# production hook: the shim only widens a window that exists on any host.
+mk_tree T_K5I k5i
+mk_workdir W_K5I k5iw
+mkdir "$W_K5I/nbin"
+LK_REAL_NODE="$(command -v node)"
+cat > "$W_K5I/nbin/node" <<EOF
+#!/bin/bash
+$LK_REAL_NODE "\$@"
+rc=\$?
+case "\$*" in *mkdirSync*) if [ \$rc -ne 0 ] && [ ! -e "$W_K5I/window" ]; then echo x > "$W_K5I/window"; sleep 1; fi ;; esac
+exit \$rc
+EOF
+chmod +x "$W_K5I/nbin/node"
+plant_suite "$T_K5I" r/run-tests.sh "echo ran >> \"$W_K5I/p.ran\"
+echo 'r: 1 passed, 0 failed'"
+mkdir "$W_K5I/lock"
+LK_ENV="PATH=$W_K5I/nbin:$PATH" lk_start "$T_K5I" "$W_K5I/lock" "$W_K5I/tmp" "$W_K5I/out.txt" --lock-wait 20000
+LK_PI="$LK_PID"
+if lk_wait_file "$W_K5I/window"; then
+  rmdir "$W_K5I/lock"
+else
+  bad "K5i the runner never reached the create-then-check window" "no marker at $W_K5I/window"
+fi
+lk_finish "$LK_PI"
+assert_eq "K5i-a a lock released between create and check is retried (exit 0)" "$LK_RC" "0"
+assert_eq "K5i-b the suite started exactly once" "$(cat "$W_K5I/p.ran" 2>/dev/null | grep -c '')" "1"
+assert_absent "K5i-c no false 'cannot create' refusal" "$(cat "$W_K5I/out.txt")" "cannot create the lock directory"
 
 # ---- K6: release only removes a lock that is still ours ----
 mk_tree T_K6 k6

@@ -120,3 +120,29 @@ assert_contains "G2c the takeover is announced" "$(cat "$W_TO/out2.txt")" "took 
 TO_ALIVE=0
 while IFS= read -r p; do [[ -n "$p" ]] && ! lk_pid_gone "$p" && TO_ALIVE=$((TO_ALIVE + 1)); done < "$W_TO/sp"
 assert_eq "G2d no worker process of the dead holder is left" "$TO_ALIVE" "0"
+
+# G2e: while the takeover is still draining a dead holder's worker group (SIGTERM ignored, so it takes the full
+# grace period), the lock path must stay occupied: a third runner starting now is refused or waits and never
+# runs a suite beside the surviving old worker. Red-making change: the lock renamed away before the drain.
+mk_tree T_TD td
+mk_workdir W_TD tdw
+plant_suite "$T_TD" g/run-tests.sh "if [ ! -e \"$W_TD/flag\" ]; then : > \"$W_TD/flag\"; trap '' TERM; echo old >> \"$W_TD/log\"; sleep 12 & echo \$! >> \"$W_TD/sp\"; wait; echo oldend >> \"$W_TD/log\"
+else echo newrun >> \"$W_TD/runs\"; fi
+echo 'g: 1 passed, 0 failed'"
+lk_start "$T_TD" "$W_TD/lock" "$W_TD/tmp1" "$W_TD/out1.txt"
+TD_H="$LK_PID"
+lk_wait_file "$W_TD/sp"
+TD_N=0; while [[ ! -s "$W_TD/lock/pgids" && $TD_N -lt 20 ]]; do sleep 0.1; TD_N=$((TD_N + 1)); done
+kill -9 "$TD_H"; wait "$TD_H" 2>/dev/null
+lk_start "$T_TD" "$W_TD/lock" "$W_TD/tmp2" "$W_TD/out2.txt"
+TD_TAKER="$LK_PID"
+lk_wait_file "$W_TD/lock.takeover/pid"   # the taker holds the guard: it is judging or draining (SIGTERM ignored: about 5 s until SIGKILL)
+lk_start "$T_TD" "$W_TD/lock" "$W_TD/tmp3" "$W_TD/out3.txt"
+TD_RACER="$LK_PID"
+lk_finish "$TD_RACER"; TD_RACER_RC="$LK_RC"
+lk_finish "$TD_TAKER"; TD_TAKER_RC="$LK_RC"
+assert_eq "G2e the taker completes (exit 0)" "$TD_TAKER_RC" "0"
+assert_eq "G2f the runner started during the drain is refused or fails (not exit 0)" "$([[ $TD_RACER_RC -ne 0 ]] && echo refused || echo ran)" "refused"
+assert_eq "G2g only the taker ran a suite beside the dead holder's group" "$(grep -c '' "$W_TD/runs" 2>/dev/null)" "1"
+assert_eq "G2h the dead holder's suite never finished" "$(grep -c '^oldend$' "$W_TD/log")" "0"
+assert_file_absent "G2i no stale copy of the lock is left" "$(find "$W_TD" -maxdepth 1 -name 'lock.stale.*' | head -n 1)"
