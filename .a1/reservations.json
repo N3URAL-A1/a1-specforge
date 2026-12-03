@@ -1,3 +1,29 @@
 {
-  "reservations": []
+  "reservations": [
+    {
+      "type": "code_scope",
+      "paths": [
+        "_shared/lib/major-coverage.cjs",
+        "_shared/a1-tools.cjs",
+        "_shared/lib/help.cjs",
+        "_shared/lib/intent-sandbox.cjs",
+        "_shared/gates-registry.md",
+        "agents/a1-adam-auditor.md",
+        "skills/a1-plan/workflows/04-audit.md",
+        "skills/reading-budget.json",
+        ".a1/verify/feature-map.json",
+        "_test-fixtures/a1-plan-major-coverage/",
+        "_test-fixtures/suite-groups.json",
+        "_test-fixtures/CONVENTIONS.md",
+        "README.md",
+        "_test-fixtures/a1-feature-verify/corpus/map-a1-tools.cjs.txt",
+        "_test-fixtures/a1-feature-verify/corpus/map-lib-files.txt",
+        "_test-fixtures/a1-feature-verify/cases-map-check.sh",
+        "_test-fixtures/a1-intent/cases/05b-child-seal.sh"
+      ],
+      "by": "042-plan-major-coverage",
+      "at": "2026-12-03T21:32:24.560Z",
+      "stage": "started"
+    }
+  ]
 }

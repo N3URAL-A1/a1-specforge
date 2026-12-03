@@ -425,6 +425,16 @@ features:
     finished: 2026-12-03
     spec_path: project/a1-specforge/spec/034-milestone-cancel.md
     plan_path: null
+  - id: 042-plan-major-coverage
+    milestone: continuous
+    title: "Gate plan-major-coverage: every open audit MAJOR id is covered in PLAN.md (task or Known Issues)"
+    status: planned
+    stage: null
+    depends_on: []
+    started: null
+    finished: null
+    spec_path: project/a1-specforge/spec/036-plan-major-coverage.md
+    plan_path: project/a1-specforge/plans/036-plan-major-coverage-wave-plan.md
 next: 006-specforge-kritis-profile
 ---
 
@@ -511,8 +521,6 @@ None.
 
 ## Changelog
 
-- **2026-10-23** — feature.md created for '021-dashboard' — formal spec/plan attached via `product feature-init`
-- **2026-10-23** — feature '022-spec-driven-tests' added — Every acceptance criterion gets a tagged test written before the code, proven red when the feature is reverted
 - **2026-10-23** — feature.md created for '022-spec-driven-tests' — formal spec/plan attached via `product feature-init`
 - **2026-10-23** — 018-pipeline-metrics -> verify — stage transition via `product stage`
 - **2026-10-23** — 018-pipeline-metrics -> merge — stage transition via `product stage`
@@ -611,6 +619,8 @@ None.
 - **2026-12-03** — 038-finding-to-gate -> merge — stage transition via `product stage`
 - **2026-12-03** — 038-finding-to-gate -> origin-cleanup — stage transition via `product stage`
 - **2026-12-03** — 038-finding-to-gate -> done — stage transition via `product stage`
+- **2026-12-03** — feature '042-plan-major-coverage' added — new feature via `product add-feature`
+- **2026-12-03** — feature.md created for '042-plan-major-coverage' — formal spec/plan attached via `product feature-init`
 
 ## Appendix — migrated details
 
