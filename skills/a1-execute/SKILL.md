@@ -149,15 +149,14 @@ convention (worktree naming, shared-state rule, scope claim, merge discipline,
 gotchas): `_shared/parallel-spec-isolation.md`. Short form:
 
 1. Sync the primary checkout, then claim the phase's `code_scope` via
-   `a1-tools.cjs code-scope` (STOP on overlap with an active reservation of
-   another spec); push the claim before step 2. Commands:
-   `_shared/push-cadence.md` P3, start step.
+   `a1-tools.cjs code-scope claim --by <roadmap feature id>` (STOP on overlap with another
+   spec's claim); push it before step 2. Commands: `_shared/push-cadence.md` P3, start step.
 2. Create the worktree with the `a1-worktree` skill (`prepare`, then `enter`); every erik wave runs inside that path.
 3. Shared-state mutations (`docs/product/**`, `.a1/reservations.json`,
    `.a1/roadmap.md`) happen ONLY in the primary checkout and are committed
    immediately; when they are pushed: `_shared/push-cadence.md` P3.
-4. Merge only when the final wave is GREEN; tear the worktree down afterwards.
-   Waves commit, they never push (`_shared/push-cadence.md` P1).
+4. Merge only when the final wave is GREEN; tear the worktree down, then `code-scope release --by <same id>`
+   (P3 finish step; `feature close` does not run here). Waves commit, they never push (P1).
 
 This enables parallel specs on one project: N phases = N worktrees = N branches,
 zero shared-working-tree conflicts.

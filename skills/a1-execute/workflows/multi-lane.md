@@ -27,7 +27,7 @@ Step 1 (the check) runs in SKILL.md; the `--imports` rationale and steps 2-7 fol
 6. **No lane and no wave runs `product stage`** (docs/product HARD RULE in
    SKILL.md): N lanes mutating shared stage state is the R2 collision class.
    Lane checkpoints are stage-neutral.
-7. **Merge lanes one at a time**, each green, before any wave in
+7. **Merge lanes one at a time**, each green, and release its claim (`code-scope release --by <id>`) before any wave in
    `sequential_after_lanes:` starts. Then consolidate the per-lane STATUS files
    into STATUS.md — before the remaining waves run and before Victor is
    spawned, since both read the consolidated file.
