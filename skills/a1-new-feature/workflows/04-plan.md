@@ -122,6 +122,13 @@ Use the **Agent** tool with `subagent_type: "a1-vincente-vibe-optimizer"` and
 > <Concrete task, file-ownership hints (lib/ vs functions/src/),
 > expected test behavior, acceptance reference>
 >
+> ### Tasks
+>
+> - [ ] <deliverable> — <file(s)>
+> - [ ] <deliverable> — <file(s)>
+>
+> One row per deliverable; tag doc-only or manual-ops rows with the no-code tag (a1-phantom).
+>
 > ### Suggested agent(s)
 >
 > - **<agent-name>** for <concrete sub-task in this wave>
@@ -201,6 +208,11 @@ Use the **Agent** tool with `subagent_type: "a1-vincente-vibe-optimizer"` and
 > - If you need an answer from the user and `AskUserQuestion` is unavailable, return a numbered question queue instead of guessing
 >   (`01-discover.md` Step 3, question relay).
 > - No wave may introduce a DB schema change without a migration task in that same wave.
+> - Infra/server specs: every AC that rests on a runtime property (reboot survival, sandbox, firewall, real launch
+>   mode, prod role) gets its own wave step "live measurement": command, expected output, who runs it (the owner when
+>   it needs a reboot or a terminal), and a named fallback evidence. Suites and stubs never close such an AC.
+> - Repo without `.a1/verify.json` (or a Python repo whose runner lives in a venv): Wave 1 declares it. Every suite
+>   must run from a `git archive` snapshot without `.git`, because `pr merge-check` runs it that way.
 >
 > When done: report "Wave plan complete: N waves, M FRs distributed, K parallelizable."
 

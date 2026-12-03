@@ -186,10 +186,12 @@ this brief:
 > one test must prove the WRITER produces that exact value under realistic
 > (non-empty) conditions.
 >
-> When done: report "Wave N done. <short summary of changes>."
+> When done: report "Wave N done. <short summary of changes>." (the orchestrator then ticks the finished `### Tasks` rows to `[X]`)
 
 If the wave is parallelizable and the plan names both agents, dispatch them in a
-**single** assistant turn (parallel Task calls).
+**single** assistant turn (parallel Task calls). Parallel agents share one worktree, so each brief names: its own
+scratch directory, that it stages and commits only its owned paths by name, new files included (never stage-all),
+and that only one agent runs the full suite. The orchestrator ticks the plan rows; agents commit one after another (shared `index.lock`).
 
 On dispatch run `date -u +%Y-%m-%dT%H:%M:%SZ` and note the printed value as `<wave_start>` of this wave (substituted literally into the
 `wave next-check` call of Step 3 for Wave N+1).

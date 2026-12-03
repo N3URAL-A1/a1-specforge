@@ -281,8 +281,11 @@ const DASHBOARD = 'writes the generated vault note project/<slug>/dashboard.md; 
 const NETWORK = 'opens outbound network connections to declared hosts; runs owner-side after the merge (spec 020 FR-018)';
 const VERIFY_MAP = 'Phase-6 report-only step (spec 033 FR-013) that runs once owner-side before done; kept off the child allowlist so the sandbox surface does not grow';
 const VERIFY_FEATURE = 'runs the feature-map entries as non-git processes with the owner env (spec 033 FR-004); runs owner-side (SEC-5, as verify run)';
+// a1-evolve 2026-12-03: 06-verify runs `phantom check` on the wave plan as a report-only step; kept off the child allowlist like verify map.
+const PHANTOM_CHECK = 'Phase-6 report-only check of ticked wave-plan tasks against git (warning-level, always exit 0); runs owner-side before done so the sandbox surface does not grow';
 const NEW_FEATURE_EXCLUDED = Object.freeze({
   'cost run': TRANSCRIPTS,
+  'phantom check': PHANTOM_CHECK,
   'retro validate': OUTSIDE_STORE,
   'vault link-hub': VAULT_WIDE,
   ...DISPOSITIONS,
