@@ -354,7 +354,7 @@ If no: proceed. Counter accumulates until next run.
    ```
 7. Tell the user:
    > "promote-lessons complete. New suggestions in:
-   > - `pattern/a1-learnings/lessons/<agent>/_suggestions/` (N suggestions: C check, L lesson, from `pending_in_dir`; a missing `kind` counts as lesson)
+   > - `pattern/a1-learnings/lessons/<agent>/_suggestions/` (N pending suggestions: C check, L lesson, from `pending_in_dir`; a missing `kind` counts as lesson)
    >
    > Please review the suggestions and manually promote the useful ones to `_active.md`."
 

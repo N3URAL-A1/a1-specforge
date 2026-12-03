@@ -32,6 +32,7 @@ assert_has "EV2d cluster parser still matches the prose-only tag" "$(cat "$EV_DI
 # ---- EV3 FR-018: 5 postmortems, 2 remedy-backed -> "2 of 5 (40%)" ----
 assert_has "EV3a propose.md runs count-postmortems-since --since" "$EV_PROPOSE" "fix count-postmortems-since --since"
 assert_has "EV3b summary line shows remedy.share" "$EV_PROPOSE" "Remedy-backed postmortems since last run: <remedy.share>"
+assert_has "EV3g summary line shows remedy.headless" "$EV_PROPOSE" "Headless postmortems awaiting manual remedy classification: <remedy.headless>"
 assert_has "EV3c known mtime limit is written down" "$EV_PROPOSE" "can overcount"
 mk_workdir EV_V ev
 EV_PD="$EV_V/project/a1-specforge/postmortems"; mkdir -p "$EV_PD"

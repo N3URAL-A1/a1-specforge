@@ -716,6 +716,21 @@ run_suggestion_kind() {
   assert "WS4 keyless suggestion is byte-identical" "$(cmp -s "$dir/2026-05-01-old.md" "$WORK/old-suggestion.copy" && echo 1 || echo 0)"
   assert "WS4 pending_in_dir counts keyless as lesson and new as check" \
     "$(printf '%s' "$out" | tr -d ' \n' | grep -q '"pending_in_dir":{"check":1,"lesson":1}' && echo 1 || echo 0)"
+  # WS4b: only pending counts; a file without a status key counts as pending; promoted/applied/other are skipped.
+  printf -- '---\ntype: lesson-suggestion\nagent: oldagent\ntitle: "P"\nstatus: promoted\nkind: check\ndate: 2026-05-02\n---\n\n# P\n' > "$dir/2026-05-02-promoted.md"
+  printf -- '---\ntype: lesson-suggestion\nagent: oldagent\ntitle: "A"\nstatus: applied\nkind: lesson\ndate: 2026-05-03\n---\n\n# A\n' > "$dir/2026-05-03-applied.md"
+  printf -- '---\ntype: lesson-suggestion\nagent: oldagent\ntitle: "S"\nstatus: suggestion\nkind: check\ndate: 2026-05-04\n---\n\n# S\n' > "$dir/2026-05-04-other.md"
+  printf -- '---\ntype: lesson-suggestion\nagent: oldagent\ntitle: "K"\nkind: check\ndate: 2026-05-05\n---\n\n# K\n' > "$dir/2026-05-05-nostatus.md"
+  out=$(A1_VAULT_ROOT="$V" node "$TOOLS" fix write-suggestion oldagent --kind check --title "Second check" --body b 2>&1); rc=$?
+  assert_rc "WS4b write next to promoted/applied/statusless files exit=0" 0 "$rc" "$out"
+  assert "WS4b pending_in_dir skips promoted/applied/other status, counts statusless as pending (check:3, lesson:1)" \
+    "$(printf '%s' "$out" | tr -d ' \n' | grep -q '"pending_in_dir":{"check":3,"lesson":1}' && echo 1 || echo 0)"
+  # WS5: --no-check-reason with --kind check warns on stderr, exits 0, writes no reason.
+  out=$(A1_VAULT_ROOT="$V" node "$TOOLS" fix write-suggestion oldagent --kind check --title "Warned" --no-check-reason "ignored reason" --body b 2>&1 >/dev/null); rc=$?
+  assert_rc "WS5 --no-check-reason with kind check exit=0" 0 "$rc" "$out"
+  assert "WS5 stderr carries the ignored-reason warning" \
+    "$([[ "$out" == *'fix write-suggestion: warning: --no-check-reason is ignored for kind check'* ]] && echo 1 || echo 0)"
+  assert "WS5 the reason is not written" "$(grep -rq 'ignored reason' "$dir" && echo 0 || echo 1)"
 }
 
 run_count_remedy() {
@@ -728,15 +743,20 @@ run_count_remedy() {
   printf -- '---\ntype: postmortem\nbug_slug: backed\nremedy_kind: lint\nremedy_target: a lint rule\n---\n\n# x\n' > "$d/2026-07-14-backed.md"
   printf -- '---\ntype: postmortem\nbug_slug: none\nremedy_kind: none\nremedy_reason: judgment call\n---\n\n# x\n' > "$d/2026-07-15-none.md"
   printf -- '---\ntype: lesson\nbug_slug: other\nremedy_kind: lint\n---\n\n# x\n' > "$d/2026-07-16-other.md"
+  # CL1h: the headless writer's own output (real init-postmortem call, as intent-steps writePostmortem does it).
+  A1_VAULT_ROOT="$V" node -e '
+    const { HEADLESS_REMEDY_REASON } = require(process.argv[1]);
+    require(process.argv[2]).cmdFixInitPostmortem(["headless-bug", "demo", "--date", "2026-07-17", "--remedy-kind", "none", "--remedy-reason", HEADLESS_REMEDY_REASON]);
+  ' "$REPO_ROOT/_shared/lib/intent-constants.cjs" "$REPO_ROOT/_shared/lib/fix.cjs" >/dev/null 2>&1
   out=$(A1_VAULT_ROOT="$V" node "$TOOLS" fix count-postmortems-since --since 2000-01-01T00:00:00Z 2>/dev/null); rc=$?
   assert_rc "CL1 count over legacy + broken + backed exit=0" 0 "$rc" "$out"
   local j
   j=$(printf '%s' "$out" | node -e '
     const r = JSON.parse(require("fs").readFileSync(0, "utf8"));
-    process.stdout.write([r.count, r.remedy.backed, r.remedy.none, r.remedy.unclassified, r.remedy.excluded, r.remedy.share, r.files.length].join("|"));
+    process.stdout.write([r.count, r.remedy.backed, r.remedy.none, r.remedy.unclassified, r.remedy.excluded, r.remedy.share, r.files.length, r.remedy.headless].join("|"));
   ' 2>&1)
-  assert "CL1 count unchanged (5 files) and breakdown 1 backed / 1 none / 2 unclassified / 1 excluded ($j)" \
-    "$([[ "$j" == '5|1|1|2|1|1 of 4 (25%)|5' ]] && echo 1 || echo 0)"
+  assert "CL1 count (6 files incl. headless) and breakdown 1 backed / 2 none (1 headless) / 2 unclassified / 1 excluded ($j)" \
+    "$([[ "$j" == '6|1|2|2|1|1 of 5 (20%)|6|1' ]] && echo 1 || echo 0)"
   # empty vault -> 0 of 0
   out=$(A1_VAULT_ROOT="$WORK/vault-empty" node "$TOOLS" fix count-postmortems-since --since 2000-01-01T00:00:00Z 2>&1)
   assert "CL1 empty vault reports 0 of 0" "$(printf '%s' "$out" | grep -q '"share": "0 of 0"' && echo 1 || echo 0)"

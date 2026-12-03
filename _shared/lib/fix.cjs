@@ -513,6 +513,7 @@ function cmdFixValidatePostmortem(args) {
 
 // Spec 035 FR-016: remedy breakdown of a postmortem file. Never throws: a file whose
 // frontmatter does not parse (or cannot be read) is 'unclassified', like a keyless legacy file.
+const { HEADLESS_REMEDY_REASON } = require('./intent-constants.cjs');
 const REMEDY_TYPES = new Set(['postmortem', 'bugfix']);
 function classifyRemedy(file) {
   let fm;
@@ -527,15 +528,18 @@ function classifyRemedy(file) {
   const one = (v) => (Array.isArray(v) ? v.join(',') : v);
   const verdict = validateRemedy({ kind: one(kind), target: one(fm.remedy_target), reason: one(fm.remedy_reason) });
   if (!verdict.ok) return 'unclassified';
-  return String(kind).trim() === 'none' ? 'none' : 'backed';
+  if (String(kind).trim() !== 'none') return 'backed';
+  return String(one(fm.remedy_reason)).trim() === HEADLESS_REMEDY_REASON ? 'headless' : 'none';
 }
 
 function summarizeRemedy(classes) {
-  const tally = { backed: 0, none: 0, unclassified: 0, excluded: 0 };
+  const tally = { backed: 0, none: 0, headless: 0, unclassified: 0, excluded: 0 };
   for (const c of classes) tally[c] += 1;
+  // headless is a subset of none: the headless writer records a valid none that still awaits classification.
+  tally.none += tally.headless;
   const total = tally.backed + tally.none + tally.unclassified;
   const share = total === 0 ? '0 of 0' : `${tally.backed} of ${total} (${Math.round((tally.backed / total) * 100)}%)`;
-  return { backed: tally.backed, none: tally.none, unclassified: tally.unclassified, share, excluded: tally.excluded };
+  return { backed: tally.backed, none: tally.none, headless: tally.headless, unclassified: tally.unclassified, share, excluded: tally.excluded };
 }
 
 function cmdFixCountPostmortemsSince(args) {
@@ -613,6 +617,9 @@ function cmdFixWriteSuggestion(args) {
   if (kind === 'lesson' && reason === '') {
     fail('fix write-suggestion: --kind lesson needs a non-blank --no-check-reason');
   }
+  if (kind === 'check' && flags['no-check-reason'] !== undefined) {
+    process.stderr.write('fix write-suggestion: warning: --no-check-reason is ignored for kind check\n');
+  }
   const title = flags['title'] || 'Untitled suggestion';
   let body = '';
   if (flags['body-file']) {
@@ -651,6 +658,8 @@ function suggestionKind(fm) {
   return fm && fm.kind === 'check' ? 'check' : 'lesson';
 }
 
+// Only pending suggestions count: a file without a `status` key counts as pending (like a missing
+// kind counts as lesson); promoted, applied and any other status are skipped.
 function countSuggestionKinds(dir) {
   const counts = { check: 0, lesson: 0 };
   for (const entry of fs.readdirSync(dir)) {
@@ -659,6 +668,7 @@ function countSuggestionKinds(dir) {
     try {
       fm = require('./io-frontmatter.cjs').parseFrontmatter(fs.readFileSync(path.join(dir, entry), 'utf8')).fm || {};
     } catch (_e) {}
+    if (fm.status !== undefined && fm.status !== null && String(fm.status).trim() !== 'pending') continue;
     counts[suggestionKind(fm)] += 1;
   }
   return counts;

@@ -315,7 +315,7 @@ const INTENT_CHILD_EXCLUSIONS = Object.freeze({
     'fix count-postmortems-since': 'scans the postmortems of every project',
     'fix init-postmortem': 'fix.cjs postmortemsDir joins project/<slug>/postmortems/ itself, past projectsPath and its guard (measured: another slug and ../.. both written)',
     'fix integrity-check': 'hashes agents/ and skills/ outside the project and writes pattern/a1-learnings/_canonical/',
-    'fix update-promote-state': OUTSIDE_STORE, 'fix validate-postmortem': 'the executor validates the postmortem it wrote after the child session (EXECUTOR_STEPS_NOTE.fix); the command reads any path it is given', 'fix write-suggestion': OUTSIDE_STORE, 'retro validate': OUTSIDE_STORE,
+    'fix update-promote-state': OUTSIDE_STORE, 'fix validate-postmortem': 'the child must not run it: it reads any path it is given (the executor itself does not validate the postmortem it writes)', 'fix write-suggestion': OUTSIDE_STORE, 'retro validate': OUTSIDE_STORE,
   }),
   progress: Object.freeze({
     ...DISPOSITIONS, 'code-scope list': ROW_R, 'code-scope release': ROW_R, 'product markers': ROW_R, 'product status': ROW_R,

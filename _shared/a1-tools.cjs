@@ -86,7 +86,7 @@
  *   a1-tools fix write-suggestion <agent-name> --kind <check|lesson> [--no-check-reason <t>]
  *                                              [--title <t>] [--body-file <path>|--body <text>]
  *                                              [--source-postmortem <path>] [--skill <name>]
- *       → JSON { path, agent, title, date, filename, kind, pending_in_dir: { check, lesson } }
+ *       → JSON { path, agent, title, date, filename, kind, pending_in_dir: { check, lesson } } (pending only)
  *         Creates pattern/a1-learnings/lessons/<agent>/_suggestions/<date>-<slug>.md. NEVER writes _active.md.
  *
  *   a1-tools analyze next-slot <project-slug> <focus> [--date YYYY-MM-DD]

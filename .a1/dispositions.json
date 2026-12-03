@@ -1549,5 +1549,82 @@
     "review_reason": "Reinhard 2026-12-03 (PR #169 rounds 2-3): claim/release pair checked against the source line",
     "reviewed_at": "2026-12-03T12:55:38.574Z",
     "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/a1-tools.cjs:1a7acba7e02f17fe",
+    "reason": "Doc header line; updated in this fix to say pending only; no executable code.",
+    "date": "2026-12-03",
+    "by": "a1-fix-orchestrator",
+    "review": "upheld",
+    "review_reason": "Doc comment only, and it now says pending only, which matches the suggestion counter.",
+    "reviewed_at": "2026-12-03T21:12:57.163Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/help-metrics.cjs:7e42687ad34c89ce",
+    "reason": "Help text; updated in this fix to say pending only (keyless counts as pending); no executable code.",
+    "date": "2026-12-03",
+    "by": "a1-fix-orchestrator",
+    "review": "upheld",
+    "review_reason": "Help text only, and it matches the new pending, keyless and warning behaviour.",
+    "reviewed_at": "2026-12-03T21:12:57.203Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-fix/workflows/04-verify.md:76a303454df5e777",
+    "reason": "Skill text updated to N pending suggestions; pinned by a1-metrics RW3e (text still matches).",
+    "date": "2026-12-03",
+    "by": "a1-fix-orchestrator",
+    "review": "upheld",
+    "review_reason": "Wording updated; the RW3e substring is still present (a1-metrics green).",
+    "reviewed_at": "2026-12-03T21:12:57.242Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/intent-steps.cjs:3ddfb2f0362f9a75",
+    "reason": "Import of the headless reason constant, now defined in intent-constants; behaviour unchanged; headless writer covered by a1-intent B16 (suite green, 1129/0).",
+    "date": "2026-12-03",
+    "by": "a1-fix-orchestrator",
+    "review": "upheld",
+    "review_reason": "Import of the verbatim-moved constant; no require cycle measured; B16 exists in 07-bounds.sh:289.",
+    "reviewed_at": "2026-12-03T21:12:57.278Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/intent-steps.cjs:1ebfb4082c683223",
+    "reason": "Headless writer passes the moved constant unchanged; covered by a1-intent B16 (suite green).",
+    "date": "2026-12-03",
+    "by": "a1-fix-orchestrator",
+    "review": "upheld",
+    "review_reason": "The writer passes the same string; behaviour unchanged; CL1h exercises the real init-postmortem path.",
+    "reviewed_at": "2026-12-03T21:12:57.317Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_test-fixtures/CONVENTIONS.md:91b8c0e26fea86b8",
+    "reason": "Convention table row for EV1-EV3 naming the remedy classifier and summary helpers; still accurate, no change needed.",
+    "date": "2026-12-03",
+    "by": "a1-fix-orchestrator",
+    "review": "upheld",
+    "review_reason": "The row names the classifier and summary helpers as mutation targets for EV1-EV3, still accurate.",
+    "reviewed_at": "2026-12-03T21:12:57.353Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_test-fixtures/a1-metrics/parts/10-remedy-workflow.sh:685dea0bedabf68a",
+    "reason": "RW3e assertion on 04-verify text; the asserted substring is still present after the wording fix.",
+    "date": "2026-12-03",
+    "by": "a1-fix-orchestrator",
+    "review": "upheld",
+    "review_reason": "The asserted substring is unchanged in 04-verify.md:357; a1-metrics 699/0.",
+    "reviewed_at": "2026-12-03T21:12:57.382Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   }
 ]
