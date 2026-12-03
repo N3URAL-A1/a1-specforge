@@ -97,8 +97,8 @@ expect "92.5a the flat workflow parses and 80,000+ jobs are flagged CI-005 (exit
 # 92.8 - readersFor() rebuilding the segment index per candidate (first line of the function:
 #   `if (segKey !== '') { segIdx = segmentIndex(segKey, memo.segHits, memo.isSelf); segKey += '\0' + candidate; }`, with
 #   `segHits` added to memo in buildReport) in a git archive snapshot: 3 of 3 runs over the bound, best 6842 ms [6938 6982 6842]
-#   (limit 5000; unmutated 1058 ms on the same host), 92.8 red (92.10 turns red too, 22.5). The lazy path is visible with
-#   PERF_DP_LIMIT_MS=1: three measurements are taken and 92.8 stays red [1128 1058 1060].
+#   (limit 5000; unmutated 1058 ms on the same host), 92.8 red (92.10 turns red too: its metric (full - control) / base is 22.5, limit 10). The lazy path was shown by
+#   sed-mutating the constant in a snapshot (PERF_DP_LIMIT_MS=1): three measurements are taken and 92.8 stays red [1128 1058 1060].
 PERF_WS=1048000
 mk_repo PERF4 perf-ws
 perf_ws_case() { # <label> <whitespace-js-expr> <line-template: %W% marks the run>
@@ -132,7 +132,7 @@ PERF_MANY_LIMIT_MS=8000
 
 PERF_DP_CANDIDATES=1000
 PERF_DP_HITS=200000
-PERF_DP_LIMIT_MS="${PERF_DP_LIMIT_MS:-5000}"   # CI runner measured 1413-1889 ms
+PERF_DP_LIMIT_MS=5000   # CI runner measured 1413-1889 ms
 PERF_DP_RETRIES=2       # extra runs, only when the first one is over the bound
 mk_gitrepo PERF6 perf-docs-paths
 mkdir -p "$PERF6/src"
@@ -151,8 +151,9 @@ dp_time() { # <outfile> — one timed run; sets dp_one_ms and RC
 dp_time "$WORK/perf-dp.json"; dp_rc="$RC"; dp_ms="$dp_one_ms"; dp_runs="$dp_ms"
 dp_n=1
 while [[ "$dp_ms" -ge "$PERF_DP_LIMIT_MS" && "$dp_n" -le "$PERF_DP_RETRIES" ]]; do
-  dp_time "$WORK/perf-dp-retry.json"; dp_runs="$dp_runs $dp_one_ms"; dp_n=$((dp_n + 1))
-  [[ "$dp_one_ms" -lt "$dp_ms" ]] && dp_ms="$dp_one_ms"
+  dp_time "$WORK/perf-dp-retry.json"; dp_n=$((dp_n + 1))
+  # a retry counts only with the expected exit (1 = read); a crashed run is fast and would pass the bound for the wrong reason
+  if [[ "$RC" -eq 1 ]]; then dp_runs="$dp_runs $dp_one_ms"; [[ "$dp_one_ms" -lt "$dp_ms" ]] && dp_ms="$dp_one_ms"; else dp_runs="$dp_runs (rc=$RC discarded)"; fi
 done
 RC="$dp_rc"
 echo "INFO  92.8 best ${dp_ms} ms of ${dp_n} run(s) [${dp_runs}] for $PERF_DP_CANDIDATES candidates x $PERF_DP_HITS segment hits (limit ${PERF_DP_LIMIT_MS} ms)"

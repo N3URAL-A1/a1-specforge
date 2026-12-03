@@ -131,7 +131,7 @@ rs_print_failures() {
       if [ -f "${RS_RES_LOG[$i]}" ]; then
         # `|| true`: grep exits 1 when no line matches; neither that nor head closing the pipe early is an error here
         # a failure line starts with FAIL after an optional indent (`FAIL  <case>`, `FAIL: <case>`); a PASS line naming FAIL is not one
-        fl="$( { grep -E -- '^[[:space:]]*FAIL([^A-Za-z0-9_]|$)' "${RS_RES_LOG[$i]}" || true; } | head -n "$RS_FAIL_LINES" | cut -c1-"$RS_TAIL_WIDTH" )"
+        fl="$( { grep -a -E -- '^[[:space:]]*FAIL([^A-Za-z0-9_]|$)' "${RS_RES_LOG[$i]}" || true; } | head -n "$RS_FAIL_LINES" | cut -c1-"$RS_TAIL_WIDTH" )"
         if [ -n "$fl" ]; then
           echo "  FAIL lines:"
           printf '%s\n' "$fl" | sed 's/^/  | /'
@@ -155,7 +155,7 @@ rs_print_info() {
   local i=0 il
   while [ "$i" -lt "$RS_N_RES" ]; do
     if ! rs_result_failed "$i" && [ -f "${RS_RES_LOG[$i]}" ]; then
-      il="$( { grep -E -- '^[[:space:]]*INFO ' "${RS_RES_LOG[$i]}" || true; } | head -n "$RS_INFO_LINES" | cut -c1-"$RS_INFO_WIDTH" )"
+      il="$( { grep -a -E -- '^[[:space:]]*INFO ' "${RS_RES_LOG[$i]}" || true; } | head -n "$RS_INFO_LINES" | cut -c1-"$RS_INFO_WIDTH" )"
       if [ -n "$il" ]; then
         echo "INFO lines of ${RS_RES_ID[$i]}:"
         printf '%s\n' "$il" | sed 's/^/  | /'

@@ -2,10 +2,12 @@
 # A1_SUITE_SHOW_INFO=1 (set by .github/workflows/test.yml for the run-suites steps). Sourced by run-tests.sh.
 # The "absent" case passes A1_SUITE_SHOW_INFO=0 explicitly: CI sets the variable for the outer run, and a nested runner would inherit it.
 #
-# Red-making changes (one production-code change each, on a git archive snapshot):
-#  SI1: bin/run-suites.sh without the rs_print_info call (or rs_print_info a no-op) -> SI2 red
-#  SI2: rs_print_info without the `[ "${A1_SUITE_SHOW_INFO:-}" = 1 ] || return 0` guard -> SI1 red
-#  SI3: no cap (RS_INFO_LINES) -> SI4 red · SI4: no cut to RS_INFO_WIDTH -> SI5 red · SI5: no rs_result_failed check -> SI6 red
+# Red-making changes (one production-code change each in a snapshot of bin/run-suites*.sh; each mapping below was measured):
+#  no rs_print_info call in bin/run-suites.sh -> SI2, SI2b, SI3a, SI4a red
+#  no `[ "${A1_SUITE_SHOW_INFO:-}" = 1 ] || return 0` guard -> SI1, SI1b red
+#  RS_INFO_LINES=100000 (no cap) -> SI3b red · RS_INFO_WIDTH=100000 (no cut) -> SI4b red
+#  unanchored regex (`INFO ` instead of `^[[:space:]]*INFO `) -> SI5 and SI3a red (the PASS line takes a slot of the cap)
+#  no `! rs_result_failed` check -> SI6 red
 
 mk_tree T_SI si
 plant_suite "$T_SI" quiet/run-tests.sh 'echo "INFO  si-marker-short 12 ms"
