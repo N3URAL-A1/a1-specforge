@@ -172,6 +172,10 @@ without a new audit round.>
 - **[M1]** <finding>
   > Fix: <recommendation>
 
+### Prior findings
+<!-- mode: delta only: prior-round ids that are now resolved. Only the open MAJORs of THIS round go under `### MAJOR` and count toward `majors:`. -->
+- **[M1]** <resolved in round N>
+
 ### MINOR (execution proceeds, but note)
 - **[m1]** <finding>
 

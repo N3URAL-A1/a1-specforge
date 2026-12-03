@@ -37,8 +37,13 @@ Exit 77 (intent child): no count is kept; the per-run limit in `04c-round-limit.
 - Inform user: "Audit passed. No blockers found." (PASS-WITH-MAJORS: add "<N> MAJOR(s) become plan tasks or Known Issues".)
 - **MAJORs become tasks or Known Issues, not a new audit round.** On PASS-WITH-MAJORS, Pablo
   gets the MAJORs-only brief (`agents/a1-pablo-planner.md`, Revision mode): one task or one
-  `## Known Issues` entry per MAJOR, each carrying the MAJOR id (`[M1]`); check that every id of AUDIT.md appears in PLAN.md. Then lane-split and depth-check run again
-  (03-plan.md), no re-audit and no `review round` call.
+  `## Known Issues` entry per MAJOR, each carrying the MAJOR id (`[M1]`). Then, before lane-split and depth-check
+  run again (03-plan.md; no re-audit, no `review round` call), run the gate `plan-major-coverage`:
+  ```bash
+  node <repo>/_shared/a1-tools.cjs plan major-coverage --plan .a1/phases/<phase_name>/PLAN.md --audit .a1/phases/<phase_name>/AUDIT.md --phase <phase_name>
+  ```
+  Exit 1: the `missing` ids go back to Pablo (at most 2 briefs, then stop, status unchanged, `revision-limit-reached`).
+  Exit 2: fix the call or the input. Exit 77 (intent child): as in the `review round` block, no gate-log line is kept.
 - **Findings on a verification line are fixed now, not later.** A MAJOR or MINOR that names
   a `Verification` command or a "Done when" probe (red-line missing, green by construction —
   Adam Step 2) goes back to Pablo in the same brief; it is fixed in the plan, not deferred as a
@@ -119,7 +124,7 @@ Use the `finding_classes` tags consistently — they feed `patterns.md`
 clustering. A run with zero findings still gets an entry (`audit_findings: 0`).
 
 **`gates_fired` is required** — a1-plan runs registered gates (`plan-audit`,
-`plan-review-xprov`, `depth-pass` and `review-round-limit` on every plan, and `lane-split` on plans with a `lanes:` block). One
+`plan-review-xprov`, `depth-pass` and `review-round-limit` on every plan, `plan-major-coverage` on PASS-WITH-MAJORS, and `lane-split` on plans with a `lanes:` block). One
 line per gate that ran, ids verbatim from `_shared/gates-registry.md`;
 Phase 4b Step 4 defines the `plan-review-xprov` line (on the denied branch: the row above). Add
 `xprov_waived` to `issues` (the base field of `_shared/retro-template.md`;

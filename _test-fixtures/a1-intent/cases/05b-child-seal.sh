@@ -555,6 +555,7 @@ w5b_psetup() {
       mkdir -p "$CWD/.a1"
       printf '{"commands":[{"id":"probe","argv":["true"],"timeout_s":10}],"no_tests_reason":"probe"}\n' >"$CWD/.a1/verify.json" ;;
     "verify check") printf -- '---\nstatus: draft\n---\n# V\n' >"$CWD/docs/VERIFICATION.md" ;;
+    "plan major-coverage") printf -- '---\nverdict: PASS-WITH-MAJORS\nmajors: 1\n---\n# Plan Audit\n\n### MAJOR (high risk of failure)\n- **[M1]** probe finding\n' >"$CWD/docs/AUDIT.md" ;;
     "gates fired") mkdir -p "$CWD/.a1/phases/p"; : >"$CWD/.a1/phases/p/gate-log.jsonl" ;;
     "fix class-sweep")
       printf -- '---\ntitle: "Bug"\nstatus: diagnosed\nseverity: minor\nsymptom: crash on start\nclass_query:\n  - pattern: x\n  - glob: src/a.js\n  - engine: grep -E\nroot_site: src/a.js:1\n---\n# Bug\n' \
@@ -593,7 +594,7 @@ w5b_pexpect() {
     "checklist run") PEXPECT="1 write" ;;
     # verify run and fix class-sweep are not on the allowlist since spec 017 review SEC-5 (they spawn non-git processes; owner-side): see 5b-H7g.
     "verify check"|"test-fidelity"|"gates fired") PEXPECT="0 read" ;; # verify check on a file without a PASS claim: ok; test-fidelity on a clean diff: ok
-    "schema-check run"|"quick eligibility"|"plan depth-check"|"wave next-check"|"feature plan-steps") PEXPECT="1 read" ;; # wave next-check: the probe has no phase stores -> stop:<reason>, exit 1; # depth-check: the seeded "# Plan" has no Depth Pass -> verdict fail, exit 1; # feature plan-steps (spec 027 PR B): the seeded docs/PLAN.md has no size frontmatter -> no_size, exit 1
+    "schema-check run"|"quick eligibility"|"plan depth-check"|"plan major-coverage"|"wave next-check"|"feature plan-steps") PEXPECT="1 read" ;; # plan major-coverage (spec 036): the seeded docs/AUDIT.md is PASS-WITH-MAJORS with [M1], the seeded "# Plan" does not cover it -> missing ["M1"], exit 1; # wave next-check: the probe has no phase stores -> stop:<reason>, exit 1; # depth-check: the seeded "# Plan" has no Depth Pass -> verdict fail, exit 1; # feature plan-steps (spec 027 PR B): the seeded docs/PLAN.md has no size frontmatter -> no_size, exit 1
     "code-scope check"|"realpath-check run"|"lane-split check"|"fix find-duplicates"|"fix next-suffix") PEXPECT="0 read" ;;
     "profile resolve"|"profile threat-model-check"|"profile simulate-roles") PEXPECT="0 read" ;;
     "profile ears-check"|"profile simulate-check") PEXPECT="1 read" ;; # the seeded spec has no FR / simulation section -> findings, exit 1
@@ -679,6 +680,9 @@ w5b_pargs() {
     "plan depth-check|in") PARGS=(plan depth-check --plan docs/PLAN.md) ;;
     "plan depth-check|out") PARGS=(plan depth-check --plan /etc/hosts) ;;
     "plan depth-check|link") PARGS=(plan depth-check --plan "$L/PLAN.md") ;;
+    "plan major-coverage|in") PARGS=(plan major-coverage --plan docs/PLAN.md --audit docs/AUDIT.md) ;;
+    "plan major-coverage|out") PARGS=(plan major-coverage --plan docs/PLAN.md --audit /etc/hosts) ;;
+    "plan major-coverage|link") PARGS=(plan major-coverage --plan docs/PLAN.md --audit "$L/AUDIT.md") ;;
     "fix find-duplicates|in") PARGS=(fix find-duplicates real-proj crash) ;;
     "fix find-duplicates|out") PARGS=(fix find-duplicates other crash) ;;
     "fix find-duplicates|link") PARGS=(fix find-duplicates real-proj "$L/x") ;;
@@ -808,8 +812,8 @@ for p_action in new-feature continue-feature plan execute fix stage; do
   done < <(node -e 'console.log(require(process.argv[1] + "/intent-constants.cjs").INTENT_CHILD_ALLOWLIST[process.argv[2]].join("\n"))' "$INTENT_LIB" "$p_action")
   p_counts="$p_counts $p_action=$p_n"
 done
-if [[ "$p_counts" == " new-feature=30 continue-feature=30 plan=6 execute=18 fix=12 stage=1" && "$p_reached" -eq 97 ]]; then ok "5b-Pn every allowlisted subcommand was probed and every in-variant reached its path ($p_counts, reached $p_reached) [FR-041, FR-048]"
-else bad "5b-Pn every allowlisted subcommand was probed and every in-variant reached its path [FR-041, FR-048]" "counts:$p_counts reached $p_reached of 97"; fi
+if [[ "$p_counts" == " new-feature=30 continue-feature=30 plan=7 execute=18 fix=12 stage=1" && "$p_reached" -eq 98 ]]; then ok "5b-Pn every allowlisted subcommand was probed and every in-variant reached its path ($p_counts, reached $p_reached) [FR-041, FR-048]"
+else bad "5b-Pn every allowlisted subcommand was probed and every in-variant reached its path [FR-041, FR-048]" "counts:$p_counts reached $p_reached of 98"; fi
 p_git_set="$(printf '%s\n' $p_git_users | LC_ALL=C sort -u | tr '\n' ' ')"
 if [[ "$p_git_set" == "continue-feature/git_diff continue-feature/git_log continue-feature/git_status continue-feature/quick_eligibility continue-feature/realpath-check_run continue-feature/test-fidelity continue-feature/wave_next-check execute/git_add execute/git_commit execute/git_diff execute/git_log execute/git_status execute/realpath-check_run execute/test-fidelity execute/wave_next-check fix/git_diff fix/git_log fix/git_status fix/quick_eligibility fix/realpath-check_run fix/test-fidelity new-feature/git_diff new-feature/git_log new-feature/git_status new-feature/quick_eligibility new-feature/realpath-check_run new-feature/test-fidelity new-feature/wave_next-check plan/git_diff plan/git_log plan/git_status " ]]; then ok "5b-Pg the allowlisted subcommands that run git internally all ran it hardened, with no caller variable ($p_git_set) [FR-048]"
 else bad "5b-Pg the allowlisted subcommands that run git internally all ran it hardened, with no caller variable [FR-048]" "got: $p_git_set"; fi
@@ -903,7 +907,7 @@ if [[ "$RC" -eq 77 && -z "$(ls -A "$SB/outside")" ]]; then ok "5b-L0 the measure
 else bad "5b-L0 the measured bypass: check reservations --file nonexist/../lnk/res.json -> 77, nothing in the link target [FR-041]" "exit $RC, target: $(ls -A "$SB/outside" | head -3)"; fi
 child stage real-proj product stage --by 011-x --set started --dir newdir/./sub
 expect_refused "5b-L1 a . segment behind a missing one -> 77 path_outside_scope (fail closed) [FR-041]" path_outside_scope
-if [[ "$l_n" -eq 41 ]]; then ok "5b-Ln all 41 path flags probed [FR-041]"; else bad "5b-Ln all 41 path flags probed [FR-041]" "probed $l_n"; fi
+if [[ "$l_n" -eq 42 ]]; then ok "5b-Ln all 42 path flags probed [FR-041]"; else bad "5b-Ln all 42 path flags probed [FR-041]" "probed $l_n"; fi
 
 # ---------- F: result-note filter residuals of the re-review (MINOR-1, MINOR-2) ----------
 # Library cases on intent-redact.cjs. F1: a 4 MiB stream of BEGIN markers

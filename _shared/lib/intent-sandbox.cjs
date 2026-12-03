@@ -157,7 +157,7 @@ const INTENT_CHILD_REFUSAL_REASONS = Object.freeze(['child_context_invalid', 'su
 // slug resolves inside the cwd, so listing a flag too many costs nothing.
 // Every other argument is checked when it contains `/` or starts with `.`/`~`.
 const INTENT_CHILD_PATH_FLAGS = Object.freeze([
-  '--agents-dir', '--artifacts', '--baseline-tests', '--body-file', '--config', '--dest', '--dir',
+  '--agents-dir', '--artifacts', '--audit', '--baseline-tests', '--body-file', '--config', '--dest', '--dir',
   '--duplicate-of', '--evidence', '--file', '--files', '--json', '--log', '--migrations', '--out', '--plan',
   '--plan-path', '--project', '--project-path', '--projects-root', '--record', '--registry',
   '--replay-file', '--repo', '--repo-path', '--repo-root', '--root', '--skills-dir', '--snapshot',
@@ -233,7 +233,7 @@ const NEW_FEATURE_ALLOW = Object.freeze([
 const INTENT_CHILD_ALLOWLIST = Object.freeze({
   'new-feature': NEW_FEATURE_ALLOW,
   'continue-feature': NEW_FEATURE_ALLOW,
-  plan: Object.freeze(['lane-split check', 'plan depth-check', ...GATES_READ, ...GIT_READ]),
+  plan: Object.freeze(['lane-split check', 'plan depth-check', 'plan major-coverage', ...GATES_READ, ...GIT_READ]),
   execute: Object.freeze([
     ...WRITE_SCOPE, 'lane-split check', 'product audit-set', 'product stage', 'realpath-check run', 'schema-check run', 'wave next-check',
     ...SELF_CHECKS, ...GATES_READ, 'git add', 'git commit', ...GIT_READ,

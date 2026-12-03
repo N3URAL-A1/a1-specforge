@@ -505,8 +505,13 @@ function main() {
         cmdPlanDepthCheck(rest);
         return; // the command emits its result and sets the exit code itself (emitExit)
       }
+      if (sub === 'major-coverage') {
+        // plan-major-coverage gate (spec 036): owns its exit code (0 covered / 1 uncovered ids / 2 usage or hostile input).
+        require(path.join(__dirname, 'lib', 'major-coverage.cjs')).cmdPlanMajorCoverage(rest);
+        return;
+      }
       // Usage errors are exit 2 (usage() exits 1, the "finding" branch of a gate).
-      return emitExit(2, '', `plan: unknown subcommand: ${sub || '(none)'}\nusage: a1-tools plan depth-check --plan <path/to/PLAN.md>\n`);
+      return emitExit(2, '', `plan: unknown subcommand: ${sub || '(none)'}\nusage: a1-tools plan depth-check --plan <path/to/PLAN.md>\n       a1-tools plan major-coverage --plan <path/to/PLAN.md> --audit <path/to/AUDIT.md>\n`);
     } else if (group === 'checklist') {
       if (sub === 'run') {
         // checklist run owns its own exit code (0/1/2) and report format.
