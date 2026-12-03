@@ -375,6 +375,8 @@ rs_lock_write() {
 
 # rs_lock_drop_dir <dir> [expected-pid] — removes a lock directory this runner moved aside or created (flat files only).
 # With an expected pid the files go only while the pid file still holds it when they are about to be removed.
+# With "-" they go only while there is still no usable pid (missing, empty, link, not a regular file, not ours):
+# a guard that was re-created and published its pid since it was judged is left alone.
 # Acts only on a user-owned non-symlink directory, re-checked from inside it: cd, then pwd -P must equal
 # the parent's real path plus the name, and the files go by relative name.
 rs_lock_drop_dir() {
@@ -384,7 +386,9 @@ rs_lock_drop_dir() {
   real="$(cd "$parent" 2>/dev/null && pwd -P)" || return 0
   [ "$real" = "/" ] && real=""
   ( cd "$d" 2>/dev/null && [ "$(pwd -P)" = "$real/${d##*/}" ] && [ -O . ] \
-    && { [ -z "$exp" ] || [ "$(head -c 32 pid 2>/dev/null | head -n 1)" = "$exp" ]; } \
+    && { [ -z "$exp" ] \
+      || { [ "$exp" = "-" ] && { [ ! -s pid ] || [ -L pid ] || [ ! -f pid ] || [ ! -O pid ]; }; } \
+      || [ "$(head -c 32 pid 2>/dev/null | head -n 1)" = "$exp" ]; } \
     && rm -f pid pid.tmp pid.tmp.* run_id runner pgids pgids.tmp pgids.tmp.* ) || return 0
   [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] || return 0
   rmdir "$d" 2>/dev/null || true
@@ -413,9 +417,9 @@ rs_guard_take() {
       if [ -n "$p" ]; then
         rs_lock_drop_dir "$g" "$p"
       elif [ -e "$g/pid" ] || [ -L "$g/pid" ]; then
-        rs_lock_drop_dir "$g"   # a pid entry that reads empty (link, FIFO, foreign, empty): not "being written"
+        rs_lock_drop_dir "$g" -   # a pid entry that reads empty (link, FIFO, foreign, empty): not "being written"
       elif [ -d "$g" ] && [ "$(rs_dir_age "$g")" -ge "$RS_LOCK_INIT_BOUND" ]; then
-        rs_lock_drop_dir "$g"   # no pid entry and older than the write bound: a crashed owner
+        rs_lock_drop_dir "$g" -   # no pid entry and older than the write bound: a crashed owner
       fi
     fi
     sleep 0.1
@@ -569,7 +573,7 @@ rs_lock_busy() {
     echo "run-suites: lock wait of $RS_LOCK_WAIT_MS ms exceeded; another run holds the lock $1 (holder PID $2, run $3); no suite started" >&2; return 2
   fi
   if [ -z "${RS_LOCK_ANNOUNCED:-}" ]; then
-    RS_LOCK_ANNOUNCED=1; echo "lock: waiting up to $RS_LOCK_WAIT_MS ms for holder PID $2"
+    RS_LOCK_ANNOUNCED=1; echo "lock: waiting up to $RS_LOCK_WAIT_MS ms for holder PID ${2:-unknown}"
   fi
   sleep 0.5
 }
@@ -596,6 +600,8 @@ rs_lock_acquire() {
       if rs_lock_write "$lock" 2>/dev/null; then RS_LOCK_DIR="$lock"; RS_LOCK_HELD=1; rs_lock_waited; return 0; fi
       continue   # never delete here: the path may already hold another runner's lock
     fi
+    # The holder released between the failed create and this check: the path is free, try again (one attempt used).
+    if [ ! -e "$lock" ] && [ ! -L "$lock" ]; then continue; fi
     if [ ! -d "$lock" ]; then
       echo "run-suites: cannot create the lock directory $lock" >&2; return 2
     fi
