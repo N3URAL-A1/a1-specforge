@@ -101,19 +101,16 @@ migrate on next touch — see "On-touch migration rule" below.
 
 ## docs/product Wiring (HARD RULE — CLI-only mutations)
 
-When the project uses `docs/product/` (schema v1), every wave checkpoint
-mirrors its stage transition through the CLI — never a hand-edited
-`ROADMAP.md`/`feature.md`:
+When the project uses `docs/product/` (schema v1), mutate it through the CLI
+only, never a hand-edited `ROADMAP.md`/`feature.md`. Wave checkpoints
+(`workflows/02-execute.md`, Step 2c) and lane checkpoints run no
+`product stage` call; stage transitions belong to others: a1-new-feature
+`workflows/05-implement.md` Step 5c (`complete`), a1-pr-review
+`workflows/02-review.md` 2.3d (`review`/`verify`), and `feature close`
+(`merge`/`origin-cleanup`/`done`).
 
-```bash
-node <repo>/_shared/a1-tools.cjs product stage --by <spec-id> --set <stage>
-```
-
-`<spec-id>` is the product-CLI feature id (definition: `a1-new-feature` `workflows/00-roadmap-gate.md`).
-
-Call this at each wave checkpoint (`workflows/02-execute.md`, Step 2c) — it
-keeps `reservations.json` / `feature.md` / `ROADMAP.md` in sync in one
-invocation. Commit the result, but do not push or open a chore PR per wave: it
+The one docs/product mutation this skill runs is `product audit-set` (see
+"Audit Auto-Close"). Commit it, but do not push or open a chore PR per wave: it
 rides in the next start or finish push (`_shared/push-cadence.md` P3).
 Skip it entirely for legacy-only projects (no `docs/product/` directory).
 

@@ -24,10 +24,9 @@ Step 1 (the check) runs in SKILL.md; the `--imports` rationale and steps 2-7 fol
    concurrent appends interleave, or produce N copies of which N-1 die at merge.
 5. **`wave next-check` per lane**, not one global checkpoint — a blocked storage lane
    must not hold up a green runtime lane.
-6. **Stage transitions exactly once, in the primary checkout, after the last
-   lane merges.** The docs/product HARD RULE above mutates shared state; N lanes
-   calling `product stage` concurrently is the R2 collision class by another
-   name. Lane checkpoints are stage-neutral.
+6. **No lane and no wave runs `product stage`** (docs/product HARD RULE in
+   SKILL.md): N lanes mutating shared stage state is the R2 collision class.
+   Lane checkpoints are stage-neutral.
 7. **Merge lanes one at a time**, each green, before any wave in
    `sequential_after_lanes:` starts. Then consolidate the per-lane STATUS files
    into STATUS.md — before the remaining waves run and before Victor is

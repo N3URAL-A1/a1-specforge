@@ -329,9 +329,9 @@ Completion Gate), each after its own confirmation:
    `gh pr view --json state,mergedAt`), and after the close-out retro decision (a1-pr-review 05-merge item 1; `feature close` writes the machine record;
    the gate logs are gitignored (FR-008) and are deleted with the worktree), `a1-pr-review` `workflows/05-merge.md` 5.4 item 3 runs
    `feature close --by <spec-id> --pr <n>` (the F block, spec 027 FR-026). One call does steps 3, 4 and 5: it refuses unless the PR is MERGED and the
-   remote branch is gone, exits the worktree, advances `merge` and `origin-cleanup`, releases the scope reservation and sets the spec `done`. This
-   skill runs no `code-scope stage --set merge`, `--set origin-cleanup`, `code-scope release` or `spec update-status ... done` call of its own.
-   When the output names `reservations_commit_pending`, commit `.a1/reservations.json` as 05-merge.md says.
+   remote branch is gone, exits the worktree, advances `merge` and `origin-cleanup`, releases the scope reservation, advances `docs/product` to `done` (when ROADMAP lists the id) and sets the spec `done`. This
+   skill runs no `code-scope stage --set merge`, `--set origin-cleanup`, `code-scope release`, `product stage --set merge|origin-cleanup|done` or `spec update-status ... done` call of its own.
+   On `reservations_commit_pending` or `product_commit_pending`, commit `.a1/reservations.json` and the listed docs/product paths (review the list first: it holds every changed or untracked docs/product path), see 05-merge.md 5.4 item 3.
 
    **Live probes (spec 020, gate `live-probes`)** — after the merge is confirmed and the deploy of the merged `main` is
    live, after the close-out call. Measures the merged effect from outside with the probes in `.a1/live-probes.yaml` (owner-side only;
