@@ -319,12 +319,16 @@ rs_lock_is_runner() {
 
 # rs_mkdir_excl <dir> — exclusive create: 0 only when this call created the directory, 1 when it already exists
 # (EEXIST: contention), 3 for any other failure (read-only parent, no space, node unusable: retrying cannot help,
-# callers refuse instead of looping). The lock and its guard are mutexes, so the create must be one atomic step: node's mkdirSync is a plain
-# mkdir(2) (EEXIST is atomic), while an external mkdir may check first and create after (uutils coreutils does),
-# which lets two runners both "win". node is already required by the runner (rs_dir_age).
+# callers refuse instead of looping). The lock and its guard are mutexes, so the create must be one atomic
+# step: node's mkdirSync is a plain mkdir(2) (EEXIST is atomic), while an external mkdir may check first and
+# create after (uutils coreutils does), which lets two runners both "win". node is already required by the
+# runner (rs_dir_age). node reports EEXIST with its own exit code (17), so a node that fails by itself (exit 1,
+# crash, missing) is never read as contention.
+RS_EEXIST_RC=17
 rs_mkdir_excl() {
-  node -e 'try { require("fs").mkdirSync(process.argv[1]); } catch (e) { process.exit(e && e.code === "EEXIST" ? 1 : 3); }' "$1" 2>/dev/null
-  case $? in 0) return 0 ;; 1) return 1 ;; *) return 3 ;; esac
+  node -e 'try { require("fs").mkdirSync(process.argv[1]); }
+    catch (e) { process.exit(e && e.code === "EEXIST" ? 17 : 3); }' "$1" 2>/dev/null
+  case $? in 0) return 0 ;; "$RS_EEXIST_RC") return 1 ;; *) return 3 ;; esac
 }
 
 # rs_lock_file_line <file> — first line, at most 32 bytes. Only a regular file owned by the user and not a
@@ -406,10 +410,24 @@ rs_lock_foreign() {
   [ -n "$(find "$1" -mindepth 1 -maxdepth 1 ! -name pid ! -name pid.tmp ! -name 'pid.tmp.*' ! -name run_id ! -name runner ! -name pgids ! -name pgids.tmp ! -name 'pgids.tmp.*' 2>/dev/null)" ]
 }
 
+# rs_guard_live <guarddir> — 0 when waiting for the guard can help: a running runner holds it, a pid-less guard is
+# younger than the write bound (being written), or it is gone. 1 = stuck (nobody live owns it, yet it stays).
+rs_guard_live() {
+  local p
+  [ -e "$1" ] || [ -L "$1" ] || return 0
+  p="$(rs_lock_file_line "$1/pid")"
+  rs_lock_is_runner "$p" && return 0
+  if [ -z "$p" ] && [ ! -e "$1/pid" ] && [ ! -L "$1/pid" ] && [ -d "$1" ] \
+    && [ "$(rs_dir_age "$1")" -lt "$RS_LOCK_INIT_BOUND" ]; then return 0; fi
+  return 1
+}
+
 # rs_guard_take <guarddir> — serialises takeovers: only one runner at a time may rename a lock away.
 # A guard is judged like the lock: a symlink or a path not owned by the user is refused (never deleted);
 # a user-owned guard whose owner is not a running runner (crash) is removed.
-# 0 = guard is ours, 1 = refused or unusable (message on stderr), 2 = a live runner held it for the whole wait.
+# 0 = guard is ours, 1 = refused or unusable (message on stderr; includes a guard that no live runner owns and
+# that could not be removed: waiting cannot help), 2 = a live runner (or a guard still being written) held it for
+# the whole wait.
 rs_guard_take() {
   local g="$1" n=0 p mrc
   while [ "$n" -lt "$RS_GUARD_TICKS" ]; do
@@ -430,6 +448,9 @@ rs_guard_take() {
         rs_lock_drop_dir "$g" -   # a pid entry that reads empty (link, FIFO, foreign, empty): not "being written"
       elif [ -d "$g" ] && [ "$(rs_dir_age "$g")" -ge "$RS_LOCK_INIT_BOUND" ]; then
         rs_lock_drop_dir "$g" -   # no pid entry and older than the write bound: a crashed owner
+      fi
+      if ! rs_guard_live "$g"; then
+        echo "run-suites: takeover guard $g could not be removed; refusing to wait for it" >&2; return 1
       fi
     fi
     sleep 0.1
@@ -510,11 +531,11 @@ rs_lock_restore() {
 # or waits; it can never start a suite beside the old workers), then rename the directory away, verify what was
 # moved, mkdir, write. 0 = held, 1 = try again, 2 = refused (guard unusable, foreign, group survived), 3 = held by a
 # running runner, 4 = the takeover guard is held by a running runner (message on stderr; the caller waits under
-# --lock-wait, and with --lock-wait 0 gives up). The judgement was made on the path and the rename can still pick up a different lock, so the
-# pid and run id are compared with the judged holder before the reap and again on the moved copy before it is
-# deleted. The only open window is rename -> mkdir (a few forks and one node start): a runner arriving there creates the lock
-# first, and this takeover then gets 1 from mkdir and returns 1; the acquire loop re-judges that lock (a live
-# runner is refused, nothing runs twice).
+# --lock-wait, and with --lock-wait 0 gives up). The judgement was made on the path and the rename can still
+# pick up a different lock, so the pid and run id are compared with the judged holder before the reap and again
+# on the moved copy before it is deleted. The only open window is rename -> mkdir (a few forks and one node
+# start): a runner arriving there creates the lock first, and this takeover then gets 1 from mkdir and returns
+# 1; the acquire loop re-judges that lock (a live runner is refused, nothing runs twice).
 # Known limit: a lock directory whose creator stalls for more than RS_LOCK_INIT_BOUND seconds between its mkdir and
 # the publication of its pid looks like a crashed writer and is taken over; closing that needs a build-then-rename
 # lock (create the files in a private directory, rename it onto the path), which is not done here.
@@ -648,7 +669,8 @@ rs_lock_acquire() {
       attempt=$((attempt - 1)); continue
     fi
     if [ "$rc" -eq 4 ]; then   # a running runner holds the takeover guard: busy, like a held lock
-      rs_lock_busy "$lock" "$(rs_lock_read_pid "$lock.takeover")" "takeover-guard" || return 2
+      # the holder named is the guard's, read without waiting
+      rs_lock_busy "$lock.takeover" "$(rs_lock_file_line "$lock.takeover/pid")" "takeover-guard" || return 2
       attempt=$((attempt - 1)); continue
     fi
     [ "$rc" -eq 1 ] || { [ "$rc" -ne 0 ] || rs_lock_waited; return "$rc"; }

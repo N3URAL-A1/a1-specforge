@@ -15,6 +15,11 @@
 #  K7: symlink at the lock path not refused · K8: uncreatable lock dir not exit 2
 #  K9: seam ignored (nested run refused, or the seam directory stays empty)
 #  K10: lock never released at exit (EXIT trap)
+#  K5h-h..m: the guard-wait cap in rs_lock_takeover removed (K5h-m: the runner overshoots --lock-wait by the 5 s
+#      guard wait) · rc 4 mapped to a give-up (K5h-i/j) instead of waiting
+#  K5h-n..r: rs_guard_take waits out a stuck non-runner guard (returns 2 instead of 1 at the first failed drop)
+#  K5i: the `[ ! -e "$lock" ] ... && continue` line in rs_lock_acquire removed (K5i-a..c red; the shim holds the
+#      runner in its window until the test's "removed" marker, so the removal always lands inside it)
 
 REAL_LOCK="/tmp/a1-suite-runner-$(id -u)"
 # lk_real_state — absent, or present with holder PID and run id (read only; never created or removed here).
@@ -294,14 +299,32 @@ bash -c 'sleep 30; :' run-suites.sh &
 LK_FAKE=$!
 lk_plant_lock "$W_K5H/lock" "$LK_DEAD"
 mkdir "$W_K5H/lock.takeover" && echo "$LK_FAKE" > "$W_K5H/lock.takeover/pid"
-lk_start "$T_K5H" "$W_K5H/lock" "$W_K5H/tmp-c" "$W_K5H/out-c.txt" --lock-wait 6000
+LK_TC=$SECONDS
+lk_start "$T_K5H" "$W_K5H/lock" "$W_K5H/tmp-c" "$W_K5H/out-c.txt" --lock-wait 1000
 LK_PC="$LK_PID"
 lk_finish "$LK_PC"
+LK_ELAPSED=$((SECONDS - LK_TC))
 kill $(ps -o pid= --ppid "$LK_FAKE" 2>/dev/null) "$LK_FAKE" 2>/dev/null; wait "$LK_FAKE" 2>/dev/null
 assert_eq "K5h-h a live guard under --lock-wait ends with exit 2" "$LK_RC" "2"
-assert_contains "K5h-i the message is the lock-wait deadline" "$(cat "$W_K5H/out-c.txt")" "lock wait of 6000 ms exceeded"
+assert_contains "K5h-i the message is the lock-wait deadline" "$(cat "$W_K5H/out-c.txt")" "lock wait of 1000 ms exceeded"
 assert_absent "K5h-j no 'could not take the takeover guard' give-up" "$(cat "$W_K5H/out-c.txt")" "could not take the takeover guard"
 assert_eq "K5h-k its suite never started" "$(cat "$W_K5H/p.ran" 2>/dev/null | grep -c '')" "0"
+assert_eq "K5h-m the guard wait is capped by the deadline (ends well before the 5 s guard wait)" "$([[ $LK_ELAPSED -lt 5 ]] && echo capped || echo "overshot ${LK_ELAPSED}s")" "capped"
+rm -rf "$W_K5H/lock" "$W_K5H/lock.takeover"
+# (d) a stuck guard that is NOT a live runner's (its pid entry cannot be removed: here a directory) fails fast,
+# even under --lock-wait: waiting cannot help.
+rm -f "$W_K5H/p.ran"
+lk_plant_lock "$W_K5H/lock" "$LK_DEAD"
+mkdir -p "$W_K5H/lock.takeover/pid"
+LK_TD=$SECONDS
+lk_start "$T_K5H" "$W_K5H/lock" "$W_K5H/tmp-d" "$W_K5H/out-d.txt" --lock-wait 4000
+lk_finish "$LK_PID"
+LK_ELAPSED=$((SECONDS - LK_TD))
+assert_eq "K5h-n a stuck non-runner guard exits 2" "$LK_RC" "2"
+assert_contains "K5h-o the message says the guard could not be removed" "$(cat "$W_K5H/out-d.txt")" "could not be removed"
+assert_absent "K5h-p it did not wait out the lock wait" "$(cat "$W_K5H/out-d.txt")" "lock wait of"
+assert_eq "K5h-q it failed fast (under 3 s, not the 4 s lock wait)" "$([[ $LK_ELAPSED -lt 3 ]] && echo fast || echo "slow ${LK_ELAPSED}s")" "fast"
+assert_eq "K5h-r its suite never started" "$(cat "$W_K5H/p.ran" 2>/dev/null | grep -c '')" "0"
 rm -rf "$W_K5H/lock" "$W_K5H/lock.takeover"
 
 # ---- K5i: a lock that vanishes between the failed create and the directory check is free, not "cannot create" ----
