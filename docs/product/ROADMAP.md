@@ -386,11 +386,11 @@ features:
   - id: 038-finding-to-gate
     milestone: continuous
     title: "Finding becomes a gate: a1-fix postmortem and a1-evolve first check whether a finding can be a lint, CI check or gate; a lesson only when not"
-    status: in-flight
-    stage: complete
+    status: done
+    stage: done
     depends_on: []
     started: 2026-12-03
-    finished: null
+    finished: 2026-12-03
     spec_path: project/a1-specforge/spec/035-finding-to-gate.md
     plan_path: project/a1-specforge/plans/035-finding-to-gate-wave-plan.md
   - id: 039-skill-evals-hidden
@@ -511,9 +511,6 @@ None.
 
 ## Changelog
 
-- **2026-10-23** — 018-pipeline-metrics -> complete — stage transition via `product stage`
-- **2026-10-23** — 018-pipeline-metrics -> review — stage transition via `product stage`
-- **2026-10-23** — feature '021-dashboard' added — A generated read-only vault note shows phases, waves, verifications, learnings and cost without reading files
 - **2026-10-23** — feature.md created for '021-dashboard' — formal spec/plan attached via `product feature-init`
 - **2026-10-23** — feature '022-spec-driven-tests' added — Every acceptance criterion gets a tagged test written before the code, proven red when the feature is reverted
 - **2026-10-23** — feature.md created for '022-spec-driven-tests' — formal spec/plan attached via `product feature-init`
@@ -611,6 +608,9 @@ None.
 - **2026-12-03** — 041-milestone-cancel -> done — stage transition via `product stage`
 - **2026-12-03** — feature.md created for '038-finding-to-gate' — formal spec/plan attached via `product feature-init`
 - **2026-12-03** — 038-finding-to-gate -> complete — stage transition via `product stage`
+- **2026-12-03** — 038-finding-to-gate -> merge — stage transition via `product stage`
+- **2026-12-03** — 038-finding-to-gate -> origin-cleanup — stage transition via `product stage`
+- **2026-12-03** — 038-finding-to-gate -> done — stage transition via `product stage`
 
 ## Appendix — migrated details
 

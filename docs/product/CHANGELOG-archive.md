@@ -76,3 +76,6 @@ Rotated entries beyond the 100-entry ROADMAP.md Changelog window (append-only, o
 - **2026-10-22** — 017-enforced-self-checks -> done — stage transition via `product stage`
 - **2026-10-22** — feature '020-live-probes' added — After merge or deploy, declared probes measure the real effect from outside, including a counter-test
 - **2026-10-22** — feature.md created for '020-live-probes' — formal spec/plan attached via `product feature-init`
+- **2026-10-23** — 018-pipeline-metrics -> complete — stage transition via `product stage`
+- **2026-10-23** — 018-pipeline-metrics -> review — stage transition via `product stage`
+- **2026-10-23** — feature '021-dashboard' added — A generated read-only vault note shows phases, waves, verifications, learnings and cost without reading files
