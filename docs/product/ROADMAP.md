@@ -391,8 +391,8 @@ features:
     depends_on: []
     started: null
     finished: null
-    spec_path: null
-    plan_path: null
+    spec_path: project/a1-specforge/spec/035-finding-to-gate.md
+    plan_path: project/a1-specforge/plans/035-finding-to-gate-wave-plan.md
   - id: 039-skill-evals-hidden
     milestone: continuous
     title: "Skill evals: hidden runs with a rubric, a judge on another model, loop until the score holds; run on every skill change"
@@ -511,7 +511,6 @@ None.
 
 ## Changelog
 
-- **2026-10-22** — feature '020-live-probes' added — After merge or deploy, declared probes measure the real effect from outside, including a counter-test
 - **2026-10-22** — feature.md created for '020-live-probes' — formal spec/plan attached via `product feature-init`
 - **2026-10-23** — 018-pipeline-metrics -> complete — stage transition via `product stage`
 - **2026-10-23** — 018-pipeline-metrics -> review — stage transition via `product stage`
@@ -611,6 +610,7 @@ None.
 - **2026-12-03** — 041-milestone-cancel -> merge — stage transition via `product stage`
 - **2026-12-03** — 041-milestone-cancel -> origin-cleanup — stage transition via `product stage`
 - **2026-12-03** — 041-milestone-cancel -> done — stage transition via `product stage`
+- **2026-12-03** — feature.md created for '038-finding-to-gate' — formal spec/plan attached via `product feature-init`
 
 ## Appendix — migrated details
 
