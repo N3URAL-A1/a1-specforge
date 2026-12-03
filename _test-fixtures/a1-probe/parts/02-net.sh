@@ -9,10 +9,11 @@
 # (2 s timeout, 1 s pause, ~11 s total) and fails visibly (-1 + stderr + end-of-run FAIL); nhr (success-path calls only)
 # retries once on reason: timeout after a 3 s pause; failing net asserts print the reason. Deterministic proof, no load:
 # server.cjs /__hold holds every request for N ms, /stall-once-* holds the first request of a path. ST6: srv_total survives a
-# 6 s window; ST7: a window beyond its budget gives -1 and a failure flag; ST8: nhr survives a 3.5 s window; ST1: single stall,
+# 6 s window; ST7: a window beyond its budget gives -1 and a failure flag; ST8: nhr survives a 6.5 s DROP window (srv_drop: requests
+# are never answered nor counted) only through its delayed retry; ST1: single stall (TMO 3 s survives one lost SYN),
 # retry delta is 1; ST2/ST4 use blocked_host (no socket) so a stall cannot turn them into a timeout; ST3: a real hang retries once.
-# Mutation (snapshot, attempts=1 and nhr pause=0): ST6 (2), ST8 and the harness guard go red, plus count asserts that read
-# srv_total inside ST6's window. Provoked failures (ST5, ST7) use their own flag file, so a real srv_total failure earlier in
+# Mutation (snapshot): NHR_RETRY_PAUSE_S=0 alone turns ST8 red (the retry lands inside the drop window and is dropped);
+# SRV_TOTAL_ATTEMPTS=1 turns ST6 red (2), plus count asserts that read srv_total inside ST6's window and the harness guard. Provoked failures (ST5, ST7) use their own flag file, so a real srv_total failure earlier in
 # the run still ends in a harness FAIL (mutation: a failing srv_total before ST5 keeps that FAIL). N14 "within 2 s" is untouched (nh, not nhr). N14, N15, T3, T4 never retry.
 NETH="$SUITE_DIR/fixtures/net/harness.cjs"
 # jf <json> <field> — one field of a result. Also leaves the result's `reason` for a failing `expect` to print (run-tests.sh).
@@ -208,7 +209,7 @@ expect "TLS1 reason tls_error" "tls_error" "$(jf "$R" reason)"
 # /stall-once-* holds the FIRST request of a path unanswered, which is what one lost connect looks like to the client
 # (reason: timeout); the second request is a normal 200. Both requests are counted by the server.
 SB="$(srv_total)"
-NHR_RETRY_PAUSE_S=0 nhr R http "$(TMO=1500 hp /stall-once-a '{"status":[200]}')" 1
+NHR_RETRY_PAUSE_S=0 nhr R http "$(TMO=3000 hp /stall-once-a '{"status":[200]}')" 1
 expect "ST1 nhr: first attempt stalls, the retry passes" "true" "$(jf "$R" pass)"
 expect "ST1 two attempts were made" "2" "$NH_ATTEMPTS"
 expect "ST1 server counted both attempts" "$((SB + 2))" "$(srv_total)"
@@ -241,8 +242,10 @@ ST7="$(SRV_TOTAL_FAILED="$WORK/provoked.flag" SRV_TOTAL_ATTEMPTS=2 SRV_TOTAL_PAU
 expect "ST7 a window longer than the whole budget gives -1, never a number" "-1" "$ST7"
 expect "ST7 and marks the run failed (in its own flag file)" "1" "$([[ -s "$WORK/provoked.flag" ]] && echo 1 || echo 0)"
 rm -f "$WORK/provoked.flag"
-# ST8 nhr: 1 s attempt budget, 3 s pause before the retry: the retry starts >= 4 s after the window began, a 3.5 s window is over.
-srv_hold 3500 || bad "harness: srv_hold failed"
-nhr R http "$(TMO=1000 hp /ok '{"status":[200]}')" 1
-expect "ST8 nhr survives a 3.5 s stall window with its delayed retry" "true" "$(jf "$R" pass)"
+# ST8 nhr: 5 s attempt budget inside a 6.5 s drop window (T..T+6500): attempt 1 times out at T+5000, the 3 s pause ends at T+8000,
+# so a normal retry starts >= T+P-W = 1500 ms after the window. Under NHR_RETRY_PAUSE_S=0 the retry lands inside the window
+# and is dropped (timeout again): the case proves the pause.
+srv_drop 6500 || bad "harness: srv_drop failed"
+nhr R http "$(TMO=5000 hp /ok '{"status":[200]}')" 1
+expect "ST8 nhr survives a 6.5 s drop window with its delayed retry" "true" "$(jf "$R" pass)"
 expect "ST8 two attempts" "2" "$NH_ATTEMPTS"

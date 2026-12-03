@@ -110,6 +110,11 @@ srv_total() {
 srv_hold() {
   node -e 'const q=require("http").get({host:"127.0.0.1",port:+process.argv[1],path:"/__hold?ms="+process.argv[2],timeout:5000},r=>{r.resume();r.on("end",()=>process.exit(0))});q.on("timeout",()=>q.destroy(new Error("timeout")));q.on("error",()=>process.exit(1))' "$HTTP_PORT" "$1"
 }
+# srv_drop <ms> — fault injection: for the next <ms> ms the server never answers (and never counts) any request except
+# /__count and /__hold (a lost connect). Same abort/exit contract as srv_hold: `srv_drop N || bad "harness: srv_drop failed"`.
+srv_drop() {
+  node -e 'const q=require("http").get({host:"127.0.0.1",port:+process.argv[1],path:"/__hold?drop=1&ms="+process.argv[2],timeout:5000},r=>{r.resume();r.on("end",()=>process.exit(0))});q.on("timeout",()=>q.destroy(new Error("timeout")));q.on("error",()=>process.exit(1))' "$HTTP_PORT" "$1"
+}
 
 # put <case> — stdin becomes <WORK>/<case>/.a1/live-probes.yaml; sets D to the project dir.
 put() {

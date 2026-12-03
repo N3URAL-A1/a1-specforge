@@ -20,6 +20,8 @@
 //   /marker      500, body BODYMARK-7f3a91 and header x-marker (leak proof: must never reach an output)
 //   /__hold?ms=N stall window: every request (also /__count) arriving in the next N ms is held until the window ends;
 //                a client that gave up meanwhile is never counted (what a lost connect looks like). Not counted itself.
+//   /__hold?ms=N&drop=1  drop window (own variable, ST8): every request except /__count and /__hold arriving in the next N ms
+//                is never answered and never counted, also after the window ends (a lost connect that is never retransmitted).
 //   /__count     {"total":N,"routes":{path:n}}       (not counted itself)
 // The TCP listener accepts and ends every connection; its connections are counted as "tcp".
 
@@ -30,6 +32,7 @@ const FIXED = process.argv.includes('--fixed');
 const counts = Object.create(null);
 const stalled = new Set();
 let holdUntil = 0;
+let dropUntil = 0;
 let flaky = 0;
 const bump = (k) => { counts[k] = (counts[k] || 0) + 1; };
 
@@ -39,10 +42,12 @@ function route(req, res) {
   const p = (req.url || '/').split('?')[0];
   if (p === '/__hold') {
     const ms = Number((/[?&]ms=(\d+)/.exec(req.url) || [])[1] || 0);
-    holdUntil = Math.max(holdUntil, Date.now() + ms);
+    if (/[?&]drop=1(&|$)/.test(req.url)) dropUntil = Math.max(dropUntil, Date.now() + ms);
+    else holdUntil = Math.max(holdUntil, Date.now() + ms);
     res.writeHead(200); res.end('held');
     return;
   }
+  if (p !== '/__count' && dropUntil - Date.now() > 0) return; // drop window: never answered, never counted
   const wait = holdUntil - Date.now();
   if (wait > 0) { setTimeout(() => { if (!gone(res)) route(req, res); }, wait); return; }
   if (p === '/__count') {
