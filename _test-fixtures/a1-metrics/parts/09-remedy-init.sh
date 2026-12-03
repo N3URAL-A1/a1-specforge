@@ -54,7 +54,17 @@ ri_refused "RI2b --remedy-kind docs" ri2b --remedy-kind docs --remedy-target x
 ri_refused "RI2c empty --remedy-kind" ri2c --remedy-kind '' --remedy-target x
 ri_refused "RI2d bare unregistered gate target" ri2d --remedy-kind gate --remedy-target gate-9-nope
 run_tools "$V9" fix init-postmortem ri2e a1-specforge --date 2026-10-22
-assert_has "RI2e message names remedy_kind" "$OUT" "remedy_kind"
+assert_has "RI2e message names the missing flag" "$OUT" "--remedy-kind is missing (pass --remedy-kind lint|ci|test|gate|guard|none)"
+assert_eq "RI2f missing kind never prints 'undefined' (count)" "$(grep -c undefined <<<"$OUT")" "0"
+run_tools "$V9" fix init-postmortem ri2g a1-specforge --date 2026-10-22 --remedy-kind docs --remedy-target x
+assert_has "RI2g bad kind keeps the kind hint" "$OUT" "remedy_kind \"docs\" is not one of"
+assert_has "RI2g2 bad kind gets the pass hint" "$OUT" "(pass --remedy-kind lint|ci|test|gate|guard|none)"
+run_tools "$V9" fix init-postmortem ri2h a1-specforge --date 2026-10-22 --remedy-kind lint
+assert_has "RI2h missing target names --remedy-target" "$OUT" "--remedy-target is required (non-empty) when --remedy-kind is lint"
+assert_eq "RI2h2 target error has no kind hint (negative control, count)" "$(grep -c 'pass --remedy-kind' <<<"$OUT")" "0"
+run_tools "$V9" fix init-postmortem ri2i a1-specforge --date 2026-10-22 --remedy-kind none
+assert_has "RI2i missing reason names --remedy-reason" "$OUT" "--remedy-reason is required (non-empty) when --remedy-kind is none"
+assert_eq "RI2i2 reason error has no kind hint and no 'undefined' (count)" "$(grep -cE 'pass --remedy-kind|undefined' <<<"$OUT")" "0"
 
 # ---- RI3 FR-003: target required, round-trips ----
 ri_refused "RI3a lint without --remedy-target" ri3a --remedy-kind lint

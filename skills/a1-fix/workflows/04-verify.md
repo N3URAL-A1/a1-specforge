@@ -177,6 +177,11 @@ The `_learning.md` cache is updated as a fast-access mirror.
 
 ### Step 1 — Create the Postmortem file
 
+Remedy first: before any lesson text, decide the remedy kind: `lint` | `ci` | `test` | `gate` | `guard`, else
+`none` with a reason. A registered gate that did not fire is `gate` with its registry ID; a gate not yet
+registered is `new:<id>`; a check in another repo names that repo in the target. The fix run records the
+proposed check, it does not build it.
+
 ```bash
 node <repo>/_shared/a1-tools.cjs fix init-postmortem \
   "<bug-slug>" "<project-slug>" \
@@ -191,7 +196,10 @@ node <repo>/_shared/a1-tools.cjs fix init-postmortem \
   --diagnosis-rounds "<N>" \
   --phase-friction "<report|diagnose|fix|verify>" \
   --quak-regression "<passed|failed|skipped>" \
-  --fix-required-test-first "<true|false>"
+  --fix-required-test-first "<true|false>" \
+  --remedy-kind "<lint|ci|test|gate|guard|none>" \
+  --remedy-target "<the check; not for none>" \
+  --remedy-reason "<why no check; only for none>"
 ```
 
 Then open the returned file path and fill in:
@@ -201,13 +209,19 @@ Then open the returned file path and fill in:
 - **Contributing Factors** — what conditions allowed this to exist/survive?
 - **What Went Well** — diagnosis speed, tooling quality
 - **What Didn't Go Well** — friction points
-- **Suggested Lesson** — one concrete, actionable rule for prevention
+- **Suggested Lesson** — one concrete rule (the file says when the check proposal replaces it)
+
+Then check the file:
+
+```bash
+node <repo>/_shared/a1-tools.cjs fix validate-postmortem "<file>"
+```
 
 `--found-by` says who or what found the bug. A bug found after merge by the user is `found_by: user`.
 `--should-have-caught` names the gate ID (from `_shared/gates-registry.md`) or `reviewer:<agent>` that
 should have caught it, or `none` when no gate could. `unknown` is allowed only with a stated reason in the
 postmortem's Contributing Factors. A bad value exits 1 and writes no file; `fix validate-postmortem <file>`
-re-checks an existing postmortem.
+re-checks a file.
 
 Root cause tags: `missing_wiring` | `schema_flaw` | `regression` | `race_condition` |
 `env_config` | `third_party_change` | `ui_state_bug` | `auth_tenant` | `spec_omission` |
@@ -317,7 +331,9 @@ If no: proceed. Counter accumulates until next run.
 1. Read all postmortems in `project/*/postmortems/` created since `last_promote.json`
 2. Group by `root_cause_class`
 3. For each group with ≥3 occurrences: identify the agent most relevant
-4. Write a suggestion via:
+4. Write one suggestion per group, not per postmortem: `--kind check` (title and body name the remedy
+   target) when at least one postmortem in the group has a `remedy_kind` other than `none`; else
+   `--kind lesson --no-check-reason "<why no check>"`. A legacy file without `remedy_kind` is not remedy-backed.
    ```bash
    node <repo>/_shared/a1-tools.cjs fix write-suggestion \
      "<agent-name>" --kind <check|lesson> [--no-check-reason "<why>"] \
@@ -338,7 +354,7 @@ If no: proceed. Counter accumulates until next run.
    ```
 7. Tell the user:
    > "promote-lessons complete. New suggestions in:
-   > - `pattern/a1-learnings/lessons/<agent>/_suggestions/` (N suggestions)
+   > - `pattern/a1-learnings/lessons/<agent>/_suggestions/` (N suggestions: C check, L lesson, from `pending_in_dir`; a missing `kind` counts as lesson)
    >
    > Please review the suggestions and manually promote the useful ones to `_active.md`."
 

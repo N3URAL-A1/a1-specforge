@@ -316,6 +316,21 @@ function cmdFixIntegrityCheck(args) {
   };
 }
 
+const REMEDY_KIND_HINT = '(pass --remedy-kind lint|ci|test|gate|guard|none)';
+// Spec 035: say which flag is wrong. A missing kind says so (never "undefined"); only kind errors get the
+// kind hint; target and reason errors name --remedy-target / --remedy-reason.
+function remedyFlagError(r) {
+  if (typeof r.kind !== 'string') return `--remedy-kind is missing ${REMEDY_KIND_HINT}`;
+  const verdict = validateRemedy(r);
+  if (verdict.ok) return null;
+  if (verdict.reason.startsWith('remedy_kind ')) return `${verdict.reason} ${REMEDY_KIND_HINT}`;
+  return verdict.reason.replace(/remedy_(kind|target|reason)/g, '--remedy-$1');
+}
+function failOnBadRemedy(r) {
+  const message = remedyFlagError(r);
+  if (message !== null) fail(`fix init-postmortem: ${message}`);
+}
+
 function cmdFixInitPostmortem(args) {
   const flags = parseFlags(args, {
     'date': 'value',
@@ -360,11 +375,16 @@ function cmdFixInitPostmortem(args) {
   const remedyKind = flags['remedy-kind'];
   const remedyTarget = flags['remedy-target'];
   const remedyReason = flags['remedy-reason'];
-  const remedyVerdict = validateRemedy({ kind: remedyKind, target: remedyTarget, reason: remedyReason });
-  if (!remedyVerdict.ok) fail(`fix init-postmortem: ${remedyVerdict.reason} (pass --remedy-kind lint|ci|test|gate|guard|none)`);
+  failOnBadRemedy({ kind: remedyKind, target: remedyTarget, reason: remedyReason });
   const remedyLines = remedyKind === 'none'
     ? `remedy_reason: ${serializeScalar(remedyReason)}`
     : `remedy_target: ${serializeScalar(remedyTarget)}`;
+  const remedySection = remedyKind === 'none'
+    ? `Kind: none\n\nReason: ${remedyReason}`
+    : `Kind: ${remedyKind}\n\nTarget: ${remedyTarget}`;
+  const lessonSection = remedyKind === 'none'
+    ? '<!-- One concrete, actionable rule that would prevent recurrence -->'
+    : `This lesson is replaced by the check proposal in remedy_target: ${remedyTarget}. Build it later via a1-quick or a1-new-feature; the fix run only records it.`;
   const dir = postmortemsDir(projectSlug);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 
@@ -437,9 +457,13 @@ created_at: ${nowIso()}
 
 ${oneLineLearning}
 
+## Remedy
+
+${remedySection}
+
 ## Suggested Lesson (for promote-lessons to evaluate)
 
-<!-- One concrete, actionable rule that would prevent recurrence -->
+${lessonSection}
 `;
 
   fs.writeFileSync(filePath, body, 'utf8');
