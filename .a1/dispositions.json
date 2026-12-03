@@ -1435,7 +1435,10 @@
     "reason": "a1-execute phase claim with --by <id> --scope; released in a1-pr-review 05-merge Item 4 with the same id.",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03 (PR #169 rounds 2-3): claim/release pair checked against the source line",
+    "reviewed_at": "2026-12-03T12:55:38.476Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1443,7 +1446,10 @@
     "reason": "Points to the release that pairs the step-1 claim (05-merge Item 4).",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03 (PR #169 rounds 2-3): claim/release pair checked against the source line",
+    "reviewed_at": "2026-12-03T12:55:38.508Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1451,7 +1457,10 @@
     "reason": "This is the release of the a1-execute phase claim, run after the merge as P3 finish step.",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03 (PR #169 rounds 2-3): claim/release pair checked against the source line",
+    "reviewed_at": "2026-12-03T12:55:38.540Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1459,6 +1468,9 @@
     "reason": "Release of the a1-execute phase claim after the merge; the id is resolved by paths == merged PLAN code_scope, else report (no guess).",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03 (PR #169 rounds 2-3): claim/release pair checked against the source line",
+    "reviewed_at": "2026-12-03T12:55:38.574Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   }
 ]
