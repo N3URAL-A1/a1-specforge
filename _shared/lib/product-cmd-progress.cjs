@@ -241,8 +241,9 @@ function cancelMilestone(flags) {
  * index.json and the module views, with exactly one changelog line. Dependents stay blocked and are listed. */
 function cmdProductCancel(args) {
   const flags = parseFlags(args, { by: 'value', milestone: 'value', reason: 'value', dir: 'value' });
-  // presence, not truthiness: an empty --milestone value must reach cancelMilestone's usage error, never a feature cancel
-  const milestoneMode = flags.milestone !== undefined;
+  // presence, not truthiness: an empty or missing --milestone value (parseFlags stores '' or undefined)
+  // must reach cancelMilestone's usage error, never a feature cancel
+  const milestoneMode = 'milestone' in flags;
   if (flags.by && milestoneMode) usage('product cancel takes either --by <feature-id> or --milestone <milestone-id>, not both');
   if (milestoneMode) return cancelMilestone(flags);
   if (!flags.by) usage('product cancel requires --by <feature-id> [--reason <text>] or --milestone <milestone-id> --reason <text>');

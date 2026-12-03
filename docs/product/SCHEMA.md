@@ -97,8 +97,8 @@ regular file). Module-specific rules: §8.
   and are listed with the hint `product edit --by <id> --depends-on <ids>`. An unknown id or a `done`
   feature exits 1; a second call returns `already_cancelled` (exit 0). Nothing is written in these cases.
 - `product cancel --milestone <m-slug> --reason <text>` (spec 034) sets a milestone `cancelled` in
-  `ROADMAP.md` and `index.json`; module views omit it. `--reason` is mandatory and `--milestone` is
-  mutually exclusive with `--by`. Checks run in order: flags, unknown id, already cancelled
+  `ROADMAP.md` and `index.json`; the module ROADMAP shows it as cancelled and `NEXT.md` no
+  longer lists it. `--reason` is mandatory and `--milestone` is mutually exclusive with `--by`. Checks run in order: flags, unknown id, already cancelled
   (`already_cancelled`, exit 0), `done` milestone, then any non-terminal feature (listed); every
   refusal exits 1 and writes nothing. One changelog line `milestone '<m-slug>' cancelled — <reason>`.
   `milestones[].status` in the frontmatter is authoritative; `markers --set` and `add-feature`

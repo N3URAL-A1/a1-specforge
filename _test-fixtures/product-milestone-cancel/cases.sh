@@ -68,6 +68,10 @@ mc_g_flags() {
   mc_run product cancel --by 001-first-feature --milestone= --reason r --dir "$pd"
   assert_true "mc-flags-empty-milestone-equals-refused" "$(mc_tf "$([[ $mc_RC -ne 0 && "$mc_ERR1" == *--milestone* ]] && echo true)")"
   assert_true "mc-flags-empty-milestone-equals-writes-nothing" "$(mc_eq "$(tree_hash "$pd")" "$h")"
+  # a trailing bare --milestone (parseFlags stores undefined) still counts as present: refused, no feature cancel
+  mc_run product cancel --by 001-first-feature --reason r --dir "$pd" --milestone
+  assert_true "mc-flags-trailing-bare-milestone-refused" "$(mc_tf "$([[ $mc_RC -ne 0 && "$mc_ERR1" == *--milestone* ]] && echo true)")"
+  assert_true "mc-flags-trailing-bare-milestone-writes-nothing" "$(mc_eq "$(tree_hash "$pd")" "$h")"
 }
 mc_g_reason() {
   local pd h; pd="$(mc_fresh reason)"; h="$(tree_hash "$pd")"
@@ -240,6 +244,8 @@ mc_g_docs() {
   assert_true "mc-docs-schema-says-frontmatter-authoritative" "$(mc_tf "$(grep -qE 'milestones\[\]\.status.*authoritative|authoritative.*milestones\[\]\.status' "$schema" && echo true)")"
   assert_true "mc-docs-schema-body-milestones-free-form" "$(mc_tf "$(grep -qiE 'free-form' "$schema" && ! grep -qF 'MUST stay in sync' "$schema" && echo true)")"
   assert_true "mc-docs-schema-status-list-not-repeated-in-comment" "$(mc_tf "$([[ "$(grep -E 'cancelled only via' "$schema" | sed 's/^[^#]*#//')" != *'planned|'* && "$(grep -cE 'planned\|in-progress\|done\|cancelled' "$schema")" == 1 ]] && echo true)")"
+  # FR-012: the module ROADMAP keeps the milestone (status cancelled); only NEXT.md stops listing it
+  assert_true "mc-docs-module-view-wording-matches-fr012" "$(mc_tf "$([[ "$help" != *'module views drop it'* ]] && ! grep -qF 'module views omit it' "$schema" && grep -qF 'module ROADMAP shows it as cancelled' "$schema" && echo true)")"
   assert_true "mc-docs-roadmap-skill-names-milestone-cancel" "$(mc_tf "$(grep -qF 'product cancel --milestone' "$skill" && echo true)")"
 }
 mc_g_feature_cancel_unchanged() {

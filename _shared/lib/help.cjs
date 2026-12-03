@@ -356,7 +356,7 @@ ${SPEC_INIT_HELP}
                   written. One product lock + all-or-nothing transaction.
   a1-tools product cancel --milestone <m-slug> --reason <text> [--dir docs/product]
                   Cancels a whole milestone ('cancelled' in ROADMAP.md and
-                  index.json; module views drop it). --reason is mandatory
+                  index.json; NEXT.md stops listing it). --reason is mandatory
                   and --milestone is mutually exclusive with --by; a missing
                   or blank reason, both/neither flag, an unknown id, a 'done'
                   milestone or one with a non-terminal feature (listed in
