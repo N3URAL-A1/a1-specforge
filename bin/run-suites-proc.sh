@@ -563,6 +563,8 @@ rs_lock_takeover() {
   if [ "$RS_LOCK_WAIT_MS" -gt 0 ]; then   # a guard wait never outlasts the --lock-wait deadline
     left=$(( (RS_LOCK_DEADLINE - $(rs_now_ms)) / 100 ))
     [ "$left" -ge 1 ] || left=1
+    # A cap of 1 tick cannot reach the two-tick refusal in rs_guard_take; such a wait ends through rc 4 and the
+    # "lock wait exceeded" message (bounded by the deadline, harmless).
     # local on purpose: rs_guard_take reads RS_GUARD_TICKS dynamically, so the shortened wait applies to it only
     [ "$left" -lt "$RS_GUARD_TICKS" ] && local RS_GUARD_TICKS="$left"
   fi

@@ -18,6 +18,7 @@
 #  K5h-h..m: the guard-wait cap in rs_lock_takeover removed (K5h-m: the runner overshoots --lock-wait by the 5 s
 #      guard wait) · rc 4 mapped to a give-up (K5h-i/j) instead of waiting
 #  K5h-n..r: rs_guard_take waits out a stuck non-runner guard (returns 2 instead of 1 at the first failed drop)
+#  K5j-tick-once: the two-tick condition in rs_guard_take replaced by `if true` (first stuck tick refuses)
 #  K5j: rs_guard_live without its final re-check (existence and live pid re-read before "stuck")
 #  K5i: the `[ ! -e "$lock" ] ... && continue` line in rs_lock_acquire removed (K5i-a..c red; the shim holds the
 #      runner in its window until the test's "removed" marker, so the removal always lands inside it)
@@ -353,6 +354,28 @@ for LK_UC in vanish publish oldempty piddir; do
   mkdir -p "$W_K5J/$LK_UC"
 done
 kill $(ps -o pid= --ppid "$LK_UFAKE" 2>/dev/null) "$LK_UFAKE" 2>/dev/null; wait "$LK_UFAKE" 2>/dev/null
+# rs_guard_take's two-tick rule: a guard is refused as stuck only when two ticks see the same guard that is still
+# stuck. The guard holds a dead pid; rs_lock_drop_dir is stubbed to leave it in place; rs_guard_live is the stub
+# point. (1) stuck on the first tick only: the waiter keeps waiting and the wait ends with 2 (never the refusal).
+# (2) stuck on every tick with an unchanged guard: refused with 1.
+LK_TICK_UNIT='. "$1/bin/run-suites-proc.sh" || exit 9
+g="$2/guard"; mkdir -p "$g"; echo "$3" > "$g/pid"
+RS_GUARD_TICKS=3; calls=0
+rs_lock_drop_dir() { :; }
+if [ "$4" = once ]; then
+  rs_guard_live() { calls=$((calls + 1)); [ "$calls" -gt 1 ]; }
+else
+  rs_guard_live() { return 1; }
+fi
+rs_guard_take "$g" 2>/dev/null; echo "rc=$?"'
+for LK_UC in once always; do
+  mkdir -p "$W_K5J/tick-$LK_UC"
+  LK_UOUT="$(bash -c "$LK_TICK_UNIT" _ "$REPO_ROOT" "$W_K5J/tick-$LK_UC" "$LK_DEAD" "$LK_UC" 2>&1)"
+  case "$LK_UC" in
+    once) assert_eq "K5j-tick-once a guard stuck on one tick only is not refused (waits, rc 2)" "$LK_UOUT" "rc=2" ;;
+    *) assert_eq "K5j-tick-always a guard stuck on consecutive identical ticks is refused (rc 1)" "$LK_UOUT" "rc=1" ;;
+  esac
+done
 
 # ---- K5i: a lock that vanishes between the failed create and the directory check is free, not "cannot create" ----
 # The holder's release can land exactly between rs_mkdir_excl failing and the -d check (microseconds). To make that
