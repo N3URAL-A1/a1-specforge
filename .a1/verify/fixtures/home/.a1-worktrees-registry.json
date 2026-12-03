@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "worktrees": [
+    {
+      "id": "20260101-0000-pilot-fixture",
+      "slug": "pilot-fixture",
+      "repo_root": "/nonexistent/pilot-repo",
+      "worktree_path": "/nonexistent/a1-worktrees/pilot-fixture",
+      "branch": "feature/pilot-fixture",
+      "base_branch": "main",
+      "status": "handoff",
+      "created_at": "2026-01-01T00:00:00.000Z",
+      "last_status_change": "2026-01-01T00:00:00.000Z",
+      "agent_brief": null,
+      "commit_count": 0,
+      "exit_mode": "handoff",
+      "phase_history": ["phase=prepare completed=2026-01-01T00:00:00.000Z"]
+    }
+  ]
+}

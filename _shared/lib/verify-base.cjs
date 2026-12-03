@@ -58,6 +58,43 @@ function resolveMergeBase(project, ref) {
   return mb.trim();
 }
 
+/** realpath of the deepest existing ancestor of `abs`, with the not-yet-existing tail appended. */
+function realWithTail(abs) {
+  let dir = abs;
+  const tail = [];
+  for (;;) {
+    try { return path.join(fs.realpathSync(dir), ...tail.reverse()); } catch (e) {
+      if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') throw new VerifyError('usage', `--out cannot be resolved: ${e.message}`);
+      const up = path.dirname(dir);
+      if (up === dir) return abs;
+      tail.push(path.basename(dir));
+      dir = up;
+    }
+  }
+}
+
+const inside = (root, p) => p === root || p.startsWith(root + path.sep);
+
+/**
+ * Refuses an `--out` target a committed symlink could redirect (PR #158 review, SEC-2): the file itself being a symlink or
+ * not a regular file, and a path inside the project whose realpath leaves it. `strictRoot` also refuses a path that is
+ * outside the project lexically (`verify feature`); `verify run` keeps accepting an explicit outside path (an owner choice).
+ * @throws {VerifyError} usage (exit 2); the target is untouched
+ */
+function assertSafeOut(abs, project, strictRoot) {
+  let st = null;
+  try { st = fs.lstatSync(abs); } catch (e) {
+    if (e.code !== 'ENOENT') throw new VerifyError('usage', `--out cannot be inspected: ${e.message}`);
+  }
+  if (st !== null && st.isSymbolicLink()) throw new VerifyError('usage', `--out ${abs} is a symlink; refusing to write through it`);
+  if (st !== null && !st.isFile()) throw new VerifyError('usage', `--out ${abs} is not a regular file`);
+  const root = fs.realpathSync(project);
+  const lexicalInside = inside(path.resolve(project), abs) || inside(root, abs);
+  if (strictRoot || lexicalInside) {
+    if (!inside(root, realWithTail(abs))) throw new VerifyError('usage', `--out ${abs} resolves outside the project ${root}`);
+  }
+}
+
 // Paths removed when the process exits through process.exit() (an intent child refused mid-run exits 77
 // without unwinding the stack, so `finally` never runs): spec 017 review SEC-5.
 const exitCleanup = new Set();
@@ -128,10 +165,13 @@ function withSnapshot(project, sha, fn, label = 'base') {
 
 // `.a1/` files that decide what a run covers: for report reuse (and the tree_clean of a run) they are code.
 const CODE_IN_A1 = Object.freeze(['.a1/verify.json', '.a1/dispositions.json']);
+// Directory form (spec 033, PR #158 review round 2): the feature map and the fixtures its entries read live in `.a1/verify/`.
+const VERIFY_DIR_PREFIX = '.a1/verify/';
+const CODE_DIRS_IN_A1 = Object.freeze([VERIFY_DIR_PREFIX]);
 
-/** True for a path outside `.a1/` and for the command-set files inside it. */
+/** True for a path outside `.a1/`, for the command-set files inside it and for anything under `.a1/verify/`. */
 function isCodeForReuse(p) {
-  return !p.startsWith(A1_PREFIX) || CODE_IN_A1.includes(p);
+  return !p.startsWith(A1_PREFIX) || CODE_IN_A1.includes(p) || CODE_DIRS_IN_A1.some((d) => p.startsWith(d));
 }
 
 /**
@@ -313,6 +353,6 @@ function applySkipIncrease(commands, baseSkipped, cleared) {
 
 module.exports = {
   verifyGitEnv,
-  VerifyError, skipFingerprint, applySkipIncrease, RETRYABLE, NEVER_PRE_EXISTING, canon, CACHE_DIR, CONFIG_FILE, CONFIG_RULE, configChange, envDigest, cleanupOnExit, parseVerifyJson, resolveMergeBase, extractSnapshot, withSnapshot, dirtyPaths, isCodeForReuse, CODE_IN_A1, configDigest, commandHash,
+  VerifyError, assertSafeOut, VERIFY_DIR_PREFIX, skipFingerprint, applySkipIncrease, RETRYABLE, NEVER_PRE_EXISTING, canon, CACHE_DIR, CONFIG_FILE, CONFIG_RULE, configChange, envDigest, cleanupOnExit, parseVerifyJson, resolveMergeBase, extractSnapshot, withSnapshot, dirtyPaths, isCodeForReuse, CODE_IN_A1, configDigest, commandHash,
   readCache, writeCache, failingIds, settle, idSet, flakyBaseGrown, isRetryable,
 };

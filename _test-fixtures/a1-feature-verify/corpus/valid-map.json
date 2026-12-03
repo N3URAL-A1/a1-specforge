@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "features": [
+    {
+      "id": "gates-lint",
+      "title": "gates lint reports registry drift",
+      "kind": "cli",
+      "reach": ["node", "_shared/a1-tools.cjs", "gates", "lint"],
+      "expect": { "exit": 0, "stdout": "ok" },
+      "paths": ["_shared/lib/gates-*.cjs", "_shared/gates-registry.md"],
+      "spec": "spec/033-verify-skill.md#fr-002",
+      "timeout_ms": 30000
+    },
+    {
+      "id": "help-only",
+      "title": "help text prints",
+      "kind": "cli",
+      "reach": ["node", "_shared/a1-tools.cjs", "--help"],
+      "expect": { "exit": 0 },
+      "paths": ["_shared/lib/help-*.cjs"]
+    },
+    {
+      "id": "vault-sync",
+      "title": "proposed entry without reach",
+      "kind": "cli",
+      "paths": ["_shared/lib/vault-**/*.cjs"],
+      "proposed": true
+    }
+  ]
+}

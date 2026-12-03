@@ -593,7 +593,7 @@ const SP = [
 const WRAP = ['Bash(nohup *)', 'Bash(nice *)', 'Bash(timeout *)', 'Bash(time *)', 'Bash(stdbuf *)', 'Bash(gstdbuf *)'];
 const WT = ['.git', '.git/**', '.husky/**', '.githooks/**', '.pre-commit-config.yaml', '.gitattributes', '.gitmodules', '.claude/**', '.mcp.json', '**/.git/**', '**/.gitattributes', '**/.gitmodules']
   .flatMap((q) => [`Edit(/${CWD}/${q})`, `Write(/${CWD}/${q})`]);
-const OWN = ['.a1/dispositions.json', '.a1/verify.json', '.a1/fidelity.json', '.a1/verify-cache/**'].flatMap((q) => [`Edit(/${CWD}/${q})`, `Write(/${CWD}/${q})`]);
+const OWN = ['.a1/dispositions.json', '.a1/verify.json', '.a1/fidelity.json', '.a1/verify-cache/**', '.a1/verify/**'].flatMap((q) => [`Edit(/${CWD}/${q})`, `Write(/${CWD}/${q})`]);
 const PRIV = ['Read(//Users/x/.a1-intents/**)', 'Edit(//Users/x/.a1-intents/**)', 'Write(//Users/x/.a1-intents/**)',
   'Read(//Users/x/.a1-intents-ledger.json)', 'Edit(//Users/x/.a1-intents-ledger.json)', 'Write(//Users/x/.a1-intents-ledger.json)',
   'Edit(//Users/x/.a1-intents-seal/**)', 'Write(//Users/x/.a1-intents-seal/**)'];

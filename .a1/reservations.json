@@ -3,38 +3,6 @@
     {
       "type": "code_scope",
       "paths": [
-        "_shared/lib/verify-feature-map.cjs",
-        "_shared/lib/verify-map-derive.cjs",
-        "_shared/lib/verify-map-cli.cjs",
-        "_shared/lib/verify-feature-run.cjs",
-        "_shared/lib/verify-feature-cli.cjs",
-        "_shared/lib/verify-feature-check.cjs",
-        "_shared/lib/verify-cli.cjs",
-        "_shared/lib/verify-check.cjs",
-        "_shared/lib/help-verify.cjs",
-        "_test-fixtures/a1-feature-verify/",
-        "_test-fixtures/suite-groups.json",
-        "_test-fixtures/CONVENTIONS.md",
-        "skills/a1-verify/",
-        "skills/reading-budget.json",
-        "skills/a1-new-feature/workflows/06-verify.md",
-        "agents/a1-victor-verifier.md",
-        "agents/a1-reinhard-reviewer.md",
-        "_shared/agent-lessons.md",
-        "_shared/gates-registry.md",
-        "bin/install.sh",
-        "bin/verify-install-sync.sh",
-        "README.md",
-        "CLAUDE.md",
-        ".a1/verify/"
-      ],
-      "by": "037-verify-skill",
-      "at": "2026-12-02T07:50:59.907Z",
-      "stage": "started"
-    },
-    {
-      "type": "code_scope",
-      "paths": [
         "_test-fixtures/product-milestone-cancel/",
         "_test-fixtures/product-modules/run.sh",
         "_shared/lib/status-constants.cjs",
