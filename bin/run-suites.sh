@@ -757,6 +757,7 @@ rs_main() {
 
   rs_print_table
   rs_print_failures
+  rs_print_info
   if [ -n "$RS_JSON_OUT" ]; then rs_write_json_out "$workers" || RS_FAILED=1; fi
   echo "total wall-clock: $((SECONDS - RS_T0))s"
   i=0
