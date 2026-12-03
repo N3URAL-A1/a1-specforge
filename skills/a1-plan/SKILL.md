@@ -8,7 +8,7 @@ description: >
   "create PLAN.md" (alias: "PLAN.md erstellen"), "a1-plan", "plan this milestone",
   "plan M2-P1", "I need a plan for X", "let's plan the next phase", or any request to turn a
   goal/spec into an actionable, audited plan before execution. Auto-loops back through plan→audit
-  on FAIL verdicts (max 2 cycles). Do NOT activate for: feature ideation from scratch (use
+  on FAIL verdicts (max 2 failed rounds per phase). Do NOT activate for: feature ideation from scratch (use
   a1-new-feature), bug fixes (use a1-fix), running an existing PLAN.md (use a1-execute),
   or codebase analysis without plan output (use a1-analyze).
 allowed-tools:
@@ -48,10 +48,10 @@ paths, not documents. Details + self-check: `_shared/spawn-policy.md`.
 | 4 | Audit | `workflows/04-audit.md` | a1-adam-auditor | AUDIT.md |
 | 4b | Cross-provider review | loaded by `workflows/04-audit.md` after `xprov permit-check` | — (orchestrator; `a1-tools xprov gate`, Codex via vendored runner) | XREVIEW.md, `xreview/index.json`, `PLAN-REVIEW-LOG.md` (only with `A1_KEEP_REVIEW_LOGS=1`) |
 
-**Audit loop:** If AUDIT.md verdict is FAIL, route back to Phase 3 (a1-pablo-planner in revision mode) with the AUDIT.md findings. Maximum 2 revision cycles.
+**Audit loop:** Verdict FAIL (any BLOCKER) routes back to Phase 3 (a1-pablo-planner in revision mode), then a delta re-audit (previous findings + changed sections only). PASS-WITH-MAJORS (0 BLOCKER) is a pass: the MAJORs become plan tasks or Known Issues, no new audit round. After every audit `a1-tools review round` counts the rounds per phase in the gate log (gate `review-round-limit`), across invocations: the second round without a pass stops the loop for an owner decision (simplify / split / accept, AskUserQuestion).
 
 **Cross-provider review (Phase 4b, gate `plan-review-xprov`):** runs only after a
-PASS audit, for every plan in a permitted repository (spec 025: no size or surface exemption). Routing by the driver's stdout `verdict` and `enforcement` — `pass` →
+PASS or PASS-WITH-MAJORS audit, for every plan in a permitted repository (spec 025: no size or surface exemption). Routing by the driver's stdout `verdict` and `enforcement` — `pass` →
 "plan ready, cross-provider approved"; `fail-with-findings` → one revision round
 (Pablo with the findings, Adam again, host-authored dispositions, `--round 2`);
 any other fail → warning block while the registry row says `warning`, halt once

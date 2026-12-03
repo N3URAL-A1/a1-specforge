@@ -101,7 +101,7 @@ node <repo>/_shared/a1-tools.cjs pr mark-pr-open <slug> <pr-url>
 
 ## Agent integration
 
-Phase 2 spawns the global `a1-reinhard-reviewer` agent via the `Agent` tool on every PR. Step 2.2b runs `xprov scope` (registered gate `pr-security-surface`); when it reports `security_surface: true` (or by judgement, 02-review 2.2b) it also spawns `a1-specforge:a1-samuel-security` on the same diff. No code goes to a third-party reviewer. Every BLOCKER and MAJOR of both reviewers is fixed before `workflows/05-merge.md` runs. Reinhard's
+Phase 2 spawns the global `a1-reinhard-reviewer` agent via the `Agent` tool on every PR. Step 2.2b runs `xprov scope` (registered gate `pr-security-surface`); when it reports `security_surface: true` (or by judgement, 02-review 2.2b) it also spawns `a1-specforge:a1-samuel-security` on the same diff. No code goes to a third-party reviewer. Every BLOCKER and MAJOR of both reviewers is fixed before `workflows/05-merge.md` runs, except MAJORs the owner accepted at the round limit (`workflows/02-review.md` 2.6b, PR body "Known Issues"); a BLOCKER is never accepted. Reinhard's
 brief is structured (worktree path, branch, diff range, scope hint from
 the last `phase_history` entry). Reinhard returns findings as inline
 JSON which the workflow then writes to `findings.json` via the CLI.
@@ -121,7 +121,7 @@ JSON which the workflow then writes to `findings.json` via the CLI.
   clean, merge without asking (see Hand-offs). The user has standing
   instruction not to review PRs.
 - **Never end a run by asking the user to review or merge.** A PR that
-  passed review and whose BLOCKER/MAJOR findings are fixed gets merged in
+  passed review and whose BLOCKER/MAJOR findings are fixed (or owner-accepted MAJORs, round limit) gets merged in
   the same run. Reporting "ready for your review" is a failure mode, not a
   hand-off.
 - Never write `~/.a1-worktrees-registry.json` directly. CLI only.
@@ -133,7 +133,7 @@ JSON which the workflow then writes to `findings.json` via the CLI.
 
 - After `pr-open`: **the assistant merges - never the user.** The user does
   not review PRs (standing instruction, 2026-09-09). Sequence: Reinhard
-  reviews the diff as a subagent, fix every BLOCKER and MAJOR (one push per
+  reviews the diff as a subagent, fix every BLOCKER and MAJOR except owner-accepted MAJORs (round limit) (one push per
   round, `_shared/push-cadence.md`), then follow `workflows/05-merge.md`
   (disposition review state, vault-backed coherence, `pr merge-check`, then
   `gh pr merge <n> --squash` (no `--delete-branch`, see 05-merge 5.4); any exit 1 or 2 stops before the merge). <!-- lint-allow: forbidden-example -->

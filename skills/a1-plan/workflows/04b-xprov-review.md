@@ -1,7 +1,7 @@
 <!-- load: conditional trigger=xprov permit-check -->
 # Phase 4b: Cross-provider plan review (`plan-review-xprov`)
 Send the audited PLAN.md to a second provider (Codex, vendored runner) and route on its verdict (spec 009): one driver call, the orchestrator reads its stdout JSON. `04-audit.md` loads this file after `xprov permit-check`, never on `denied`. Rare cases: `a1-tools xprov --help <topic>`.
-Precondition: AUDIT.md verdict **PASS**; inputs PLAN.md (sha256 in `xreview/index.json`) and `<repo>`. Without a permit (`.a1/xprov.json` plus the owner's entry) the driver returns `not_applicable` / `external_review_not_permitted`: no failure, Reinhard-only (customers: a1-ludwig-legal).
+Precondition: AUDIT.md verdict **PASS**/**PASS-WITH-MAJORS**; inputs PLAN.md (sha256 in `xreview/index.json`) and `<repo>`. Without a permit (`.a1/xprov.json` + owner entry) the driver says `not_applicable` / `external_review_not_permitted`: no failure, Reinhard-only (customers: a1-ludwig-legal).
 ## Step 1.0 — Consent (spec 016)
 The owner's chat consent is the permit, asked at most once per phase, only here (never in a1-execute `01-load.md` Step 0c or `03-verify.md`), and only when a question can reach the owner. Order: permit-check, then the gate, then the question, then the gate.
 1. **Permit state.** Capture it, then read `state`:
