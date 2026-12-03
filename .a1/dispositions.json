@@ -1303,7 +1303,10 @@
     "reason": "5b-F1: redaction of 4 MiB must not backtrack catastrophically; 2 s bound is a ReDoS guard far above normal runtime; 0 CI hits.",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03 (PR #172): bound is the asserted kill/ReDoS/spec property, checked against the source line",
+    "reviewed_at": "2026-12-03T13:14:22.625Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1311,7 +1314,10 @@
     "reason": "Z4: 9000-backtick line must complete < 10 s (ReDoS guard, wide margin); 0 CI hits.",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03 (PR #172): bound is the asserted kill/ReDoS/spec property, checked against the source line",
+    "reviewed_at": "2026-12-03T13:14:22.658Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1319,7 +1325,10 @@
     "reason": "Z9: 1 MiB line redaction < 2 s is a ReDoS guard; 0 CI hits.",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03 (PR #172): bound is the asserted kill/ReDoS/spec property, checked against the source line",
+    "reviewed_at": "2026-12-03T13:14:22.689Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1327,7 +1336,10 @@
     "reason": "Z10: 4 MiB stdout line read whole < 5 s; throughput guard with wide margin; 0 CI hits.",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03 (PR #172): bound is the asserted kill/ReDoS/spec property, checked against the source line",
+    "reviewed_at": "2026-12-03T13:14:22.724Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1335,7 +1347,10 @@
     "reason": "B4: timeout 2000 + grace 500 must end with SIGTERM/SIGKILL well before 5 s; the bound is the kill property; 0 CI hits.",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03 (PR #172): bound is the asserted kill/ReDoS/spec property, checked against the source line",
+    "reviewed_at": "2026-12-03T13:14:22.755Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1343,7 +1358,10 @@
     "reason": "B17: hung gate (budget 2000, grace 500) must be gone before 4.5 s; kill-property bound; 0 CI hits.",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03 (PR #172): bound is the asserted kill/ReDoS/spec property, checked against the source line",
+    "reviewed_at": "2026-12-03T13:14:22.790Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1351,7 +1369,10 @@
     "reason": "B30b: leftover tracked process (sleep 30) must be killed; 15 s bound proves it was not awaited; 0 CI hits.",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03 (PR #172): bound is the asserted kill/ReDoS/spec property, checked against the source line",
+    "reviewed_at": "2026-12-03T13:14:22.825Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1359,7 +1380,10 @@
     "reason": "T5: SIGTERM shutdown latency bound (1 s) is the asserted property (graceful exit), not a perf measure; 0 hits in 11 red CI runs since 2026-11-20 (Falk 2026-12-03).",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03 (PR #172): bound is the asserted kill/ReDoS/spec property, checked against the source line",
+    "reviewed_at": "2026-12-03T13:14:22.858Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1367,6 +1391,9 @@
     "reason": "SC-007: product-modules median overhead <= 1000 ms is a spec success criterion (median of runs, already outlier-tolerant); 0 CI hits.",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03 (PR #172): bound is the asserted kill/ReDoS/spec property, checked against the source line",
+    "reviewed_at": "2026-12-03T13:14:22.890Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   }
 ]
