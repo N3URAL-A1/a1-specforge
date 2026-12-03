@@ -966,5 +966,61 @@
     "review_reason": "Reinhard 2026-12-02: checked against the source line; deliberate timeout, pre-connect refusal, schema bound, stubbed or non-loopback case",
     "reviewed_at": "2026-12-02T20:00:36.518Z",
     "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_test-fixtures/a1-probe/parts/02-net.sh:bd652feaa0718011",
+    "reason": "N16 /big with an 8000 ms budget plus nhr retry; survives several lost SYNs; not a short budget.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_test-fixtures/a1-probe/parts/02-net.sh:7adf06ef9063e8f4",
+    "reason": "N16b /big with an 8000 ms budget plus nhr retry; survives several lost SYNs; not a short budget.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_test-fixtures/a1-probe/parts/02-net.sh:cf9159fc265aa7e9",
+    "reason": "ST3: deliberate /hang timeout (500 ms, pause 0) proving a real hang stays a timeout after one retry; the timeout is the asserted outcome.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_test-fixtures/a1-probe/parts/02-net.sh:5e1632e5fe60bc44",
+    "reason": "ST5: provoked srv_total failure with a short budget on purpose (own flag file); the failure is the asserted outcome.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_test-fixtures/a1-probe/parts/02-net.sh:6cccb78389e5cb97",
+    "reason": "ST6: Falk measured a real reserve of ~2.06 s (attempt 3 held and answered inside its 2 s budget; red only if attempts 3 and 4 are both lost); unchanged.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_test-fixtures/a1-probe/parts/02-net.sh:905d03a163d03b0e",
+    "reason": "ST7 hold: 3 s window vs a 0.6 s budget; Falk measured a reserve of ~2.36 s in the failure direction; unchanged.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_test-fixtures/a1-probe/parts/02-net.sh:2a3d1784364c214c",
+    "reason": "ST7: provoked short srv_total budget on purpose (own flag file); the -1 is the asserted outcome; measured reserve ~2.36 s.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
   }
 ]
