@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-02T22:54:00.037Z",
+  "generated": "2026-12-03T08:37:57.363Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -519,11 +519,11 @@
       "id": "041-milestone-cancel",
       "milestone": "continuous",
       "title": "Cancel a milestone through the product CLI",
-      "status": "in-flight",
-      "stage": "started",
+      "status": "done",
+      "stage": "done",
       "depends_on": [],
       "started": "2026-12-02",
-      "finished": null,
+      "finished": "2026-12-03",
       "spec_path": "project/a1-specforge/spec/034-milestone-cancel.md",
       "plan_path": null
     }
