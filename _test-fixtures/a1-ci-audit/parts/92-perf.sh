@@ -145,10 +145,11 @@ expect "92.8a every candidate is read through the segment hits (exit 1 = read), 
 # 92.9: `ci docs-paths` with a glob of ten `**/` and a 40-segment path (the former regex translation took 25 s), and
 # with `*a` x 10 + `b` on a 60-character name (124 s). Neither pattern matches: exit 2, fail closed, fast.
 # 92.10: 1000 candidates `docs/x/f*.md` below one directory and 16,000 tracked files that all contain "docs/x"
-# (the per-candidate reader union was O(candidates x reader files): 3.9 s here). One run each, 2 s. No `timeout` wrapper (absent on
-# macOS): a regression runs for up to about two minutes and then fails the 2 s bound.
+# (the per-candidate reader union was O(candidates x reader files)). 92.10 is a relative, control-subtracted bound: see
+# its own comment below. 92.9 is one run each, 2 s. No `timeout` wrapper (absent on macOS): a regression runs for up to about
+# two minutes and then fails the 2 s bound.
 # RED proof (measured with the previous ci-docs-paths.cjs copied back): 92.9 both cases killed by `timeout 30` (exit 124, 30005 ms),
-# 92.10 3688 ms.
+# (92.10: see below).
 PERF_GLOB_LIMIT_MS=2000
 mk_gitrepo PERF7 perf-glob
 node -e '
@@ -178,12 +179,13 @@ for (let i = 0; i < r; i++) fs.writeFileSync(dir + "/src/g" + i + ".txt", "see d
 gx "$PERF8" add -A
 # Relative bound, independent of the core count. Falk measured (2026-12-03) that the old metric full / base divided a
 # core-count-dependent numerator by a latency-dominated denominator: the 1000-candidate run is mostly one `git grep -F`
-# with 2002 fixed needles over 16,000 files (parallel across cores: 366 ms on 24 cores, ~650 on 4, ~1000 on 2) plus the
+# with 2001 fixed needles over 17,000 files (16,000 readers plus the 1000 .md candidates) (parallel across cores: 366 ms on 24 cores, ~650 on 4, ~1000 on 2) plus the
 # single-threaded per-candidate loop (~490 ms). The old ratio was 5.7-7.5 on 24 cores, 10.3 on 4, up to 12.03 on 2 cores
 # (the CI runner behaves like ~2 cores) and failed the limit 12. So subtract a control: the same generator with 1000
 # candidates and 16,000 files that contain `see nothing here` (same grep work and needle count, nothing matches, so no
-# per-candidate reader work). Metric = (full - control) / base, each the minimum of 3 runs. Measured: memoised union at
-# most about 4.7 (24/4/2 cores), pre-memo union (4c02ddab) at least about 18 (typically 22). Limit 10 leaves ~2x on both sides.
+# per-candidate reader work). Metric = (full - control) / base, each the minimum of 3 runs. Memoised union:
+# at most about 4.7 (Falk estimate, 24/4/2 cores; measured here 3.2-4.2), pre-memo union (4c02ddab) at least about 18 (Falk
+# estimate; measured here 24.8-32.4). Limit 10 leaves ~2x on both sides.
 # RED proof (pre-memo ci-docs-paths.cjs from 4c02ddab copied into a git archive snapshot): 92.10 red, metric 24.8 on 24 cores and
 # 32.4 under `taskset -c 0-1`; the memoised code gives 4.2 (24 cores) and 3.8 (2 cores), both green.
 PERF_RD_RATIO_LIMIT=10
@@ -204,12 +206,16 @@ rd_best() {
   done
 }
 rd_best "$PERF8" 'docs/x/f0.md' "$WORK/perf-rd-base.json"; rd_base_ms="$rd_best_ms"; [[ "$rd_base_ms" -lt 1 ]] && rd_base_ms=1
-rd_best "$PERF8C" 'docs/x/f*.md' "$WORK/perf-rd-control.json"; rd_control_ms="$rd_best_ms"
+rd_best "$PERF8C" 'docs/x/f*.md' "$WORK/perf-rd-control.json"; rd_control_ms="$rd_best_ms"; rd_control_rc="$RC"
 rd_best "$PERF8" 'docs/x/f*.md' "$WORK/perf-rd.json"; rd_ms="$rd_best_ms"
 rd_extra_ms=$(( rd_ms - rd_control_ms )); [[ "$rd_extra_ms" -lt 0 ]] && rd_extra_ms=0
 rd_ratio_x10=$(( rd_extra_ms * 10 / rd_base_ms ))
 rd_ratio="$(( rd_ratio_x10 / 10 )).$(( rd_ratio_x10 % 10 ))"
 echo "INFO  92.10 best of $PERF_RD_PASSES: base ${rd_base_ms} ms (1 candidate), control ${rd_control_ms} ms ($PERF_RD_CANDIDATES candidates, no readers), full ${rd_ms} ms ($PERF_RD_CANDIDATES candidates x $PERF_RD_READERS reader files); (full - control) / base = ${rd_ratio} (limit ${PERF_RD_RATIO_LIMIT})"
 rd_facts="$(node -e 'const j = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); const c = j.candidates; process.stdout.write([c.length, c.every((e) => e.reader_count === 16000 && e.readers.length === 5 && e.readers[0] === "src/g0.txt:1")].join("|"))' "$WORK/perf-rd.json")"
+# 92.10b: the control really matches nothing (all unread, exit 0), else subtracting it would hide real per-candidate work.
+# An absolute guard control < 10 x base was skipped: control/base reaches ~8.6 on 2 cores, no sound margin.
+rd_control_facts="$(node -e 'const j = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.stdout.write([j.counts.candidates, j.counts.read, j.candidates.every((e) => e.reader_count === 0)].join("|"))' "$WORK/perf-rd-control.json")"
+expect "92.10b control: every candidate unread, zero readers (exit 0)" "0|$PERF_RD_CANDIDATES|0|true" "$rd_control_rc|$rd_control_facts"
 expect "92.10a every candidate has 16000 readers, five listed, first src/g0.txt:1 (exit 1)" "1|$PERF_RD_CANDIDATES|true" "$RC|$rd_facts"
 [[ "$rd_ratio_x10" -lt $(( PERF_RD_RATIO_LIMIT * 10 )) ]] && ok "92.10 (full - control) / base = ${rd_ratio} is under ${PERF_RD_RATIO_LIMIT}" || bad "92.10 (full - control) / base = ${rd_ratio} is not under ${PERF_RD_RATIO_LIMIT}"
