@@ -973,7 +973,10 @@
     "reason": "Fixed in this change: text now matches the workflows (a1-execute is stage-neutral; owners named).",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03: checked against the source; text matches the stage owners",
+    "reviewed_at": "2026-12-03T07:20:53.348Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -981,7 +984,10 @@
     "reason": "Fixed in this change: text now matches the workflows (a1-execute is stage-neutral; owners named).",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03: checked against the source; text matches the stage owners",
+    "reviewed_at": "2026-12-03T07:20:53.375Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -989,7 +995,10 @@
     "reason": "Fixed in this change: text now matches the workflows (a1-execute is stage-neutral; owners named).",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03: checked against the source; text matches the stage owners",
+    "reviewed_at": "2026-12-03T07:20:53.405Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -997,7 +1006,10 @@
     "reason": "Fixed in this change: feature close also advances docs/product to done (matches feature-close.cjs advanceProduct and 05-merge.md:210).",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03: checked against the source; text matches the stage owners",
+    "reviewed_at": "2026-12-03T07:20:53.433Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1005,7 +1017,10 @@
     "reason": "Fixed in this change: product stage merge/origin-cleanup/done added to the calls this skill does not run; product_commit_pending handled.",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03: checked against the source; text matches the stage owners",
+    "reviewed_at": "2026-12-03T07:20:53.460Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1013,7 +1028,10 @@
     "reason": "Correct: Phase 6 drives the remaining transitions through 02-review 2.3d and feature close; no own stage call.",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03: checked against the source; text matches the stage owners",
+    "reviewed_at": "2026-12-03T07:20:53.490Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1021,7 +1039,10 @@
     "reason": "Correct: gate message for spec_roadmap_status_coherent names product stage as the reconciling command; no ownership claim.",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03: checked against the source; text matches the stage owners",
+    "reviewed_at": "2026-12-03T07:20:53.524Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1029,7 +1050,10 @@
     "reason": "Correct: a1-new-feature lifecycle transitions use product stage (05-implement 5c, 02-review 2.3d, feature close); pinned by the kritis golden.",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03: checked against the source; text matches the stage owners",
+    "reviewed_at": "2026-12-03T07:20:53.556Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1037,7 +1061,10 @@
     "reason": "Correct: the CLI form a1-new-feature uses at its own transitions; pinned by the kritis golden.",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03: checked against the source; text matches the stage owners",
+    "reviewed_at": "2026-12-03T07:20:53.586Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1045,7 +1072,10 @@
     "reason": "Correct since #156: feature close advances docs/product to done.",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03: checked against the source; text matches the stage owners",
+    "reviewed_at": "2026-12-03T07:20:53.613Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1053,7 +1083,10 @@
     "reason": "Correct: defines the spec-id that product stage --by takes.",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03: checked against the source; text matches the stage owners",
+    "reviewed_at": "2026-12-03T07:20:53.645Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1061,7 +1094,10 @@
     "reason": "Correct: warns about the spec-number vs feature-id split.",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03: checked against the source; text matches the stage owners",
+    "reviewed_at": "2026-12-03T07:20:53.677Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1069,7 +1105,10 @@
     "reason": "Correct: FAIL row names the reconciling product stage command.",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03: checked against the source; text matches the stage owners",
+    "reviewed_at": "2026-12-03T07:20:53.705Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1077,7 +1116,10 @@
     "reason": "Correct: the real owner of complete (Step 5c).",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03: checked against the source; text matches the stage owners",
+    "reviewed_at": "2026-12-03T07:20:53.731Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1085,7 +1127,10 @@
     "reason": "Correct: the real owner of review/verify (2.3d), forward-only, listed ids only.",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03: checked against the source; text matches the stage owners",
+    "reviewed_at": "2026-12-03T07:20:53.763Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1093,7 +1138,10 @@
     "reason": "Correct: says an a1-execute phase runs no stage call, which the fix now matches.",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03: checked against the source; text matches the stage owners",
+    "reviewed_at": "2026-12-03T07:20:53.794Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1101,7 +1149,10 @@
     "reason": "Correct: describes feature close incl. docs/product (since #156).",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03: checked against the source; text matches the stage owners",
+    "reviewed_at": "2026-12-03T07:20:53.826Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1109,7 +1160,10 @@
     "reason": "Correct: a1-roadmap adopt/done path sets done via the CLI.",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03: checked against the source; text matches the stage owners",
+    "reviewed_at": "2026-12-03T07:20:53.853Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1117,7 +1171,10 @@
     "reason": "Correct: describes what product stage --set done writes.",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03: checked against the source; text matches the stage owners",
+    "reviewed_at": "2026-12-03T07:20:53.880Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1125,6 +1182,9 @@
     "reason": "Correct: scaffold note to use the CLI, no hand edits.",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03: checked against the source; text matches the stage owners",
+    "reviewed_at": "2026-12-03T07:20:53.909Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   }
 ]
