@@ -89,7 +89,8 @@ if [ "$RC" -ne 0 ]; then echo "STOP: fix class-sweep --record exit=$RC; status s
 
    Exit 1 names the refusal in JSON: `root_site_not_matched` (the query misses the root site: widen
    it) or `query_too_broad` (more than 50 matches: narrow it). Fix the query and run it again. Do
-   not flip the status past a refusal.
+   not flip the status past a refusal. Before recording, apply the breadth check of `01-report.md` (shared
+   invariant, one second shape tried).
 
 3. Run the CLI to flip status and set the recommended agent
    (`fix update-status` refuses `class_query_missing`, and from `fixed` on an open sweep):

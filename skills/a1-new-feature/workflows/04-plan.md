@@ -125,7 +125,9 @@ Use the **Agent** tool with `subagent_type: "a1-vincente-vibe-optimizer"` and
 > ### Tasks
 >
 > - [ ] <deliverable> — <file(s)>
-> - [ ] <deliverable> — <file(s)>   (one row per deliverable; `# no-code` tag for doc/config-only rows)
+> - [ ] <deliverable> — <file(s)>
+>
+> One row per deliverable; tag doc-only or manual-ops rows with the no-code tag (a1-phantom).
 >
 > ### Suggested agent(s)
 >

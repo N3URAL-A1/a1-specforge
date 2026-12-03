@@ -111,9 +111,10 @@ Read the JSON field `security_surface`:
   Parse the fenced block like 2.3 once the response is in. STOP when the Samuel spawn fails or the response holds no JSON block:
   print `STOP: samuel review missing (spawn failed or no JSON block), no merge`, report it to the user, and do not go to Phase 3 or 5.
   A silent skip is not allowed: the detector fired.
-- `false`: no Samuel spawn, unless the PR closes a security finding, deletes data/branches/refs, or changes a sandbox,
-  permission or validator bound (the detector matches paths only). Then spawn Samuel as in `true` and note
-  `security surface: by judgement` for the PR body. Otherwise Reinhard-only. Note `security surface: none` for the PR body (03-draft omits the Samuel section).
+- `false`: no Samuel spawn, unless the PR closes a security finding, deletes data/branches/refs, changes a sandbox or
+  permission rule, or changes a validator of untrusted input (the detector matches paths only). Then spawn Samuel as in
+  `true` with the reason instead of `matched` paths, and note `security surface: by judgement` for the PR body.
+  Otherwise Reinhard-only. Note `security surface: none` for the PR body (03-draft omits the Samuel section).
 
 An intent run (headless child) that cannot spawn the agent takes the STOP branch.
 

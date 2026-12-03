@@ -8,7 +8,7 @@ ends the run on a non-zero exit. `gh pr merge` runs only after all three exited 
 Preconditions:
 
 - Reinhard reviewed the diff, every BLOCKER and MAJOR is fixed, the last push is done (`_shared/push-cadence.md`).
-- Samuel reviewed the diff when step 2.2b reported `security_surface: true` (`workflows/02-review.md`); every BLOCKER and MAJOR of both reviewers is fixed
+- Samuel reviewed the diff when step 2.2b reported `security_surface: true` or spawned him by judgement (`workflows/02-review.md`); every BLOCKER and MAJOR of both reviewers is fixed
   (`reinhard`, `samuel`, `reinhard+samuel` findings alike).
 - `A1_VAULT_ROOT` is set: step 2 reads the vault. An unset root exits 2 and ends the run.
 

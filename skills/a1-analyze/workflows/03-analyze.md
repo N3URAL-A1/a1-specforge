@@ -31,7 +31,8 @@ The stack-specialist for `onboarding` is chosen from the discover `tech_stack`:
 
 In addition to the focus-specific agents above, **every** analysis run also
 dispatches two standing lanes in parallel. They run for all five focus modes —
-they are not focus-gated:
+they are not focus-gated (only exception: the owner scopes both out for a question with no code-quality subject;
+Notes line `lanes scoped out: <reason>`, `SKILL.md` hard rules):
 
 | Lane | Agent / Command | What it produces |
 |---|---|---|
