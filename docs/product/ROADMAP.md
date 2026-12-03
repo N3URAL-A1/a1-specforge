@@ -386,10 +386,10 @@ features:
   - id: 038-finding-to-gate
     milestone: continuous
     title: "Finding becomes a gate: a1-fix postmortem and a1-evolve first check whether a finding can be a lint, CI check or gate; a lesson only when not"
-    status: planned
-    stage: null
+    status: in-flight
+    stage: complete
     depends_on: []
-    started: null
+    started: 2026-12-03
     finished: null
     spec_path: project/a1-specforge/spec/035-finding-to-gate.md
     plan_path: project/a1-specforge/plans/035-finding-to-gate-wave-plan.md
@@ -511,7 +511,6 @@ None.
 
 ## Changelog
 
-- **2026-10-22** — feature.md created for '020-live-probes' — formal spec/plan attached via `product feature-init`
 - **2026-10-23** — 018-pipeline-metrics -> complete — stage transition via `product stage`
 - **2026-10-23** — 018-pipeline-metrics -> review — stage transition via `product stage`
 - **2026-10-23** — feature '021-dashboard' added — A generated read-only vault note shows phases, waves, verifications, learnings and cost without reading files
@@ -611,6 +610,7 @@ None.
 - **2026-12-03** — 041-milestone-cancel -> origin-cleanup — stage transition via `product stage`
 - **2026-12-03** — 041-milestone-cancel -> done — stage transition via `product stage`
 - **2026-12-03** — feature.md created for '038-finding-to-gate' — formal spec/plan attached via `product feature-init`
+- **2026-12-03** — 038-finding-to-gate -> complete — stage transition via `product stage`
 
 ## Appendix — migrated details
 

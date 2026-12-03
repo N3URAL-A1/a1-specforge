@@ -34,3 +34,17 @@ gate3: FR-015 PASS @wave5 2026-12-03 (04-apply.md: prose-only — <reason> row, 
 gate3: FR-018 PASS @wave5 2026-12-03 (summary line + count command; suite EV3 asserts real CLI "2 of 5 (40%)")
 note: missing --remedy-kind error prints `"undefined"`; cosmetic, fixed in wave 4
 note: scope re-claimed with skills/a1-fix/SKILL.md and a1-gates-lint corpus a1-fix copies (other init-postmortem callers)
+
+## Wave 4  ⟶ status: done
+
+gate0: commit 733665d exists; 8 changed files all inside the claimed scope; tree clean; REMEDY_CUTOFF untouched (2026-12-04)
+gate0: SKILL.md mentions init-postmortem without a call; gates-lint corpus is an older copy no test compares → both left unchanged (claimed only as a precaution)
+gate0.6-0.8: wave checks 4 (diff-base e2b83b3) exit 0
+gate1: first verify run killed by the harness for low host memory (not a failure, no leftover processes); re-run on owner OK → pass (selection full, 66/66, 0 red) 2026-12-03
+gate2: n/a (CLI/plugin repo)
+gate3: FR-008 PASS @wave4 2026-12-03 (init-postmortem output: ## Remedy at line 57 before ## Suggested Lesson at line 63)
+gate3: FR-012 PASS @wave4 2026-12-03 (04-verify.md: remedy-first paragraph, --remedy-kind in the fenced call, fenced validate-postmortem call, "does not build" sentence; suite RW2)
+gate3: FR-013 PASS @wave4 2026-12-03 (04-verify.md promote-lessons: one suggestion per group, --kind check | --kind lesson --no-check-reason; suite RW3)
+gate3: FR-017 PASS @wave4 2026-12-03 (remedy cases in a1-metrics parts 08-11 and a1-fix run in bin/run-suites.sh via verify run, 66/66 green)
+gate3: missing --remedy-kind now reads "--remedy-kind is missing (...)", target error names --remedy-target (checked by hand)
+e2e (Step 5b): n/a — CLI/plugin repo without a web UI, no preview URL; golden paths are covered by the fixture suites above

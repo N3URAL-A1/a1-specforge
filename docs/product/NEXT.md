@@ -16,6 +16,7 @@ updated: 2026-12-03
 - **006-specforge-kritis-profile** — SpecForge into a1 as an optional --profile kritis lane (milestone: continuous, stage: started) — scope: project/a1-specforge/spec/006-specforge-kritis-profile.md
 - **010-vault-cockpit-contract** — Vault cockpit contract — every a1 status readable in Obsidian on Mac, server and phone (milestone: continuous, stage: started) — scope: project/a1-specforge/spec/010-vault-cockpit-contract.md
 - **011-intent-queue-consumer** — Intent queue consumer — the a1 half of triggering skills from the phone via the vault (milestone: continuous, stage: started) — scope: project/a1-specforge/spec/011-intent-queue-consumer.md
+- **038-finding-to-gate** — Finding becomes a gate: a1-fix postmortem and a1-evolve first check whether a finding can be a lint, CI check or gate; a lesson only when not (milestone: continuous, stage: complete) — scope: project/a1-specforge/spec/035-finding-to-gate.md, project/a1-specforge/plans/035-finding-to-gate-wave-plan.md
 
 ## Next cursor
 
