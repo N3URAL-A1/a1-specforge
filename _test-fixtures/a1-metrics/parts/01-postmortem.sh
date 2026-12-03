@@ -9,6 +9,9 @@
 #   PM5/PM7 usage and stubs : the `metrics` group missing from the facade
 #   PM8 runs                : metrics-runs.cjs date rule or status filter changed
 
+# Spec 035: every init-postmortem call carries a valid remedy, so each case keeps testing its own rule.
+RM=(--remedy-kind test --remedy-target "regression test for the case")
+
 PM_BASE="$(cd "$FIXT/postmortems" && ls *.md | wc -l | tr -d ' ')"
 
 mk_vault V1 pm1
@@ -22,13 +25,13 @@ assert_eq "PM0b every vault copy is byte-equal to its fixture (count)" "$n_same"
 
 # ---- PM1 FR-001: flags written; absent -> unknown ----
 run_tools "$V1" fix init-postmortem with-flags a1-specforge --date 2026-10-22 \
-  --found-by user --should-have-caught gate-0.6-schema
+  --found-by user --should-have-caught gate-0.6-schema "${RM[@]}"
 assert_rc "PM1a init-postmortem with both flags" 0 "$RC" "$OUT"
 F1="$PMDIR/2026-10-22-with-flags.md"
 assert_eq "PM1b found_by: user written (1 line)" "$(grep -c '^found_by: user$' "$F1" 2>/dev/null)" "1"
 assert_eq "PM1c should_have_caught: gate-0.6-schema written (1 line)" "$(grep -c '^should_have_caught: gate-0.6-schema$' "$F1" 2>/dev/null)" "1"
-run_tools "$V1" fix init-postmortem no-flags a1-specforge --date 2026-10-22
-assert_rc "PM1d init-postmortem without the flags" 0 "$RC" "$OUT"
+run_tools "$V1" fix init-postmortem no-flags a1-specforge --date 2026-10-22 "${RM[@]}"
+assert_rc "PM1d init-postmortem without the spec 018 flags (valid remedy only)" 0 "$RC" "$OUT"
 F2="$PMDIR/2026-10-22-no-flags.md"
 assert_eq "PM1e found_by defaults to unknown" "$(grep -c '^found_by: unknown$' "$F2")" "1"
 assert_eq "PM1f should_have_caught defaults to unknown" "$(grep -c '^should_have_caught: unknown$' "$F2")" "1"
@@ -36,9 +39,9 @@ assert_eq "PM1g the file still holds the old key one_line_learning (1 line)" "$(
 
 # ---- PM2 FR-002: accepted and rejected values ----
 run_tools "$V1" fix init-postmortem rev-ok a1-specforge --date 2026-10-22 --found-by post-merge-ci \
-  --should-have-caught reviewer:a1-reinhard-reviewer
+  --should-have-caught reviewer:a1-reinhard-reviewer "${RM[@]}"
 assert_rc "PM2a reviewer:<existing agent> passes" 0 "$RC" "$OUT"
-run_tools "$V1" fix init-postmortem none-ok a1-specforge --date 2026-10-22 --found-by production --should-have-caught none
+run_tools "$V1" fix init-postmortem none-ok a1-specforge --date 2026-10-22 --found-by production --should-have-caught none "${RM[@]}"
 assert_rc "PM2b should_have_caught: none passes" 0 "$RC" "$OUT"
 
 # reject <name> <slug> <found-by|-> <should-have-caught|-> <field-in-message> <value-in-message>
@@ -46,7 +49,7 @@ reject() {
   local name="$1" slug="$2" fb="$3" shc="$4" field="$5" val="$6" args=()
   [[ "$fb" != "-" ]] && args+=(--found-by "$fb")
   [[ "$shc" != "-" ]] && args+=(--should-have-caught "$shc")
-  run_tools "$V1" fix init-postmortem "$slug" a1-specforge --date 2026-10-22 "${args[@]}"
+  run_tools "$V1" fix init-postmortem "$slug" a1-specforge --date 2026-10-22 "${args[@]}" "${RM[@]}"
   assert_rc "$name exits 1" 1 "$RC" "$OUT"
   assert_has "$name names the field" "$OUT" "$field"
   assert_has "$name names the value" "$OUT" "$val"
@@ -57,7 +60,7 @@ reject "PM2d unknown reviewer" rej-rev - reviewer:a1-nobody should_have_caught r
 reject "PM2e reviewer path traversal" rej-trav - 'reviewer:../x' should_have_caught 'reviewer:../x'
 reject "PM2f reviewer:.. (charset ok, set membership fails)" rej-dots - 'reviewer:..' should_have_caught 'reviewer:..'
 reject "PM2g found_by none" rej-none none - found_by none
-run_tools "$V1" fix init-postmortem fb-gate a1-specforge --date 2026-10-22 --found-by gate-0.6-schema --should-have-caught unknown
+run_tools "$V1" fix init-postmortem fb-gate a1-specforge --date 2026-10-22 --found-by gate-0.6-schema --should-have-caught unknown "${RM[@]}"
 assert_rc "PM2h found_by accepts a registered gate id (FR-002 set)" 0 "$RC" "$OUT"
 reject "PM2i found_by with an unregistered gate id" rej-fbnope gate-9-nope - found_by gate-9-nope
 
@@ -105,7 +108,7 @@ assert_rc "PM3p YAML-injection value in an old file is read as data (invalid, no
 before="$(ls "$PMDIR" | wc -l | tr -d ' ')"
 hostile() {
   local name="$1" slug="$2" val="$3"
-  run_tools "$V1" fix init-postmortem "$slug" a1-specforge --date 2026-10-22 --should-have-caught "$val"
+  run_tools "$V1" fix init-postmortem "$slug" a1-specforge --date 2026-10-22 --should-have-caught "$val" "${RM[@]}"
   [[ $RC -ne 0 && $RC -le 2 ]] && ok "$name exits non-zero (exit $RC)" || bad "$name: exit $RC"
   assert_eq "$name creates no file" "$(ls "$PMDIR" | grep -c -- "-$slug.md")" "0"
   grep -qE 'Traceback|^ {4}at .*:[0-9]+:[0-9]+\)?$' <<<"$OUT" && bad "$name prints no stack trace" || ok "$name prints no stack trace"
@@ -122,11 +125,11 @@ hostile "PM4i empty value" h-empty ''
 # The closed sets would also reject these values; the charset check is the FIRST line of defence,
 # so its message is what proves it ran (mutation: charset check removed -> these three go red).
 for pair in "PM4m:--- x" "PM4n:gate 0.6" "PM4o:a/b"; do
-  run_tools "$V1" fix init-postmortem h-cs a1-specforge --date 2026-10-22 --should-have-caught "${pair#*:}"
+  run_tools "$V1" fix init-postmortem h-cs a1-specforge --date 2026-10-22 --should-have-caught "${pair#*:}" "${RM[@]}"
   assert_has "${pair%%:*} charset message for '${pair#*:}'" "$OUT" "only letters, digits"
 done
 assert_eq "PM4j nothing escaped into /tmp" "$([[ -e /tmp/a1-metrics-pwned ]] && echo yes || echo no)" "no"
-run_tools "$V1" fix init-postmortem h-fb a1-specforge --date 2026-10-22 --found-by "$(printf 'user\r')"
+run_tools "$V1" fix init-postmortem h-fb a1-specforge --date 2026-10-22 --found-by "$(printf 'user\r')" "${RM[@]}"
 assert_rc "PM4k carriage return in found_by" 1 "$RC" "$OUT"
 after="$(ls "$PMDIR" | wc -l | tr -d ' ')"
 assert_eq "PM4l no hostile case left a file behind (directory entry count unchanged)" "$((after - before))" "0"

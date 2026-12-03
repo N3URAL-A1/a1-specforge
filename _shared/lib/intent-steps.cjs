@@ -72,13 +72,16 @@ function exitAsThrow(fn) {
 // Default integrity check: fix.cjs's own library function (no a1-tools spawn).
 const integrityCheck = () => require('./fix.cjs').cmdFixIntegrityCheck([]);
 
+// Spec 035: a headless run cannot classify the remedy; it records none with this reason.
+const HEADLESS_REMEDY_REASON = 'written by the a1-intent executor (headless); classify the remedy by hand, then run fix validate-postmortem';
+
 // Default postmortem writer: fix.cjs's init-postmortem, with its arguments
 // checked here first (its own checks end the process through fail()), and
 // never over an existing postmortem. -> 'written' | 'exists'.
 function writePostmortem({ project, date, bugSlug }) {
   const { projectsPath } = require('./io.cjs');
   if (fs.existsSync(projectsPath(project, 'postmortems', `${date}-${bugSlug}.md`))) return 'exists';
-  require('./fix.cjs').cmdFixInitPostmortem([bugSlug, project, '--date', date]);
+  require('./fix.cjs').cmdFixInitPostmortem([bugSlug, project, '--date', date, '--remedy-kind', 'none', '--remedy-reason', HEADLESS_REMEDY_REASON]);
   return 'written';
 }
 

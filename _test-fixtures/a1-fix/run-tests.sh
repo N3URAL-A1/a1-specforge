@@ -234,7 +234,7 @@ run_init_postmortem() {
   local out exit_code
   out=$(A1_VAULT_ROOT="$VAULT" node "$TOOLS" fix init-postmortem \
     login-crash demo --date 2026-05-13 --severity major \
-    --one-line-learning "Always validate session tokens" 2>&1)
+    --one-line-learning "Always validate session tokens" --remedy-kind test --remedy-target "regression test" 2>&1)
   exit_code=$?
   assert_rc "init-postmortem exit=0" 0 "$exit_code" "$out"
   local expected_file="$VAULT/project/demo/postmortems/2026-05-13-login-crash.md"
@@ -256,31 +256,31 @@ run_init_postmortem() {
 # ---------------------------------------------------------------------------
 run_init_postmortem_hostile() {
   local out exit_code
-  out=$(A1_VAULT_ROOT="$VAULT" node "$TOOLS" fix init-postmortem bug-a "../../escaped" --date 2026-05-14 2>&1)
+  out=$(A1_VAULT_ROOT="$VAULT" node "$TOOLS" fix init-postmortem bug-a "../../escaped" --date 2026-05-14 --remedy-kind test --remedy-target "regression test" 2>&1)
   exit_code=$?
   assert_rc "init-postmortem traversal project slug rejected (exit=2)" 2 "$exit_code" "$out"
   assert "init-postmortem traversal project slug writes nothing outside the vault" \
     "$([[ -e "$WORK/escaped" || -e "$(dirname "$WORK")/escaped" ]] && echo 0 || echo 1)"
 
-  out=$(A1_VAULT_ROOT="$VAULT" node "$TOOLS" fix init-postmortem "../escaped-bug" demo --date 2026-05-14 2>&1)
+  out=$(A1_VAULT_ROOT="$VAULT" node "$TOOLS" fix init-postmortem "../escaped-bug" demo --date 2026-05-14 --remedy-kind test --remedy-target "regression test" 2>&1)
   exit_code=$?
   assert_rc "init-postmortem traversal bug slug rejected (exit=2)" 2 "$exit_code" "$out"
 
-  out=$(A1_VAULT_ROOT="$VAULT" node "$TOOLS" fix init-postmortem bug-b demo --date "../../../escaped-date/d" 2>&1)
+  out=$(A1_VAULT_ROOT="$VAULT" node "$TOOLS" fix init-postmortem bug-b demo --date "../../../escaped-date/d" --remedy-kind test --remedy-target "regression test" 2>&1)
   exit_code=$?
   assert_rc "init-postmortem non-date --date rejected (exit=1)" 1 "$exit_code" "$out"
   assert "init-postmortem bad --date writes nothing outside the vault" \
     "$([[ -e "$(dirname "$WORK")/escaped-date" || -e "$WORK/escaped-date" ]] && echo 0 || echo 1)"
 
   out=$(A1_VAULT_ROOT="$VAULT" node "$TOOLS" fix init-postmortem bug-c demo --date 2026-05-14 \
-    --severity "$(printf 'major\ntype: injected')" 2>&1)
+    --severity "$(printf 'major\ntype: injected')" --remedy-kind test --remedy-target "regression test" 2>&1)
   exit_code=$?
   assert_rc "init-postmortem line break in a flag value rejected (exit=1)" 1 "$exit_code" "$out"
   assert "init-postmortem line-break case writes no file" \
     "$([[ -e "$VAULT/project/demo/postmortems/2026-05-14-bug-c.md" ]] && echo 0 || echo 1)"
 
   out=$(A1_VAULT_ROOT="$VAULT" node "$TOOLS" fix init-postmortem bug-d demo --date 2026-05-14 \
-    --one-line-learning 'say "hi" and \ back' 2>&1)
+    --one-line-learning 'say "hi" and \ back' --remedy-kind test --remedy-target "regression test" 2>&1)
   exit_code=$?
   assert_rc "init-postmortem quoted learning accepted (exit=0)" 0 "$exit_code" "$out"
   local f="$VAULT/project/demo/postmortems/2026-05-14-bug-d.md"
@@ -456,7 +456,7 @@ run_hostile_injection() {
   # Injection-shaped bug-slug passed to init-postmortem must also be inert.
   rm -f "$marker_file"
   out=$(A1_VAULT_ROOT="$VAULT" node "$TOOLS" fix init-postmortem \
-    '$(touch '"$marker_file"')' demo2 --date 2026-05-18 2>&1)
+    '$(touch '"$marker_file"')' demo2 --date 2026-05-18 --remedy-kind test --remedy-target "regression test" 2>&1)
   exit_code=$?
   assert "init-postmortem injection-shaped slug never executed (no marker file)" "$([[ ! -f "$marker_file" ]] && echo 1 || echo 0)"
 }

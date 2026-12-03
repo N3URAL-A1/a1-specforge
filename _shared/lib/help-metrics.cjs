@@ -16,6 +16,11 @@ const METRICS_HELP = `  a1-tools fix write-suggestion <agent-name> --kind <check
                   registered gate ID, reviewer:<agent>}; should_have_caught in {none, unknown, registered
                   gate ID, reviewer:<agent>}; only [A-Za-z0-9:._-]. fix init-postmortem takes the same
                   values as --found-by / --should-have-caught (default unknown) and writes nothing on a bad one.
+                  Spec 035: fix init-postmortem also requires --remedy-kind <lint|ci|test|gate|guard|none>,
+                  --remedy-target <text> (required unless none; gate: registered ID or new:<id>) and
+                  --remedy-reason <text> (required for none); it exits 1 and writes nothing without them,
+                  whatever --date says. validate-postmortem reports a file with remedy_kind by the same
+                  rules; a file without it is legacy when dated before the cutoff, invalid on or after it.
                   Exit 0 legacy or valid / 1 invalid / 2 unreadable file.
   a1-tools metrics escaped --project <slug> [--last <N>] [--json] [--group-by should-have-caught]
                   [--fail-above <n>]

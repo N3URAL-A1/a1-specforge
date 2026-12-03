@@ -21,7 +21,7 @@ const {
   serializeScalar,
 } = require('./io.cjs');
 const { appendPhaseHistory } = require('./spec.cjs');
-const { validateFieldValue, validateFiles } = require('./postmortem-fields.cjs');
+const { validateFieldValue, validateFiles, validateRemedy } = require('./postmortem-fields.cjs');
 
 // ---------- fix subcommands ----------
 
@@ -330,6 +330,9 @@ function cmdFixInitPostmortem(args) {
     'fix-required-test-first': 'value',
     'found-by': 'value',
     'should-have-caught': 'value',
+    'remedy-kind': 'value',
+    'remedy-target': 'value',
+    'remedy-reason': 'value',
   });
   const bugSlug = flags._[0];
   const projectSlug = flags._[1];
@@ -353,6 +356,15 @@ function cmdFixInitPostmortem(args) {
     const verdict = validateFieldValue(field, value);
     if (!verdict.ok) fail(`fix init-postmortem: ${verdict.reason}`);
   }
+  // Spec 035 FR-001..FR-004/FR-019: remedy is required for every new postmortem, whatever --date says.
+  const remedyKind = flags['remedy-kind'];
+  const remedyTarget = flags['remedy-target'];
+  const remedyReason = flags['remedy-reason'];
+  const remedyVerdict = validateRemedy({ kind: remedyKind, target: remedyTarget, reason: remedyReason });
+  if (!remedyVerdict.ok) fail(`fix init-postmortem: ${remedyVerdict.reason} (pass --remedy-kind lint|ci|test|gate|guard|none)`);
+  const remedyLines = remedyKind === 'none'
+    ? `remedy_reason: ${serializeScalar(remedyReason)}`
+    : `remedy_target: ${serializeScalar(remedyTarget)}`;
   const dir = postmortemsDir(projectSlug);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 
@@ -379,6 +391,8 @@ terminal_status: ${terminalStatus}
 root_cause_class: [${rootCauseClass}]
 found_by: ${foundBy}
 should_have_caught: ${shouldHaveCaught}
+remedy_kind: ${remedyKind}
+${remedyLines}
 fix_wave_count: ${fixWaveCount}
 diagnosis_rounds: ${diagnosisRounds}
 phase_that_produced_most_friction: ${phaseFriction}

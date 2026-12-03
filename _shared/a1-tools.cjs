@@ -45,6 +45,7 @@
  *       Flags: --date --severity --root-cause-class --terminal-status --one-line-learning
  *              --fix-wave-count --diagnosis-rounds --phase-friction --quak-regression
  *              --fix-required-test-first --found-by --should-have-caught
+ *              --remedy-kind --remedy-target --remedy-reason (spec 035, required)
  *       → JSON { path, project, bug_slug, date, filename }
  *         Creates project/<project>/postmortems/<date>-<bug-slug>.md with YAML frontmatter.
  *         --found-by / --should-have-caught (spec 018) default to "unknown" and are validated

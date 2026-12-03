@@ -292,7 +292,7 @@ w6_claim action=fix
 b16_script ""
 stub_mode script
 w6_run
-b16a="$(w6_fm "$VAULT/inbox/intents/done/$W6_ID.md" status) $( [[ -f "$VAULT/project/real-proj/postmortems/2026-09-29-crash-on-start.md" ]] && echo postmortem)"
+b16a="$(w6_fm "$VAULT/inbox/intents/done/$W6_ID.md" status) $( [[ -f "$VAULT/project/real-proj/postmortems/2026-09-29-crash-on-start.md" ]] && echo postmortem) $(grep -c '^remedy_kind: none$' "$VAULT/project/real-proj/postmortems/2026-09-29-crash-on-start.md" 2>/dev/null) $(grep -c '^remedy_reason: .*headless' "$VAULT/project/real-proj/postmortems/2026-09-29-crash-on-start.md" 2>/dev/null)"
 w6_claim action=fix
 b16_script "-two"
 stub_mode script-fail
@@ -302,9 +302,9 @@ w6_claim action=fix
 stub_mode ok
 w6_run
 b16c="$(w6_fm "$VAULT/inbox/intents/done/$W6_ID.md" status) $(grep "\"intent_id\":\"$W6_ID\"" "$FHOME/.a1-intents/log.jsonl" | grep -c postmortem_skipped)"
-if [[ "$b16a" == "done postmortem" && "$b16b" == "nonzero_exit postmortem" && "$b16c" == "done 1" ]]; then
-  ok "B16 fix: a bug report under project/<slug>/fixes/ -> run writes the postmortem, also when the child exits 3 (reason stays nonzero_exit); no bug report -> postmortem_skipped [FR-051]"
-else bad "B16 fix: a bug report under project/<slug>/fixes/ -> run writes the postmortem, also when the child exits 3 (reason stays nonzero_exit); no bug report -> postmortem_skipped [FR-051]" "exit 0: $b16a" "exit 3: $b16b" "none: $b16c"; fi
+if [[ "$b16a" == "done postmortem 1 1" && "$b16b" == "nonzero_exit postmortem" && "$b16c" == "done 1" ]]; then
+  ok "B16 fix: a bug report under project/<slug>/fixes/ -> run writes the postmortem (remedy_kind none with the headless reason, spec 035), also when the child exits 3 (reason stays nonzero_exit); no bug report -> postmortem_skipped [FR-051]"
+else bad "B16 fix: a bug report under project/<slug>/fixes/ -> run writes the postmortem (remedy_kind none with the headless reason, spec 035), also when the child exits 3 (reason stays nonzero_exit); no bug report -> postmortem_skipped [FR-051]" "exit 0: $b16a" "exit 3: $b16b" "none: $b16c"; fi
 
 # ---------- B17: a post-step inside the timeout budget ----------
 w6_claim action=plan target=M2-P1-x
