@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-03T08:37:57.363Z",
+  "generated": "2026-12-03T12:20:52.120Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -484,8 +484,8 @@
       "depends_on": [],
       "started": null,
       "finished": null,
-      "spec_path": null,
-      "plan_path": null
+      "spec_path": "project/a1-specforge/spec/035-finding-to-gate.md",
+      "plan_path": "project/a1-specforge/plans/035-finding-to-gate-wave-plan.md"
     },
     {
       "id": "039-skill-evals-hidden",
