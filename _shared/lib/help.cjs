@@ -354,6 +354,16 @@ ${SPEC_INIT_HELP}
                   Unknown id or a done feature: exit 1, nothing written.
                   Second call: status already_cancelled, exit 0, nothing
                   written. One product lock + all-or-nothing transaction.
+  a1-tools product cancel --milestone <m-slug> --reason <text> [--dir docs/product]
+                  Cancels a whole milestone ('cancelled' in ROADMAP.md and
+                  index.json; NEXT.md stops listing it). --reason is mandatory
+                  and --milestone is mutually exclusive with --by; a missing
+                  or blank reason, both/neither flag, an unknown id, a 'done'
+                  milestone or one with a non-terminal feature (listed in
+                  the message): exit 1, nothing written. Appends one
+                  changelog line "milestone '<m-slug>' cancelled — <reason>".
+                  Second call: status already_cancelled, exit 0, nothing
+                  written. One product lock + all-or-nothing transaction.
   a1-tools product edit --by <feature-id> --depends-on <ids> [--dir docs/product]
   a1-tools product edit --milestone <m-slug> --target <YYYY-MM|null> [--dir docs/product]
                   Replaces a feature's depends_on (comma list; an empty value
@@ -373,7 +383,9 @@ ${SPEC_INIT_HELP}
   a1-tools product markers --level <project|milestone|feature> [--id <id>] --set <value> [--dir docs/product]
                   Writer mode: updates the marker at the given level under
                   the same lock + tmp/rename transaction as 'product stage'
-                  / 'product changelog', appends a changelog line, and
+                  / 'product changelog' (a cancelled milestone is set only
+                  through 'product cancel --milestone'; its status is not
+                  changed here), appends a changelog line, and
                   regenerates index.json + NEXT.md. --id required except at
                   project level. --set values: project ->
                   active|paused|done; milestone -> planned|in-progress|done;
@@ -397,8 +409,8 @@ ${SPEC_INIT_HELP}
                   add-milestone/add-feature to extend an existing roadmap
                   instead. Exit: 0 ok, 1 usage/already-exists/write error.
   a1-tools product add-milestone --id <slug> --title <title>
-                  [--target YYYY-MM] [--goal <text>] [--status <status>]
-                  [--dir docs/product]
+                  [--target YYYY-MM] [--goal <text>]
+                  [--status <planned|in-progress|done>] [--dir docs/product]
                   Append a new milestone to an existing ROADMAP.md
                   milestones[] list; auto-appends a changelog line and
                   regenerates index.json/NEXT.md. Exit: 0 ok, 1 usage/

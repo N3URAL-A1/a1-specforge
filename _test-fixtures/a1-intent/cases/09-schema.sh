@@ -21,8 +21,8 @@
 # reaches the environment stage (no realpath project_invalid can leak in).
 #
 # Golden: cases/09-schema.golden.v<N>.json is the frozen `intent schema --json`
-# at x-contract-version N; G2 compares with the newest (v3, spec round 8),
-# G3 keeps every released golden byte-frozen (v1 included). Regenerate it ONLY together with a bump of
+# at x-contract-version N; G2 compares with the newest (v4, spec 034: only
+# x-vault-contract-version moved to 2), G3 keeps every released golden byte-frozen (v1-v3 included). Regenerate it ONLY together with a bump of
 # INTENT_CONTRACT_VERSION in _shared/lib/intent-schema.cjs, into a NEW file
 # 09-schema.golden.v<N>.json, and add its sha256 pin to G3_PINS below in the
 # same commit (pattern of spec 010 S12). A golden mismatch with an unchanged
@@ -118,11 +118,12 @@ G3_PINS=(
   "09-schema.golden.v1.json d37415d302af143573c98e78f88c0bba98db33578191167de672173214c00b09"
   "09-schema.golden.v2.json 9b38059ab0f51700de73a42894196a57e3a33c123ef10aba511916014a547440"
   "09-schema.golden.v3.json 3ff97e41f80276ecd3d22e6da715b761af601f678bfafb1bfe480634ffb4df76"
+  "09-schema.golden.v4.json 65560609ad34ed4c7402e3b4ae8369248bddfe5778721acb3051ebf85042850d"
 )
-if cmp -s "$SB/.out" "$W9_GOLDEN_DIR/09-schema.golden.v3.json" 2>/dev/null; then
-  ok "G2 intent schema --json equals cases/09-schema.golden.v3.json byte for byte [FR-035]"
-else bad "G2 intent schema --json equals cases/09-schema.golden.v3.json byte for byte [FR-035]" \
-  "$(diff "$W9_GOLDEN_DIR/09-schema.golden.v3.json" "$SB/.out" 2>&1 | head -8)"; fi
+if cmp -s "$SB/.out" "$W9_GOLDEN_DIR/09-schema.golden.v4.json" 2>/dev/null; then
+  ok "G2 intent schema --json equals cases/09-schema.golden.v4.json byte for byte [FR-035]"
+else bad "G2 intent schema --json equals cases/09-schema.golden.v4.json byte for byte [FR-035]" \
+  "$(diff "$W9_GOLDEN_DIR/09-schema.golden.v4.json" "$SB/.out" 2>&1 | head -8)"; fi
 for pin in "${G3_PINS[@]}"; do
   w9_expect_eq "G3a released golden ${pin%% *} is byte-frozen (sha256) [FR-035]" "$(w9_sha256 "$W9_GOLDEN_DIR/${pin%% *}" 2>/dev/null)" "${pin#* }"
 done
@@ -134,9 +135,9 @@ for f in "$W9_GOLDEN_DIR"/09-schema.golden.v*.json; do
   [[ -n "$g3_hit" ]] || g3_unpinned="$g3_unpinned $(basename "$f")"
 done
 w9_expect_eq "G3b every intent-schema golden has a sha256 pin in cases/09-schema.sh [FR-035]" "${g3_unpinned:-none}" "none"
-w9_expect_eq "G3c x-contract-version is 3 (spec round 8) and x-vault-contract-version is spec 010's 1 [FR-035]" \
+w9_expect_eq "G3c x-contract-version is 4 (spec 034) and x-vault-contract-version is 2 [FR-035]" \
   "$(w9_q "$W9_SCHEMA" '[s["x-contract-version"], s["x-vault-contract-version"], s["$schema"]]')" \
-  '[3,1,"https://json-schema.org/draft/2020-12/schema"]'
+  '[4,2,"https://json-schema.org/draft/2020-12/schema"]'
 
 # ---------- K1: key parity ----------
 K1_KEYS='["action","approved_at","approved_by_intent","approved_from_device","approved_via","created_at","created_by","id","nonce","payload","project","schema_version","signature","status","target","target_sha256","type"]'

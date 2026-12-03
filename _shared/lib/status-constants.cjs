@@ -169,7 +169,7 @@ const INTENT_REFUSAL_CODES = new Set([
 // _test-fixtures/a1-vault-cockpit/golden/schema-export.v<N>.json (FR-021).
 // ---------------------------------------------------------------------------
 
-const VAULT_CONTRACT_VERSION = 1;
+const VAULT_CONTRACT_VERSION = 2;
 
 // FR-016 — a1 subfolder under project/<slug>/ → canonical frontmatter `type:`.
 // Measured values are canonical (decided 2026-09-24); only `spec` is new.
@@ -204,7 +204,7 @@ const QUICK_RESULTS = new Set(['in-progress', 'completed', 'escalated']);
 // Roadmap enums (docs/product/SCHEMA.md §1; moved here from product.cjs in
 // Wave 1 — `product validate` imports them back, behaviour unchanged).
 const PROJECT_STATUSES = new Set(['active', 'paused', 'done']);
-const MILESTONE_STATUSES = new Set(['done', 'in-progress', 'planned']);
+const MILESTONE_STATUSES = new Set(['done', 'in-progress', 'planned', 'cancelled']);
 const FEATURE_STATUSES = new Set(['done', 'in-flight', 'planned', 'cancelled']);
 const FEATURE_STAGES = new Set([null, 'started', 'complete', 'review', 'verify', 'merge', 'origin-cleanup', 'done']);
 

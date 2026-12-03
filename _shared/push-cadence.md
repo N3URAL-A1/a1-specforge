@@ -134,8 +134,9 @@ rule counts, not only `pull_request` (`required_status_checks`, `update` and
 
 **Later steps: batched.**
 
-- Wave-checkpoint `product stage --set` commits are not pushed per wave. They
-  ride in the next start or finish push.
+- Mid-run shared-state commits (a1-new-feature Step 5c `product stage --set
+  complete`, `product audit-set`) are not pushed per wave. They ride in the
+  next start or finish push.
 - Finish step (scope release, product status, NEXT.md): one push or chore PR.
   Release may be batched like this, because a late release only blocks
   another claim; it never lets two claims collide.

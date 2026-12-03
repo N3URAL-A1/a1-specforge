@@ -91,7 +91,7 @@
         },
         "status": {
           "type": "string",
-          "enum": ["done", "in-progress", "planned"]
+          "enum": ["done", "in-progress", "planned", "cancelled"]
         },
         "target": {
           "type": ["string", "null"],

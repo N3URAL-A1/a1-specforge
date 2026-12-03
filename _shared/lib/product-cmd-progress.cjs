@@ -201,12 +201,52 @@ function cmdProductStage(args) {
 
 const CANCEL_DEFAULT_REASON = 'via product cancel';
 
+/** product cancel --milestone <id> --reason <text> [--dir docs/product] (spec 034).
+ * Refusal order: flags/reason, slug shape, lock, unknown id, done, open features. Every refusal writes nothing. */
+function cancelMilestone(flags) {
+  if (typeof flags.milestone !== 'string' || flags.milestone === '') usage('product cancel --milestone requires a <milestone-id>');
+  if (typeof flags.reason !== 'string' || flags.reason.trim() === '') usage('product cancel --milestone requires a non-blank --reason <text>');
+  // parseFlags takes the next argv token as the value: a flag-shaped reason means the value was forgotten
+  if (flags.reason.trim().startsWith('--')) usage('product cancel --milestone: --reason value looks like a flag; pass the reason text after --reason');
+  assertSlug(flags.milestone, 'milestone-id');
+  const id = flags.milestone;
+  const dir = productDirFromFlags(flags);
+  const lockPath = acquireReservationsLock(path.join(dir, '.product-stage.lock.json'));
+  const roadmapFile = path.join(dir, 'ROADMAP.md');
+  if (!fs.existsSync(roadmapFile)) failWithLock(lockPath, `product cancel: ${roadmapFile} not found`);
+  const { fm, body } = parseNestedFrontmatter(fs.readFileSync(roadmapFile, 'utf8'));
+  const milestones = Array.isArray(fm.milestones) ? fm.milestones : [];
+  const features = Array.isArray(fm.features) ? fm.features : [];
+  const existing = milestones.find((m) => m.id === id);
+  if (!existing) failWithLock(lockPath, `product cancel: milestone '${id}' not found in ${roadmapFile}`);
+  if (existing.status === 'cancelled') {
+    return emitExitWithLock(lockPath, 0, JSON.stringify({ status: 'already_cancelled', milestone: id }, null, 2) + '\n', '');
+  }
+  if (existing.status === 'done') failWithLock(lockPath, `product cancel: milestone '${id}' is done and cannot be cancelled`);
+  const open = features.filter((f) => f.milestone === id && (f.status === 'planned' || f.status === 'in-flight')).map((f) => f.id);
+  if (open.length > 0) {
+    failWithLock(lockPath, `product cancel: milestone '${id}' still has open features (cancel them first with product cancel --by): ${open.join(', ')}`);
+  }
+  const reason = flags.reason.replace(/\s+/g, ' ').trim();
+  const updatedMilestones = milestones.map((m) => (m.id === id ? { ...m, status: 'cancelled' } : m));
+  const updatedFm = { ...fm, updated: nowIso().slice(0, 10), milestones: updatedMilestones };
+  const { writes } = buildRoadmapWritesWithChangelog(dir, updatedFm, body, `milestone '${id}' cancelled`, reason, lockPath);
+  const vaultMirror = writeAllOrNothing(lockPath, writes, 'product cancel', productMirrorHook(dir));
+  const out = { status: 'OK', milestone: id, files_written: writes.map((w) => w.target), vault_mirror: vaultMirror };
+  return emitExitWithLock(lockPath, 0, JSON.stringify(out, null, 2) + '\n', '');
+}
+
 /** product cancel --by <feature-id> [--reason <text>] [--dir docs/product] (spec 028 FR-025/FR-027).
  * One product-lock transaction: ROADMAP.md, feature.md (when present), the next cursor, NEXT.md,
  * index.json and the module views, with exactly one changelog line. Dependents stay blocked and are listed. */
 function cmdProductCancel(args) {
-  const flags = parseFlags(args, { by: 'value', reason: 'value', dir: 'value' });
-  if (!flags.by) usage('product cancel requires --by <feature-id> [--reason <text>]');
+  const flags = parseFlags(args, { by: 'value', milestone: 'value', reason: 'value', dir: 'value' });
+  // presence, not truthiness: an empty or missing --milestone value (parseFlags stores '' or undefined)
+  // must reach cancelMilestone's usage error, never a feature cancel
+  const milestoneMode = 'milestone' in flags;
+  if (flags.by && milestoneMode) usage('product cancel takes either --by <feature-id> or --milestone <milestone-id>, not both');
+  if (milestoneMode) return cancelMilestone(flags);
+  if (!flags.by) usage('product cancel requires --by <feature-id> [--reason <text>] or --milestone <milestone-id> --reason <text>');
   assertSlug(flags.by, 'feature-id');
   const id = flags.by;
   const dir = productDirFromFlags(flags);
@@ -368,10 +408,16 @@ function cmdProductMarkersSet(flags) {
     if (idx === -1) {
       failWithLock(lockPath, `product markers: milestone '${flags.id}' not found in ${roadmapFile}`);
     }
+    if (milestones[idx].status === 'cancelled') {
+      failWithLock(
+        lockPath,
+        `product markers: milestone '${flags.id}' is cancelled; a cancelled milestone is not changed through markers (use 'product cancel --milestone')`
+      );
+    }
     if (!MILESTONE_STATUS_VALUES.includes(flags.set)) {
       failWithLock(
         lockPath,
-        `product markers --level milestone --set must be one of: ${MILESTONE_STATUS_VALUES.join('|')} (got: ${flags.set})`
+        `product markers --level milestone --set must be one of: ${MILESTONE_STATUS_VALUES.join('|')} (got: ${flags.set}); a milestone is cancelled only through 'product cancel --milestone'`
       );
     }
     const updatedMilestones = milestones.map((m, i) => (i === idx ? { ...m, status: flags.set } : m));
