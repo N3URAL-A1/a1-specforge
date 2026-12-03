@@ -15,8 +15,8 @@ Step 1 (the check) runs in SKILL.md; the `--imports` rationale and steps 2-7 fol
    That gap is why this gate fired 15 times with zero catches: at plan time
    there is no code to read, so it was only ever asked the question it could not
    answer. Check `imports_checked` in the output before trusting a PASS.
-2. **Claim each lane's scope separately** (`a1-tools.cjs code-scope`), branch
-   `feature/<phase-slug>-<lane-id>`; each lane branches off the phase branch, after Phase start
+2. **No per-lane claim**: the phase claim (SKILL.md step 1) covers every lane path; a same-id lane claim replaces
+   it, a different id conflicts. Branch `feature/<phase-slug>-<lane-id>`; each lane branches off the phase branch, after Phase start
    (`workflows/02-execute.md`), so it inherits the tracked event stores. STOP on overlap — never "just this once".
 3. **One executor per lane**, spawned concurrently, each with `$WORK_PATH` set
    to its own worktree and a `**Lane:**` line in its brief.
@@ -27,7 +27,7 @@ Step 1 (the check) runs in SKILL.md; the `--imports` rationale and steps 2-7 fol
 6. **No lane and no wave runs `product stage`** (docs/product HARD RULE in
    SKILL.md): N lanes mutating shared stage state is the R2 collision class.
    Lane checkpoints are stage-neutral.
-7. **Merge lanes one at a time**, each green, and release its claim (`code-scope release --by <id>`) before any wave in
+7. **Merge lanes one at a time**, each green, before any wave in
    `sequential_after_lanes:` starts. Then consolidate the per-lane STATUS files
    into STATUS.md — before the remaining waves run and before Victor is
    spawned, since both read the consolidated file.
