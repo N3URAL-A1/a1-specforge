@@ -18,6 +18,7 @@
 #  K5h-h..m: the guard-wait cap in rs_lock_takeover removed (K5h-m: the runner overshoots --lock-wait by the 5 s
 #      guard wait) · rc 4 mapped to a give-up (K5h-i/j) instead of waiting
 #  K5h-n..r: rs_guard_take waits out a stuck non-runner guard (returns 2 instead of 1 at the first failed drop)
+#  K5j: rs_guard_live without its final re-check (existence and live pid re-read before "stuck")
 #  K5i: the `[ ! -e "$lock" ] ... && continue` line in rs_lock_acquire removed (K5i-a..c red; the shim holds the
 #      runner in its window until the test's "removed" marker, so the removal always lands inside it)
 
@@ -326,6 +327,32 @@ assert_absent "K5h-p it did not wait out the lock wait" "$(cat "$W_K5H/out-d.txt
 assert_eq "K5h-q it failed fast (under 3 s, not the 4 s lock wait)" "$([[ $LK_ELAPSED -lt 3 ]] && echo fast || echo "slow ${LK_ELAPSED}s")" "fast"
 assert_eq "K5h-r its suite never started" "$(cat "$W_K5H/p.ran" 2>/dev/null | grep -c '')" "0"
 rm -rf "$W_K5H/lock" "$W_K5H/lock.takeover"
+
+# ---- K5j: rs_guard_live judges a guard that changes under it (unit style: the real function, stubbed age) ----
+# A waiter must not report "stuck" for a guard that vanished while its age was read (the unreadable mtime reads as the
+# bound), nor for one a live runner published its pid into between the empty pid read and the pid-entry check.
+# rs_dir_age is the stub point: it runs between those reads.
+bash -c 'sleep 30; :' run-suites.sh &
+LK_UFAKE=$!
+mk_workdir W_K5J k5jw
+LK_UNIT='. "$1/bin/run-suites-proc.sh" || exit 9
+g="$2/guard"; fake="$4"; mkdir -p "$g"
+case "$3" in
+  vanish) rs_dir_age() { rm -rf "$g"; echo "$RS_LOCK_INIT_BOUND"; } ;;
+  publish) rs_dir_age() { echo "$fake" > "$g/pid"; echo "$RS_LOCK_INIT_BOUND"; } ;;
+  oldempty) rs_dir_age() { echo "$RS_LOCK_INIT_BOUND"; } ;;
+  piddir) mkdir "$g/pid" ;;
+esac
+rs_guard_live "$g"; echo "rc=$?"'
+for LK_UC in vanish publish oldempty piddir; do
+  LK_UOUT="$(bash -c "$LK_UNIT" _ "$REPO_ROOT" "$W_K5J/$LK_UC" "$LK_UC" "$LK_UFAKE" 2>&1)"
+  case "$LK_UC" in
+    vanish|publish) assert_eq "K5j-$LK_UC a guard that changes during the judgement is not stuck" "$LK_UOUT" "rc=0" ;;
+    *) assert_eq "K5j-$LK_UC control: a guard nobody owns IS stuck" "$LK_UOUT" "rc=1" ;;
+  esac
+  mkdir -p "$W_K5J/$LK_UC"
+done
+kill $(ps -o pid= --ppid "$LK_UFAKE" 2>/dev/null) "$LK_UFAKE" 2>/dev/null; wait "$LK_UFAKE" 2>/dev/null
 
 # ---- K5i: a lock that vanishes between the failed create and the directory check is free, not "cannot create" ----
 # The holder's release can land exactly between rs_mkdir_excl failing and the -d check (microseconds). To make that

@@ -400,7 +400,7 @@ rs_lock_drop_dir() {
       || { [ "$exp" = "-" ] && { [ ! -s pid ] || [ -L pid ] || [ ! -f pid ] || [ ! -O pid ]; } \
         && { [ -e pid ] || [ -L pid ] || [ "$(rs_dir_age .)" -ge "$RS_LOCK_INIT_BOUND" ]; }; } \
       || [ "$(head -c 32 pid 2>/dev/null | head -n 1)" = "$exp" ]; } \
-    && rm -f pid pid.tmp pid.tmp.* run_id runner pgids pgids.tmp pgids.tmp.* ) || return 0
+    && rm -f pid pid.tmp pid.tmp.* run_id runner pgids pgids.tmp pgids.tmp.* 2>/dev/null ) || return 0
   [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] || return 0
   rmdir "$d" 2>/dev/null || true
 }
@@ -411,7 +411,10 @@ rs_lock_foreign() {
 }
 
 # rs_guard_live <guarddir> — 0 when waiting for the guard can help: a running runner holds it, a pid-less guard is
-# younger than the write bound (being written), or it is gone. 1 = stuck (nobody live owns it, yet it stays).
+# younger than the write bound (being written), or it is gone. 1 = looks stuck (nobody live owns it, yet it stays).
+# The reads are not atomic: the guard can vanish while its age is read (an unreadable mtime reads as the bound), or
+# a live runner can publish its pid after the empty read. So the verdict "stuck" is only given after the
+# existence and the pid are checked once more, last. rs_guard_take additionally wants two identical ticks.
 rs_guard_live() {
   local p
   [ -e "$1" ] || [ -L "$1" ] || return 0
@@ -419,7 +422,15 @@ rs_guard_live() {
   rs_lock_is_runner "$p" && return 0
   if [ -z "$p" ] && [ ! -e "$1/pid" ] && [ ! -L "$1/pid" ] && [ -d "$1" ] \
     && [ "$(rs_dir_age "$1")" -lt "$RS_LOCK_INIT_BOUND" ]; then return 0; fi
+  [ -e "$1" ] || [ -L "$1" ] || return 0
+  rs_lock_is_runner "$(rs_lock_file_line "$1/pid")" && return 0
   return 1
+}
+
+# rs_guard_sig <guarddir> — identity of a guard for the two-tick check: inode of the directory, type and inode of
+# the pid entry, and its first line. Two equal signatures 0.1 s apart mean the same, unchanged guard.
+rs_guard_sig() {
+  printf '%s|%s|%s\n' "$(ls -di "$1" 2>/dev/null)" "$(ls -dil "$1/pid" 2>/dev/null)" "$(rs_lock_file_line "$1/pid")"
 }
 
 # rs_guard_take <guarddir> — serialises takeovers: only one runner at a time may rename a lock away.
@@ -429,7 +440,7 @@ rs_guard_live() {
 # that could not be removed: waiting cannot help), 2 = a live runner (or a guard still being written) held it for
 # the whole wait.
 rs_guard_take() {
-  local g="$1" n=0 p mrc
+  local g="$1" n=0 p mrc sig prev=""
   while [ "$n" -lt "$RS_GUARD_TICKS" ]; do
     rs_mkdir_excl "$g"; mrc=$?
     if [ "$mrc" -eq 0 ]; then rs_pid_publish "$g" && return 0; rs_lock_drop_dir "$g"; return 1; fi
@@ -449,9 +460,17 @@ rs_guard_take() {
       elif [ -d "$g" ] && [ "$(rs_dir_age "$g")" -ge "$RS_LOCK_INIT_BOUND" ]; then
         rs_lock_drop_dir "$g" -   # no pid entry and older than the write bound: a crashed owner
       fi
-      if ! rs_guard_live "$g"; then
-        echo "run-suites: takeover guard $g could not be removed; refusing to wait for it" >&2; return 1
+      if rs_guard_live "$g"; then
+        prev=""
+      else   # stuck only when the next tick sees the very same guard (inode, pid entry) and still no live owner
+        sig="$(rs_guard_sig "$g")"
+        if [ "$sig" = "$prev" ] && ! rs_guard_live "$g"; then
+          echo "run-suites: takeover guard $g could not be removed; refusing to wait for it" >&2; return 1
+        fi
+        prev="$sig"
       fi
+    else
+      prev=""
     fi
     sleep 0.1
     n=$((n + 1))
@@ -544,6 +563,7 @@ rs_lock_takeover() {
   if [ "$RS_LOCK_WAIT_MS" -gt 0 ]; then   # a guard wait never outlasts the --lock-wait deadline
     left=$(( (RS_LOCK_DEADLINE - $(rs_now_ms)) / 100 ))
     [ "$left" -ge 1 ] || left=1
+    # local on purpose: rs_guard_take reads RS_GUARD_TICKS dynamically, so the shortened wait applies to it only
     [ "$left" -lt "$RS_GUARD_TICKS" ] && local RS_GUARD_TICKS="$left"
   fi
   rs_guard_take "$lock.takeover"; grc=$?
