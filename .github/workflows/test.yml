@@ -186,6 +186,8 @@ jobs:
         # and the run when `.a1/learnings` changed (the fallback store of a suite that unsets A1_VAULT_ROOT). The job name must be a LITERAL:
         # `bin/run-suites.sh --check-groups` reads this file with a line regex and cannot parse a matrix
         # expression. The `ls` line keeps the literal glob that the test-fixtures gate reads (ci_globs).
+        env:
+          A1_SUITE_SHOW_INFO: "1"   # INFO measurement lines of green suites into the CI log (bin/run-suites-report.sh)
         run: |
           set -e
           echo "glob count: $(ls _test-fixtures/*/run*.sh | wc -l)"
@@ -224,6 +226,8 @@ jobs:
         # and the run when `.a1/learnings` changed (the fallback store of a suite that unsets A1_VAULT_ROOT). The job name must be a LITERAL:
         # `bin/run-suites.sh --check-groups` reads this file with a line regex and cannot parse a matrix
         # expression. The `ls` line keeps the literal glob that the test-fixtures gate reads (ci_globs).
+        env:
+          A1_SUITE_SHOW_INFO: "1"   # INFO measurement lines of green suites into the CI log (bin/run-suites-report.sh)
         run: |
           set -e
           echo "glob count: $(ls _test-fixtures/*/run*.sh | wc -l)"
@@ -274,6 +278,8 @@ jobs:
 
       - name: Fixtures (snapshot, native locale)
         working-directory: ${{ runner.temp }}/snap
+        env:
+          A1_SUITE_SHOW_INFO: "1"   # INFO measurement lines of green suites into the CI log (bin/run-suites-report.sh)
         run: |
           set -e
           echo "glob count: $(ls _test-fixtures/*/run*.sh | wc -l)"
@@ -320,6 +326,8 @@ jobs:
 
       - name: Fixtures (snapshot, native locale)
         working-directory: ${{ runner.temp }}/snap
+        env:
+          A1_SUITE_SHOW_INFO: "1"   # INFO measurement lines of green suites into the CI log (bin/run-suites-report.sh)
         run: |
           set -e
           echo "glob count: $(ls _test-fixtures/*/run*.sh | wc -l)"
@@ -366,6 +374,8 @@ jobs:
 
       - name: Fixtures (snapshot, native locale)
         working-directory: ${{ runner.temp }}/snap
+        env:
+          A1_SUITE_SHOW_INFO: "1"   # INFO measurement lines of green suites into the CI log (bin/run-suites-report.sh)
         run: |
           set -e
           echo "glob count: $(ls _test-fixtures/*/run*.sh | wc -l)"
@@ -412,6 +422,8 @@ jobs:
 
       - name: Fixtures (snapshot, native locale)
         working-directory: ${{ runner.temp }}/snap
+        env:
+          A1_SUITE_SHOW_INFO: "1"   # INFO measurement lines of green suites into the CI log (bin/run-suites-report.sh)
         run: |
           set -e
           echo "glob count: $(ls _test-fixtures/*/run*.sh | wc -l)"
@@ -458,6 +470,8 @@ jobs:
 
       - name: Fixtures (snapshot, native locale)
         working-directory: ${{ runner.temp }}/snap
+        env:
+          A1_SUITE_SHOW_INFO: "1"   # INFO measurement lines of green suites into the CI log (bin/run-suites-report.sh)
         run: |
           set -e
           echo "glob count: $(ls _test-fixtures/*/run*.sh | wc -l)"

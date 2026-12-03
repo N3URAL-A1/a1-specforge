@@ -145,6 +145,27 @@ rs_print_failures() {
   return 0
 }
 
+RS_INFO_LINES=40
+RS_INFO_WIDTH=300
+
+# rs_print_info — only when A1_SUITE_SHOW_INFO=1: the INFO lines (measurements a green suite prints) of every GREEN suite, so a CI log
+# keeps them for flake diagnosis. Up to RS_INFO_LINES lines per suite, each cut to RS_INFO_WIDTH characters. Costs nothing when unset.
+rs_print_info() {
+  [ "${A1_SUITE_SHOW_INFO:-}" = 1 ] || return 0
+  local i=0 il
+  while [ "$i" -lt "$RS_N_RES" ]; do
+    if ! rs_result_failed "$i" && [ -f "${RS_RES_LOG[$i]}" ]; then
+      il="$( { grep -E -- '^[[:space:]]*INFO ' "${RS_RES_LOG[$i]}" || true; } | head -n "$RS_INFO_LINES" | cut -c1-"$RS_INFO_WIDTH" )"
+      if [ -n "$il" ]; then
+        echo "INFO lines of ${RS_RES_ID[$i]}:"
+        printf '%s\n' "$il" | sed 's/^/  | /'
+      fi
+    fi
+    i=$((i + 1))
+  done
+  return 0
+}
+
 # rs_write_json_out <workers> — the D7 wire contract (spec 027 slice 3): one JSON file at $RS_JSON_OUT, created
 # with flag wx and mode 0600 through <file>.tmp.<pid>, then renamed. Single writer; the reader is
 # readRunnerResult in _shared/lib/verify-runner-path.cjs. Returns 1 (message on stderr) when it cannot write.
