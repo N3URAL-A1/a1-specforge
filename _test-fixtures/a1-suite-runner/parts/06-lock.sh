@@ -15,6 +15,13 @@
 #  K7: symlink at the lock path not refused · K8: uncreatable lock dir not exit 2
 #  K9: seam ignored (nested run refused, or the seam directory stays empty)
 #  K10: lock never released at exit (EXIT trap)
+#  K5h-h..m: the guard-wait cap in rs_lock_takeover removed (K5h-m: the runner overshoots --lock-wait by the 5 s
+#      guard wait) · rc 4 mapped to a give-up (K5h-i/j) instead of waiting
+#  K5h-n..r: rs_guard_take waits out a stuck non-runner guard (returns 2 instead of 1 at the first failed drop)
+#  K5j-tick-once: the two-tick condition in rs_guard_take replaced by `if true` (first stuck tick refuses)
+#  K5j: rs_guard_live without its final re-check (existence and live pid re-read before "stuck")
+#  K5i: the `[ ! -e "$lock" ] ... && continue` line in rs_lock_acquire removed (K5i-a..c red; the shim holds the
+#      runner in its window until the test's "removed" marker, so the removal always lands inside it)
 
 REAL_LOCK="/tmp/a1-suite-runner-$(id -u)"
 # lk_real_state — absent, or present with holder PID and run id (read only; never created or removed here).
@@ -196,6 +203,7 @@ mk_tree T_K5D k5d
 mk_workdir W_K5D k5dw
 mkdir "$W_K5D/cbin"
 LK_REAL_MKDIR="$(command -v mkdir)"
+printf -v LK_REAL_MKDIR '%q' "$LK_REAL_MKDIR"
 cat > "$W_K5D/cbin/mkdir" <<EOF
 #!/bin/bash
 for a in "\$@"; do [ "\$a" = "-p" ] && exec $LK_REAL_MKDIR "\$@"; done
@@ -285,21 +293,106 @@ lk_finish "$LK_PB"
 assert_eq "K5h-e runner refused while a live runner holds the lock (exit 2)" "$LK_RC" "2"
 assert_eq "K5h-f its suite never started" "$(cat "$W_K5H/p.ran" 2>/dev/null | grep -c '')" "0"
 lk_finish "$LK_PH"
+# (c) a guard held by a LIVE runner-named process outlasts the guard wait (5 s): with --lock-wait the runner keeps
+# waiting until the lock-wait deadline and ends with the lock-wait message, not "could not take the takeover guard".
+rm -rf "$W_K5H/lock" "$W_K5H/lock.takeover"
+rm -f "$W_K5H/p.ran"
+bash -c 'sleep 30; :' run-suites.sh &
+LK_FAKE=$!
+lk_plant_lock "$W_K5H/lock" "$LK_DEAD"
+mkdir "$W_K5H/lock.takeover" && echo "$LK_FAKE" > "$W_K5H/lock.takeover/pid"
+LK_TC=$SECONDS
+lk_start "$T_K5H" "$W_K5H/lock" "$W_K5H/tmp-c" "$W_K5H/out-c.txt" --lock-wait 1000
+LK_PC="$LK_PID"
+lk_finish "$LK_PC"
+LK_ELAPSED=$((SECONDS - LK_TC))
+kill $(ps -o pid= --ppid "$LK_FAKE" 2>/dev/null) "$LK_FAKE" 2>/dev/null; wait "$LK_FAKE" 2>/dev/null
+assert_eq "K5h-h a live guard under --lock-wait ends with exit 2" "$LK_RC" "2"
+assert_contains "K5h-i the message is the lock-wait deadline" "$(cat "$W_K5H/out-c.txt")" "lock wait of 1000 ms exceeded"
+assert_absent "K5h-j no 'could not take the takeover guard' give-up" "$(cat "$W_K5H/out-c.txt")" "could not take the takeover guard"
+assert_eq "K5h-k its suite never started" "$(cat "$W_K5H/p.ran" 2>/dev/null | grep -c '')" "0"
+assert_eq "K5h-m the guard wait is capped by the deadline (ends well before the 5 s guard wait)" "$([[ $LK_ELAPSED -lt 5 ]] && echo capped || echo "overshot ${LK_ELAPSED}s")" "capped"
+rm -rf "$W_K5H/lock" "$W_K5H/lock.takeover"
+# (d) a stuck guard that is NOT a live runner's (its pid entry cannot be removed: here a directory) fails fast,
+# even under --lock-wait: waiting cannot help.
+rm -f "$W_K5H/p.ran"
+lk_plant_lock "$W_K5H/lock" "$LK_DEAD"
+mkdir -p "$W_K5H/lock.takeover/pid"
+LK_TD=$SECONDS
+lk_start "$T_K5H" "$W_K5H/lock" "$W_K5H/tmp-d" "$W_K5H/out-d.txt" --lock-wait 4000
+lk_finish "$LK_PID"
+LK_ELAPSED=$((SECONDS - LK_TD))
+assert_eq "K5h-n a stuck non-runner guard exits 2" "$LK_RC" "2"
+assert_contains "K5h-o the message says the guard could not be removed" "$(cat "$W_K5H/out-d.txt")" "could not be removed"
+assert_absent "K5h-p it did not wait out the lock wait" "$(cat "$W_K5H/out-d.txt")" "lock wait of"
+assert_eq "K5h-q it failed fast (under 3 s, not the 4 s lock wait)" "$([[ $LK_ELAPSED -lt 3 ]] && echo fast || echo "slow ${LK_ELAPSED}s")" "fast"
+assert_eq "K5h-r its suite never started" "$(cat "$W_K5H/p.ran" 2>/dev/null | grep -c '')" "0"
+rm -rf "$W_K5H/lock" "$W_K5H/lock.takeover"
+
+# ---- K5j: rs_guard_live judges a guard that changes under it (unit style: the real function, stubbed age) ----
+# A waiter must not report "stuck" for a guard that vanished while its age was read (the unreadable mtime reads as the
+# bound), nor for one a live runner published its pid into between the empty pid read and the pid-entry check.
+# rs_dir_age is the stub point: it runs between those reads.
+bash -c 'sleep 30; :' run-suites.sh &
+LK_UFAKE=$!
+mk_workdir W_K5J k5jw
+LK_UNIT='. "$1/bin/run-suites-proc.sh" || exit 9
+g="$2/guard"; fake="$4"; mkdir -p "$g"
+case "$3" in
+  vanish) rs_dir_age() { rm -rf "$g"; echo "$RS_LOCK_INIT_BOUND"; } ;;
+  publish) rs_dir_age() { echo "$fake" > "$g/pid"; echo "$RS_LOCK_INIT_BOUND"; } ;;
+  oldempty) rs_dir_age() { echo "$RS_LOCK_INIT_BOUND"; } ;;
+  piddir) mkdir "$g/pid" ;;
+esac
+rs_guard_live "$g"; echo "rc=$?"'
+for LK_UC in vanish publish oldempty piddir; do
+  LK_UOUT="$(bash -c "$LK_UNIT" _ "$REPO_ROOT" "$W_K5J/$LK_UC" "$LK_UC" "$LK_UFAKE" 2>&1)"
+  case "$LK_UC" in
+    vanish|publish) assert_eq "K5j-$LK_UC a guard that changes during the judgement is not stuck" "$LK_UOUT" "rc=0" ;;
+    *) assert_eq "K5j-$LK_UC control: a guard nobody owns IS stuck" "$LK_UOUT" "rc=1" ;;
+  esac
+  mkdir -p "$W_K5J/$LK_UC"
+done
+kill $(ps -o pid= --ppid "$LK_UFAKE" 2>/dev/null) "$LK_UFAKE" 2>/dev/null; wait "$LK_UFAKE" 2>/dev/null
+# rs_guard_take's two-tick rule: a guard is refused as stuck only when two ticks see the same guard that is still
+# stuck. The guard holds a dead pid; rs_lock_drop_dir is stubbed to leave it in place; rs_guard_live is the stub
+# point. (1) stuck on the first tick only: the waiter keeps waiting and the wait ends with 2 (never the refusal).
+# (2) stuck on every tick with an unchanged guard: refused with 1.
+LK_TICK_UNIT='. "$1/bin/run-suites-proc.sh" || exit 9
+g="$2/guard"; mkdir -p "$g"; echo "$3" > "$g/pid"
+RS_GUARD_TICKS=3; calls=0
+rs_lock_drop_dir() { :; }
+if [ "$4" = once ]; then
+  rs_guard_live() { calls=$((calls + 1)); [ "$calls" -gt 1 ]; }
+else
+  rs_guard_live() { return 1; }
+fi
+rs_guard_take "$g" 2>/dev/null; echo "rc=$?"'
+for LK_UC in once always; do
+  mkdir -p "$W_K5J/tick-$LK_UC"
+  LK_UOUT="$(bash -c "$LK_TICK_UNIT" _ "$REPO_ROOT" "$W_K5J/tick-$LK_UC" "$LK_DEAD" "$LK_UC" 2>&1)"
+  case "$LK_UC" in
+    once) assert_eq "K5j-tick-once a guard stuck on one tick only is not refused (waits, rc 2)" "$LK_UOUT" "rc=2" ;;
+    *) assert_eq "K5j-tick-always a guard stuck on consecutive identical ticks is refused (rc 1)" "$LK_UOUT" "rc=1" ;;
+  esac
+done
 
 # ---- K5i: a lock that vanishes between the failed create and the directory check is free, not "cannot create" ----
 # The holder's release can land exactly between rs_mkdir_excl failing and the -d check (microseconds). To make that
 # window reachable, a PATH `node` shim runs the real node and, when the exclusive create fails, signals through a
-# marker and holds the runner for 1 s before returning. The test removes the (pid-less) lock inside that hold. No
-# production hook: the shim only widens a window that exists on any host.
+# marker and holds the runner until the test has removed the lock and says so through a second marker (cap 10 s), so the
+# removal always lands inside the window, however slow the host. No production hook: the shim only widens a window
+# that exists on any host.
 mk_tree T_K5I k5i
 mk_workdir W_K5I k5iw
 mkdir "$W_K5I/nbin"
 LK_REAL_NODE="$(command -v node)"
+printf -v LK_REAL_NODE_Q '%q' "$LK_REAL_NODE"
 cat > "$W_K5I/nbin/node" <<EOF
 #!/bin/bash
-$LK_REAL_NODE "\$@"
+$LK_REAL_NODE_Q "\$@"
 rc=\$?
-case "\$*" in *mkdirSync*) if [ \$rc -ne 0 ] && [ ! -e "$W_K5I/window" ]; then echo x > "$W_K5I/window"; sleep 1; fi ;; esac
+case "\$*" in *mkdirSync*) if [ \$rc -ne 0 ] && [ ! -e "$W_K5I/window" ]; then echo x > "$W_K5I/window"; w=0; while [ ! -e "$W_K5I/removed" ] && [ \$w -lt 100 ]; do sleep 0.1; w=\$((w + 1)); done; fi ;; esac
 exit \$rc
 EOF
 chmod +x "$W_K5I/nbin/node"
@@ -310,7 +403,9 @@ LK_ENV="PATH=$W_K5I/nbin:$PATH" lk_start "$T_K5I" "$W_K5I/lock" "$W_K5I/tmp" "$W
 LK_PI="$LK_PID"
 if lk_wait_file "$W_K5I/window"; then
   rmdir "$W_K5I/lock"
+  : > "$W_K5I/removed"
 else
+  : > "$W_K5I/removed"
   bad "K5i the runner never reached the create-then-check window" "no marker at $W_K5I/window"
 fi
 lk_finish "$LK_PI"

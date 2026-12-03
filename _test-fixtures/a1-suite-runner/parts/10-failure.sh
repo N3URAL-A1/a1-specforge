@@ -8,6 +8,7 @@
 #  F3: failing suite dropped from / green suites missing in the table
 #  F4: failed work-dir mktemp (read-only TMPDIR) not exit 2 · F5: failed log-dir mkdir not exit 2
 #  F6: failed lock mkdir under a read-only parent not exit 2
+#  F6c/F6d: a create that fails for a reason other than EEXIST is retried (message: "after 8 attempts")
 
 mk_tree T_FL fl
 mk_workdir W_FL flw
@@ -61,5 +62,17 @@ else
   fl_run_ro "$W_FL/tmp6" "$W_FL/ro-seam/lock" "$W_FL/out6.txt"
   fl_assert_refused "F6a read-only lock parent" "$W_FL/out6.txt" "$LK_RC"
   assert_file_absent "F6b no suite started" "$W_FL/ok1"
+  assert_contains "F6c the message names the failed create, not retry exhaustion" "$(cat "$W_FL/out6.txt")" "cannot create the lock directory"
+  assert_absent "F6d no 'after N attempts' retry message" "$(cat "$W_FL/out6.txt")" "attempts"
+  # F6e: stale lock (dead pid) in a read-only parent: the takeover guard cannot be created either: refused fast
+  true & FL_DEAD=$!
+  wait "$FL_DEAD" 2>/dev/null
+  mkdir -p "$W_FL/ro-stale" && lk_plant_lock "$W_FL/ro-stale/lock" "$FL_DEAD" && chmod 0555 "$W_FL/ro-stale"
+  FL_T0=$SECONDS
+  fl_run_ro "$W_FL/tmp7" "$W_FL/ro-stale/lock" "$W_FL/out7.txt"
+  fl_assert_refused "F6e stale lock in a read-only parent" "$W_FL/out7.txt" "$LK_RC"
+  assert_contains "F6f the message names the failed guard create" "$(cat "$W_FL/out7.txt")" "cannot create the takeover guard"
+  assert_eq "F6g refused without waiting out the guard wait (under 3 s)" "$([[ $((SECONDS - FL_T0)) -lt 3 ]] && echo fast || echo slow)" "fast"
+  assert_file_absent "F6h no suite started" "$W_FL/ok1"
   find "$W_FL" -type d -exec chmod u+rwx {} + 2>/dev/null || true
 fi
