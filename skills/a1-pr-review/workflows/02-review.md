@@ -234,7 +234,7 @@ Show counts: "Reinhard reviewed: X BLOCKER, Y MAJOR, Z MINOR." (add "Samuel revi
 (cd "<worktree_path>" && node <repo>/_shared/a1-tools.cjs review round --kind pr --blockers <blockers> --majors <majors> --minors <minors> --phase pr-<n>); RC=$?
 echo "review round exit=$RC"
 ```
-Exit 0 `revise` or exit 1: load `02c-round-limit.md` (delta re-review, owner decision); exit 2: fix the call or the gate log.
+Exit 0 `proceed`: go on to 2.6 / Phase 3. Exit 0 `revise` or exit 1: load `02c-round-limit.md` (delta re-review, owner decision); exit 2: fix the call or the gate log.
 
 Every fix commit for a BLOCKER or MAJOR gets a re-review of the fix diff (spawn as in 2.2, range = fix commits) that
 re-runs every probe and red-before test of the earlier rounds against the new head, and checks every caller of a changed

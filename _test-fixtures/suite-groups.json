@@ -144,6 +144,7 @@
       "a1-realpath-check/run-tests.sh": 2,
       "a1-reservations/run-tests.sh": 1,
       "a1-retro-validate/run-tests.sh": 3,
+      "a1-review-round/run-tests.sh": 2,
       "product-modules/run.sh": 2,
       "product-schema-v11/run.sh": 2,
       "a1-analyze-cli/run-tests.sh": 0,
@@ -178,7 +179,6 @@
       "product-modules/run-index.sh": 2,
       "roadmap-gate/run-tests.sh": 1,
       "unicode-safety/run-tests.sh": 1
-    },
-    "a1-review-round/run-tests.sh": 2
+    }
   }
 }

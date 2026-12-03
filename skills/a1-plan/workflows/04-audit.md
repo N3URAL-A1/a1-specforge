@@ -37,7 +37,7 @@ Exit 77 (intent child): no count is kept; the per-run limit in `04c-round-limit.
 - Inform user: "Audit passed. No blockers found." (PASS-WITH-MAJORS: add "<N> MAJOR(s) become plan tasks or Known Issues".)
 - **MAJORs become tasks or Known Issues, not a new audit round.** On PASS-WITH-MAJORS, Pablo
   gets the MAJORs-only brief (`agents/a1-pablo-planner.md`, Revision mode): one task or one
-  `## Known Issues` entry per MAJOR, nothing else. Then lane-split and depth-check run again
+  `## Known Issues` entry per MAJOR, each carrying the MAJOR id (`[M1]`); check that every id of AUDIT.md appears in PLAN.md. Then lane-split and depth-check run again
   (03-plan.md), no re-audit and no `review round` call.
 - **Findings on a verification line are fixed now, not later.** A MAJOR or MINOR that names
   a `Verification` command or a "Done when" probe (red-line missing, green by construction —

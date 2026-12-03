@@ -5,10 +5,10 @@ Loaded by `04-audit.md` when `review round` returns `state` `revise` (exit 0) or
 count is cumulative per phase (phase gate log, gate `review-round-limit`): a new a1-plan invocation or
 a "revision N" does not reset it.
 
-## Revision round (state `revise`)
-- Inform user: "Plan has <N> blocker(s):"
-- List each BLOCKER finding in one line
-- Snapshot the round for the delta re-audit, then route back to Phase 3 (revision mode):
+## Snapshot (before every revision)
+
+Runs before Pablo revises, after a `revise` round and after a simplify or split decision alike, so the
+delta re-audit always diffs against the round that just failed and names its findings:
 
 ```bash
 mkdir -p .a1/phases/<phase_name>/rounds; RC=$?
@@ -19,6 +19,9 @@ if [ $RC -ne 0 ]; then echo "STOP: snapshot of round $N failed"; exit $RC; fi
 echo "round snapshot N=$N"
 ```
 
+## Revision round (state `revise`)
+- Inform user: "Plan has <N> blocker(s):" and list each BLOCKER finding in one line.
+- Run the Snapshot step, then route back to Phase 3 (revision mode).
 - After Pablo returned and lane-split and depth-check passed, Adam re-audits with the RE-AUDIT
   prompt below (`<N>` from the snapshot), then the next `review round` call decides.
 
@@ -31,8 +34,8 @@ naming the phase, the open BLOCKERs in one line each, the round count, and `spli
 2. **Split**: move part of the scope into a follow-up phase (recommended when `split_candidate` is true).
 3. **Accept**: continue with the open findings as Known Issues in PLAN.md (the owner carries the risk).
 
-Record the answer, then act on it (simplify/split: one revision round with a delta re-audit, counted
-from zero; accept: Pablo writes the open findings under `## Known Issues`, no re-audit):
+Record the answer, then act on it (simplify/split: the count restarts at 0; run the Snapshot step, then
+revise and re-audit as in "Revision round"; accept: Pablo writes the open findings under `## Known Issues`, no re-audit):
 
 ```bash
 node <repo>/_shared/a1-tools.cjs review round --kind plan --decision <simplify|split|accept> --phase <phase_name>; RC=$?
@@ -50,7 +53,7 @@ round limit; report the open findings and end with `revision-limit-reached` (no 
 ## Re-audit prompt (delta only)
 
 The re-audit checks the previous findings and the changed sections, never the whole plan again. `<N>` is the round number of the snapshot taken in
-"Revision round" above:
+the Snapshot step above:
 
 ```
 Re-audit this PLAN.md. Mode: RE-AUDIT (delta). Write AUDIT.md.

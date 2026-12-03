@@ -51,6 +51,21 @@ rr "$B" --kind plan --blockers 1 --majors 0 --phase p2; expect "RR7 a pass reset
 rr "$B" --kind pr --blockers 0 --majors 2 --phase p2; expect "RR8 pr: 0 BLOCKER + MAJOR is not a pass; kinds count apart" 0 revise
 rr "$B" --kind pr --blockers 0 --majors 0 --phase p2; expect "RR9 pr: 0/0 passes" 0 proceed
 
+echo "== engine: pr accept guard"
+new_repo D pracc
+rr "$D" --kind pr --blockers 0 --majors 2 --phase pr-1
+if [ "$(field verdict)" = "fail" ]; then pass_case "RR16 pr: 0 BLOCKER + MAJOR is labelled fail, not pass-with-majors"; else fail_case "RR16 verdict $(field verdict)"; fi
+rr "$D" --kind pr --blockers 1 --majors 0 --phase pr-1; expect "RR17 setup: second pr round stops" 1 owner_decision
+rr "$D" --kind pr --decision accept --phase pr-1
+if [ "$RC" = "2" ] && [ "$(field reason)" = "blocker_not_acceptable" ]; then pass_case "RR17 pr accept with an open BLOCKER is refused (exit 2)"; else fail_case "RR17 exit $RC out=$OUT"; fi
+rr "$D" --kind pr --decision split --phase pr-1
+if [ "$RC" = "0" ]; then pass_case "RR17b split stays possible with an open BLOCKER"; else fail_case "RR17b exit $RC out=$OUT"; fi
+new_repo E pracc2
+rr "$E" --kind pr --blockers 0 --majors 2 --phase pr-2
+rr "$E" --kind pr --blockers 0 --majors 1 --phase pr-2
+rr "$E" --kind pr --decision accept --phase pr-2
+if [ "$RC" = "0" ] && [ "$(field state)" = "decided" ]; then pass_case "RR18 pr accept with open MAJORs only is accepted"; else fail_case "RR18 exit $RC out=$OUT"; fi
+
 echo "== engine: decision guard, growth, scope, tamper"
 new_repo C guard
 rr "$C" --kind plan --decision accept --phase p3
@@ -80,7 +95,7 @@ fenced() { node -e 'const t=require("fs").readFileSync(process.argv[1],"utf8");c
 if fenced "$AUD" | grep -qF 'review round --kind plan --blockers <blockers> --majors <majors>' && fenced "$AUD" | grep -qF -- '--phase <phase_name>'; then
   pass_case "RW1 04-audit.md records every audit round in a fenced block with --phase <phase_name>"
 else fail_case "RW1 04-audit.md has no fenced review round --kind plan call"; fi
-if fenced "$AUDC" | grep -qF 'review round --kind plan --decision' && head -1 "$AUDC" | grep -qxF '<!-- load: conditional trigger=review round -->' && grep -qF '04c-round-limit.md' "$AUD"; then
+if fenced "$AUDC" | grep -qF 'review round --kind plan --decision' && grep -qF 'simplify/split: the count restarts at 0; run the Snapshot step' "$AUDC" && head -1 "$AUDC" | grep -qxF '<!-- load: conditional trigger=review round -->' && grep -qF '04c-round-limit.md' "$AUD"; then
   pass_case "RW2 04c-round-limit.md (conditional on review round, named by 04-audit.md) records the owner decision"
 else fail_case "RW2 no decision call in 04c-round-limit.md, or header/reference missing"; fi
 if fenced "$REV" | grep -qF 'review round --kind pr --blockers <blockers> --majors <majors>' && fenced "$REV" | grep -qF -- '--phase pr-<n>'; then

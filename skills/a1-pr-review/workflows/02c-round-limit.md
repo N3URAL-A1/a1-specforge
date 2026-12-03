@@ -20,7 +20,7 @@ as "PR review"), naming the PR, the open findings in one line each and the round
 1. **Simplify**: cut the change to its core, then one more round (count restarts).
 2. **Split**: move the open part into a follow-up PR or spec.
 3. **Accept**: merge with the open MAJORs under "Known Issues" in the PR body. A BLOCKER is never accepted; it is
-   fixed or split off.
+   fixed or split off (`--decision accept` exits 2 `blocker_not_acceptable` while the last round has a BLOCKER).
 
 Record the answer:
 

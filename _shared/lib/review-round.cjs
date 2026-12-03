@@ -65,8 +65,9 @@ function roundPassed(r, kind) {
   return kind === 'plan' ? r.blockers === 0 : r.blockers === 0 && r.majors === 0;
 }
 
-/** @param {{blockers:number, majors:number}} r */
-function auditVerdict(r) {
+/** Plan: fail | pass-with-majors | pass (Adam's rule). Pr: pass only with 0 BLOCKER and 0 MAJOR. */
+function auditVerdict(r, kind) {
+  if (kind === 'pr') return roundPassed(r, kind) ? 'pass' : 'fail';
   if (r.blockers > 0) return 'fail';
   return r.majors > 0 ? 'pass-with-majors' : 'pass';
 }
@@ -96,12 +97,14 @@ function historyFrom(records, kind) {
 function streakOf(history, kind) {
   let open = 0;
   let firstSize = null;
+  let last = null;
   for (const h of history) {
-    if (h.decision || roundPassed(h, kind)) { open = 0; firstSize = null; continue; }
+    if (h.decision || roundPassed(h, kind)) { open = 0; firstSize = null; last = null; continue; }
     if (open === 0) firstSize = h.size;
     open += 1;
+    last = h;
   }
-  return { open, firstSize };
+  return { open, firstSize, last };
 }
 
 /**
@@ -112,7 +115,7 @@ function streakOf(history, kind) {
 function evaluateRound(history, cur) {
   const { open, firstSize } = streakOf(history, cur.kind);
   const base = {
-    gate: GATE, kind: cur.kind, verdict: auditVerdict(cur), blockers: cur.blockers, majors: cur.majors,
+    gate: GATE, kind: cur.kind, verdict: auditVerdict(cur, cur.kind), blockers: cur.blockers, majors: cur.majors,
     max_rounds_without_pass: MAX_ROUNDS_WITHOUT_PASS,
   };
   if (open >= MAX_ROUNDS_WITHOUT_PASS) {
@@ -139,8 +142,10 @@ function evaluateRound(history, cur) {
 
 /** Pure decision for a --decision call: accepted only while a decision is pending. */
 function evaluateDecision(history, kind, decision) {
-  const { open } = streakOf(history, kind);
+  const { open, last } = streakOf(history, kind);
   if (open < MAX_ROUNDS_WITHOUT_PASS) return { ok: false, reason: 'no_decision_pending' };
+  // A PR never merges with an open BLOCKER: accept is for MAJORs only; a BLOCKER is fixed or split off.
+  if (kind === 'pr' && decision === 'accept' && last && last.blockers > 0) return { ok: false, reason: 'blocker_not_acceptable' };
   return { ok: true, gate: GATE, kind, state: 'decided', decision, rounds_without_pass: 0 };
 }
 
@@ -171,7 +176,12 @@ function run(rest) {
     if (['blockers', 'majors', 'minors', 'size'].some((k) => k in flags)) throw new UsageError('mixed_call', '--decision takes no counts');
     if (!DECISIONS.includes(flags.decision)) throw new UsageError('decision_invalid', '--decision must be simplify, split or accept');
     const res = evaluateDecision(readHistory(scope, kind), kind, flags.decision);
-    if (!res.ok) throw new UsageError(res.reason, 'no owner decision is pending in this scope (fewer than 2 rounds without a pass)');
+    if (!res.ok) {
+      const why = res.reason === 'blocker_not_acceptable'
+        ? 'the last pr round has an open BLOCKER; accept covers MAJORs only (fix or split the BLOCKER)'
+        : 'no owner decision is pending in this scope (fewer than 2 rounds without a pass)';
+      throw new UsageError(res.reason, why);
+    }
     gateLog.setRecordExtra({ round_kind: kind, round_decision: flags.decision });
     return emitExit(0, `${JSON.stringify({ ...res, scope, next: NEXT.decided })}\n`, '');
   }

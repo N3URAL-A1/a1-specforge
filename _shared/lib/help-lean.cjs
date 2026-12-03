@@ -82,7 +82,10 @@ const LEAN_HELP = `  a1-tools pr review-record --head <sha> --verdict <pass|fail
                   owner_decision_pending on any later round until a decision is recorded (exit 1). --decision is accepted
                   only while a decision is pending (else exit 2 no_decision_pending); simplify and split reset the count,
                   accept ends the loop. --size (plan lines) sets split_candidate when the plan grew > 25 % since the first
-                  failed round. Exit 2 usage error, missing --phase, or an untrusted gate log. The log is per checkout.
+                  failed round. Exit 2 usage error, missing --phase, or an untrusted gate log. The log is per checkout:
+                  a host switch, a new worktree, deleting the log or cutting lines from its end restart the count
+                  (a self-limit for agents, not tamper-proof). --decision accept for kind pr exits 2
+                  blocker_not_acceptable while the last round has a BLOCKER.
 
   Input-hash reuse (spec 027 FR-020): \`checklist run <slug>/<feature> --only 9,10,11\`, \`lane-split check\` and
                   \`fix class-sweep --verify\` reuse the last pass when the input hash is unchanged. The key covers the
