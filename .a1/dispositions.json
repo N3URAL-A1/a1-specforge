@@ -1452,5 +1452,13 @@
     "date": "2026-12-03",
     "by": "claude-main-session",
     "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-pr-review/workflows/05-merge.md:ccf674648b00e883",
+    "reason": "Release of the a1-execute phase claim after the merge; the id is resolved by paths == merged PLAN code_scope, else report (no guess).",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
   }
 ]

@@ -150,7 +150,7 @@ gotchas): `_shared/parallel-spec-isolation.md`. Short form:
 
 1. Sync the primary checkout, then claim the phase's `code_scope` via
    `a1-tools.cjs code-scope claim --by <id> --scope <PLAN code_scope, comma-joined>` (id: roadmap feature id, else
-   spec `id:`/`<phase_name>` without a ROADMAP entry; STOP on overlap); push it before step 2. `_shared/push-cadence.md` P3, start step.
+   spec `id:`, else `<phase_name>`; STOP on overlap); push it before step 2. `_shared/push-cadence.md` P3, start step.
 2. Create the worktree with the `a1-worktree` skill (`prepare`, then `enter`); every erik wave runs inside that path.
 3. Shared-state mutations (`docs/product/**`, `.a1/reservations.json`,
    `.a1/roadmap.md`) happen ONLY in the primary checkout and are committed

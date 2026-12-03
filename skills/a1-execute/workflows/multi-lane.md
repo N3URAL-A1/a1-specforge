@@ -17,7 +17,7 @@ Step 1 (the check) runs in SKILL.md; the `--imports` rationale and steps 2-7 fol
    answer. Check `imports_checked` in the output before trusting a PASS.
 2. **No per-lane claim**: the phase claim (SKILL.md step 1) covers every lane path; a same-id lane claim replaces
    it, a different id conflicts. Branch `feature/<phase-slug>-<lane-id>`; each lane branches off the phase branch, after Phase start
-   (`workflows/02-execute.md`), so it inherits the tracked event stores. STOP on overlap — never "just this once".
+   (`workflows/02-execute.md`), so it inherits the tracked event stores.
 3. **One executor per lane**, spawned concurrently, each with `$WORK_PATH` set
    to its own worktree and a `**Lane:**` line in its brief.
 4. **Status per lane** — `STATUS-<lane-id>.md`. Never one shared STATUS.md:
