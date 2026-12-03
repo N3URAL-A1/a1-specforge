@@ -351,6 +351,7 @@ rs_lock_read_pid() {
     if [ "$age" -lt "$RS_LOCK_INIT_BOUND" ]; then max=$(( (RS_LOCK_INIT_BOUND - age) * 10 )); fi
   fi
   while [ -z "$p" ] && [ "$n" -lt "$max" ]; do
+    [ -d "$1" ] || break   # the directory is gone (its owner finished): nothing left to wait for
     sleep 0.1
     n=$((n + 1))
     p="$(rs_lock_file_line "$1/pid")"
@@ -402,12 +403,21 @@ rs_guard_take() {
   while [ "$n" -lt "$RS_GUARD_TICKS" ]; do
     if rs_mkdir_excl "$g"; then rs_pid_publish "$g" && return 0; rs_lock_drop_dir "$g"; return 1; fi
     if [ -L "$g" ]; then echo "run-suites: takeover guard $g is a symbolic link; refusing to use it" >&2; return 1; fi
+    if [ ! -e "$g" ]; then sleep 0.1; n=$((n + 1)); continue; fi   # it vanished since the failed create: free, retry
     if [ ! -d "$g" ] || [ ! -O "$g" ]; then
       echo "run-suites: takeover guard $g is not a directory owned by the current user; refusing to use it" >&2; return 1
     fi
     if rs_lock_foreign "$g"; then echo "run-suites: takeover guard $g holds foreign files; refusing to use it" >&2; return 1; fi
     p="$(rs_lock_read_pid "$g")"
-    if ! rs_lock_is_runner "$p"; then rs_lock_drop_dir "$g" "$p"; fi
+    if ! rs_lock_is_runner "$p"; then
+      if [ -n "$p" ]; then
+        rs_lock_drop_dir "$g" "$p"
+      elif [ -e "$g/pid" ] || [ -L "$g/pid" ]; then
+        rs_lock_drop_dir "$g"   # a pid entry that reads empty (link, FIFO, foreign, empty): not "being written"
+      elif [ -d "$g" ] && [ "$(rs_dir_age "$g")" -ge "$RS_LOCK_INIT_BOUND" ]; then
+        rs_lock_drop_dir "$g"   # no pid entry and older than the write bound: a crashed owner
+      fi
+    fi
     sleep 0.1
     n=$((n + 1))
   done
