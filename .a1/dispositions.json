@@ -1332,28 +1332,6 @@
   },
   {
     "kind": "class_sweep",
-    "fingerprint": "class-sweep:skills/a1-execute/workflows/multi-lane.md:649cba23a02fc7a7",
-    "reason": "Lane claim; released per lane in step 7 (line 30) after the lane merges.",
-    "date": "2026-12-03",
-    "by": "claude-main-session",
-    "review": "overturned",
-    "review_reason": "Reinhard 2026-12-03 (PR #169): lane claim/release without a lane id would replace or drop the phase claim; fixed in 411e6bc (no per-lane claim)",
-    "reviewed_at": "2026-12-03T12:53:40.673Z",
-    "reviewed_by": "a1-reinhard-reviewer"
-  },
-  {
-    "kind": "class_sweep",
-    "fingerprint": "class-sweep:skills/a1-execute/workflows/multi-lane.md:5e606a93c199f14a",
-    "reason": "This is the per-lane release pairing the step-2 claim.",
-    "date": "2026-12-03",
-    "by": "claude-main-session",
-    "review": "overturned",
-    "review_reason": "Reinhard 2026-12-03 (PR #169): lane claim/release without a lane id would replace or drop the phase claim; fixed in 411e6bc (no per-lane claim)",
-    "reviewed_at": "2026-12-03T12:53:40.709Z",
-    "reviewed_by": "a1-reinhard-reviewer"
-  },
-  {
-    "kind": "class_sweep",
     "fingerprint": "class-sweep:skills/a1-fix/SKILL.md:a245046c07db043f",
     "reason": "Prohibition: a1-fix never claims (dry-run check only), so no release is needed.",
     "date": "2026-12-03",
