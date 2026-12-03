@@ -17,3 +17,20 @@ gate3: FR-011 PASS @wave2 2026-12-03 (no --kind and --kind prose exit 1)
 gate3: FR-016 PASS @wave2 2026-12-03 (count-postmortems-since on the real vault: 111 files, remedy breakdown, no throw)
 gate3: FR-020 PASS @wave2 2026-12-03 (suite a1-fix WS4 cmp on keyless pre-merge suggestion, orchestrator re-run green)
 note: REMEDY_CUTOFF is 2026-12-04, re-check against the real merge date in wave 4 / before merge
+
+## Waves 3 and 5  ⟶ status: done
+
+gate0: commits df3aca7 (wave 3) and acba9d8 (wave 5, budget-raise a1-evolve 625→639) exist; 12 changed files all inside the claimed scope; tree clean
+gate0.6-0.8: wave checks 3 and 5 (diff-base 5c66259) exit 0
+gate1: verify run --affected → pass (selection full, 66/66, 0 red) 2026-12-03 (covers a1-metrics, a1-fix, a1-intent B16/H7a, a1-workflow-lint)
+gate2: n/a (CLI/plugin repo)
+gate3: FR-001 PASS @wave3 2026-12-03 (--remedy-kind test --remedy-target writes remedy_kind/remedy_target, file validates)
+gate3: FR-002 PASS @wave3 2026-12-03 (no kind / kind docs → exit 1, no file written: 0 md files)
+gate3: FR-003 PASS @wave3 2026-12-03 (lint without target → exit 1)
+gate3: FR-004 PASS @wave3 2026-12-03 (none with blank reason → exit 1)
+gate3: FR-019 PASS @wave3 2026-12-03 (--date 2026-12-03 before cutoff, no kind → exit 1)
+gate3: FR-014 PASS @wave5 2026-12-03 (03-propose.md: Mechanical check / Reason (prose-only) lines + rule, suite EV1)
+gate3: FR-015 PASS @wave5 2026-12-03 (04-apply.md: prose-only — <reason> row, suite EV2)
+gate3: FR-018 PASS @wave5 2026-12-03 (summary line + count command; suite EV3 asserts real CLI "2 of 5 (40%)")
+note: missing --remedy-kind error prints `"undefined"`; cosmetic, fixed in wave 4
+note: scope re-claimed with skills/a1-fix/SKILL.md and a1-gates-lint corpus a1-fix copies (other init-postmortem callers)

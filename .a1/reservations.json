@@ -20,10 +20,12 @@
         "_test-fixtures/a1-intent/cases/07-bounds.sh",
         "_test-fixtures/CONVENTIONS.md",
         "README.md",
-        "_test-fixtures/a1-fix/corpus/"
+        "_test-fixtures/a1-fix/corpus/",
+        "skills/a1-fix/SKILL.md",
+        "_test-fixtures/a1-gates-lint/corpus/skills/a1-fix/"
       ],
       "by": "038-finding-to-gate",
-      "at": "2026-12-03T12:53:04.546Z",
+      "at": "2026-12-03T14:08:26.002Z",
       "stage": "started"
     }
   ]
