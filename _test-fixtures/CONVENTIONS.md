@@ -320,3 +320,16 @@ Wave 4 adds `cases-pilot.sh` (the committed a1-specforge map, `.a1/verify/featur
 Review round 1 of PR #158 adds `cases-out-safety.sh` (W-*: `--out` symlink, directory, FIFO, escaping realpath for both writers; F-fallback, F-scope, R-1 regex bound), extends `cases-feature-check.sh` (V-7, V-9, V-12, V-13: the map and `.a1/verify/**` count as code, `map_hash`, proposed entries, missing map), `cases-feature-cache.sh` (K-7, K-12: a dirty map or fixture is never a cache hit) and `cases-map-check.sh` (D-proposed, D-uncovered).
 
 Pilot fixtures live in `.a1/verify/fixtures/` (a `reservations.json`, a one-project vault with fixes/spec/analyses/modernize/constitution/drift notes, a `home/` with a worktree registry, a docs-only paths list). Entries read them through `A1_VAULT_ROOT`/`HOME` set inside the entry, never the host's. Do not run `reconcile parse-spec` as an entry: it rewrites the drift note it parses.
+
+### Instances that satisfy this rule (a1-evolve 2026-12-03, gate `review-round-limit`)
+
+`a1-review-round/run-tests.sh`, every engine case on the real CLI in a throwaway git repo (passes without `.git` of this checkout). Each mutation was measured red on a copy of `_shared/lib/review-round.cjs`:
+
+| Guard | Case(s) | Named red-making change |
+|---|---|---|
+| Count is cumulative across invocations (the ai-harness M1-P1 14-round loop) | RR2, RR3, RR11, RR15 | `evaluateRound([], cur)` instead of the gate-log history (per-invocation count): RR2, RR3, RR3b, RR4, RR11, RR15 red. |
+| Limit is 2 rounds without a pass | RR2, RR12 | `MAX_ROUNDS_WITHOUT_PASS = 3`: RR2, RR3, RR3b, RR4, RR12 red. |
+| 0 BLOCKER + MAJOR is a plan pass (PASS-WITH-MAJORS) | RR6, RR7 | `roundPassed` for `plan` also demanding `majors === 0`: RR6, RR7 red. |
+| No decision without a pending stop | RR10 | Dropping the `open < MAX_ROUNDS_WITHOUT_PASS` guard in `evaluateDecision`: RR10 red. |
+| A refused round never counts (no reset by auditing again) | RR3b | Dropping `r.round_state !== 'refused'` in `historyFrom`: RR3b, RR4 red. |
+| Wiring: a1-plan (04-audit + conditional 04c), a1-pr-review (02-review + conditional 02c), Adam verdict rule, delta re-audit | RW1-RW6 | Removing the fenced call, the decision call, the conditional header, the PASS-WITH-MAJORS sentence or the RE-AUDIT prompt turns its case red (grep on the live files). |

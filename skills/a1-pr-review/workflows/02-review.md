@@ -203,7 +203,7 @@ Write ONE `findings.json` to `<worktree_path>/.a1-review/findings.json` (atomic:
 The file carries a top-level `"head_sha": "<head_sha>"` (the sha printed by 2.1b, written in the same atomic write): 2.1b reuses the findings only when it equals the current head.
 Every finding carries a `source` field: `"reinhard"` for a finding from 2.3, `"samuel"` for a finding of the 2.2b review (when it ran).
 The arrays stay `blocker`, `major`, `minor`, so `pr findings-summary` counts both sources. BLOCKER and MAJOR of either source follow the same
-fix-then-merge rule: every one is fixed before `workflows/05-merge.md` 5.4 runs `gh pr merge`. Findings of the two reviewers that name the
+fix-then-merge rule: every one is fixed before `workflows/05-merge.md` 5.4 runs `gh pr merge`, except a MAJOR the owner accepted at the round limit (2.6b), which goes under "Known Issues" in the PR body. Findings of the two reviewers that name the
 same file and line are listed once with `"source": "reinhard+samuel"`.
 
 ### 2.5 Update registry status
@@ -228,6 +228,13 @@ Show counts: "Reinhard reviewed: X BLOCKER, Y MAJOR, Z MINOR." (add "Samuel revi
 - If only MAJOR/MINOR or zero findings: proceed to Phase 3 automatically.
 
 ### 2.6b Fix rounds
+
+**Round record (gate `review-round-limit`)** after every review round, with both reviewers' counts (a pr round passes only with 0 BLOCKER and 0 MAJOR; the count is cumulative per PR):
+```bash
+(cd "<worktree_path>" && node <repo>/_shared/a1-tools.cjs review round --kind pr --blockers <blockers> --majors <majors> --minors <minors> --phase pr-<n>); RC=$?
+echo "review round exit=$RC"
+```
+Exit 0 `revise` or exit 1: load `02c-round-limit.md` (delta re-review, owner decision); exit 2: fix the call or the gate log.
 
 Every fix commit for a BLOCKER or MAJOR gets a re-review of the fix diff (spawn as in 2.2, range = fix commits) that
 re-runs every probe and red-before test of the earlier rounds against the new head, and checks every caller of a changed

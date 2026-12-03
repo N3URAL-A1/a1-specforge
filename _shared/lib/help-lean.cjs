@@ -73,6 +73,16 @@ const LEAN_HELP = `  a1-tools pr review-record --head <sha> --verdict <pass|fail
                   budget entry grew against <ref> needs a \`budget-raise: <skill>\` trailer in <ref>..HEAD, else finding
                   budget_raised:<skill>. A root without skills/ or without _shared/a1-tools.cjs prints scope "out" and exits 0.
                   Exit 0 clean / 1 finding / 2 usage, git or I/O error (base_unresolved, base_budget_invalid).
+  a1-tools review round --kind <plan|pr> --blockers <n> --majors <n> [--minors <n>] [--size <n>] --phase <scope>
+  a1-tools review round --kind <plan|pr> --decision <simplify|split|accept> --phase <scope>
+                  Gate review-round-limit. Records one audit (plan) or review (pr) round in the phase gate log and
+                  counts rounds across invocations. A plan round passes with 0 BLOCKER, a pr round with 0 BLOCKER and
+                  0 MAJOR. stdout JSON {ok, state, verdict, rounds_without_pass, rounds_left, split_candidate, growth_pct,
+                  next}; state proceed|revise (exit 0), owner_decision on the 2nd round without a pass and
+                  owner_decision_pending on any later round until a decision is recorded (exit 1). --decision is accepted
+                  only while a decision is pending (else exit 2 no_decision_pending); simplify and split reset the count,
+                  accept ends the loop. --size (plan lines) sets split_candidate when the plan grew > 25 % since the first
+                  failed round. Exit 2 usage error, missing --phase, or an untrusted gate log. The log is per checkout.
 
   Input-hash reuse (spec 027 FR-020): \`checklist run <slug>/<feature> --only 9,10,11\`, \`lane-split check\` and
                   \`fix class-sweep --verify\` reuse the last pass when the input hash is unchanged. The key covers the

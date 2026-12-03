@@ -50,6 +50,13 @@ const EXTRA_RULES = Object.freeze({
   reused: (v) => typeof v === 'boolean',
   ci_evidence_why: (v) => typeof v === 'string' && WHY_RE.test(v),
   scanned: (v) => Number.isInteger(v) && v >= 0, // spec 028 FR-017: files a scanning gate looked at
+  // review-round-limit (review-round.cjs): the cumulative round count is read back from these fields.
+  round_kind: (v) => v === 'plan' || v === 'pr',
+  round_blockers: (v) => Number.isInteger(v) && v >= 0,
+  round_majors: (v) => Number.isInteger(v) && v >= 0,
+  round_size: (v) => Number.isInteger(v) && v >= 0,
+  round_decision: (v) => v === 'simplify' || v === 'split' || v === 'accept',
+  round_state: (v) => v === 'refused',
 });
 const CORE_KEYS = Object.freeze(['ts', 'gate', 'verdict', 'exit', 'head_sha', 'scope', 'prev', 'started_at', 'duration_ms']);
 const KEY_NOTE_MAX = 40;
@@ -299,6 +306,9 @@ function shapeProblem(rec) {
   if ('reused' in rec && !EXTRA_RULES.reused(rec.reused)) return 'reused is not a boolean';
   if ('ci_evidence_why' in rec && !EXTRA_RULES.ci_evidence_why(rec.ci_evidence_why)) return 'ci_evidence_why is malformed';
   if ('scanned' in rec && !EXTRA_RULES.scanned(rec.scanned)) return 'scanned is not a non-negative integer';
+  for (const k of ['round_kind', 'round_blockers', 'round_majors', 'round_size', 'round_decision', 'round_state']) {
+    if (k in rec && !EXTRA_RULES[k](rec[k])) return `${k} is malformed`;
+  }
   return null;
 }
 

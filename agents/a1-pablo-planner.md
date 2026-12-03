@@ -288,3 +288,7 @@ If an existing PLAN.md is provided with an AUDIT.md containing BLOCKER findings:
 4. Update frontmatter: `status: revised`
 5. Add a `## Revision Notes` section listing what changed and why
 6. Keep the `## Depth Pass` section; when a BLOCKER concerns it, update it and note the change in Revision Notes
+7. Change only what a finding names. Do not grow or restructure passing sections: the re-audit checks the diff, and every new line is new audit surface.
+
+**MAJORs-only brief** (audit verdict PASS-WITH-MAJORS): per listed MAJOR, add one task to the wave it concerns
+or one entry under `## Known Issues` (finding, risk, why it is deferred). Nothing else changes; no re-audit follows.

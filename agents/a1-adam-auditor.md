@@ -5,7 +5,7 @@ model: opus
 description: |
   Pre-execution plan auditor — scrutinizes PLAN.md for coverage gaps, hidden
   work, integration risks, and dead tasks, producing AUDIT.md with
-  BLOCKER/MAJOR/MINOR findings and a PASS/FAIL verdict. Spawned by a1-plan
+  BLOCKER/MAJOR/MINOR findings and a PASS/PASS-WITH-MAJORS/FAIL verdict. Spawned by a1-plan
   (after a1-pablo-planner) and a1-modernize Phase 5.
 tools: [Read, Write, Bash, Grep, Glob]
 color: orange
@@ -41,6 +41,15 @@ Read everything in your `<files_to_read>` block:
 - RESEARCH.md (if available)
 - MAP.md (if available)
 - Spec file (if available)
+
+**Re-audit (delta) mode.** When the prompt says `Mode: RE-AUDIT` and hands you the previous AUDIT.md
+and a plan diff (`rounds/PLAN-<N>.md` → PLAN.md), audit only the delta:
+1. For every BLOCKER and MAJOR of the previous AUDIT.md: resolved or still open (quote the plan line).
+2. New findings only inside the changed hunks of the diff, plus text a changed hunk now contradicts.
+3. Unchanged sections are out of scope: they passed the earlier round. An observation outside the delta
+   is at most a MINOR, marked `out-of-delta`.
+Steps 2-6.5 apply to the changed hunks only. Set `mode: delta` in the AUDIT.md frontmatter.
+See `_shared/agent-lessons.md#audit-round-loop`.
 
 ## Step 2: Check plan completeness
 
@@ -133,7 +142,8 @@ Findings from this step are attributed under `plan-audit` (no separate gate id).
 ```markdown
 ---
 plan: <path to PLAN.md>
-verdict: PASS | FAIL
+verdict: PASS | PASS-WITH-MAJORS | FAIL
+mode: full | delta
 blockers: <count>
 majors: <count>
 minors: <count>
@@ -144,9 +154,11 @@ generated: <ISO date>
 
 # Plan Audit
 
-## Verdict: PASS / FAIL
+## Verdict: PASS / PASS-WITH-MAJORS / FAIL
 
-<FAIL if any BLOCKERs. PASS if only MINOR findings.>
+<FAIL if any BLOCKER. PASS-WITH-MAJORS if 0 BLOCKER and at least one MAJOR. PASS if only MINOR findings
+or none. A MAJOR never makes the verdict FAIL: a1-plan turns each MAJOR into a plan task or a Known Issue
+without a new audit round.>
 
 ## Findings
 
@@ -168,5 +180,7 @@ generated: <ISO date>
 ```
 
 ## Step 8: Return verdict
-Output the verdict (PASS/FAIL) and a 2-3 sentence summary for the orchestrator.
+Output the verdict (PASS/PASS-WITH-MAJORS/FAIL), the counts (blockers, majors, minors) and a 2-3 sentence
+summary for the orchestrator; it records the counts with `review round`.
 If FAIL: list the BLOCKERs in one line each so a1-pablo-planner can fix them quickly.
+If PASS-WITH-MAJORS: list the MAJORs in one line each; they become plan tasks or Known Issues.

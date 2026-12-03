@@ -420,3 +420,18 @@ two extra review rounds for one field class. a1-office field-codes: each round
 found a new O(n^2) path until the class was banned. obsidian-lumen PR #23: the
 third patch on one symptom turned into a spec clarification. Rule: name the
 class in the finding; the fixer enumerates it (grep) before patching.
+
+## Adam — 0 BLOCKER is a pass; a re-audit reads the delta {#audit-round-loop}
+
+Added 2026-12-03 (a1-evolve run, cluster review_round_loop: 7+ occurrences in 4 projects).
+
+ai-harness M1-P1 (plan-001) ran 14 audit rounds; rounds 12-14 on 2026-12-02 were
+all FAIL with 0 BLOCKER ("FAIL 0/3/2", "FAIL 0/2/2", "0 BLOCKER, 3 MAJOR, 8 MINOR")
+until the owner decided "simplify plan revision 6". Three causes: the verdict rule
+left 0 BLOCKER + MAJOR undefined (read as FAIL); "max 2 revision cycles" counted per
+invocation, so each "revision N" reset it; every re-audit read the whole, growing
+plan and found new MAJORs. The same shape after the PR: a1-specforge PR #41 took 9
+review rounds, PR #55 4, captrader-llm spec 015 reached round 3 with a redesign plan.
+Rule: PASS-WITH-MAJORS for 0 BLOCKER (MAJORs become tasks or Known Issues), re-audit
+only previous findings plus changed hunks, and `a1-tools review round` stops the
+loop for the owner after two rounds without a pass (gate `review-round-limit`).

@@ -17,17 +17,35 @@ Audit this PLAN.md for quality and coverage gaps. Write AUDIT.md.
 **Output path:** .a1/phases/<phase_name>/AUDIT.md
 ```
 
+## Round record (gate `review-round-limit`, after every AUDIT.md)
+
+Record the round right after Adam returns, with the counts from the AUDIT.md frontmatter:
+
+```bash
+node <repo>/_shared/a1-tools.cjs review round --kind plan --blockers <blockers> --majors <majors> --minors <minors> --size "$(awk 'END{print NR}' .a1/phases/<phase_name>/PLAN.md)" --phase <phase_name>; RC=$?
+echo "review round exit=$RC"
+```
+
+Exit 0 `proceed`: the verdict branch below. Exit 0 `revise` or exit 1 (`owner_decision`,
+`owner_decision_pending`): load `04c-round-limit.md` (delta re-audit, owner decision); no further
+revision or audit outside it. Exit 2: fix the call or the gate log it names, never continue around it.
+Exit 77 (intent child): no count is kept; the per-run limit in `04c-round-limit.md` applies.
+
 ## Completion and routing
 
-### If verdict is PASS
-- Inform user: "Audit passed. No blockers found."
+### If verdict is PASS or PASS-WITH-MAJORS
+- Inform user: "Audit passed. No blockers found." (PASS-WITH-MAJORS: add "<N> MAJOR(s) become plan tasks or Known Issues".)
+- **MAJORs become tasks or Known Issues, not a new audit round.** On PASS-WITH-MAJORS, Pablo
+  gets the MAJORs-only brief (`agents/a1-pablo-planner.md`, Revision mode): one task or one
+  `## Known Issues` entry per MAJOR, nothing else. Then lane-split and depth-check run again
+  (03-plan.md), no re-audit and no `review round` call.
 - **Findings on a verification line are fixed now, not later.** A MAJOR or MINOR that names
   a `Verification` command or a "Done when" probe (red-line missing, green by construction —
-  Adam Step 2) goes back to Pablo in revision mode with only these findings; then lane-split
-  and depth-check run again (03-plan.md), no re-audit. The round does not count toward the
-  2-cycle limit but adds 1 to the retro `revisions` field. Reason: 04b records the PLAN.md
-  sha256 and a1-execute binds it at Load (`--expect-sha`), so a fix after 04b costs a
-  re-review (`_shared/agent-lessons.md#plan-probe-red-line`). Other MINORs stay notes.
+  Adam Step 2) goes back to Pablo in the same brief; it is fixed in the plan, not deferred as a
+  Known Issue. Then lane-split and depth-check run again (03-plan.md), no re-audit. The round
+  does not count toward the round limit but adds 1 to the retro `revisions` field. Reason: 04b
+  records the PLAN.md sha256 and a1-execute binds it at Load (`--expect-sha`), so a fix after
+  04b costs a re-review (`_shared/agent-lessons.md#plan-probe-red-line`). Other MINORs stay notes.
 - **Then the permit state decides** (step below, after the vault mirror has started).
   The PLAN.md summary and the "Run `a1-execute`" suggestion are given by Phase 4b
   after the second provider has spoken, or by the denied branch — a PASS audit
@@ -78,30 +96,11 @@ Audit this PLAN.md for quality and coverage gaps. Write AUDIT.md.
   - Every other outcome: load `04b-xprov-review.md` (Phase 4b, cross-provider plan review, gate `plan-review-xprov`).
 
 ### If verdict is FAIL
-- Inform user: "Plan has <N> blocker(s):"
-- List each BLOCKER finding in one line
-- Route back to Phase 3 (revision mode)
-- Maximum 2 revision cycles — if still FAIL after 2, surface to user for manual decision
-
-### Revision limit reached
-If this is the second audit and still FAIL:
-```
-⚠ Plan still has blockers after 2 revision cycles.
-
-Remaining blockers:
-<list>
-
-Options:
-1. I can try to fix these manually — tell me which to address
-2. Proceed anyway (I'll flag these as known risks)
-3. Cancel and start fresh
-```
-
----
+List each BLOCKER in one line, then follow the routing of the round record above.
 
 ## Retro (mandatory, every run)
 
-After every a1-plan run — PASS (written once, after Phase 4b has routed) or
+After every a1-plan run — PASS or PASS-WITH-MAJORS (written once, after Phase 4b has routed) or
 revision-limit-reached — write one retro entry per `_shared/retro-template.md`
 (entry format + write targets: learning store first, dev cache best-effort),
 with skill = `a1-plan` and these **additional fields** beyond the base schema:
@@ -109,8 +108,8 @@ with skill = `a1-plan` and these **additional fields** beyond the base schema:
 ```
 phase: <phase-name>
 spec: <spec-path or "none">
-result: <pass|pass-after-revision|blocked>
-revisions: <0|1|2>
+result: <pass|pass-with-majors|pass-after-revision|blocked>
+revisions: <audit rounds without a pass in this run>
 audit_findings: <total-blocker-count-across-rounds>
 finding_classes: [<from: missing_acceptance_criteria, vague_tasks, no_success_criteria, wave_too_large, missing_dependency, unverifiable_goal, spec_omission>]
 phase_that_produced_issues: [<from: research, map, plan>]
@@ -120,7 +119,7 @@ Use the `finding_classes` tags consistently — they feed `patterns.md`
 clustering. A run with zero findings still gets an entry (`audit_findings: 0`).
 
 **`gates_fired` is required** — a1-plan runs registered gates (`plan-audit`,
-`plan-review-xprov`, `depth-pass` on every plan, and `lane-split` on plans with a `lanes:` block). One
+`plan-review-xprov`, `depth-pass` and `review-round-limit` on every plan, and `lane-split` on plans with a `lanes:` block). One
 line per gate that ran, ids verbatim from `_shared/gates-registry.md`;
 Phase 4b Step 4 defines the `plan-review-xprov` line (on the denied branch: the row above). Add
 `xprov_waived` to `issues` (the base field of `_shared/retro-template.md`;

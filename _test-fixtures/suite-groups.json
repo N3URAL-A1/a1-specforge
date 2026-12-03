@@ -48,6 +48,7 @@
       "a1-reconcile/run-tests.sh",
       "a1-reservations/run-tests.sh",
       "a1-retro-validate/run-tests.sh",
+      "a1-review-round/run-tests.sh",
       "a1-schema-check/parser/run-parser.sh",
       "a1-schema-check/run-tests.sh",
       "a1-suite-runner/run-tests.sh",
@@ -177,6 +178,7 @@
       "product-modules/run-index.sh": 2,
       "roadmap-gate/run-tests.sh": 1,
       "unicode-safety/run-tests.sh": 1
-    }
+    },
+    "a1-review-round/run-tests.sh": 2
   }
 }
