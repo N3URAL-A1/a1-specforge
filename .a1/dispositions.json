@@ -966,5 +966,165 @@
     "review_reason": "Reinhard 2026-12-02: checked against the source line; deliberate timeout, pre-connect refusal, schema bound, stubbed or non-loopback case",
     "reviewed_at": "2026-12-02T20:00:36.518Z",
     "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-execute/SKILL.md:e995b9787a12d0c4",
+    "reason": "Fixed in this change: text now matches the workflows (a1-execute is stage-neutral; owners named).",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-execute/workflows/multi-lane.md:c617d508f269daf6",
+    "reason": "Fixed in this change: text now matches the workflows (a1-execute is stage-neutral; owners named).",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-execute/workflows/multi-lane.md:04065d13a6532505",
+    "reason": "Fixed in this change: text now matches the workflows (a1-execute is stage-neutral; owners named).",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-new-feature/workflows/06-verify.md:ed5ea7697fb15f7a",
+    "reason": "Fixed in this change: feature close also advances docs/product to done (matches feature-close.cjs advanceProduct and 05-merge.md:210).",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-new-feature/workflows/06-verify.md:6c13e9a7652f8907",
+    "reason": "Fixed in this change: product stage merge/origin-cleanup/done added to the calls this skill does not run; product_commit_pending handled.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-new-feature/workflows/06-verify.md:7f10b4c7e83d1ea4",
+    "reason": "Correct: Phase 6 drives the remaining transitions through 02-review 2.3d and feature close; no own stage call.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-checklist/workflows/01-run.md:5568cc834b0a4f96",
+    "reason": "Correct: gate message for spec_roadmap_status_coherent names product stage as the reconciling command; no ownership claim.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-new-feature/SKILL.md:9b6d83275d6981cc",
+    "reason": "Correct: a1-new-feature lifecycle transitions use product stage (05-implement 5c, 02-review 2.3d, feature close); pinned by the kritis golden.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-new-feature/SKILL.md:7ea27ec2e2761334",
+    "reason": "Correct: the CLI form a1-new-feature uses at its own transitions; pinned by the kritis golden.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-new-feature/SKILL.md:ce80feacafa98d91",
+    "reason": "Correct since #156: feature close advances docs/product to done.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-new-feature/workflows/00-roadmap-gate.md:823d5f71a341780d",
+    "reason": "Correct: defines the spec-id that product stage --by takes.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-new-feature/workflows/00-roadmap-gate.md:555cacfcb1731c90",
+    "reason": "Correct: warns about the spec-number vs feature-id split.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-new-feature/workflows/04.5-consistency-gate.md:b504808840f42357",
+    "reason": "Correct: FAIL row names the reconciling product stage command.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-new-feature/workflows/05-implement.md:cd2b90b9582edc7b",
+    "reason": "Correct: the real owner of complete (Step 5c).",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-pr-review/workflows/02-review.md:965b1cdb3ed8a885",
+    "reason": "Correct: the real owner of review/verify (2.3d), forward-only, listed ids only.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-pr-review/workflows/02-review.md:2b65eaff6ad82938",
+    "reason": "Correct: says an a1-execute phase runs no stage call, which the fix now matches.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-pr-review/workflows/05-merge.md:95069d1d76f5c9ff",
+    "reason": "Correct: describes feature close incl. docs/product (since #156).",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-roadmap/SKILL.md:72436f59cd87d4d1",
+    "reason": "Correct: a1-roadmap adopt/done path sets done via the CLI.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-roadmap/SKILL.md:dddf4756fc62ab90",
+    "reason": "Correct: describes what product stage --set done writes.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-roadmap/workflows/04-scaffold.md:0e9ec4399599bec7",
+    "reason": "Correct: scaffold note to use the CLI, no hand edits.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
   }
 ]
