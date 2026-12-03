@@ -13,7 +13,7 @@
 # are never answered nor counted) only through its delayed retry; ST1: single stall (TMO 3 s survives one lost SYN),
 # retry delta is 1; ST2/ST4 use blocked_host (no socket) so a stall cannot turn them into a timeout; ST3: a real hang retries once.
 # Mutation (snapshot): NHR_RETRY_PAUSE_S=0 alone turns ST8 red (the retry lands inside the drop window and is dropped);
-# SRV_TOTAL_ATTEMPTS=1 turns ST6 red (2), plus count asserts that read srv_total inside ST6's window and the harness guard. Provoked failures (ST5, ST7) use their own flag file, so a real srv_total failure earlier in
+# SRV_TOTAL_ATTEMPTS=1 turns ST6 red (2: count + backoff) and the harness guard. Provoked failures (ST5, ST7) use their own flag file, so a real srv_total failure earlier in
 # the run still ends in a harness FAIL (mutation: a failing srv_total before ST5 keeps that FAIL). N14 "within 2 s" is untouched (nh, not nhr). N14, N15, T3, T4 never retry.
 NETH="$SUITE_DIR/fixtures/net/harness.cjs"
 # jf <json> <field> — one field of a result. Also leaves the result's `reason` for a failing `expect` to print (run-tests.sh).
@@ -244,7 +244,8 @@ expect "ST7 and marks the run failed (in its own flag file)" "1" "$([[ -s "$WORK
 rm -f "$WORK/provoked.flag"
 # ST8 nhr: 5 s attempt budget inside a 6.5 s drop window (T..T+6500): attempt 1 times out at T+5000, the 3 s pause ends at T+8000,
 # so a normal retry starts >= T+P-W = 1500 ms after the window. Under NHR_RETRY_PAUSE_S=0 the retry lands inside the window
-# and is dropped (timeout again): the case proves the pause.
+# and is dropped (timeout again): the case proves the pause. Mutation margin: ~1.5 s minus about five node starts, so run the
+# mutation on an idle host; under heavy swap a late retry can pass the window and make the mutation falsely green.
 srv_drop 6500 || bad "harness: srv_drop failed"
 nhr R http "$(TMO=5000 hp /ok '{"status":[200]}')" 1
 expect "ST8 nhr survives a 6.5 s drop window with its delayed retry" "true" "$(jf "$R" pass)"
