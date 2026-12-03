@@ -317,6 +317,12 @@ rs_lock_is_runner() {
   return 1
 }
 
+# rs_mkdir_excl <dir> — exclusive create: 0 only when this call created the directory, 1 when it exists or cannot
+# be made. The lock and its guard are mutexes, so the create must be one atomic step: node's mkdirSync is a plain
+# mkdir(2) (EEXIST is atomic), while an external mkdir may check first and create after (uutils coreutils does),
+# which lets two runners both "win". node is already required by the runner (rs_dir_age).
+rs_mkdir_excl() { node -e 'require("fs").mkdirSync(process.argv[1])' "$1" 2>/dev/null; }
+
 # rs_lock_file_line <file> — first line, at most 32 bytes. Only a regular file owned by the user and not a
 # symlink is read, so a FIFO or a link swapped in cannot block or redirect the read.
 rs_lock_file_line() {
@@ -353,12 +359,17 @@ rs_lock_read_pid() {
   printf '%s\n' "$p"
 }
 
-# rs_lock_write <lockdir> — run id and runner first, the pid last (atomic rename).
+# rs_pid_publish <dir> — writes this process's pid into <dir>/pid through a per-process temp name (atomic rename).
+rs_pid_publish() {
+  printf '%s\n' "$$" > "$1/pid.tmp.$$" || return 1
+  mv "$1/pid.tmp.$$" "$1/pid"
+}
+
+# rs_lock_write <lockdir> — run id and runner first, the pid last (atomic rename; temp name per process).
 rs_lock_write() {
   printf '%s\n' "$RS_RUN_ID" > "$1/run_id" || return 1
   printf '%s\n' "$RS_BIN_DIR/$RS_LOCK_RUNNER_NAME" > "$1/runner" || return 1
-  printf '%s\n' "$$" > "$1/pid.tmp" || return 1
-  mv "$1/pid.tmp" "$1/pid"
+  rs_pid_publish "$1"
 }
 
 # rs_lock_drop_dir <dir> [expected-pid] — removes a lock directory this runner moved aside or created (flat files only).
@@ -373,14 +384,14 @@ rs_lock_drop_dir() {
   [ "$real" = "/" ] && real=""
   ( cd "$d" 2>/dev/null && [ "$(pwd -P)" = "$real/${d##*/}" ] && [ -O . ] \
     && { [ -z "$exp" ] || [ "$(head -c 32 pid 2>/dev/null | head -n 1)" = "$exp" ]; } \
-    && rm -f pid pid.tmp run_id runner pgids pgids.tmp )
+    && rm -f pid pid.tmp pid.tmp.* run_id runner pgids pgids.tmp pgids.tmp.* )
   [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] || return 0
   rmdir "$d" 2>/dev/null || true
 }
 
 # rs_lock_foreign <dir> — true when the directory holds anything but the lock files (pid, run_id, runner, pgids).
 rs_lock_foreign() {
-  [ -n "$(find "$1" -mindepth 1 -maxdepth 1 ! -name pid ! -name pid.tmp ! -name run_id ! -name runner ! -name pgids ! -name pgids.tmp 2>/dev/null)" ]
+  [ -n "$(find "$1" -mindepth 1 -maxdepth 1 ! -name pid ! -name 'pid.tmp*' ! -name run_id ! -name runner ! -name pgids ! -name 'pgids.tmp*' 2>/dev/null)" ]
 }
 
 # rs_guard_take <guarddir> — serialises takeovers: only one runner at a time may rename a lock away.
@@ -389,14 +400,14 @@ rs_lock_foreign() {
 rs_guard_take() {
   local g="$1" n=0 p
   while [ "$n" -lt "$RS_GUARD_TICKS" ]; do
-    if mkdir "$g" 2>/dev/null; then printf '%s\n' "$$" > "$g/pid" && return 0; rs_lock_drop_dir "$g"; return 1; fi
+    if rs_mkdir_excl "$g"; then rs_pid_publish "$g" && return 0; rs_lock_drop_dir "$g"; return 1; fi
     if [ -L "$g" ]; then echo "run-suites: takeover guard $g is a symbolic link; refusing to use it" >&2; return 1; fi
     if [ ! -d "$g" ] || [ ! -O "$g" ]; then
       echo "run-suites: takeover guard $g is not a directory owned by the current user; refusing to use it" >&2; return 1
     fi
     if rs_lock_foreign "$g"; then echo "run-suites: takeover guard $g holds foreign files; refusing to use it" >&2; return 1; fi
     p="$(rs_lock_read_pid "$g")"
-    if ! rs_lock_is_runner "$p"; then rs_lock_drop_dir "$g"; fi
+    if ! rs_lock_is_runner "$p"; then rs_lock_drop_dir "$g" "$p"; fi
     sleep 0.1
     n=$((n + 1))
   done
@@ -420,7 +431,7 @@ rs_lock_pgids_sync() {
     if [ -n "$pid" ]; then line="$line${line:+ }$pid"; fi
     i=$((i + 1))
   done
-  if printf '%s\n' "$line" > "$RS_LOCK_DIR/pgids.tmp" 2>/dev/null; then mv -f "$RS_LOCK_DIR/pgids.tmp" "$RS_LOCK_DIR/pgids" 2>/dev/null; fi
+  if printf '%s\n' "$line" > "$RS_LOCK_DIR/pgids.tmp.$$" 2>/dev/null; then mv -f "$RS_LOCK_DIR/pgids.tmp.$$" "$RS_LOCK_DIR/pgids" 2>/dev/null; fi
   return 0
 }
 
@@ -448,10 +459,25 @@ rs_lock_reap_groups() {
   return 0
 }
 
+# rs_lock_restore <moved> <lock> — puts a lock directory that was moved aside by mistake back: the path is claimed
+# exclusively and the files go back one by one, the pid last. A path someone else took in the meantime is not
+# overwritten; the moved copy then stays where it is (reported by the caller). 0 = restored.
+rs_lock_restore() {
+  local f
+  rs_mkdir_excl "$2" || return 1
+  for f in run_id runner pgids pid; do
+    if [ -f "$1/$f" ] && [ ! -L "$1/$f" ]; then mv "$1/$f" "$2/$f" 2>/dev/null || true; fi
+  done
+  rs_lock_drop_dir "$1"
+}
+
 # rs_lock_takeover <lockdir> <attempt> — under the takeover guard: re-judge, rename the stale directory
-# away, mkdir, write. 0 = held, 1 = try again, 2 = refused (guard stuck, foreign), 3 = held by a running runner.
+# away, verify what was moved, then mkdir, write. 0 = held, 1 = try again, 2 = refused (guard stuck, foreign),
+# 3 = held by a running runner. The judgement was made on the path; the rename can still pick up a different
+# lock (the judged one was replaced meanwhile), so the moved copy's pid and run id must equal the judged holder
+# before anything is reaped or deleted.
 rs_lock_takeover() {
-  local lock="$1" stale holder run
+  local lock="$1" stale holder run mvd
   rs_guard_take "$lock.takeover" || { echo "run-suites: could not take the takeover guard for $lock" >&2; return 2; }
   if [ -d "$lock" ] && [ ! -L "$lock" ]; then
     if [ ! -O "$lock" ] || rs_lock_foreign "$lock"; then
@@ -464,24 +490,34 @@ rs_lock_takeover() {
       rs_guard_drop "$lock.takeover"
       return 3   # held by a running runner; the caller words the refusal or waits
     fi
-    if ! rs_lock_reap_groups "$lock"; then
-      rs_guard_drop "$lock.takeover"
-      echo "run-suites: a worker group of the dead holder of $lock is still running; no suite started" >&2
-      return 2
-    fi
     stale="$(mktemp -d "$lock.stale.XXXXXX" 2>/dev/null)"
     if [ -z "$stale" ] || [ ! -d "$stale" ]; then
       rs_guard_drop "$lock.takeover"
       echo "run-suites: cannot create a private directory next to the lock $lock" >&2
       return 2
     fi
-    if mv "$lock" "$stale/old" 2>/dev/null; then
-      rs_lock_drop_dir "$stale/old"
+    mvd="$stale/old"
+    if mv "$lock" "$mvd" 2>/dev/null; then
+      if [ "$(rs_lock_file_line "$mvd/pid")" != "$holder" ] || [ "$(rs_lock_file_line "$mvd/run_id")" != "$run" ]; then
+        # Not the lock that was judged: leave it alone (no reap, no delete) and give it back.
+        rs_lock_restore "$mvd" "$lock" || echo "run-suites: the lock at $lock changed during the takeover and could not be put back; its files are in $mvd" >&2
+        rs_lock_drop_dir "$stale"
+        rs_guard_drop "$lock.takeover"
+        return 1
+      fi
+      if ! rs_lock_reap_groups "$mvd"; then
+        rs_lock_restore "$mvd" "$lock" || echo "run-suites: the stale lock at $lock could not be put back; its files are in $mvd" >&2
+        rs_lock_drop_dir "$stale"
+        rs_guard_drop "$lock.takeover"
+        echo "run-suites: a worker group of the dead holder of $lock is still running; no suite started" >&2
+        return 2
+      fi
+      rs_lock_drop_dir "$mvd"
       echo "run-suites: took over a stale lock at $lock (holder PID ${holder:-unknown} is not a running runner)"
     fi
     rs_lock_drop_dir "$stale"
   fi
-  if mkdir "$lock" 2>/dev/null && rs_lock_write "$lock" 2>/dev/null; then
+  if rs_mkdir_excl "$lock" && rs_lock_write "$lock" 2>/dev/null; then
     RS_LOCK_DIR="$lock"; RS_LOCK_HELD=1; rs_guard_drop "$lock.takeover"; return 0
   fi
   rs_guard_drop "$lock.takeover"
@@ -527,7 +563,7 @@ rs_lock_acquire() {
     if [ -L "$lock" ]; then
       echo "run-suites: lock path $lock is a symbolic link; refusing to use it" >&2; return 2
     fi
-    if mkdir "$lock" 2>/dev/null; then
+    if rs_mkdir_excl "$lock"; then
       if rs_lock_write "$lock" 2>/dev/null; then RS_LOCK_DIR="$lock"; RS_LOCK_HELD=1; rs_lock_waited; return 0; fi
       continue   # never delete here: the path may already hold another runner's lock
     fi
