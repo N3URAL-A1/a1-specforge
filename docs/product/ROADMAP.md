@@ -4,7 +4,7 @@ type: roadmap
 project: a1-specforge
 title: "a1-specforge — Roadmap"
 status: active
-updated: 2026-12-02
+updated: 2026-12-03
 source: "migrated from docs/roadmap.md v3.0 (2026-07-10)"
 milestones:
   - id: m0-repo-extract
@@ -418,11 +418,11 @@ features:
   - id: 041-milestone-cancel
     milestone: continuous
     title: "Cancel a milestone through the product CLI"
-    status: in-flight
-    stage: started
+    status: done
+    stage: done
     depends_on: []
     started: 2026-12-02
-    finished: null
+    finished: 2026-12-03
     spec_path: project/a1-specforge/spec/034-milestone-cancel.md
     plan_path: null
 next: 006-specforge-kritis-profile
@@ -511,9 +511,6 @@ None.
 
 ## Changelog
 
-- **2026-10-22** — 017-enforced-self-checks -> merge — stage transition via `product stage`
-- **2026-10-22** — 017-enforced-self-checks -> origin-cleanup — stage transition via `product stage`
-- **2026-10-22** — 017-enforced-self-checks -> done — stage transition via `product stage`
 - **2026-10-22** — feature '020-live-probes' added — After merge or deploy, declared probes measure the real effect from outside, including a counter-test
 - **2026-10-22** — feature.md created for '020-live-probes' — formal spec/plan attached via `product feature-init`
 - **2026-10-23** — 018-pipeline-metrics -> complete — stage transition via `product stage`
@@ -611,6 +608,9 @@ None.
 - **2026-12-02** — 037-verify-skill -> merge — stage transition via `product stage`
 - **2026-12-02** — 037-verify-skill -> origin-cleanup — stage transition via `product stage`
 - **2026-12-02** — 037-verify-skill -> done — stage transition via `product stage`
+- **2026-12-03** — 041-milestone-cancel -> merge — stage transition via `product stage`
+- **2026-12-03** — 041-milestone-cancel -> origin-cleanup — stage transition via `product stage`
+- **2026-12-03** — 041-milestone-cancel -> done — stage transition via `product stage`
 
 ## Appendix — migrated details
 
