@@ -487,11 +487,11 @@ rs_lock_restore() {
 # moved, mkdir, write. 0 = held, 1 = try again, 2 = refused (guard stuck, foreign, group survived), 3 = held by a
 # running runner. The judgement was made on the path and the rename can still pick up a different lock, so the
 # pid and run id are compared with the judged holder before the reap and again on the moved copy before it is
-# deleted. The only open window is rename -> mkdir (one node start): a runner arriving there creates the lock
+# deleted. The only open window is rename -> mkdir (a few forks and one node start): a runner arriving there creates the lock
 # first, and this takeover then gets 1 from mkdir and returns 1; the acquire loop re-judges that lock (a live
 # runner is refused, nothing runs twice).
 rs_lock_takeover() {
-  local lock="$1" stale holder run mvd
+  local lock="$1" stale holder run mvd took=0
   rs_guard_take "$lock.takeover" || { echo "run-suites: could not take the takeover guard for $lock" >&2; return 2; }
   if [ -d "$lock" ] && [ ! -L "$lock" ]; then
     if [ ! -O "$lock" ] || rs_lock_foreign "$lock"; then
@@ -508,7 +508,8 @@ rs_lock_takeover() {
       rs_guard_drop "$lock.takeover"
       return 1   # the lock changed since it was judged: judge it again
     fi
-    if ! rs_lock_reap_groups "$lock"; then
+    # pgids only ever exist next to a pid, so a lock without a readable pid has none to reap.
+    if [ -n "$holder" ] && ! rs_lock_reap_groups "$lock"; then
       rs_guard_drop "$lock.takeover"
       echo "run-suites: a worker group of the dead holder of $lock is still running; no suite started" >&2
       return 2
@@ -529,12 +530,14 @@ rs_lock_takeover() {
         return 1
       fi
       rs_lock_drop_dir "$mvd"
-      echo "run-suites: took over a stale lock at $lock (holder PID ${holder:-unknown} is not a running runner)"
+      took=1
     fi
     rs_lock_drop_dir "$stale"
   fi
   if rs_mkdir_excl "$lock" && rs_lock_write "$lock" 2>/dev/null; then
-    RS_LOCK_DIR="$lock"; RS_LOCK_HELD=1; rs_guard_drop "$lock.takeover"; return 0
+    RS_LOCK_DIR="$lock"; RS_LOCK_HELD=1; rs_guard_drop "$lock.takeover"
+    if [ "$took" -eq 1 ]; then echo "run-suites: took over a stale lock at $lock (holder PID ${holder:-unknown} is not a running runner)"; fi
+    return 0
   fi
   rs_guard_drop "$lock.takeover"
   return 1

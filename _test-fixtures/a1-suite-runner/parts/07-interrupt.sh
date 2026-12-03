@@ -136,7 +136,7 @@ TD_N=0; while [[ ! -s "$W_TD/lock/pgids" && $TD_N -lt 20 ]]; do sleep 0.1; TD_N=
 kill -9 "$TD_H"; wait "$TD_H" 2>/dev/null
 lk_start "$T_TD" "$W_TD/lock" "$W_TD/tmp2" "$W_TD/out2.txt"
 TD_TAKER="$LK_PID"
-sleep 2   # the taker is now draining (SIGTERM ignored: about 5 s until SIGKILL)
+lk_wait_file "$W_TD/lock.takeover/pid"   # the taker holds the guard: it is judging or draining (SIGTERM ignored: about 5 s until SIGKILL)
 lk_start "$T_TD" "$W_TD/lock" "$W_TD/tmp3" "$W_TD/out3.txt"
 TD_RACER="$LK_PID"
 lk_finish "$TD_RACER"; TD_RACER_RC="$LK_RC"
