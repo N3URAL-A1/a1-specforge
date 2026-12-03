@@ -65,11 +65,12 @@ Present summary:
 2. [MED]  wave_ordering  → a1-pablo-planner.md (3 occurrences)
 
 Remedy-backed postmortems since last run: <remedy.share>
+Headless postmortems awaiting manual remedy classification: <remedy.headless>
 
 Proceed to review? [y to see diffs / n to cancel]
 ```
 
-Take `<remedy.share>` (for example `2 of 5 (40%)`) from the `remedy.share` key of:
+Take `<remedy.share>` (for example `2 of 5 (40%)`) and `<remedy.headless>` from the `remedy` object of:
 ```bash
 node <repo>/_shared/a1-tools.cjs fix count-postmortems-since --since "<patterns.md updated: date>"
 ```

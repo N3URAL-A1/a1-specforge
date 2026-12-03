@@ -72,8 +72,7 @@ function exitAsThrow(fn) {
 // Default integrity check: fix.cjs's own library function (no a1-tools spawn).
 const integrityCheck = () => require('./fix.cjs').cmdFixIntegrityCheck([]);
 
-// Spec 035: a headless run cannot classify the remedy; it records none with this reason.
-const HEADLESS_REMEDY_REASON = 'written by the a1-intent executor (headless); classify the remedy by hand, then run fix validate-postmortem';
+const { HEADLESS_REMEDY_REASON } = require('./intent-constants.cjs');
 
 // Default postmortem writer: fix.cjs's init-postmortem, with its arguments
 // checked here first (its own checks end the process through fail()), and

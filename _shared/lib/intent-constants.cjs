@@ -252,8 +252,13 @@ const SANDBOX = require('./intent-sandbox.cjs');
 // FR-045 — the approval audit group; Wave 10 admits it in the validator.
 const INTENT_APPROVAL_KEYS = Object.freeze(['approved_from_device', 'approved_at', 'approved_via', 'approved_by_intent']);
 
+// Spec 035: a headless run cannot classify the remedy; it records none with this reason.
+// fix.cjs counts postmortems carrying it as `headless` (awaiting manual classification).
+const HEADLESS_REMEDY_REASON = 'written by the a1-intent executor (headless); classify the remedy by hand, then run fix validate-postmortem';
+
 module.exports = {
   ...INTENT_LIMITS,
+  HEADLESS_REMEDY_REASON,
   INTENT_LIMIT_DEFAULTS,
   INTENT_TIGHTEN_ONLY: Object.freeze([...TIGHTEN_ONLY]), // FR-046, a frozen copy (the Set stays private); H6i pins it
   INTENT_CLAIMED_MAX_BYTES,
