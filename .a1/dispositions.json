@@ -1296,5 +1296,101 @@
     "review_reason": "Reinhard 2026-12-03: checked against the source line (deliberate/provoked outcome, wide budget, or measured reserve)",
     "reviewed_at": "2026-12-03T07:48:54.411Z",
     "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-execute/SKILL.md:ee5180f766aaaf38",
+    "reason": "Fixed site: claim names --by <roadmap feature id>; step 4 (line 158) releases with the same id.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-execute/SKILL.md:6cc8c143b287589f",
+    "reason": "Fixed site: claim names --by <roadmap feature id>; step 4 (line 158) releases with the same id.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-execute/SKILL.md:5fde9caa7215c492",
+    "reason": "This is the release that pairs the step-1 claim (P3 finish step).",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-execute/workflows/multi-lane.md:649cba23a02fc7a7",
+    "reason": "Lane claim; released per lane in step 7 (line 30) after the lane merges.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-execute/workflows/multi-lane.md:5e606a93c199f14a",
+    "reason": "This is the per-lane release pairing the step-2 claim.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-fix/SKILL.md:a245046c07db043f",
+    "reason": "Prohibition: a1-fix never claims (dry-run check only), so no release is needed.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-fix/workflows/00-preflight.md:38faed2f4e848147",
+    "reason": "Prohibition: a1-fix never claims (dry-run check only), so no release is needed.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-new-feature/SKILL.md:84a9508a0a3bde03",
+    "reason": "a1-new-feature claim by <spec-id>; released by feature close / Done row (SKILL.md:244).",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-new-feature/SKILL.md:287e9675ad92caff",
+    "reason": "This is the a1-new-feature release (Done row).",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-new-feature/workflows/04-plan.md:0c8137edd730303a",
+    "reason": "Formats the claim string for Phase 5; claim is by <spec-id>, released by feature close.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-new-feature/workflows/05-implement.md:84a9508a0a3bde03",
+    "reason": "a1-new-feature claim by <spec-id>; released by feature close (a1-pr-review 05-merge).",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:skills/a1-progress/SKILL.md:66319987df1c49f6",
+    "reason": "Release hint for a stale reservation, not a claim.",
+    "date": "2026-12-03",
+    "by": "claude-main-session",
+    "review": "pending"
   }
 ]
