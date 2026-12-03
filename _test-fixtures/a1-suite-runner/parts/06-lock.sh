@@ -196,6 +196,7 @@ mk_tree T_K5D k5d
 mk_workdir W_K5D k5dw
 mkdir "$W_K5D/cbin"
 LK_REAL_MKDIR="$(command -v mkdir)"
+printf -v LK_REAL_MKDIR '%q' "$LK_REAL_MKDIR"
 cat > "$W_K5D/cbin/mkdir" <<EOF
 #!/bin/bash
 for a in "\$@"; do [ "\$a" = "-p" ] && exec $LK_REAL_MKDIR "\$@"; done
@@ -285,21 +286,40 @@ lk_finish "$LK_PB"
 assert_eq "K5h-e runner refused while a live runner holds the lock (exit 2)" "$LK_RC" "2"
 assert_eq "K5h-f its suite never started" "$(cat "$W_K5H/p.ran" 2>/dev/null | grep -c '')" "0"
 lk_finish "$LK_PH"
+# (c) a guard held by a LIVE runner-named process outlasts the guard wait (5 s): with --lock-wait the runner keeps
+# waiting until the lock-wait deadline and ends with the lock-wait message, not "could not take the takeover guard".
+rm -rf "$W_K5H/lock" "$W_K5H/lock.takeover"
+rm -f "$W_K5H/p.ran"
+bash -c 'sleep 30; :' run-suites.sh &
+LK_FAKE=$!
+lk_plant_lock "$W_K5H/lock" "$LK_DEAD"
+mkdir "$W_K5H/lock.takeover" && echo "$LK_FAKE" > "$W_K5H/lock.takeover/pid"
+lk_start "$T_K5H" "$W_K5H/lock" "$W_K5H/tmp-c" "$W_K5H/out-c.txt" --lock-wait 6000
+LK_PC="$LK_PID"
+lk_finish "$LK_PC"
+kill $(ps -o pid= --ppid "$LK_FAKE" 2>/dev/null) "$LK_FAKE" 2>/dev/null; wait "$LK_FAKE" 2>/dev/null
+assert_eq "K5h-h a live guard under --lock-wait ends with exit 2" "$LK_RC" "2"
+assert_contains "K5h-i the message is the lock-wait deadline" "$(cat "$W_K5H/out-c.txt")" "lock wait of 6000 ms exceeded"
+assert_absent "K5h-j no 'could not take the takeover guard' give-up" "$(cat "$W_K5H/out-c.txt")" "could not take the takeover guard"
+assert_eq "K5h-k its suite never started" "$(cat "$W_K5H/p.ran" 2>/dev/null | grep -c '')" "0"
+rm -rf "$W_K5H/lock" "$W_K5H/lock.takeover"
 
 # ---- K5i: a lock that vanishes between the failed create and the directory check is free, not "cannot create" ----
 # The holder's release can land exactly between rs_mkdir_excl failing and the -d check (microseconds). To make that
 # window reachable, a PATH `node` shim runs the real node and, when the exclusive create fails, signals through a
-# marker and holds the runner for 1 s before returning. The test removes the (pid-less) lock inside that hold. No
-# production hook: the shim only widens a window that exists on any host.
+# marker and holds the runner until the test has removed the lock and says so through a second marker (cap 10 s), so the
+# removal always lands inside the window, however slow the host. No production hook: the shim only widens a window
+# that exists on any host.
 mk_tree T_K5I k5i
 mk_workdir W_K5I k5iw
 mkdir "$W_K5I/nbin"
 LK_REAL_NODE="$(command -v node)"
+printf -v LK_REAL_NODE_Q '%q' "$LK_REAL_NODE"
 cat > "$W_K5I/nbin/node" <<EOF
 #!/bin/bash
-$LK_REAL_NODE "\$@"
+$LK_REAL_NODE_Q "\$@"
 rc=\$?
-case "\$*" in *mkdirSync*) if [ \$rc -ne 0 ] && [ ! -e "$W_K5I/window" ]; then echo x > "$W_K5I/window"; sleep 1; fi ;; esac
+case "\$*" in *mkdirSync*) if [ \$rc -ne 0 ] && [ ! -e "$W_K5I/window" ]; then echo x > "$W_K5I/window"; w=0; while [ ! -e "$W_K5I/removed" ] && [ \$w -lt 100 ]; do sleep 0.1; w=\$((w + 1)); done; fi ;; esac
 exit \$rc
 EOF
 chmod +x "$W_K5I/nbin/node"
@@ -310,7 +330,9 @@ LK_ENV="PATH=$W_K5I/nbin:$PATH" lk_start "$T_K5I" "$W_K5I/lock" "$W_K5I/tmp" "$W
 LK_PI="$LK_PID"
 if lk_wait_file "$W_K5I/window"; then
   rmdir "$W_K5I/lock"
+  : > "$W_K5I/removed"
 else
+  : > "$W_K5I/removed"
   bad "K5i the runner never reached the create-then-check window" "no marker at $W_K5I/window"
 fi
 lk_finish "$LK_PI"
