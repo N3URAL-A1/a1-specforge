@@ -212,6 +212,7 @@ LK_ROUND=1
 while [[ $LK_ROUND -le 3 ]]; do
   rm -f "$W_K5D/p.ran"
   if [[ $LK_ROUND -eq 3 ]]; then lk_plant_lock "$W_K5D/lock" "$LK_CSLEEPER"; fi
+  LK_R0=$SECONDS
   for LK_K in 1 2 3 4 5 6 7 8; do
     LK_ENV="PATH=$W_K5D/cbin:$PATH" lk_start "$T_K5D" "$W_K5D/lock" "$W_K5D/tmp-$LK_ROUND-$LK_K" "$W_K5D/out-$LK_ROUND-$LK_K.txt"
     echo "$LK_PID" > "$W_K5D/pid-$LK_ROUND-$LK_K"
@@ -223,6 +224,7 @@ while [[ $LK_ROUND -le 3 ]]; do
     [[ $LK_RC -eq 0 ]] && LK_ZERO=$((LK_ZERO + 1))
     if grep -q "holder PID $LK_PR[ ,)]" "$W_K5D/out-$LK_ROUND-$LK_K.txt" 2>/dev/null; then LK_SELF=$((LK_SELF + 1)); fi
   done
+  assert_eq "K5h-g round $LK_ROUND: wall time stays under the hold time + 4 s (no hang)" "$([[ $((SECONDS - LK_R0)) -lt 7 ]] && echo ok || echo hung)" "ok"
   assert_eq "K5d round $LK_ROUND: the suite started exactly once" "$(grep -c '' "$W_K5D/p.ran" 2>/dev/null)" "1"
   assert_eq "K5e round $LK_ROUND: exactly one of eight runners exited 0" "$LK_ZERO" "1"
   assert_eq "K5f round $LK_ROUND: no lock or stale copy is left behind" "$(find "$W_K5D" -maxdepth 1 -name 'lock*' | grep -c '')" "0"
@@ -230,6 +232,59 @@ while [[ $LK_ROUND -le 3 ]]; do
   LK_ROUND=$((LK_ROUND + 1))
 done
 kill "$LK_CSLEEPER" 2>/dev/null; wait "$LK_CSLEEPER" 2>/dev/null
+
+# ---- K5h: a takeover guard that vanishes while another runner waits on it ends that wait (no 10 s hang) ----
+# A guard directory without a pid counts as "being written" for up to RS_LOCK_INIT_BOUND seconds. When its owner
+# finishes and removes it meanwhile, the waiting runner must notice at once. Before the fix it slept the whole
+# bound, the winner released the lock, and the late runner started the suite a second time.
+# lk_wait_sleeping <pid> — up to 10 s until a `sleep` runs below the runner (it is blocked in a wait loop).
+lk_wait_sleeping() {
+  local n=0
+  while [[ $n -lt 100 ]]; do
+    if ps -eo pid=,ppid=,comm= 2>/dev/null | awk -v p="$1" '{ par[$1] = $2; if ($3 == "sleep") sl[$1] = 1 }
+      END { for (s in sl) { q = s; for (d = 0; d < 6 && q != ""; d++) { q = par[q]; if (q == p) exit 0 } } exit 1 }'; then return 0; fi
+    sleep 0.1
+    n=$((n + 1))
+  done
+  return 1
+}
+true & LK_DEAD=$!
+wait "$LK_DEAD" 2>/dev/null
+mk_tree T_K5H k5h
+mk_workdir W_K5H k5hw
+plant_suite "$T_K5H" r/run-tests.sh "echo ran >> \"$W_K5H/p.ran\"
+echo 'r: 1 passed, 0 failed'"
+# (a) stale lock + pid-less guard; the guard is removed while the runner waits: takeover, exit 0, quickly
+lk_plant_lock "$W_K5H/lock" "$LK_DEAD"
+mkdir "$W_K5H/lock.takeover"
+LK_T0=$SECONDS
+lk_start "$T_K5H" "$W_K5H/lock" "$W_K5H/tmp-a" "$W_K5H/out-a.txt"
+LK_PA="$LK_PID"
+lk_wait_sleeping "$LK_PA"
+rmdir "$W_K5H/lock.takeover"
+lk_finish "$LK_PA"
+assert_eq "K5h-a runner takes over after the guard vanished (exit 0)" "$LK_RC" "0"
+assert_eq "K5h-b the suite started exactly once" "$(grep -c '' "$W_K5H/p.ran" 2>/dev/null)" "1"
+assert_eq "K5h-c the wait ended within 3 s of the guard going away" "$([[ $((SECONDS - LK_T0)) -lt 3 ]] && echo fast || echo hung)" "fast"
+assert_eq "K5h-d no lock or guard left behind" "$(find "$W_K5H" -maxdepth 1 -name 'lock*' | grep -c '')" "0"
+# (b) same wait, but the lock becomes a live runner's lock meanwhile: refused (exit 2), no suite started
+rm -f "$W_K5H/p.ran"
+lk_plant_lock "$W_K5H/lock" "$LK_DEAD"
+mkdir "$W_K5H/lock.takeover"
+mk_tree T_K5HH k5hh
+plant_suite "$T_K5HH" h/run-tests.sh "$(lk_holder_body "$W_K5H/h" 8)"
+lk_start "$T_K5H" "$W_K5H/lock" "$W_K5H/tmp-b" "$W_K5H/out-b.txt"
+LK_PB="$LK_PID"
+lk_wait_sleeping "$LK_PB"
+rm -rf "$W_K5H/lock"
+lk_start "$T_K5HH" "$W_K5H/lock" "$W_K5H/tmp-h" "$W_K5H/out-h.txt"
+LK_PH="$LK_PID"
+lk_wait_file "$W_K5H/lock/pid"
+rmdir "$W_K5H/lock.takeover"
+lk_finish "$LK_PB"
+assert_eq "K5h-e runner refused while a live runner holds the lock (exit 2)" "$LK_RC" "2"
+assert_eq "K5h-f its suite never started" "$(cat "$W_K5H/p.ran" 2>/dev/null | grep -c '')" "0"
+lk_finish "$LK_PH"
 
 # ---- K6: release only removes a lock that is still ours ----
 mk_tree T_K6 k6
