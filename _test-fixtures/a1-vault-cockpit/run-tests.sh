@@ -5,8 +5,8 @@
 # line. Every case lives in parts/NN-<group>.sh — one file per wave, sourced
 # below in NN order — so parallel waves never write the same test file.
 #
-# Golden: golden/schema-export.v1.json is the frozen `schema export --json`
-# document at contract version 1. Regenerate it ONLY together with a version
+# Golden: golden/schema-export.v2.json is the current `schema export --json`
+# document at contract version 2 (v1 stays frozen, pinned). Regenerate it ONLY together with a version
 # bump, from the repo root:
 #
 #   node _shared/a1-tools.cjs schema export --json \
@@ -54,7 +54,7 @@ unset A1_VAULT_WRITER_HOST A1_HOST_ID
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SUITE="$REPO_ROOT/_test-fixtures/a1-vault-cockpit"
 TOOLS="$REPO_ROOT/_shared/a1-tools.cjs"
-GOLDEN="$SUITE/golden/schema-export.v1.json"
+GOLDEN="$SUITE/golden/schema-export.v2.json"
 
 pass=0; fail=0; results=()
 ok()  { results+=("PASS  $1"); pass=$((pass + 1)); }

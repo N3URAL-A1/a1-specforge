@@ -217,7 +217,8 @@ function projectModuleSections(roadmapFm, features) {
     const c = moduleCursor(mod, features, milestones);
     lines.push(`- **${mod}** — ${c === null ? 'None' : `**${c}**`}`);
   }
-  const untagged = milestones.filter((m) => moduleOfMilestone(m) === null);
+  // Spec 034 FR-012: a cancelled untagged milestone is dropped work, not unassigned work.
+  const untagged = milestones.filter((m) => moduleOfMilestone(m) === null && m.status !== 'cancelled');
   if (untagged.length > 0) {
     lines.push('', '## Unassigned milestones', '');
     for (const m of untagged) lines.push(`- **${m.id}** — ${m.title}`);

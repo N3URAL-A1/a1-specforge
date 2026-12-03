@@ -65,6 +65,11 @@ function cmdProductInit(args) {
   return emitExitWithLock(lockPath, 0, JSON.stringify(out, null, 2) + '\n', '');
 }
 
+/** Spec 034 FR-014: statuses add-milestone may create. `cancelled` is reachable
+ * only through `product cancel --milestone`. Own constant: product-cmd-progress.cjs
+ * keeps its markers vocabulary separately. */
+const ADD_MILESTONE_STATUSES = ['planned', 'in-progress', 'done'];
+
 /** product add-milestone --id <slug> --title <t> [--target YYYY-MM] [--goal <s>]:
  * append a new milestone entry to an existing ROADMAP.md's milestones[] list. */
 function cmdProductAddMilestone(args) {
@@ -76,6 +81,9 @@ function cmdProductAddMilestone(args) {
   // Spec 023 FR-017: a bare `--module` / `--module=` is invalid input, never silently ignored.
   if ('module' in flags && (flags.module === undefined || flags.module === '')) {
     usage('product add-milestone: --module requires a kebab-case slug value (e.g. --module billing)');
+  }
+  if ('status' in flags && !ADD_MILESTONE_STATUSES.includes(flags.status)) {
+    usage(`product add-milestone: --status must be one of ${ADD_MILESTONE_STATUSES.join('|')} (got ${JSON.stringify(flags.status)}); use \`product cancel --milestone\` to cancel`);
   }
   const dir = productDirFromFlags(flags);
   const lockFile = path.join(dir, '.product-stage.lock.json');
@@ -154,6 +162,9 @@ function cmdProductAddFeature(args) {
 
   if (!milestones.some((m) => m.id === flags.milestone)) {
     failWithLock(lockPath, `product add-feature: milestone '${flags.milestone}' does not exist — add it first via \`product add-milestone\``);
+  }
+  if (milestones.some((m) => m.id === flags.milestone && m.status === 'cancelled')) {
+    failWithLock(lockPath, `product add-feature: milestone '${flags.milestone}' is cancelled — features cannot be added to it`);
   }
   if (features.some((f) => f.id === flags.id)) {
     failWithLock(lockPath, `product add-feature: feature '${flags.id}' already exists`);

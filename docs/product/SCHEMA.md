@@ -47,10 +47,10 @@ profile: kritis                  # OPTIONAL (spec 006, see §10): enum ["kritis"
                                   # by default — a project with no profile omits this key entirely.
 updated: YYYY-MM-DD              # last-write date, ISO 8601
 source: <string>                 # provenance, e.g. "migrated from docs/roadmap.html (2026-07-10)"
-milestones:                      # machine index; mirrors body "## Milestones" sections
+milestones:                      # authoritative machine index: milestones[].status in this frontmatter is authoritative (spec 034)
   - id: <m-slug>                 # stable kebab-case slug, never recycled
     title: <short>               # human title
-    status: done|in-progress|planned
+    status: planned|in-progress|done|cancelled   # cancelled only via `product cancel --milestone`
     target: YYYY-MM | null       # target month, or null if unscheduled
 features:                        # rolling wave: ALL features named upfront, 1-sentence goal each
   - id: <###-feature-slug>       # 3-digit zero-padded sequence + kebab-slug, never recycled
@@ -71,9 +71,9 @@ next: <id> | null                # id of the recommended next feature, or null
 ```
 
 Notes:
-- `milestones[]` and `features[]` are the machine index; the body sections under `## Milestones`
-  render the same data for humans and MUST stay in sync (the CLI regenerates both together —
-  see Wave 2/3; this document only defines the shape).
+- `milestones[]` and `features[]` are the machine index; frontmatter `milestones[].status` is
+  authoritative. The body `## Milestones` text is free-form and not maintained by any product
+  command.
 - `spec_path` / `plan_path` are optional at the ROADMAP.md level because not every feature has
   a formal spec/plan (pre-schema or trivial features) — when present they point at the same
   paths recorded in the feature's own `feature.md` frontmatter (see §2) and in `index.json` (§3).
@@ -88,7 +88,7 @@ outside `docs/product/`, aborts the transaction with a non-zero exit before any 
 in projects without modules too (before v1.2 a symlinked `ROADMAP.md` was silently replaced by a
 regular file). Module-specific rules: §8.
 
-### Lifecycle commands: `cancel` and `edit` (spec 028)
+### Lifecycle commands: `cancel` and `edit` (spec 028, spec 034)
 
 - `product cancel --by <feature-id> [--reason <text>]` sets `status: cancelled` and `stage: null` in
   `ROADMAP.md` and in `feature.md` when present, resets a `next` that names the feature to the first
@@ -96,6 +96,13 @@ regular file). Module-specific rules: §8.
   `feature '<id>' cancelled — <reason | via product cancel>` to the changelog. Dependents stay blocked
   and are listed with the hint `product edit --by <id> --depends-on <ids>`. An unknown id or a `done`
   feature exits 1; a second call returns `already_cancelled` (exit 0). Nothing is written in these cases.
+- `product cancel --milestone <m-slug> --reason <text>` (spec 034) sets a milestone `cancelled` in
+  `ROADMAP.md` and `index.json`; the module ROADMAP shows it as cancelled and `NEXT.md` no
+  longer lists it. `--reason` is mandatory and `--milestone` is mutually exclusive with `--by`. Checks run in order: flags, unknown id, already cancelled
+  (`already_cancelled`, exit 0), `done` milestone, then any non-terminal feature (listed); every
+  refusal exits 1 and writes nothing. One changelog line `milestone '<m-slug>' cancelled — <reason>`.
+  `milestones[].status` in the frontmatter is authoritative; `markers --set` and `add-feature`
+  refuse a cancelled milestone, and `add-milestone --status` accepts only planned|in-progress|done.
 - `product edit --by <feature-id> --depends-on <ids>` replaces `depends_on` (an empty value clears it) in
   `ROADMAP.md` and `feature.md`; `product edit --milestone <m-slug> --target <YYYY-MM|null>` replaces the
   milestone `target`. Unknown ids, self-dependency, cycles and a bad target exit 1; identical values return
@@ -201,7 +208,7 @@ to that schema.
     {
       "id": "<m-slug>",
       "title": "<short>",
-      "status": "done",                   // done | in-progress | planned
+      "status": "done",                   // done | in-progress | planned | cancelled
       "target": "2026-09"                 // YYYY-MM or null
     }
   ],

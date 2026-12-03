@@ -54,7 +54,7 @@ const { SLUG_RE } = require('./worktree-registry.cjs');
 // round 6), a1-only value forms, the 8th refusal code display_unsafe.
 // 3 (spec round 8, Wave 6 part B): reject reason intent_worktree_limit,
 // result keys branch and worktree_path.
-const INTENT_CONTRACT_VERSION = 3;
+const INTENT_CONTRACT_VERSION = 4;
 
 const DRAFT = 'https://json-schema.org/draft/2020-12/schema';
 const PROCESSED_DEF = 'processed_intent';
