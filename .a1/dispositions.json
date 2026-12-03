@@ -1193,7 +1193,10 @@
     "reason": "92.3-92.6 absolute bound 2000 ms on a best-of-3 (perf_best); Falk measured these already robust (min-of-3), not a ratio.",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03: min-of-3 or absolute bound with wide margin, not core-count dependent",
+    "reviewed_at": "2026-12-03T08:43:28.942Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1201,7 +1204,10 @@
     "reason": "92.7 absolute bound 8000 ms on a best-of-3 pass; large margin, not a ratio.",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03: min-of-3 or absolute bound with wide margin, not core-count dependent",
+    "reviewed_at": "2026-12-03T08:43:28.982Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1209,6 +1215,9 @@
     "reason": "92.9 absolute 2000 ms bound on a no-match glob that fails closed (~100-200 ms, est.); a regression ran 25-124 s, so the margin is >10x; not a ratio.",
     "date": "2026-12-03",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-03: min-of-3 or absolute bound with wide margin, not core-count dependent",
+    "reviewed_at": "2026-12-03T08:43:29.022Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   }
 ]
