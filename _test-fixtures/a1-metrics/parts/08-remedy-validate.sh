@@ -30,6 +30,7 @@ rv_file() {
   # insert the extra keys before the closing --- (second occurrence)
   RV_ADD="$extra" awk 'BEGIN{n=0} /^---$/{n++; if(n==2){printf "%s", ENVIRON["RV_ADD"]}} {print}' "$RV_F" > "$RV_F.tmp" && mv "$RV_F.tmp" "$RV_F"
 }
+rv_setdate() { sed "s/^date: .*/date: $1/" "$RV_F" > "$RV_F.tmp" && mv "$RV_F.tmp" "$RV_F"; }
 rv_run() { run_tools "$V1" fix validate-postmortem "$RV_F"; }
 
 # ---- RV0 fixture is a byte copy; baseline keyless old file stays legacy ----
@@ -118,3 +119,19 @@ require('fs').writeFileSync('$RV_REG','| \`gate-other\` | x |\n');
 const b=f.validateRemedy({kind:'gate',target:'gate-0.6-schema'},{registryPath:'$RV_REG'}).ok;
 console.log(a,b)")"
 assert_eq "RV5d registry is read per call (valid, then invalid after the registry changed)" "$RV_U" "true false"
+
+# ---- RV6 review round 1: the later of frontmatter date and file-name date; impossible dates ----
+rv_file later-fn 2026-12-10 "x: y"; rv_setdate 2026-12-01; rv_run
+assert_rc "RV6a file-name 2026-12-10 + date: 2026-12-01 + no remedy: invalid (later date wins)" 1 "$RC" "$OUT"
+rv_file later-fm "$RV_BEFORE" "x: y"; rv_setdate 2099-01-01; rv_run
+assert_rc "RV6b date: 2099-01-01 + old file name + no remedy: invalid (later date wins)" 1 "$RC" "$OUT"
+rv_file both-old "$RV_BEFORE" "x: y"; rv_setdate 2026-10-01; rv_run
+assert_rc "RV6c negative control: both dates before the cutoff: legacy" 0 "$RC" "$OUT"
+for bad in 0000-00-00 2026-13-01 2026-02-30; do
+  rv_file "imp-$bad" -nodate; mv "$RV_F" "$RV_W/$bad-imp.md"; RV_F="$RV_W/$bad-imp.md"; rv_run
+  assert_rc "RV6d impossible file-name date $bad, no date: key: invalid" 1 "$RC" "$OUT"
+  rv_file "impfm-$bad" "$bad"; rv_run
+  assert_rc "RV6e impossible date: $bad (file name carries it too): invalid" 1 "$RC" "$OUT"
+done
+rv_file impfm-valid-fn "$RV_BEFORE" "x: y"; rv_setdate 2026-13-45; rv_run
+assert_rc "RV6f impossible date: ignored, real old file-name date used: legacy" 0 "$RC" "$OUT"

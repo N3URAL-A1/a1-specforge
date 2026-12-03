@@ -14,7 +14,7 @@ set -u
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/tmp.sh" || exit 2
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-TOOLS="$REPO_ROOT/_shared/a1-tools.cjs"
+TOOLS="${A1_FX_TOOLS:-$REPO_ROOT/_shared/a1-tools.cjs}"
 
 pass=0
 fail=0
@@ -725,8 +725,8 @@ run_count_remedy() {
   # CL1: byte copies of real legacy postmortems (no remedy key) plus one broken-frontmatter file.
   cp "$REPO_ROOT/_test-fixtures/a1-fix/corpus/legacy-postmortem.md" "$d/2026-07-12-legacy.md"
   printf -- '---\ntype: postmortem\nbug_slug: broken\nnever closed\n' > "$d/2026-07-13-broken.md"
-  printf -- '---\ntype: postmortem\nbug_slug: backed\nremedy_kind: lint\n---\n\n# x\n' > "$d/2026-07-14-backed.md"
-  printf -- '---\ntype: postmortem\nbug_slug: none\nremedy_kind: none\n---\n\n# x\n' > "$d/2026-07-15-none.md"
+  printf -- '---\ntype: postmortem\nbug_slug: backed\nremedy_kind: lint\nremedy_target: a lint rule\n---\n\n# x\n' > "$d/2026-07-14-backed.md"
+  printf -- '---\ntype: postmortem\nbug_slug: none\nremedy_kind: none\nremedy_reason: judgment call\n---\n\n# x\n' > "$d/2026-07-15-none.md"
   printf -- '---\ntype: lesson\nbug_slug: other\nremedy_kind: lint\n---\n\n# x\n' > "$d/2026-07-16-other.md"
   out=$(A1_VAULT_ROOT="$V" node "$TOOLS" fix count-postmortems-since --since 2000-01-01T00:00:00Z 2>/dev/null); rc=$?
   assert_rc "CL1 count over legacy + broken + backed exit=0" 0 "$rc" "$out"
@@ -740,6 +740,85 @@ run_count_remedy() {
   # empty vault -> 0 of 0
   out=$(A1_VAULT_ROOT="$WORK/vault-empty" node "$TOOLS" fix count-postmortems-since --since 2000-01-01T00:00:00Z 2>&1)
   assert "CL1 empty vault reports 0 of 0" "$(printf '%s' "$out" | grep -q '"share": "0 of 0"' && echo 1 || echo 0)"
+}
+
+# ---------------------------------------------------------------------------
+# Spec 035 review round 1 (items 1, 2, 4, 5, 6)
+# ---------------------------------------------------------------------------
+run_review_round1() {
+  local V="$WORK/vault-r1" out rc f dir body
+  mkdir -p "$V"
+  # R1-1: multi-line --body is free-form body text (regression vs main); a line break in --title stays refused.
+  body=$'line one\nline two\n\n- item'
+  out=$(A1_VAULT_ROOT="$V" node "$TOOLS" fix write-suggestion walter --kind check --title "Multi body" --body "$body" 2>&1); rc=$?
+  assert_rc "R1-1 multi-line --body accepted" 0 "$rc" "$out"
+  f=$(find "$V/pattern/a1-learnings/lessons/walter/_suggestions" -name '*multi-body.md')
+  assert "R1-1 multi-line body written to the body, frontmatter keys intact" \
+    "$([[ -n "$f" ]] && grep -qx 'line two' "$f" && [[ "$(fm_key "$f" kind)" == check && "$(fm_key "$f" line)" == '<absent>' ]] && echo 1 || echo 0)"
+  out=$(A1_VAULT_ROOT="$V" node "$TOOLS" fix write-suggestion walter --kind check --title $'T\nkind: lesson' --body b 2>&1); rc=$?
+  assert_rc "R1-1 line break in --title still refused" 1 "$rc" "$out"
+  out=$(A1_VAULT_ROOT="$V" node "$TOOLS" fix write-suggestion walter --kind lesson --no-check-reason $'r\nx: y' --title "NCR" --body b 2>&1); rc=$?
+  assert_rc "R1-1 line break in --no-check-reason still refused" 1 "$rc" "$out"
+
+  # R1-2: scalar-looking remedy values must round-trip through the validator.
+  local v
+  for v in null '~' true false; do
+    out=$(A1_VAULT_ROOT="$V" node "$TOOLS" fix init-postmortem "scal-$(printf '%s' "$v" | tr -c 'a-z' 'x')" r1 --date 2026-12-10 --remedy-kind lint --remedy-target "$v" 2>&1); rc=$?
+    f=$(find "$V/project/r1/postmortems" -name "*scal-$(printf '%s' "$v" | tr -c 'a-z' 'x').md" 2>/dev/null)
+    if [[ $rc -eq 0 && -n "$f" ]]; then
+      out=$(A1_VAULT_ROOT="$V" node "$TOOLS" fix validate-postmortem "$f" 2>&1); rc=$?
+      assert_rc "R1-2 init target '$v' wrote a file that validates" 0 "$rc" "$out"
+      assert "R1-2 target '$v' reads back unchanged" "$([[ "$(fm_key "$f" remedy_target)" == "$v" ]] && echo 1 || echo 0)"
+    else
+      assert "R1-2 init target '$v' refused instead of writing a bad file" "$([[ $rc -ne 0 && -z "$f" ]] && echo 1 || echo 0)"
+    fi
+  done
+  out=$(A1_VAULT_ROOT="$V" node "$TOOLS" fix init-postmortem scal-none r1 --date 2026-12-10 --remedy-kind none --remedy-reason null 2>&1); rc=$?
+  f=$(find "$V/project/r1/postmortems" -name '*scal-none.md')
+  out=$(A1_VAULT_ROOT="$V" node "$TOOLS" fix validate-postmortem "$f" 2>&1); rc=$?
+  assert_rc "R1-2 reason 'null' file validates" 0 "$rc" "$out"
+  out=$(A1_VAULT_ROOT="$V" node "$TOOLS" fix init-postmortem scal-plain r1 --date 2026-12-10 --remedy-kind lint --remedy-target plain-text 2>&1)
+  f=$(find "$V/project/r1/postmortems" -name '*scal-plain.md')
+  assert "R1-2 negative control: a plain target stays unquoted" "$(grep -qx 'remedy_target: plain-text' "$f" && echo 1 || echo 0)"
+
+  # R1-4: classifyRemedy counts only validated remedies as backed.
+  dir="$V/project/cls/postmortems"; mkdir -p "$dir"
+  printf -- '---\ntype: postmortem\nremedy_kind: prose\nremedy_target: x\n---\n' > "$dir/2026-12-10-prose.md"
+  printf -- '---\ntype: postmortem\nremedy_kind: gate\n---\n' > "$dir/2026-12-10-gate-notarget.md"
+  printf -- '---\ntype: postmortem\nremedy_kind: gate\nremedy_target: gate-nope\n---\n' > "$dir/2026-12-10-gate-unreg.md"
+  printf -- '---\ntype: postmortem\nremedy_kind: lint\nremedy_target: a lint rule\n---\n' > "$dir/2026-12-10-ok.md"
+  out=$(A1_VAULT_ROOT="$V" node "$TOOLS" fix count-postmortems-since --since 2099-01-01T00:00:00Z 2>/dev/null)
+  j=$(A1_VAULT_ROOT="$V" node "$TOOLS" fix count-postmortems-since --since 2000-01-01T00:00:00Z 2>/dev/null | node -e '
+    const r = JSON.parse(require("fs").readFileSync(0, "utf8"));
+    const by = (n) => r.files.filter((f) => f.startsWith("cls/")).length;
+    process.stdout.write([r.remedy.backed, by()].join("|"));')
+  # backed in the whole vault: exactly the one valid lint file plus the valid init-written files of R1-2 (4 lint + 1 plain)
+  assert "R1-4 prose kind and gate without/unregistered target are not backed (backed=$j)" "$([[ "$j" == '6|4' ]] && echo 1 || echo 0)"
+
+  # R1-5: positional agent name and project slug.
+  for v in $'bad\nkind: lesson' '../../x'; do
+    out=$(A1_VAULT_ROOT="$V" node "$TOOLS" fix write-suggestion "$v" --kind check --title "Pos" --body b 2>&1); rc=$?
+    assert "R1-5 write-suggestion agent '${v//$'\n'/\\n}' refused (exit $rc)" "$([[ $rc -ne 0 ]] && echo 1 || echo 0)"
+    out=$(A1_VAULT_ROOT="$V" node "$TOOLS" fix init-postmortem pos-bug "$v" --date 2026-12-10 --remedy-kind lint --remedy-target t 2>&1); rc=$?
+    assert "R1-5 init-postmortem project '${v//$'\n'/\\n}' refused (exit $rc)" "$([[ $rc -ne 0 ]] && echo 1 || echo 0)"
+  done
+  out=$(A1_VAULT_ROOT="$V" node "$TOOLS" fix write-suggestion $'bad\nagent' --kind check --title Pos --body b 2>&1); rc=$?
+  assert_rc "R1-5 newline agent name exit=1" 1 "$rc" "$out"
+  out=$(A1_VAULT_ROOT="$V" node "$TOOLS" fix init-postmortem pos-bug $'bad\nproj' --date 2026-12-10 --remedy-kind lint --remedy-target t 2>&1); rc=$?
+  assert_rc "R1-5 newline project slug exit=1" 1 "$rc" "$out"
+  assert "R1-5 nothing created for refused positionals" \
+    "$([[ -z "$(find "$V" \( -name 'pos-bug*' -o -name '*-pos.md' -o -name 'x' -o -name '*bad*' \) 2>/dev/null)" && ! -e "$V/pattern/x" && ! -e "$V/project/x" ]] && echo 1 || echo 0)"
+  out=$(A1_VAULT_ROOT="$V" node "$TOOLS" fix write-suggestion good-agent --kind check --title "Pos ok" --body b 2>&1); rc=$?
+  assert_rc "R1-5 negative control: a plain agent name works" 0 "$rc" "$out"
+
+  # R1-6: warnings for an ignored reason/target, exit stays 0.
+  out=$(A1_VAULT_ROOT="$V" node "$TOOLS" fix init-postmortem warn-a r1 --date 2026-12-10 --remedy-kind lint --remedy-target t --remedy-reason ignored 2>&1 >/dev/null); rc=$?
+  assert_rc "R1-6 reason with kind lint exit=0" 0 "$rc" "$out"
+  assert "R1-6 reason with kind lint warns on stderr" "$(printf '%s' "$out" | grep -q 'warning: --remedy-reason is ignored' && echo 1 || echo 0)"
+  out=$(A1_VAULT_ROOT="$V" node "$TOOLS" fix init-postmortem warn-b r1 --date 2026-12-10 --remedy-kind none --remedy-reason r --remedy-target ignored 2>&1 >/dev/null); rc=$?
+  assert "R1-6 target with kind none warns on stderr" "$(printf '%s' "$out" | grep -q 'warning: --remedy-target is ignored' && echo 1 || echo 0)"
+  out=$(A1_VAULT_ROOT="$V" node "$TOOLS" fix init-postmortem warn-c r1 --date 2026-12-10 --remedy-kind lint --remedy-target t 2>&1 >/dev/null)
+  assert "R1-6 negative control: no warning without the extra flag" "$(printf '%s' "$out" | grep -q 'warning' && echo 0 || echo 1)"
 }
 
 # ---------- run all ----------
@@ -757,6 +836,7 @@ run_write_suggestion
 run_write_suggestion_escaping
 run_suggestion_kind
 run_count_remedy
+run_review_round1
 run_hostile_path_traversal
 run_hostile_injection
 run_hostile_oversized

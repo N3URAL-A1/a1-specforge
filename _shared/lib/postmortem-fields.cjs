@@ -134,11 +134,24 @@ function validateRemedy(r, ctx) {
   return remedyReject(`${FIELD_REMEDY_TARGET} ${JSON.stringify(target.slice(0, 60))}: not a registered gate ID in gates-registry.md (use new:<id> for a gate that does not exist yet)`);
 }
 
-/** Postmortem date: frontmatter `date:` first, then the file-name prefix; null when neither is YYYY-MM-DD. */
+/** A YYYY-MM-DD string that is a real calendar day (rejects 0000-00-00, month 13, Feb 30). */
+function isRealDate(v) {
+  if (typeof v !== 'string' || !DATE_RE.test(v)) return false;
+  const [y, m, d] = v.split('-').map(Number);
+  if (y < 1) return false;
+  const t = new Date(Date.UTC(2000, m - 1, d));
+  t.setUTCFullYear(y);
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
+}
+
+/**
+ * Postmortem date: the later of the frontmatter `date:` and the file-name prefix (spec 035 FR-007, review
+ * round 1), so an old `date:` cannot hide a new file; impossible dates count as absent. null when neither is real.
+ */
 function postmortemDate(fm, ctx) {
-  if (fm && typeof fm.date === 'string' && DATE_RE.test(fm.date)) return fm.date;
   const m = FILE_DATE_RE.exec((ctx && ctx.fileName) || '');
-  return m ? m[1] : null;
+  const found = [fm && fm.date, m && m[1]].filter(isRealDate);
+  return found.length === 0 ? null : found.reduce((a, b) => (a > b ? a : b));
 }
 
 function scalarOf(v) {

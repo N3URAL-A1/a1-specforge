@@ -225,6 +225,25 @@ function learningsMachineryDir(...segments) {
   return path.join(vaultRoot(), 'pattern', 'a1-learnings', ...segments);
 }
 
+// A positional value that becomes a path segment AND lands in frontmatter: a line break would inject keys
+// (exit 1), a separator or `..` would leave the vault (assertSafeSegment, exit 2).
+function safeSegmentArg(value, label) {
+  if (/[\r\n]/.test(String(value))) fail(`${label} must not contain a line break`);
+  assertSafeSegment(value, label);
+  return value;
+}
+
+// A frontmatter scalar that reads back unchanged through the production parser. serializeScalar leaves
+// `null`, `~`, `true`, `false` bare, and the reader turns them into non-strings; those are quoted instead.
+function roundTripScalar(key, value) {
+  const { parseFrontmatter } = require('./io-frontmatter.cjs');
+  for (const candidate of [serializeScalar(value), JSON.stringify(value)]) {
+    const back = parseFrontmatter(`---\n${key}: ${candidate}\n---\n`).fm[key];
+    if (back === value) return candidate;
+  }
+  return fail(`fix init-postmortem: --${key.replace(/_/g, '-')} ${JSON.stringify(String(value).slice(0, 60))} cannot be written as a frontmatter value`);
+}
+
 function agentsLockPath() {
   return learningsMachineryDir('_canonical', 'agents.lock.json');
 }
@@ -354,7 +373,8 @@ function cmdFixInitPostmortem(args) {
   if (!bugSlug || !projectSlug) {
     usage('fix init-postmortem <bug-slug> <project-slug> [flags]');
   }
-  assertSafeSegment(bugSlug, 'bug slug');
+  safeSegmentArg(bugSlug, 'fix init-postmortem: bug slug');
+  safeSegmentArg(projectSlug, 'fix init-postmortem: project slug');
   const date = flags['date'] || new Date().toISOString().slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) fail(`fix init-postmortem: --date must be YYYY-MM-DD, got ${JSON.stringify(date)}`);
   // Every flag value lands on its own frontmatter line: a line break would
@@ -376,9 +396,15 @@ function cmdFixInitPostmortem(args) {
   const remedyTarget = flags['remedy-target'];
   const remedyReason = flags['remedy-reason'];
   failOnBadRemedy({ kind: remedyKind, target: remedyTarget, reason: remedyReason });
+  if (remedyKind !== 'none' && remedyReason !== undefined) {
+    process.stderr.write(`fix init-postmortem: warning: --remedy-reason is ignored for kind ${remedyKind}\n`);
+  }
+  if (remedyKind === 'none' && remedyTarget !== undefined) {
+    process.stderr.write('fix init-postmortem: warning: --remedy-target is ignored for kind none\n');
+  }
   const remedyLines = remedyKind === 'none'
-    ? `remedy_reason: ${serializeScalar(remedyReason)}`
-    : `remedy_target: ${serializeScalar(remedyTarget)}`;
+    ? `remedy_reason: ${roundTripScalar('remedy_reason', remedyReason)}`
+    : `remedy_target: ${roundTripScalar('remedy_target', remedyTarget)}`;
   const remedySection = remedyKind === 'none'
     ? `Kind: none\n\nReason: ${remedyReason}`
     : `Kind: ${remedyKind}\n\nTarget: ${remedyTarget}`;
@@ -498,6 +524,9 @@ function classifyRemedy(file) {
   if (fm.type !== undefined && !REMEDY_TYPES.has(String(fm.type))) return 'excluded';
   const kind = fm.remedy_kind;
   if (kind === undefined || kind === null || String(kind).trim() === '') return 'unclassified';
+  const one = (v) => (Array.isArray(v) ? v.join(',') : v);
+  const verdict = validateRemedy({ kind: one(kind), target: one(fm.remedy_target), reason: one(fm.remedy_reason) });
+  if (!verdict.ok) return 'unclassified';
   return String(kind).trim() === 'none' ? 'none' : 'backed';
 }
 
@@ -554,6 +583,8 @@ function cmdFixUpdatePromoteState(args) {
   return { last_promote_at: at, path: p };
 }
 
+const SUGGESTION_FRONTMATTER_FLAGS = ['title', 'kind', 'no-check-reason', 'source-postmortem', 'skill'];
+
 function cmdFixWriteSuggestion(args) {
   const flags = parseFlags(args, {
     'title': 'value',
@@ -567,8 +598,10 @@ function cmdFixWriteSuggestion(args) {
   const agentName = flags._[0];
   if (!agentName) usage('fix write-suggestion <agent-name> --kind <check|lesson> [--no-check-reason <t>] [--title <t>] [--body-file <path>|--body <text>] [--source-postmortem <path>] [--skill <name>]');
   // Spec 035 FR-009..FR-011: validate everything before the dir or file is created.
-  for (const [key, value] of Object.entries(flags)) {
-    if (key !== '_' && typeof value === 'string' && /[\r\n]/.test(value)) {
+  safeSegmentArg(agentName, 'fix write-suggestion: agent name');
+  // Only flags that land in frontmatter are single-line; --body and --body-file are free-form body text.
+  for (const key of SUGGESTION_FRONTMATTER_FLAGS) {
+    if (typeof flags[key] === 'string' && /[\r\n]/.test(flags[key])) {
       fail(`fix write-suggestion: --${key} must not contain a line break`);
     }
   }
