@@ -364,7 +364,7 @@ git -C <repo> ls-tree origin/main automation/db/migrations/ | grep -E '<your-new
 - Colliding migration numbers: renumber YOUR migrations (up + down + in-file and in-code references) after origin/main's highest; re-run the dry-run.
 - "main looks build-red": first rebuild gitignored package `dist/` (`pnpm --filter <pkg> build`) before concluding main is broken.
 - CI parity: compare the `run:` commands of the PR workflow (`.github/workflows/*.yml`) with `.a1/verify.json`. Run every CI command that `verify.json` lacks (lint/static/guard jobs, ratchets, the exact unit-job command) once locally before the first push and name them in VERIFICATION.md. A local subset is not the CI result (a1-evolve 2026-12-03: 9 features in 4 projects went red only in CI). A job that needs CI-only services, secrets or a runner gets the line `ci-only: <job> (<reason>)` in VERIFICATION.md and is left to the required check.
-- Phantom: `a1-tools phantom check <wave-plan> --repo-path <repo> --since <feature base>`; resolve every `[X]` task it reports without a matching change.
+- Phantom (owner-side only; an intent child defers it to the owner): `node <repo>/_shared/a1-tools.cjs phantom check <vault-root>/project/<slug>/plans/<###>-<slug>-wave-plan.md --repo-path <repo> --since <feature base>`; resolve every `[X]` task it reports without a matching change.
 
 Hand off to `a1-pr-review` (first push, P1) only after a clean rebase or merge, no number collision, a green build; it carries worktree, branch, `caller_spec_id` (2.3d reads it) and `issue_tags` (`none` unless the owner named problems in chat). Reinhard always, Samuel on security surface. No cross-provider gate runs on code.
 
