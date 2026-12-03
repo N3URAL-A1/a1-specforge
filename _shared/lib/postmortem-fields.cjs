@@ -34,6 +34,20 @@ const MAX_VALUE_LEN = 100;
 const DEFAULT_REGISTRY = path.join(__dirname, '..', 'gates-registry.md');
 const DEFAULT_AGENTS_DIR = path.join(__dirname, '..', '..', 'agents');
 
+// Spec 035 (finding-to-gate): remedy keys. `remedy_kind` names the prevention class,
+// `remedy_target` the check (free text; for kind `gate` a registered ID or `new:<id>`),
+// `remedy_reason` is required for kind `none`.
+const FIELD_REMEDY_KIND = 'remedy_kind';
+const FIELD_REMEDY_TARGET = 'remedy_target';
+const FIELD_REMEDY_REASON = 'remedy_reason';
+const REMEDY_KINDS = Object.freeze(['lint', 'ci', 'test', 'gate', 'guard', 'none']);
+const NEW_GATE_PREFIX = 'new:';
+// First day (YYYY-MM-DD) on which a postmortem must carry `remedy_kind`. Set to the planned merge date.
+const REMEDY_CUTOFF = '2026-12-04';
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const FILE_DATE_RE = /^(\d{4}-\d{2}-\d{2})-/;
+const LINE_BREAK_RE = /[\r\n]/;
+
 const FIXED_BY_FIELD = Object.freeze({
   [FIELD_FOUND_BY]: FOUND_BY_FIXED,
   [FIELD_SHOULD]: SHOULD_FIXED,
@@ -83,6 +97,50 @@ function validateFieldValue(field, value, ctx) {
   return reject(field, value, `not in {${fixed.join(', ')}}, not a registered gate ID, not reviewer:<agent>`);
 }
 
+function blank(v) {
+  return typeof v !== 'string' || v.trim() === '';
+}
+
+function remedyReject(why) {
+  return { ok: false, reason: why };
+}
+
+/**
+ * Spec 035 FR-005/FR-006: remedy rules. Pure; the registry is read per call.
+ * @param {{kind: *, target: *, reason: *}} r
+ * @param {{registryPath?: string}} [ctx]
+ * @returns {{ok: true} | {ok: false, reason: string}}
+ */
+function validateRemedy(r, ctx) {
+  const { kind, target, reason } = r || {};
+  if (typeof kind !== 'string' || !REMEDY_KINDS.includes(kind)) {
+    return remedyReject(`${FIELD_REMEDY_KIND} ${JSON.stringify(String(kind).slice(0, 60))} is not one of {${REMEDY_KINDS.join(', ')}}`);
+  }
+  for (const [name, v] of [[FIELD_REMEDY_TARGET, target], [FIELD_REMEDY_REASON, reason]]) {
+    if (typeof v === 'string' && LINE_BREAK_RE.test(v)) return remedyReject(`${name} must be one line (no line break)`);
+  }
+  if (kind === 'none') {
+    return blank(reason) ? remedyReject(`${FIELD_REMEDY_REASON} is required (non-empty) when ${FIELD_REMEDY_KIND} is none`) : { ok: true };
+  }
+  if (blank(target)) return remedyReject(`${FIELD_REMEDY_TARGET} is required (non-empty) when ${FIELD_REMEDY_KIND} is ${kind}`);
+  if (kind !== 'gate') return { ok: true };
+  if (target.startsWith(NEW_GATE_PREFIX)) {
+    const id = target.slice(NEW_GATE_PREFIX.length);
+    if (id !== '' && CHARSET_RE.test(id) && id.length <= MAX_VALUE_LEN) return { ok: true };
+    return remedyReject(`${FIELD_REMEDY_TARGET} ${JSON.stringify(target.slice(0, 60))}: new:<id> needs an ID of letters, digits and ":._-"`);
+  }
+  const c = ctx || {};
+  if (isRegisteredId(target, registryIds(c.registryPath || DEFAULT_REGISTRY))) return { ok: true };
+  return remedyReject(`${FIELD_REMEDY_TARGET} ${JSON.stringify(target.slice(0, 60))}: not a registered gate ID in gates-registry.md (use new:<id> for a gate that does not exist yet)`);
+}
+
+/** Postmortem date: frontmatter `date:` first, then the file-name prefix; null when neither is YYYY-MM-DD. */
+function postmortemDate(fm, ctx) {
+  if (fm && typeof fm.date === 'string' && DATE_RE.test(fm.date)) return fm.date;
+  const m = FILE_DATE_RE.exec((ctx && ctx.fileName) || '');
+  return m ? m[1] : null;
+}
+
 function scalarOf(v) {
   return Array.isArray(v) ? v.join(',') : v;
 }
@@ -93,6 +151,23 @@ function scalarOf(v) {
  * @returns {{kind: 'legacy'|'valid'|'invalid', reason?: string}}
  */
 function classifyPostmortem(fm, ctx) {
+  const has = (k) => fm && Object.prototype.hasOwnProperty.call(fm, k);
+  const base = classifyBase(fm, ctx);
+  if (base.kind === 'invalid') return base;
+  if (has(FIELD_REMEDY_KIND)) {
+    const v = validateRemedy(
+      { kind: scalarOf(fm[FIELD_REMEDY_KIND]), target: scalarOf(fm[FIELD_REMEDY_TARGET]), reason: scalarOf(fm[FIELD_REMEDY_REASON]) },
+      ctx,
+    );
+    return v.ok ? { kind: 'valid' } : { kind: 'invalid', reason: v.reason };
+  }
+  const date = postmortemDate(fm, ctx);
+  if (date !== null && date < REMEDY_CUTOFF) return base;
+  return { kind: 'invalid', reason: `${FIELD_REMEDY_KIND} is missing (required from ${REMEDY_CUTOFF})` };
+}
+
+// Spec 018 verdict: found_by / should_have_caught only.
+function classifyBase(fm, ctx) {
   const has = (k) => fm && Object.prototype.hasOwnProperty.call(fm, k);
   const present = [FIELD_FOUND_BY, FIELD_SHOULD].filter(has);
   if (present.length === 0) return { kind: 'legacy' };
@@ -110,7 +185,7 @@ function classifyPostmortem(fm, ctx) {
 /** Reads and classifies one file. Throws on an unreadable file or broken frontmatter. */
 function classifyPostmortemFile(file, ctx) {
   const { fm } = parseFrontmatter(fs.readFileSync(file, 'utf8'));
-  return classifyPostmortem(fm, ctx);
+  return classifyPostmortem(fm, { ...(ctx || {}), fileName: path.basename(file) });
 }
 
 const EXIT_OK = 0;
@@ -143,4 +218,8 @@ module.exports = {
   validateFieldValue,
   classifyPostmortem,
   classifyPostmortemFile,
+  validateRemedy,
+  REMEDY_KINDS,
+  NEW_GATE_PREFIX,
+  REMEDY_CUTOFF,
 };
