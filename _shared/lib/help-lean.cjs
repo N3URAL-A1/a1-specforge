@@ -84,7 +84,7 @@ const LEAN_HELP = `  a1-tools pr review-record --head <sha> --verdict <pass|fail
                   accept ends the loop. --size (plan lines) sets split_candidate when the plan grew > 25 % since the first
                   failed round. Exit 2 usage error, missing --phase, or an untrusted gate log. The log is per checkout:
                   a host switch, a new worktree, deleting the log or cutting lines from its end restart the count
-                  (a self-limit for agents, not tamper-proof). --decision accept for kind pr exits 2
+                  (a self-limit for agents; a deliberate log edit can undo it). --decision accept for kind pr exits 2
                   blocker_not_acceptable while the last round has a BLOCKER.
 
   Input-hash reuse (spec 027 FR-020): \`checklist run <slug>/<feature> --only 9,10,11\`, \`lane-split check\` and
