@@ -43,7 +43,7 @@ Exit 77 (intent child): no count is kept; the per-run limit in `04c-round-limit.
   node <repo>/_shared/a1-tools.cjs plan major-coverage --plan .a1/phases/<phase_name>/PLAN.md --audit .a1/phases/<phase_name>/AUDIT.md --phase <phase_name>
   ```
   Exit 1: the `missing` ids go back to Pablo (at most 2 briefs, then stop, status unchanged, `revision-limit-reached`).
-  Exit 2: fix the call or the input. Exit 77 (intent child): as in the `review round` block, no gate-log line is kept.
+  Exit 2: fix the call or the input. Exit 77 (intent child): as in the `review round` block, no gate-log line is kept and the same per-run limit applies; the plan does not count as covered and the run does not go on to lane-split.
 - **Findings on a verification line are fixed now, not later.** A MAJOR or MINOR that names
   a `Verification` command or a "Done when" probe (red-line missing, green by construction —
   Adam Step 2) goes back to Pablo in the same brief; it is fixed in the plan, not deferred as a

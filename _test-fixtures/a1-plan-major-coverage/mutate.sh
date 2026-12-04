@@ -20,10 +20,16 @@ MUTATIONS=(
 "f@@/^MAJOR/.test(t.title)@@/^(MAJOR|Prior findings)/.test(t.title)"
 "g@@if (ids.length === 0) return fail2(@@if (false) return fail2("
 "h@@if (dup.length > 0) return fail2(@@if (false) return fail2("
-"i@@if (verdict !== APPLICABLE_VERDICT) return@@if (false) return"
+"i@@if (NOT_APPLICABLE_VERDICTS.includes(verdict)) return@@if (false) return"
 "j@@const missing = ids.filter((id) => !covered.has(id));@@const missing = ids.filter((id) => !covered.has(id)).slice(0, 1);"
 "k@@(t.level === 2 && /^known issues\\b/i.test(t.title) ? 'known' : '')@@''"
 "l@@return text.replace(/^﻿/, '').replace(/\\r\\n?/g, '\\n');@@return text;"
+"m@@if (verdict !== APPLICABLE_VERDICT) return fail2(@@if (verdict !== APPLICABLE_VERDICT) return { exit: 0, report: { ...base, status: 'not_applicable' } }; if (false) return fail2("
+"n@@if (dupKeys.length > 0) return fail2(@@if (false) return fail2("
+"o@@const AUDIT_ID_RE = /^\\s*[-*+]\\s+(?:\\*\\*)?\\[M(\\d+)\\]/;@@const AUDIT_ID_RE = /\\[M(\\d+)\\]/;"
+"p@@const stripped = opens ? { text: '', inComment } : stripComments(line, inComment);@@const stripped = { text: line, inComment: false };"
+"q@@const m = line.match(/^[ \\t]*(\`{3,}|~{3,})/);@@const m = line.match(/^ {0,3}(\`{3,}|~{3,})/);"
+"r@@if (section === 'known') section = 'known-sub';@@"
 )
 
 for m in "${MUTATIONS[@]}"; do

@@ -5,14 +5,18 @@
  * AUDIT.md (`verdict: PASS-WITH-MAJORS`) is covered in the sibling PLAN.md (spec 036).
  *
  * Contract (fail closed):
- *   - AUDIT.md ids are the token `[M<n>]` (bold optional), case-sensitive and exact, found only
- *     inside the `### MAJOR…` section(s). `### Prior findings` and every other section are ignored.
+ *   - AUDIT.md ids are the token `[M<n>]` (bold optional) at the head of a list item (`- **[M1]** …`),
+ *     case-sensitive and exact, found only inside the `### MAJOR…` section(s). A cross-reference later in
+ *     a finding (`> Fix: same root as [M1]`) is not an id. `### Prior findings` and every other section
+ *     are ignored.
  *     The parsed count must equal the frontmatter `majors:`; legacy shapes (`**M-1**`, `MAJOR-1`)
  *     are not parsed and therefore end in a count mismatch (exit 2).
- *   - PLAN.md covers an id only inside a `### Task` block under a `## Wave` heading, or anywhere
- *     under `## Known Issues`. Fenced code never counts. A task block runs to the next heading of
- *     level <= 3.
- *   - Any verdict other than PASS-WITH-MAJORS: exit 0, status `not_applicable`.
+ *   - PLAN.md covers an id only inside a `### Task` block under a `## Wave` heading, or under
+ *     `## Known Issues` before its first `###` sub-heading. Fenced code (a fence at any indent, so a
+ *     fence inside a list item too) and HTML comments never count. A task block runs to the next
+ *     heading of level <= 3.
+ *   - Verdict PASS or FAIL: exit 0, status `not_applicable`. Any other verdict value (a typo, other
+ *     case) and a repeated frontmatter key (`verdict:`, `majors:`) are inconsistent input: exit 2.
  *
  * Exit codes: 0 = covered / not applicable, 1 = uncovered ids (all listed), 2 = usage or hostile input.
  * stdout is one JSON object `{status, verdict, majors, covered, missing}` (plus `reason` on exit 2).
@@ -26,8 +30,10 @@ const { resolveVaultPath } = require('./io-roots.cjs');
 
 const USAGE = 'usage: a1-tools plan major-coverage --plan <path/to/PLAN.md> --audit <path/to/AUDIT.md> [--phase <phase>]\n';
 const APPLICABLE_VERDICT = 'PASS-WITH-MAJORS';
+const NOT_APPLICABLE_VERDICTS = Object.freeze(['PASS', 'FAIL']);
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const ID_RE = /\[M(\d+)\]/g;
+const AUDIT_ID_RE = /^\s*[-*+]\s+(?:\*\*)?\[M(\d+)\]/;
 
 class InputError extends Error {}
 
@@ -43,13 +49,16 @@ function normalise(text) {
 function tagLines(text) {
   const tagged = [];
   let open = null;
+  let inComment = false;
   for (const line of text.split('\n')) {
-    const m = line.match(/^ {0,3}(`{3,}|~{3,})/);
+    const m = line.match(/^[ \t]*(`{3,}|~{3,})/);
     if (open === null) {
       const opens = m && !(m[1][0] === '`' && line.slice(m[0].length).includes('`'));
       if (opens) open = { ch: m[1][0], len: m[1].length };
-      const h = !opens && line.match(/^(#{1,6})\s+(.*?)\s*$/);
-      tagged.push({ line, fenced: Boolean(opens), level: h ? h[1].length : 0, title: h ? h[2] : '' });
+      const h = !opens && line.match(/^(#{1,6})[ \t]+(.*)$/);
+      const stripped = opens ? { text: '', inComment } : stripComments(line, inComment);
+      inComment = stripped.inComment;
+      tagged.push({ line: stripped.text, fenced: Boolean(opens), level: h ? h[1].length : 0, title: h ? h[2].trim() : '' });
     } else {
       const closes = m && m[1][0] === open.ch && m[1].length >= open.len && line.trim() === m[1];
       tagged.push({ line, fenced: true, level: 0, title: '' });
@@ -59,16 +68,41 @@ function tagLines(text) {
   return tagged;
 }
 
-/** Frontmatter scalar map of the leading `---` block (flat `key: value` lines only). */
+/** Remove HTML comment spans (`<!-- … -->`, also across lines); returns the visible text and the carry-over state. */
+function stripComments(line, inComment) {
+  let rest = line;
+  let text = '';
+  let open = inComment;
+  while (rest.length > 0) {
+    if (open) {
+      const end = rest.indexOf('-->');
+      if (end < 0) return { text, inComment: true };
+      rest = rest.slice(end + 3);
+      open = false;
+    } else {
+      const start = rest.indexOf('<!--');
+      if (start < 0) return { text: text + rest, inComment: false };
+      text += rest.slice(0, start);
+      rest = rest.slice(start + 4);
+      open = true;
+    }
+  }
+  return { text, inComment: open };
+}
+
+/** Frontmatter scalar map of the leading `---` block (flat `key: value` lines only), plus repeated keys. */
 function frontmatter(text) {
   const m = text.match(/^---\n([\s\S]*?)\n---(\n|$)/);
   const out = {};
-  if (!m) return out;
+  const repeated = [];
+  if (!m) return { fm: out, repeated };
   for (const line of m[1].split('\n')) {
-    const kv = line.match(/^([A-Za-z_][\w-]*):\s*(.*?)\s*$/);
-    if (kv) out[kv[1]] = kv[2].replace(/^["']|["']$/g, '');
+    const kv = line.match(/^([A-Za-z_][\w-]*):[ \t]*(.*)$/);
+    if (!kv) continue;
+    if (Object.prototype.hasOwnProperty.call(out, kv[1])) repeated.push(kv[1]);
+    out[kv[1]] = kv[2].trim().replace(/^["']|["']$/g, '');
   }
-  return out;
+  return { fm: out, repeated };
 }
 
 /** Ids matched on one line, as `M<n>` strings. */
@@ -76,7 +110,7 @@ function idsOnLine(line) {
   return [...line.matchAll(ID_RE)].map((m) => `M${m[1]}`);
 }
 
-/** Open MAJOR ids of an AUDIT.md body: only lines inside `### MAJOR…` sections, fences skipped. */
+/** Open MAJOR ids of an AUDIT.md body: the list-item head id of lines inside `### MAJOR…` sections, fences skipped. */
 function auditMajorIds(tagged) {
   const ids = [];
   let inMajor = false;
@@ -85,15 +119,16 @@ function auditMajorIds(tagged) {
       inMajor = t.level === 3 && /^MAJOR/.test(t.title);
       continue;
     }
-    if (inMajor && !t.fenced) ids.push(...idsOnLine(t.line));
+    const head = inMajor && !t.fenced && t.line.match(AUDIT_ID_RE);
+    if (head) ids.push(`M${head[1]}`);
   }
   return ids;
 }
 
-/** Set of ids PLAN.md covers: inside a `### Task` block under `## Wave`, or under `## Known Issues`. */
+/** Set of ids PLAN.md covers: inside a `### Task` block under `## Wave`, or under `## Known Issues` before its first `###`. */
 function planCoveredIds(tagged) {
   const covered = new Set();
-  let section = ''; // 'wave' | 'known' | ''
+  let section = ''; // 'wave' | 'known' | 'known-sub' | ''
   let inTask = false;
   for (const t of tagged) {
     if (!t.fenced && t.level > 0) {
@@ -102,6 +137,7 @@ function planCoveredIds(tagged) {
         inTask = false;
       } else if (t.level === 3) {
         inTask = section === 'wave' && /^task\b/i.test(t.title);
+        if (section === 'known') section = 'known-sub';
       }
     }
     if (t.fenced) continue;
@@ -120,12 +156,15 @@ function duplicates(ids) {
  */
 function checkMajorCoverage(planText, auditText) {
   const audit = normalise(String(auditText));
-  const fm = frontmatter(audit);
+  const { fm, repeated } = frontmatter(audit);
   const verdict = fm.verdict || '';
   const base = { status: 'error', verdict, majors: [], covered: [], missing: [] };
   const fail2 = (reason) => ({ exit: 2, report: { ...base, reason } });
+  const dupKeys = repeated.filter((k) => k === 'verdict' || k === 'majors');
+  if (dupKeys.length > 0) return fail2(`AUDIT.md frontmatter repeats key(s): ${[...new Set(dupKeys)].join(', ')}`);
   if (verdict === '') return fail2('AUDIT.md has no verdict: frontmatter');
-  if (verdict !== APPLICABLE_VERDICT) return { exit: 0, report: { ...base, status: 'not_applicable' } };
+  if (NOT_APPLICABLE_VERDICTS.includes(verdict)) return { exit: 0, report: { ...base, status: 'not_applicable' } };
+  if (verdict !== APPLICABLE_VERDICT) return fail2(`unknown verdict: ${verdict} (expected PASS, PASS-WITH-MAJORS or FAIL)`);
   const ids = auditMajorIds(tagLines(audit));
   if (ids.length === 0) return fail2('verdict is PASS-WITH-MAJORS but no [M<n>] id parsed under ### MAJOR');
   const dup = duplicates(ids);

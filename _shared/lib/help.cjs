@@ -290,7 +290,7 @@ ${SPEC_INIT_HELP}
                   For an AUDIT.md with verdict PASS-WITH-MAJORS: check that every open
                   MAJOR id [M<n>] (section "### MAJOR", count equal to majors:) sits in a
                   "### Task" block under a "## Wave" heading of PLAN.md, or under
-                  "## Known Issues". Prints a JSON report; other verdicts: not_applicable.
+                  "## Known Issues". JSON report; PASS/FAIL: not_applicable, else exit 2.
                   Exit: 0 covered, 1 uncovered ids (all listed), 2 usage/input error.
 
   a1-tools realpath-check run --diff-base <git-ref> [--project <dir>]

@@ -11,21 +11,27 @@
 #
 # ## RED proof (case -> named mutation in _shared/lib/major-coverage.cjs)
 # Each mutation was applied alone to a `git archive` snapshot without .git (mutate.sh in this
-# directory) and the suite run there. Measured red 2026-12-03:
+# directory) and the suite run there. Measured red 2026-12-03 (a-l), 2026-12-04 (m-r and the re-run of a-l):
 # | id | mutation | cases that went red |
 # |----|----------|---------------------|
-# | a | delete `if (t.fenced) continue;` in planCoveredIds() (fenced ids count) | MC4 |
-# | b | planCoveredIds(): the section test becomes `if (true)` (any mention counts) | MC5 |
+# | a | delete `if (t.fenced) continue;` in planCoveredIds() (fenced ids count) | MC4, MC22 |
+# | b | planCoveredIds(): the section test becomes `if (true)` (any mention counts) | MC5, MC23 |
 # | c | ID_RE gets the `i` flag (case-insensitive) | MC6 |
 # | d | ID_RE drops the closing `\]` (prefix match) | MC7c |
 # | e | checkMajorCoverage(): the `majors:` cross-check becomes `if (false)` | MC10 |
 # | f | auditMajorIds(): `### Prior findings` is read like `### MAJOR` | MC8, MC8b |
 # | g | checkMajorCoverage(): the zero-ids check becomes `if (false)` | MC12 |
 # | h | checkMajorCoverage(): the duplicate check becomes `if (false)` | MC13 |
-# | i | checkMajorCoverage(): the verdict gate becomes `if (false)` (PASS checked like PASS-WITH-MAJORS) | MC9, MC9c |
+# | i | checkMajorCoverage(): the verdict gate becomes `if (false)` (PASS/FAIL checked like PASS-WITH-MAJORS) | MC9, MC9c, MC18c |
 # | j | checkMajorCoverage(): `missing` is cut to its first id (`.slice(0, 1)`) | MC3 |
-# | k | planCoveredIds(): the `## Known Issues` section no longer counts | MC1, MC1b, MC6, MC7, MC8, MC17 |
+# | k | planCoveredIds(): the `## Known Issues` section no longer counts | MC1, MC1b, MC6, MC7, MC8, MC17, MC20, MC24 |
 # | l | normalise(): BOM and CRLF are no longer stripped | MC17 |
+# | m | checkMajorCoverage(): unknown verdicts return not_applicable again (pre-#178 behaviour) | MC18, MC18b |
+# | n | checkMajorCoverage(): the repeated-key check becomes `if (false)` | MC19 |
+# | o | AUDIT_ID_RE loses its list-head anchor (every [M<n>] on a MAJOR line counts) | MC20 |
+# | p | tagLines(): stripComments() is bypassed (the raw line is kept) | MC21 |
+# | q | tagLines(): the fence regex is back to `^ {0,3}` | MC22 |
+# | r | planCoveredIds(): a `###` under Known Issues no longer ends coverage | MC23 |
 
 set -u
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/tmp.sh" || exit 2
@@ -117,6 +123,39 @@ OUT="$(cd "$CWD" && node "$CLI" plan major-coverage --plan "$FX/plan-ok.md" 2>/d
 [ "$RC" = "2" ] && pass_case "MC16 missing --audit is a usage error" || fail_case "MC16 exit $RC"
 OUT="$(cd "$CWD" && node "$CLI" plan major-coverage --plan "$FX/../fixtures/../fixtures/plan-ok.md" --audit "$FX/../fixtures/../audit.md" 2>/dev/null)"; RC=$?
 [ "$RC" = "2" ] && pass_case "MC16b a .. segment in a path is refused" || fail_case "MC16b exit $RC"
+
+echo "== review round 1 (PR #178): verdict, cross-reference, non-content text, linear heading parse"
+# Derived from the real-shaped fixtures above with sed; expected results are literals.
+sed 's/^verdict: PASS-WITH-MAJORS$/verdict: PASS-WITH-MAJOR/' "$FX/audit-2majors.md" > "$CWD/audit-typo.md"
+mc "$FX/plan-missing-m2.md" "$CWD/audit-typo.md"
+expect "MC18 misspelled verdict PASS-WITH-MAJOR on an uncovered plan is exit 2, not not_applicable" 2 error
+sed 's/^verdict: PASS-WITH-MAJORS$/verdict: pass-with-majors/' "$FX/audit-2majors.md" > "$CWD/audit-lower.md"
+mc "$FX/plan-missing-m2.md" "$CWD/audit-lower.md"
+expect "MC18b lower-case verdict is exit 2" 2 error
+sed 's/^verdict: PASS-WITH-MAJORS$/verdict: FAIL/' "$FX/audit-2majors.md" > "$CWD/audit-fail.md"
+mc "$FX/plan-missing-m2.md" "$CWD/audit-fail.md"
+expect "MC18c verdict FAIL stays not_applicable" 0 not_applicable
+sed 's/^mode: full$/verdict: PASS/' "$FX/audit-2majors.md" > "$CWD/audit-dupverdict.md"
+mc "$FX/plan-missing-m2.md" "$CWD/audit-dupverdict.md"
+expect "MC19 a second verdict: key (last would win) is exit 2" 2 error
+sed 's/^  > Fix: record it as a Known Issue\.$/  > Fix: same root as [M1]; record it as a Known Issue./' "$FX/audit-2majors.md" > "$CWD/audit-xref.md"
+grep -q 'same root as \[M1\]' "$CWD/audit-xref.md" || fail_case "MC20 setup: cross-reference line not written"
+mc "$FX/plan-ok.md" "$CWD/audit-xref.md"
+expect "MC20 a cross-reference [M1] inside the M2 finding is not a second id" 0 pass '[]'
+sed 's/^1\. Add the build script\.$/1. Add the build script. <!-- TODO [M2] not done -->/' "$FX/plan-missing-m2.md" > "$CWD/plan-comment.md"
+grep -q 'TODO \[M2\]' "$CWD/plan-comment.md" || fail_case "MC21 setup: comment line not written"
+mc "$CWD/plan-comment.md" "$FX/audit-2majors.md"
+expect "MC21 [M2] only inside an HTML comment is not covered" 1 fail '["M2"]'
+awk '{print} /^1\. Add the build script\.$/{print "   Example:"; print "    ```"; print "    [M2] example only"; print "    ```"}' "$FX/plan-missing-m2.md" > "$CWD/plan-listfence.md"
+grep -q '^    \[M2\] example only' "$CWD/plan-listfence.md" || fail_case "MC22 setup: list fence not written"
+mc "$CWD/plan-listfence.md" "$FX/audit-2majors.md"
+expect "MC22 [M2] only inside a list-indented fence is not covered" 1 fail '["M2"]'
+printf '\n### Revision Notes\n- [M2] was discussed, not planned.\n' | cat "$FX/plan-missing-m2.md" - > "$CWD/plan-known-sub.md"
+mc "$CWD/plan-known-sub.md" "$FX/audit-2majors.md"
+expect "MC23 [M2] under a ### sub-heading of ## Known Issues is not covered" 1 fail '["M2"]'
+node -e 'const fs=require("fs");const s=fs.readFileSync(process.argv[1],"utf8");fs.writeFileSync(process.argv[2],s.replace("## Goal\n","# x"+" ".repeat(200000)+"y\n## Goal\n"))' "$FX/plan-ok.md" "$CWD/plan-longhead.md"
+T0=$(date +%s%N); mc "$CWD/plan-longhead.md" "$FX/audit-2majors.md"; MS=$(( ($(date +%s%N) - T0) / 1000000 ))
+if [ "$RC" = "0" ] && [ "$MS" -lt 3000 ]; then pass_case "MC24 a heading with 200k spaces parses in linear time (${MS} ms)"; else fail_case "MC24 exit $RC in ${MS} ms"; fi
 
 echo "== line endings and BOM"
 node -e '

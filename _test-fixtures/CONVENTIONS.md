@@ -363,3 +363,6 @@ Pilot fixtures live in `.a1/verify/fixtures/` (a `reservations.json`, a one-proj
 | Verdict switch | MC9, MC9c | Removing the verdict gate. |
 | Every missing id is listed | MC3 | `.slice(0, 1)` on `missing`. |
 | CRLF and BOM | MC17 | `normalise()` returning the text unchanged. |
+| Unknown verdict and repeated key fail closed (PR #178 review) | MC18, MC18b, MC19 | Unknown verdicts back to `not_applicable`: MC18, MC18b red. Repeated-key check made `if (false)`: MC19 red. |
+| Only the list-head id is a MAJOR id | MC20 | `AUDIT_ID_RE` without its list-head anchor (a cross-reference becomes a duplicate). |
+| Non-content text never covers (comment, list-indented fence, `###` under Known Issues) | MC21, MC22, MC23 | `stripComments()` bypassed: MC21. Fence regex back to `^ {0,3}`: MC22. A `###` no longer ends Known Issues coverage: MC23. |
