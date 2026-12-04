@@ -11,14 +11,14 @@
 #
 # ## RED proof (case -> named mutation in _shared/lib/major-coverage.cjs)
 # Each mutation was applied alone to a `git archive` snapshot without .git (mutate.sh in this
-# directory) and the suite run there. Measured red 2026-12-03 (a-l), 2026-12-04 (m-r and the re-run of a-l):
+# directory) and the suite run there. Measured red 2026-12-03 (a-l), 2026-12-04 (m-t and the re-run of a-l):
 # | id | mutation | cases that went red |
 # |----|----------|---------------------|
 # | a | delete `if (t.fenced) continue;` in planCoveredIds() (fenced ids count) | MC4, MC22 |
-# | b | planCoveredIds(): the section test becomes `if (true)` (any mention counts) | MC5, MC23 |
+# | b | planCoveredIds(): the section test becomes `if (true)` (any mention counts) | MC5, MC23, MC21b, MC21c |
 # | c | ID_RE gets the `i` flag (case-insensitive) | MC6 |
 # | d | ID_RE drops the closing `\]` (prefix match) | MC7c |
-# | e | checkMajorCoverage(): the `majors:` cross-check becomes `if (false)` | MC10 |
+# | e | checkMajorCoverage(): the `majors:` cross-check becomes `if (false)` | MC10, MC25 |
 # | f | auditMajorIds(): `### Prior findings` is read like `### MAJOR` | MC8, MC8b |
 # | g | checkMajorCoverage(): the zero-ids check becomes `if (false)` | MC12 |
 # | h | checkMajorCoverage(): the duplicate check becomes `if (false)` | MC13 |
@@ -29,9 +29,11 @@
 # | m | checkMajorCoverage(): unknown verdicts return not_applicable again (pre-#178 behaviour) | MC18, MC18b |
 # | n | checkMajorCoverage(): the repeated-key check becomes `if (false)` | MC19 |
 # | o | AUDIT_ID_RE loses its list-head anchor (every [M<n>] on a MAJOR line counts) | MC20 |
-# | p | tagLines(): stripComments() is bypassed (the raw line is kept) | MC21 |
+# | p | tagLines(): stripComments() is bypassed (the raw line is kept) | MC21, MC21b, MC21c |
 # | q | tagLines(): the fence regex is back to `^ {0,3}` | MC22 |
 # | r | planCoveredIds(): a `###` under Known Issues no longer ends coverage | MC23 |
+# | s | tagLines(): the heading is matched on the raw line again (comment state ignored) | MC21b, MC21c |
+# | t | duplicates(): back to the quadratic `filter`/`indexOf` form | MC25 |
 
 set -u
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/tmp.sh" || exit 2
@@ -156,6 +158,18 @@ expect "MC23 [M2] under a ### sub-heading of ## Known Issues is not covered" 1 f
 node -e 'const fs=require("fs");const s=fs.readFileSync(process.argv[1],"utf8");fs.writeFileSync(process.argv[2],s.replace("## Goal\n","# x"+" ".repeat(200000)+"y\n## Goal\n"))' "$FX/plan-ok.md" "$CWD/plan-longhead.md"
 T0=$(date +%s%N); mc "$CWD/plan-longhead.md" "$FX/audit-2majors.md"; MS=$(( ($(date +%s%N) - T0) / 1000000 ))
 if [ "$RC" = "0" ] && [ "$MS" -lt 3000 ]; then pass_case "MC24 a heading with 200k spaces parses in linear time (${MS} ms)"; else fail_case "MC24 exit $RC in ${MS} ms"; fi
+
+echo "== review round 2 (PR #178): headings inside comments, linear duplicate check"
+awk '{print} /^## Revision Notes$/{print "<!--"; print "## Known Issues"; print "-->"; print "- [M2] noted here only."}' "$FX/plan-missing-m2.md" > "$CWD/plan-comment-known.md"
+grep -q '^- \[M2\] noted here only' "$CWD/plan-comment-known.md" || fail_case "MC21b setup: line not written"
+mc "$CWD/plan-comment-known.md" "$FX/audit-2majors.md"
+expect "MC21b a '## Known Issues' heading inside a multi-line comment opens no coverage" 1 fail '["M2"]'
+awk '{print} /^## Revision Notes$/{print "<!--"; print "## Wave 9"; print "### Task 9.1"; print "-->"; print "- [M2] noted here only."}' "$FX/plan-missing-m2.md" > "$CWD/plan-comment-task.md"
+mc "$CWD/plan-comment-task.md" "$FX/audit-2majors.md"
+expect "MC21c a commented-out Wave/Task heading opens no coverage" 1 fail '["M2"]'
+node -e 'const fs=require("fs");const s=fs.readFileSync(process.argv[1],"utf8");const many=Array.from({length:100000},(_,i)=>"- **[M"+(i+3)+"]** x").join("\n");fs.writeFileSync(process.argv[2],s.replace("- **[M2]**",many+"\n- **[M2]**"))' "$FX/audit-2majors.md" "$CWD/audit-many.md"
+T0=$(date +%s%N); mc "$FX/plan-ok.md" "$CWD/audit-many.md"; MS=$(( ($(date +%s%N) - T0) / 1000000 ))
+if [ "$RC" = "2" ] && [ "$MS" -lt 2000 ]; then pass_case "MC25 100k distinct ids (count mismatch) end in exit 2 in linear time (${MS} ms)"; else fail_case "MC25 exit $RC in ${MS} ms"; fi
 
 echo "== line endings and BOM"
 node -e '

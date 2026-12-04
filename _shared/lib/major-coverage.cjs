@@ -53,11 +53,13 @@ function tagLines(text) {
   for (const line of text.split('\n')) {
     const m = line.match(/^[ \t]*(`{3,}|~{3,})/);
     if (open === null) {
-      const opens = m && !(m[1][0] === '`' && line.slice(m[0].length).includes('`'));
+      const startsInComment = inComment;
+      const opens = !startsInComment && m && !(m[1][0] === '`' && line.slice(m[0].length).includes('`'));
       if (opens) open = { ch: m[1][0], len: m[1].length };
-      const h = !opens && line.match(/^(#{1,6})[ \t]+(.*)$/);
       const stripped = opens ? { text: '', inComment } : stripComments(line, inComment);
       inComment = stripped.inComment;
+      // A heading counts only on visible text: never on a line that starts inside an HTML comment.
+      const h = !opens && !startsInComment && stripped.text.match(/^(#{1,6})[ \t]+(.*)$/);
       tagged.push({ line: stripped.text, fenced: Boolean(opens), level: h ? h[1].length : 0, title: h ? h[2].trim() : '' });
     } else {
       const closes = m && m[1][0] === open.ch && m[1].length >= open.len && line.trim() === m[1];
@@ -146,8 +148,12 @@ function planCoveredIds(tagged) {
   return covered;
 }
 
+/** Ids that occur more than once, in one pass (linear on hostile input). */
 function duplicates(ids) {
-  return [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))];
+  const seen = new Set();
+  const dup = new Set();
+  for (const id of ids) (seen.has(id) ? dup : seen).add(id);
+  return [...dup];
 }
 
 /**

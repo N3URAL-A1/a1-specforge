@@ -30,6 +30,8 @@ MUTATIONS=(
 "p@@const stripped = opens ? { text: '', inComment } : stripComments(line, inComment);@@const stripped = { text: line, inComment: false };"
 "q@@const m = line.match(/^[ \\t]*(\`{3,}|~{3,})/);@@const m = line.match(/^ {0,3}(\`{3,}|~{3,})/);"
 "r@@if (section === 'known') section = 'known-sub';@@"
+"s@@const h = !opens && !startsInComment && stripped.text.match(@@const h = !opens && line.match("
+"t@@for (const id of ids) (seen.has(id) ? dup : seen).add(id);@@ids.filter((id, i) => ids.indexOf(id) !== i).forEach((id) => dup.add(id));"
 )
 
 for m in "${MUTATIONS[@]}"; do

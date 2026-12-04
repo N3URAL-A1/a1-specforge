@@ -366,3 +366,4 @@ Pilot fixtures live in `.a1/verify/fixtures/` (a `reservations.json`, a one-proj
 | Unknown verdict and repeated key fail closed (PR #178 review) | MC18, MC18b, MC19 | Unknown verdicts back to `not_applicable`: MC18, MC18b red. Repeated-key check made `if (false)`: MC19 red. |
 | Only the list-head id is a MAJOR id | MC20 | `AUDIT_ID_RE` without its list-head anchor (a cross-reference becomes a duplicate). |
 | Non-content text never covers (comment, list-indented fence, `###` under Known Issues) | MC21, MC22, MC23 | `stripComments()` bypassed: MC21. Fence regex back to `^ {0,3}`: MC22. A `###` no longer ends Known Issues coverage: MC23. |
+| Headings inside an HTML comment change no section; duplicate check is linear (PR #178 round 2) | MC21b, MC21c, MC25 | Heading matched on the raw line: MC21b, MC21c. Quadratic `duplicates()`: MC25 (timing bound). |
