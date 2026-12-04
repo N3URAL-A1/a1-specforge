@@ -511,6 +511,31 @@
       "timeout_ms": 30000
     },
     {
+      "id": "plan-major-coverage",
+      "title": "a1-tools plan major-coverage",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/major-coverage.cjs"
+      ],
+      "reach": [
+        "bash",
+        "-c",
+        "A1_GATE_LOG_SKIP_ROOT=\"$PWD\" exec node _shared/a1-tools.cjs \"$@\"",
+        "a1",
+        "plan",
+        "major-coverage",
+        "--plan",
+        "_test-fixtures/a1-plan-major-coverage/fixtures/plan-ok.md",
+        "--audit",
+        "_test-fixtures/a1-plan-major-coverage/fixtures/audit-2majors.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "\"status\": \"pass\""
+      },
+      "timeout_ms": 30000
+    },
+    {
       "id": "pr",
       "title": "a1-tools pr",
       "kind": "cli",

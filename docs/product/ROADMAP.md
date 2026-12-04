@@ -428,10 +428,10 @@ features:
   - id: 042-plan-major-coverage
     milestone: continuous
     title: "Gate plan-major-coverage: every open audit MAJOR id is covered in PLAN.md (task or Known Issues)"
-    status: planned
-    stage: null
+    status: in-flight
+    stage: complete
     depends_on: []
-    started: null
+    started: 2026-12-03
     finished: null
     spec_path: project/a1-specforge/spec/036-plan-major-coverage.md
     plan_path: project/a1-specforge/plans/036-plan-major-coverage-wave-plan.md
@@ -521,7 +521,6 @@ None.
 
 ## Changelog
 
-- **2026-10-23** — feature.md created for '022-spec-driven-tests' — formal spec/plan attached via `product feature-init`
 - **2026-10-23** — 018-pipeline-metrics -> verify — stage transition via `product stage`
 - **2026-10-23** — 018-pipeline-metrics -> merge — stage transition via `product stage`
 - **2026-10-23** — 018-pipeline-metrics -> origin-cleanup — stage transition via `product stage`
@@ -621,6 +620,7 @@ None.
 - **2026-12-03** — 038-finding-to-gate -> done — stage transition via `product stage`
 - **2026-12-03** — feature '042-plan-major-coverage' added — new feature via `product add-feature`
 - **2026-12-03** — feature.md created for '042-plan-major-coverage' — formal spec/plan attached via `product feature-init`
+- **2026-12-03** — 042-plan-major-coverage -> complete — stage transition via `product stage`
 
 ## Appendix — migrated details
 

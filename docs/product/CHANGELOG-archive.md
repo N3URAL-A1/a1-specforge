@@ -81,3 +81,4 @@ Rotated entries beyond the 100-entry ROADMAP.md Changelog window (append-only, o
 - **2026-10-23** — feature '021-dashboard' added — A generated read-only vault note shows phases, waves, verifications, learnings and cost without reading files
 - **2026-10-23** — feature.md created for '021-dashboard' — formal spec/plan attached via `product feature-init`
 - **2026-10-23** — feature '022-spec-driven-tests' added — Every acceptance criterion gets a tagged test written before the code, proven red when the feature is reverted
+- **2026-10-23** — feature.md created for '022-spec-driven-tests' — formal spec/plan attached via `product feature-init`

@@ -286,6 +286,13 @@ ${SPEC_INIT_HELP}
                   names an oracle outside planner and user. Prints a JSON report.
                   Exit: 0 pass, 1 finding, 2 usage/read error (bad path, > 5 MiB).
 
+  a1-tools plan major-coverage --plan <path/to/PLAN.md> --audit <path/to/AUDIT.md> [--phase <phase>]
+                  For an AUDIT.md with verdict PASS-WITH-MAJORS: check that every open
+                  MAJOR id [M<n>] (section "### MAJOR", count equal to majors:) sits in a
+                  "### Task" block under a "## Wave" heading of PLAN.md, or under
+                  "## Known Issues". JSON report; PASS/FAIL: not_applicable, else exit 2.
+                  Exit: 0 covered, 1 uncovered ids (all listed), 2 usage/input error.
+
   a1-tools realpath-check run --diff-base <git-ref> [--project <dir>]
                               [--evidence <file>] [--real-markers <pattern>] [--json]
                   Gate 0.7: scan the diff <base>..HEAD for real-backend surfaces

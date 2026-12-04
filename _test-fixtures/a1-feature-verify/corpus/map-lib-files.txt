@@ -101,6 +101,7 @@ lane-split.cjs
 learnings.cjs
 locks.cjs
 machine-retro.cjs
+major-coverage.cjs
 metrics-cost.cjs
 metrics-escaped.cjs
 metrics-phase-time.cjs

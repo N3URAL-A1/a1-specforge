@@ -348,3 +348,22 @@ Pilot fixtures live in `.a1/verify/fixtures/` (a `reservations.json`, a one-proj
 | A PR never merges with an open BLOCKER through `accept` (review round 1 of PR #171, M1) | RR17, RR17b, RR17c, RR18 | Dropping the `blocker_not_acceptable` line in `evaluateDecision`: RR17, RR17b, RR17c red. Skipping refused rounds in `streakOf().last` again (round 2 of PR #171): RR17c red. |
 | A refused round never counts (no reset by auditing again) | RR3b | Replacing the refused branch of `streakOf` (`if (h.refused) { last = h; continue; }`) with `if (false)`: RR3b, RR4 red (measured in review round 3 of PR #171). |
 | Wiring: a1-plan (04-audit + conditional 04c), a1-pr-review (02-review + conditional 02c), Adam verdict rule, delta re-audit | RW1-RW6 | Removing the fenced call, the decision call, the conditional header, the PASS-WITH-MAJORS sentence or the RE-AUDIT prompt turns its case red (grep on the live files). |
+
+### Instances that satisfy this rule (spec 036-plan-major-coverage, gate `plan-major-coverage`)
+
+`a1-plan-major-coverage/run-tests.sh`, every engine case on the real CLI with fixtures shaped like real AUDIT.md/PLAN.md files (it passes on a `git archive` snapshot without `.git`; the `--phase` case builds its own throwaway repo). Each change below was applied alone to such a snapshot by `a1-plan-major-coverage/mutate.sh` and killed its named cases (the full table, with the measured red cases, is in the suite header):
+
+| Guard | Case(s) | Named red-making change |
+|---|---|---|
+| Fenced code never covers an id | MC4 | Deleting `if (t.fenced) continue;` in `planCoveredIds`. |
+| Only a Wave task block or `## Known Issues` covers | MC5, MC1 | The section test becomes `if (true)`: MC5 red. `## Known Issues` no longer counted: MC1, MC1b, MC6, MC7, MC8, MC17 red. |
+| Exact, case-sensitive token | MC6, MC7c | `i` flag on `ID_RE`: MC6 red. Closing `\]` dropped: MC7c red. |
+| `### Prior findings` is ignored | MC8, MC8b | Reading it like `### MAJOR`. |
+| Fail closed (count, zero ids, duplicate) | MC10, MC12, MC13 | Each check made `if (false)`; MC12 uses `majors: 0` so the count check cannot mask a removed zero-ids check. |
+| Verdict switch | MC9, MC9c | Removing the verdict gate. |
+| Every missing id is listed | MC3 | `.slice(0, 1)` on `missing`. |
+| CRLF and BOM | MC17 | `normalise()` returning the text unchanged. |
+| Unknown verdict and repeated key fail closed (PR #178 review) | MC18, MC18b, MC19 | Unknown verdicts back to `not_applicable`: MC18, MC18b red. Repeated-key check made `if (false)`: MC19 red. |
+| Only the list-head id is a MAJOR id | MC20 | `AUDIT_ID_RE` without its list-head anchor (a cross-reference becomes a duplicate). |
+| Non-content text never covers (comment, list-indented fence, `###` under Known Issues) | MC21, MC22, MC23 | `stripComments()` bypassed: MC21. Fence regex back to `^ {0,3}`: MC22. A `###` no longer ends Known Issues coverage: MC23. |
+| Headings inside an HTML comment change no section; duplicate check is linear (PR #178 round 2) | MC21b, MC21c, MC25 | Heading matched on the raw line: MC21b, MC21c. Quadratic `duplicates()`: MC25 (timing bound). |
