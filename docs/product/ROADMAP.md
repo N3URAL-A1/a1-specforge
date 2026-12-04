@@ -4,7 +4,7 @@ type: roadmap
 project: a1-specforge
 title: "a1-specforge — Roadmap"
 status: active
-updated: 2026-12-03
+updated: 2026-12-04
 source: "migrated from docs/roadmap.md v3.0 (2026-07-10)"
 milestones:
   - id: m0-repo-extract
@@ -428,11 +428,11 @@ features:
   - id: 042-plan-major-coverage
     milestone: continuous
     title: "Gate plan-major-coverage: every open audit MAJOR id is covered in PLAN.md (task or Known Issues)"
-    status: in-flight
-    stage: complete
+    status: done
+    stage: done
     depends_on: []
     started: 2026-12-03
-    finished: null
+    finished: 2026-12-04
     spec_path: project/a1-specforge/spec/036-plan-major-coverage.md
     plan_path: project/a1-specforge/plans/036-plan-major-coverage-wave-plan.md
 next: 006-specforge-kritis-profile
@@ -521,11 +521,6 @@ None.
 
 ## Changelog
 
-- **2026-10-23** — 018-pipeline-metrics -> verify — stage transition via `product stage`
-- **2026-10-23** — 018-pipeline-metrics -> merge — stage transition via `product stage`
-- **2026-10-23** — 018-pipeline-metrics -> origin-cleanup — stage transition via `product stage`
-- **2026-10-23** — 018-pipeline-metrics -> done — stage transition via `product stage`
-- **2026-10-23** — 020-live-probes -> started — stage transition via `product stage`
 - **2026-10-23** — 020-live-probes -> complete — stage transition via `product stage`
 - **2026-10-23** — 020-live-probes -> review — stage transition via `product stage`
 - **2026-10-23** — 020-live-probes -> verify — stage transition via `product stage`
@@ -621,6 +616,11 @@ None.
 - **2026-12-03** — feature '042-plan-major-coverage' added — new feature via `product add-feature`
 - **2026-12-03** — feature.md created for '042-plan-major-coverage' — formal spec/plan attached via `product feature-init`
 - **2026-12-03** — 042-plan-major-coverage -> complete — stage transition via `product stage`
+- **2026-12-04** — 042-plan-major-coverage -> review — stage transition via `product stage`
+- **2026-12-04** — 042-plan-major-coverage -> verify — stage transition via `product stage`
+- **2026-12-04** — 042-plan-major-coverage -> merge — stage transition via `product stage`
+- **2026-12-04** — 042-plan-major-coverage -> origin-cleanup — stage transition via `product stage`
+- **2026-12-04** — 042-plan-major-coverage -> done — stage transition via `product stage`
 
 ## Appendix — migrated details
 

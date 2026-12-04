@@ -3,11 +3,11 @@ id: 042-plan-major-coverage
 project: a1-specforge
 milestone: continuous
 title: "Gate plan-major-coverage: every open audit MAJOR id is covered in PLAN.md (task or Known Issues)"
-status: in-flight
-stage: complete
+status: done
+stage: done
 depends_on: []
 started: 2026-12-03
-finished: null
+finished: 2026-12-04
 spec_path: project/a1-specforge/spec/036-plan-major-coverage.md
 plan_path: project/a1-specforge/plans/036-plan-major-coverage-wave-plan.md
 schema_version: 1
