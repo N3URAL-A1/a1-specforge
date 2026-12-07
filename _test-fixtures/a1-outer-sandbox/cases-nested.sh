@@ -101,6 +101,7 @@ no_cap "S3 memory.swap.max is missing" "$V2" 4294967296 -
 no_cap "R1 memory.max is missing" "$V2" - -
 no_cap "V1 cgroup v1 (hierarchy lines with controllers only)" $'12:memory:/user.slice\n4:cpu:/user.slice\n' 4294967296 0
 no_cap "V2 hybrid file (v1 lines plus the v2 line)" $'12:memory:/user.slice\n0::/user.slice/outer.scope\n' 4294967296 0
+no_cap "V3 v2 line first, then a v1 line (not one pure v2 line)" $'0::/user.slice/outer.scope\n12:memory:/user.slice\n' 4294967296 0
 no_cap "U1 unparsable cgroup file" 'garbage without structure' 4294967296 0
 no_cap "U2 empty cgroup file" '' 4294967296 0
 no_cap "U3 v2 line without an absolute path" $'0::relative/path\n' 4294967296 0
