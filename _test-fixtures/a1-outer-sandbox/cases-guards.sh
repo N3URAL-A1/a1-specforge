@@ -254,3 +254,32 @@ check_rc "Y2 --help still works on any host" 0
 case_start linux-ok
 run_osbx "$CASE/wt" -- true
 check_rc "Y3 on Linux the check passes" 0
+
+# ---------- what the sandbox hides: /var/tmp and a HOME outside /home (review fix minor 5) ----------
+# Everything below /var/tmp (other users' scratch dirs, other run dirs, session data) stays invisible: tmpfs over
+# /var/tmp, and the run dir's home/tmp, the worktree and its .git are bound AFTER it so they win. A passwd HOME
+# outside /home (and not below the dirs that are hidden anyway, not a system dir) is hidden by a tmpfs as well.
+# Red-making changes: no --tmpfs /var/tmp -> V1; /var/tmp tmpfs after the binds -> V1a; no home hiding -> V2, V2a.
+case_start vartmp
+run_osbx "$CASE/wt" -- true
+A="$CASE/log/bwrap.main.argv"
+vt="$(argv_pos "$A" --tmpfs /var/tmp)"; bh="$(argv_pos "$A" --bind "$(awk '$0=="--setenv"{getline n; getline v; if(n=="HOME")print v}' "$A")" "$(awk '$0=="--setenv"{getline n; getline v; if(n=="HOME")print v}' "$A")")"
+bw_="$(argv_pos "$A" --bind "$CASE/wt" "$CASE/wt")"; bc="$(argv_pos "$A" --ro-bind "$CASE/wt/.git" "$CASE/wt/.git")"
+check "V1 --tmpfs /var/tmp is in the argv" "$([[ -n "$vt" ]]; echo $?)" "argv: $(tr '\n' ' ' < "$A")"
+check "V1a it comes before every bind of the run dir's home/tmp, the worktree and the common .git (those win)" "$([[ -n "$vt" && -n "$bh" && -n "$bw_" && -n "$bc" && "$vt" -lt "$bh" && "$vt" -lt "$bw_" && "$vt" -lt "$bc" ]]; echo $?)" "vt=$vt home=$bh wt=$bw_ common=$bc"
+check "V1b the base dir's other run dirs stay hidden too (tmpfs over the base dir is kept)" "$(argv_seq "$A" --tmpfs "$CASE/base"; echo $?)"
+tm="$(awk '$0=="--tmpfs"{getline s; print s}' "$A" | tr '\n' ' ')"
+check "V2a a HOME below /home adds no further tmpfs (only /tmp /var/tmp /run /home and the base dir)" "$([[ "$tm" == "/tmp /var/tmp /run /home $CASE/base " ]]; echo $?)" "tmpfs: $tm"
+case_start home-out
+OSBX_ENV=("STUB_PASSWD_HOME=/usr/share")
+run_osbx "$CASE/wt" -- true
+A="$CASE/log/bwrap.main.argv"
+th="$(argv_pos "$A" --tmpfs /usr/share)"; fb="$(awk '$0=="--bind"{print NR; exit}' "$A")"
+check "V2 a passwd HOME outside /home (stub: /usr/share) is hidden by a tmpfs, before the first bind" "$([[ -n "$th" && -n "$fb" && "$th" -lt "$fb" ]]; echo $?)" "argv: $(tr '\n' ' ' < "$A")"
+for h in /usr /etc / /tmp /var/tmp /run /does/not/exist; do
+  case_start home-skip
+  OSBX_ENV=("STUB_PASSWD_HOME=$h")
+  run_osbx "$CASE/wt" -- true
+  tm="$(awk '$0=="--tmpfs"{getline s; print s}' "$CASE/log/bwrap.main.argv" | tr '\n' ' ')"
+  check "V2b a passwd HOME of '$h' (system dir, already hidden or missing) is not given a second tmpfs" "$([[ "$tm" == "/tmp /var/tmp /run /home $CASE/base " ]]; echo $?)" "rc=$RC tmpfs: $tm err: $(head -c 200 "$CASE/err")"
+done

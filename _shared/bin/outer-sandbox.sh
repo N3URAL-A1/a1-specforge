@@ -44,13 +44,29 @@ osbx_home_or_above() {
   return 1
 }
 
+# 0 when $1 (canonical) is a system directory by name.
+osbx_system_dir() {
+  case "$1" in
+    ""|/|/bin|/boot|/dev|/etc|/home|/lib|/lib32|/lib64|/media|/mnt|/opt|/proc|/root|/run|/sbin|/srv|/sys|/tmp|/usr|/var|/var/tmp|/var/lib|/var/log) return 0;;
+  esac
+  return 1
+}
+
+# 0 when the directory $1 (a HOME) must be hidden by a tmpfs inside the sandbox: it exists, is absolute, is not a
+# system directory and does not lie below a directory that is hidden anyway (/home, /tmp, /var/tmp, /run).
+osbx_hide_home() {
+  local h=$1
+  case "$h" in /*) ;; *) return 1;; esac
+  [ -d "$h" ] || return 1
+  osbx_system_dir "$h" && return 1
+  case "$h/" in /home/*|/tmp/*|/var/tmp/*|/run/*) return 1;; esac
+  return 0
+}
+
 # 0 when $1 (canonical) must never be removed or used as a base; the reason is left in OSBX_WHY.
 osbx_forbidden() {
   OSBX_WHY=""
-  case "$1" in
-    ""|/|/bin|/boot|/dev|/etc|/home|/lib|/lib32|/lib64|/media|/mnt|/opt|/proc|/root|/run|/sbin|/srv|/sys|/tmp|/usr|/var|/var/tmp|/var/lib|/var/log)
-      OSBX_WHY="protected path"; return 0;;
-  esac
+  if osbx_system_dir "$1"; then OSBX_WHY="protected path"; return 0; fi
   if osbx_home_or_above "$1"; then OSBX_WHY="protected path (HOME or an ancestor of HOME)"; return 0; fi
   return 1
 }
@@ -141,7 +157,8 @@ osbx_help() {
 Usage: outer-sandbox.sh <worktree> -- <command...>
        outer-sandbox.sh --help
 
-Runs <command> in <worktree> inside bwrap (read-only root, tmpfs over /home, /tmp and /run, cleared
+Runs <command> in <worktree> inside bwrap (read-only root, tmpfs over /home, /tmp, /var/tmp and /run and over a
+HOME outside /home, cleared
 environment with an allowlist, HOME and TMPDIR in a private mode-700 run dir) under a systemd user
 scope with a memory and a time cap. Only <worktree> is writable (its common .git is read-only).
 The run dir is removed on every way out; a removal the guard refuses is reported and never forced.
@@ -399,11 +416,25 @@ osbx_main() {
   while IFS= read -r f; do [ -n "$f" ] && pf+=("$f"); done < <(osbx_pointer_files "$wt" "$gitdir" "$common")
   local fp="" ; for f in ${pf[@]+"${pf[@]}"}; do fp="$fp$(osbx_fp1 "$f")"$'\n'; done
 
-  local bw=(bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs /run)
+  # tmpfs over /tmp, /var/tmp and /run: nothing of other users or other runs below them is visible; the run dir's home/tmp, the
+  # worktree and its .git are bound back AFTER the tmpfs (the later mount wins), also when they lie below /var/tmp
+  local bw=(bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp)
+  if [ -d /var/tmp ] && [ ! -L /var/tmp ]; then bw+=(--tmpfs /var/tmp); fi
+  bw+=(--tmpfs /run)
   [ "${A1_OUTER_OFFLINE:-}" != 1 ] || bw+=(--unshare-net)
   [ -d /run/systemd/resolve ] && bw+=(--ro-bind /run/systemd/resolve /run/systemd/resolve)
   # tmpfs over the base dir hides the other run dirs; only this run's dir is bound back
-  bw+=(--tmpfs /home --tmpfs "$OSBX_BASE" --bind "$OSBX_RUN/home" "$OSBX_RUN/home" --bind "$OSBX_RUN/tmp" "$OSBX_RUN/tmp" --bind "$wt" "$wt" --ro-bind "$common" "$common")
+  bw+=(--tmpfs /home)
+  # a HOME outside /home (passwd entry or the caller's HOME) is hidden as well
+  local hh seen=" "
+  for hh in "$(osbx_passwd_home)" "${HOME:-}"; do
+    [ -n "$hh" ] || continue
+    hh=$(osbx_canon "$hh"); [ -n "$hh" ] || continue
+    case "$seen" in *" $hh "*) continue;; esac
+    seen="$seen$hh "
+    if osbx_hide_home "$hh"; then bw+=(--tmpfs "$hh"); fi
+  done
+  bw+=(--tmpfs "$OSBX_BASE" --bind "$OSBX_RUN/home" "$OSBX_RUN/home" --bind "$OSBX_RUN/tmp" "$OSBX_RUN/tmp" --bind "$wt" "$wt" --ro-bind "$common" "$common")
   [ "$gitdir" = "$common" ] || bw+=(--bind "$gitdir" "$gitdir")
   # read-only overlays AFTER the rw binds (the later mount wins): the pointer files that exist stay unchangeable
   for f in ${pf[@]+"${pf[@]}"}; do [ -f "$f" ] && bw+=(--ro-bind "$f" "$f"); done
