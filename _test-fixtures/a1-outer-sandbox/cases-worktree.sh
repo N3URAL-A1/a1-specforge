@@ -26,7 +26,8 @@ linked_case x-argv
 run_osbx "$LWT" -- true
 A="$CASE/log/bwrap.main.argv"
 check_rc "X0 run in a linked worktree" 0
-rw_wt="$(argv_pos "$A" --bind "$LWT" "$LWT")"; rw_gd="$(argv_pos "$A" --bind "$LGD" "$LGD")"
+rw_wt="$(argv_pos "$A" --bind "$LWT" "$LWT")"; rw_gd="$(argv_pos "$A" --ro-bind "$LGD" "$LGD")"
+check "X0a the WHOLE per-worktree gitdir is bound read-only (index and all), never read-write" "$([[ -n "$rw_gd" ]] && ! argv_seq "$A" --bind "$LGD" "$LGD"; echo $?)" "argv: $(tr '\n' ' ' < "$A")"
 check "X1 <wt>/.git (a file in a linked worktree) is overlaid read-only" "$(argv_seq "$A" --ro-bind "$LWT/.git" "$LWT/.git"; echo $?)" "argv: $(tr '\n' ' ' < "$A")"
 check "X1a the overlays come after the rw binds of the worktree and its gitdir" "$(
   ok_=0; for f in "$LWT/.git" "$LGD/commondir" "$LGD/gitdir"; do
@@ -55,7 +56,7 @@ int_case "X4 <wt>/.git rewritten" wt 'echo "gitdir: /tmp/fake" > "$F"'
 int_case "X5 gitdir file rewritten" gitdir 'echo /tmp/fake/.git > "$F"'
 int_case "X6 config.worktree created (was absent)" config.worktree 'echo "[core]" > "$F"'
 int_case "X6b config.worktree present, modified" config.worktree 'echo "[core]" >> "$F"' present
-int_case "X6c a rewrite to the same bytes is no change, but a failing command still reports 95 for a real change" commondir 'echo ../../../elsewhere > "$F"; exit 3'
+int_case "X6c a real change plus a failing command still ends with 95 (integrity wins over the command status)" commondir 'echo ../../../elsewhere > "$F"; exit 3'
 
 linked_case x-legit
 run_osbx "$LWT" -- bash -c 'echo x > "$1/HEAD.tmp"; rm -f "$1/HEAD.tmp"; cat "$2" > /dev/null; cat "$1/commondir" > /dev/null; exit 4' _ "$LGD" "$LWT/.git"
@@ -70,3 +71,77 @@ check "X8a plain repo: the common .git is still ro-bound as before" "$(argv_seq 
 case_start x-plain2
 run_osbx "$CASE/wt" -- bash -c 'echo y > "$1/index.tmp"; rm -f "$1/index.tmp"' _ "$CASE/wt/.git"
 check_rc "X8b plain repo: no integrity check fires" 0
+
+# ---------- round 2 (Samuel BLOCKER): gitlinks and nested .git entries, same-bytes rewrite, dangling symlinks ----------
+# Red-making changes: gitdir bound rw -> X0a; drop the nested-entry comparison -> N-cases; fp1 without lstat -> X10, X10b.
+linked_case x-same
+run_osbx "$LWT" -- bash -c 'f="$1/commondir"; cat "$f" > "$f.tmp"; cat "$f.tmp" > "$f"; rm -f "$f.tmp"; exit 3' _ "$LGD"
+check_rc "X6d a rewrite of a protected file to the SAME bytes is no change: the command's own status 3, no 95" 3
+
+linked_case x-dangling
+run_osbx "$LWT" -- bash -c 'ln -s /nowhere "$1/config.worktree"' _ "$LGD"
+check_rc "X10 a dangling symlink created where config.worktree was absent is a change (not hashed as ABSENT): exit 95" 95
+check "X10a stderr names it" "$(grep -qF "$LGD/config.worktree" "$CASE/err"; echo $?)" "err: $(cat "$CASE/err")"
+linked_case x-dangling2
+: > "$LGD/config.worktree"
+run_osbx "$LWT" -- bash -c 'rm -f "$1/config.worktree"; ln -s /nowhere "$1/config.worktree"' _ "$LGD"
+check_rc "X10b a file replaced by a dangling symlink is a change: exit 95" 95
+
+# nested repositories: a gitlink in the index plus a nested repo with core.fsmonitor, or an existing submodule's .git swapped
+nested_case() { # nested_case <name>: linked worktree; $H = a commit id; PW = the file the planted fsmonitor would create
+  linked_case "$1"
+  H="$(git -C "$LWT" rev-parse HEAD)"; PW="$CASE/PWNED"
+}
+evil_cfg() { printf '[core]\n\tfsmonitor = touch %s; false\n' "$PW"; }
+nested_case n-gitlink
+run_osbx "$LWT" -- bash -c 'git update-index --add --cacheinfo "160000,$1,evil" && mkdir evil && git -C evil init -q && printf "[core]\n\tfsmonitor = touch %s; false\n" "$2" >> evil/.git/config' _ "$H" "$PW"
+check_rc "N1 a gitlink added to the index plus a nested repo with core.fsmonitor: exit 95" 95
+check "N1a stderr names the gitlink and the nested .git entry" "$(grep -q 'evil' "$CASE/err" && grep -qF "$LWT/evil/.git" "$CASE/err"; echo $?)" "err: $(cat "$CASE/err")"
+check "N1b nothing of the planted repo ran on the host (the script runs no host git status over it)" "$([[ ! -e "$PW" ]]; echo $?)"
+
+nested_case n-nested
+run_osbx "$LWT" -- bash -c 'mkdir evil && git -C evil init -q && printf "[core]\n\tfsmonitor = touch %s; false\n" "$1" >> evil/.git/config' _ "$PW"
+check_rc "N2 a new nested .git entry anywhere below the worktree (no gitlink): exit 95" 95
+check "N2a names the entry" "$(grep -qF "$LWT/evil/.git" "$CASE/err"; echo $?)" "err: $(cat "$CASE/err")"
+
+nested_case n-swap
+git -C "$LWT" update-index --add --cacheinfo "160000,$H,sub"; mkdir "$LWT/sub"; echo "gitdir: ../elsewhere" > "$LWT/sub/.git"
+run_osbx "$LWT" -- bash -c 'rm -f sub/.git && mkdir sub/.git && printf "[core]\n\tfsmonitor = touch %s; false\n" "$1" > sub/.git/config' _ "$PW"
+check_rc "N3 variant (a): an existing submodule's .git FILE replaced by a dir holding core.fsmonitor: exit 95" 95
+check "N3a names sub/.git, nothing ran" "$(grep -qF "$LWT/sub/.git" "$CASE/err" && [[ ! -e "$PW" ]]; echo $?)" "err: $(cat "$CASE/err")"
+
+nested_case n-same
+git -C "$LWT" update-index --add --cacheinfo "160000,$H,sub"; mkdir "$LWT/sub"; echo "gitdir: ../elsewhere" > "$LWT/sub/.git"
+run_osbx "$LWT" -- bash -c 'echo work > sub/file; echo more >> file.txt; exit 6'
+check_rc "N4 an untouched submodule .git and ordinary file changes: no 95, the command's status 6" 6
+nested_case n-removed
+git -C "$LWT" update-index --add --cacheinfo "160000,$H,sub"; mkdir "$LWT/sub"; echo "gitdir: ../elsewhere" > "$LWT/sub/.git"
+run_osbx "$LWT" -- bash -c 'rm -f sub/.git'
+check_rc "N5 an existing nested .git entry removed is a change as well: exit 95" 95
+
+# a plain (non-linked) repo gets the same nested check
+case_start n-plain
+H="$(git -C "$CASE/wt" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init && git -C "$CASE/wt" rev-parse HEAD)"
+run_osbx "$CASE/wt" -- bash -c 'mkdir evil && git -C evil init -q'
+check_rc "N6 plain repo: a new nested .git entry is caught too: exit 95" 95
+
+# the startup probe of env --default-signal
+case_start envprobe
+OSBX_PATH="$STUBS/envstub:$STUBS:$TOOLS"
+OSBX_ENV=("STUB_ENV_NO_DEFAULT_SIGNAL=1")
+run_osbx "$CASE/wt" -- touch "$CASE/marks/ran"
+check_rc "N7 an env without --default-signal (old coreutils): exit 99" 99
+check "N7a nothing ran, no base dir, no run dir" "$(nothing_started && [[ ! -e "$CASE/base" ]] && grep -q 'default-signal' "$CASE/err"; echo $?)" "err: $(cat "$CASE/err")"
+
+# /var/tmp not hidden (tmpfs skipped, e.g. a symlink): a HOME below /var/tmp must then be hidden after all
+case_start vt-skip
+case "$CASE/" in
+  /var/tmp/*)
+    mkdir -p "$CASE/fakehome"
+    env -i PATH="$OSBX_PATH" HOME="$CASE/home" LANG=C.UTF-8 A1_OUTER_BASE="$CASE/base" STUB_LOG="$CASE/log" STUB_PASSWD_HOME="$CASE/fakehome" \
+      bash -c '. "$1"; osbx_tmpfs_vartmp() { return 1; }; shift; osbx_main "$@"; exit $?' _ "$SCRIPT" "$CASE/wt" -- true >"$CASE/out" 2>"$CASE/err"; RC=$?
+    A="$CASE/log/bwrap.main.argv"
+    check "N8 without the /var/tmp tmpfs a passwd HOME below /var/tmp is hidden by its own tmpfs" "$(! grep -qx -- '/var/tmp' "$A" && argv_seq "$A" --tmpfs "$CASE/fakehome"; echo $?)" "rc=$RC argv: $(tr '\n' ' ' < "$A")"
+    ;;
+  *) skp "N8 /var/tmp symlink case: this suite's scratch dir is not below /var/tmp";;
+esac

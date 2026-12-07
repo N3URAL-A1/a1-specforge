@@ -129,6 +129,14 @@ if [ -n "\${STUB_MKTEMP_SIGNAL:-}" ]; then
   [ -n "\$top" ] && kill -s "\$STUB_MKTEMP_SIGNAL" "\$top"
 fi
 STUB
+mkdir -p "$STUBS/envstub"
+cat > "$STUBS/envstub/env" <<STUB
+#!/usr/bin/env bash
+# stub env: STUB_ENV_NO_DEFAULT_SIGNAL=1 makes an --default-signal option fail (coreutils older than 8.31), else the real env.
+if [ "\${STUB_ENV_NO_DEFAULT_SIGNAL:-}" = 1 ]; then for a in "\$@"; do case "\$a" in --default-signal*) echo "env: unrecognized option '\$a'" >&2; exit 125;; esac; done; fi
+exec "$(type -P env)" "\$@"
+STUB
+chmod +x "$STUBS/envstub/env"
 chmod +x "$STUBS/bwrap" "$STUBS/systemd-run" "$STUBS/stat" "$STUBS/uname" "$STUBS/getent" "$STUBS/mktemp"
 
 # --- per-case helpers ------------------------------------------------------------------------------

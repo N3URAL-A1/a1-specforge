@@ -60,9 +60,13 @@ osbx_hide_home() {
   case "$h" in /*) ;; *) return 1;; esac
   [ -d "$h" ] || return 1
   osbx_system_dir "$h" && return 1
-  case "$h/" in /home/*|/tmp/*|/var/tmp/*|/run/*) return 1;; esac
+  case "$h/" in /home/*|/tmp/*|/run/*) return 1;; esac
+  if osbx_tmpfs_vartmp; then case "$h/" in /var/tmp/*) return 1;; esac; fi   # below /var/tmp only hidden when that tmpfs is made
   return 0
 }
+
+# 0 when /var/tmp is a real directory, so that a tmpfs can be laid over it.
+osbx_tmpfs_vartmp() { [ -d /var/tmp ] && [ ! -L /var/tmp ]; }
 
 # 0 when $1 (canonical) must never be removed or used as a base; the reason is left in OSBX_WHY.
 osbx_forbidden() {
@@ -119,10 +123,50 @@ osbx_pointer_files() {
   return 0
 }
 
-# osbx_fp1 FILE: "<sha256> <file>" or "ABSENT <file>".
+# osbx_fp1 PATH: one fingerprint line by lstat: "<sha256> <path>" (regular file), "LINK <target> <path>" (symlink, dangling
+# or not: never followed), "OTHER <path>" (directory, device ...) or "ABSENT <path>".
 osbx_fp1() {
-  if [ -f "$1" ]; then printf '%s %s\n' "$(sha256sum -- "$1" | cut -d' ' -f1)" "$1"
+  if [ -L "$1" ]; then printf 'LINK %s %s\n' "$(readlink -- "$1")" "$1"
+  elif [ -f "$1" ]; then printf '%s %s\n' "$(sha256sum -- "$1" | cut -d' ' -f1)" "$1"
+  elif [ -e "$1" ]; then printf 'OTHER %s\n' "$1"
   else printf 'ABSENT %s\n' "$1"; fi
+}
+
+# osbx_git_in WT GITDIR ARGS...: host git on the worktree with an explicit git dir (the .git pointer file is not
+# followed), no fsmonitor, no optional locks, no inherited git environment.
+osbx_git_in() {
+  local wt=$1 gd=$2; shift 2
+  env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git --git-dir="$gd" --work-tree="$wt" --no-optional-locks -c core.fsmonitor= "$@"
+}
+
+# osbx_nested_fp WT GITDIR: stable text of what a later host `git status` over this worktree would descend into besides
+# the worktree's own .git: the mode-160000 (gitlink) index entries, and every .git entry below WT (lstat type, link
+# target, content hash of a file; for a directory the listing and the hashes of its config, config.worktree, HEAD,
+# commondir and gitdir). No recursion into those entries, nothing of them is executed.
+osbx_nested_fp() {
+  local wt=$1 gd=$2 e f
+  osbx_git_in "$wt" "$gd" ls-files -s -z 2>/dev/null | tr '\0' '\n' | grep -a '^160000 ' | sort | sed 's/^/GITLINK /'
+  find "$wt" -name .git -prune -print0 2>/dev/null | while IFS= read -r -d '' e; do
+    [ "$e" = "$wt/.git" ] && continue
+    if [ -d "$e" ] && [ ! -L "$e" ]; then
+      printf 'DIR %s %s\n' "$e" "$(ls -A -- "$e" 2>/dev/null | tr '\n' ' ')"
+      for f in config config.worktree HEAD commondir gitdir; do osbx_fp1 "$e/$f"; done
+    else
+      osbx_fp1 "$e"
+    fi
+  done
+}
+
+# osbx_check_nested BEFORE WT GITDIR: 0 when the nested fingerprint is unchanged; else names every entry that is new,
+# gone or different on stderr and returns 1.
+osbx_check_nested() {
+  local before=$1 wt=$2 gd=$3 after l
+  after=$(osbx_nested_fp "$wt" "$gd")
+  [ "$after" = "$before" ] && return 0
+  { printf '%s\n' "$after" | grep -vxFf <(printf '%s\n' "$before"); printf '%s\n' "$before" | grep -vxFf <(printf '%s\n' "$after"); } | sort -u | while IFS= read -r l; do
+    [ -n "$l" ] && osbx_err "INTEGRITY: nested git state changed by the sandboxed command: '$l' (a gitlink or nested .git entry could make git run code outside the sandbox)"
+  done
+  return 1
 }
 
 # osbx_check_pointers BEFORE FILE...: 0 when every file still has its fingerprint from BEFORE; else names each
@@ -297,6 +341,7 @@ osbx_probe() {
   command -v bwrap >/dev/null 2>&1 || { osbx_err "bwrap not found in PATH; refusing to run without a sandbox"; return $OSBX_EXIT_NOSANDBOX; }
   command -v systemd-run >/dev/null 2>&1 || { osbx_err "systemd-run not found in PATH; refusing to run without a user scope"; return $OSBX_EXIT_NOSANDBOX; }
   $t bwrap --ro-bind / / -- true >/dev/null 2>&1 || { osbx_err "bwrap probe failed (cannot create a sandbox here); refusing to run"; return $OSBX_EXIT_NOSANDBOX; }
+  command -v env >/dev/null 2>&1 && env --default-signal=INT true >/dev/null 2>&1 || { osbx_err "env --default-signal is not supported here (GNU coreutils 8.31 or newer needed); refusing to run"; return $OSBX_EXIT_NOSANDBOX; }
   $t systemd-run --user --scope --quiet -- true >/dev/null 2>&1 || { osbx_err "systemd-run --user --scope probe failed; refusing to run"; return $OSBX_EXIT_NOSANDBOX; }
   return 0
 }
@@ -420,12 +465,13 @@ osbx_main() {
 
   local pf=() f
   while IFS= read -r f; do [ -n "$f" ] && pf+=("$f"); done < <(osbx_pointer_files "$wt" "$gitdir" "$common")
+  local nested; nested=$(osbx_nested_fp "$wt" "$gitdir")
   local fp="" ; for f in ${pf[@]+"${pf[@]}"}; do fp="$fp$(osbx_fp1 "$f")"$'\n'; done
 
   # tmpfs over /tmp, /var/tmp and /run: nothing of other users or other runs below them is visible; the run dir's home/tmp, the
   # worktree and its .git are bound back AFTER the tmpfs (the later mount wins), also when they lie below /var/tmp
   local bw=(bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp)
-  if [ -d /var/tmp ] && [ ! -L /var/tmp ]; then bw+=(--tmpfs /var/tmp); fi
+  if osbx_tmpfs_vartmp; then bw+=(--tmpfs /var/tmp); fi
   bw+=(--tmpfs /run)
   [ "${A1_OUTER_OFFLINE:-}" != 1 ] || bw+=(--unshare-net)
   [ -d /run/systemd/resolve ] && bw+=(--ro-bind /run/systemd/resolve /run/systemd/resolve)
@@ -441,8 +487,9 @@ osbx_main() {
     if osbx_hide_home "$hh"; then bw+=(--tmpfs "$hh"); fi
   done
   bw+=(--tmpfs "$OSBX_BASE" --bind "$OSBX_RUN/home" "$OSBX_RUN/home" --bind "$OSBX_RUN/tmp" "$OSBX_RUN/tmp" --bind "$wt" "$wt" --ro-bind "$common" "$common")
-  [ "$gitdir" = "$common" ] || bw+=(--bind "$gitdir" "$gitdir")
-  # read-only overlays AFTER the rw binds (the later mount wins): the pointer files that exist stay unchangeable
+  [ "$gitdir" = "$common" ] || bw+=(--ro-bind "$gitdir" "$gitdir")
+  # the whole per-worktree gitdir (index, HEAD, config.worktree ...) is read-only: git add/commit inside the sandbox do not work.
+  # Second layer: the pointer files that exist are overlaid read-only once more and hashed
   for f in ${pf[@]+"${pf[@]}"}; do [ -f "$f" ] && bw+=(--ro-bind "$f" "$f"); done
   if [ "${A1_OUTER_GH:-}" = 1 ]; then
     gh_dir=${A1_OUTER_GH_DIR:-$(osbx_passwd_home)/.config/gh}
@@ -456,7 +503,7 @@ osbx_main() {
        --clearenv --setenv PATH "$PATH" --setenv HOME "$OSBX_RUN/home" --setenv TMPDIR "$OSBX_RUN/tmp"
        --setenv LANG "${LANG:-C.UTF-8}" --setenv A1_VAULT_ROOT "$wt/.a1/learnings" --setenv A1_OUTER_SANDBOX 1
        --setenv A1_GATE_LOG_LOCK_DIR "$OSBX_RUN/tmp/gate-log.lock.d"
-       --chdir "$wt" -- env --default-signal=INT,QUIT "$@")
+       --chdir "$wt" -- env --default-signal=INT,QUIT -- "$@")
 
   [ -z "$OSBX_PENDING" ] || exit $((128 + OSBX_PENDING))   # a signal came during the setup: nothing started, the EXIT trap cleans up
   # the payload is started by a `&` job, which ignores SIGINT and SIGQUIT and passes that on: reset both (env first in argv)
@@ -471,6 +518,7 @@ osbx_main() {
   while [ -n "$OSBX_SIG" ] && kill -0 "$OSBX_CHILD" 2>/dev/null; do wait "$OSBX_CHILD"; rc=$?; done
   [ -z "$OSBX_SIG" ] || rc=$((128 + OSBX_SIG))
   if ! osbx_check_pointers "$fp" ${pf[@]+"${pf[@]}"}; then rc=$OSBX_EXIT_INTEGRITY; fi
+  if ! osbx_check_nested "$nested" "$wt" "$gitdir"; then rc=$OSBX_EXIT_INTEGRITY; fi
   return "$rc"
 }
 
