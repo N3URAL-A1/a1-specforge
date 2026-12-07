@@ -1,0 +1,170 @@
+#!/usr/bin/env bash
+# Cases for the guards of _shared/bin/outer-sandbox.sh: gh handling, install-command refusal, --help, tool
+# probes, caps, environment allowlist (FR-019, FR-020, FR-022, FR-023, FR-024). Sourced by run-tests.sh.
+#
+# Red-making changes (each re-inserted into the script and proven red, see the wave report):
+#   - bind the gh dir even with A1_OUTER_NO_GH=1            -> N1
+#   - drop the warning line                                 -> N2
+#   - drop the install-command refusal                      -> I1..I5
+#   - skip the bwrap probe / systemd-run probe              -> P3 / P4
+#   - exit 1 instead of 99 for a missing tool               -> P1, P2
+#   - pass GH_TOKEN into --setenv                           -> E2
+#   - accept any A1_TEST_MEM                                -> K3
+#   - export A1_OUTER_SANDBOX in the caller's environment   -> E1
+
+mark_ran() { [[ -e "$CASE/marks/ran" ]]; }
+nothing_started() { ! mark_ran && [[ ! -e "$CASE/log/bwrap.main.argv" && ! -e "$CASE/log/systemd.main.argv" && "$(base_runs)" -eq 0 ]]; }
+
+# ---------- FR-019: gh token handling ----------
+gh_case() { # gh_case <name>: case dir with a fake gh config dir
+  case_start "$1"; shift
+  mkdir -p "$CASE/ghdir" && echo "oauth_token: secret-token-value" > "$CASE/ghdir/hosts.yml"
+  OSBX_ENV=("A1_OUTER_GH_DIR=$CASE/ghdir" "GH_TOKEN=secret-gh" "GITHUB_TOKEN=secret-github" "$@")
+}
+gh_case n-nogh "A1_OUTER_NO_GH=1"
+run_osbx "$CASE/wt" -- env
+A="$CASE/log/bwrap.main.argv"
+check_rc "N0 run with A1_OUTER_NO_GH=1" 0
+check "N1 no-gh: no argv word mentions the gh dir, .config/gh, hosts.yml" "$(! grep -Eq "ghdir|\.config/gh|hosts\.yml" "$A"; echo $?)" "argv: $(tr '\n' ' ' < "$A" 2>/dev/null)"
+check "N1b no-gh: no GH_TOKEN, GITHUB_TOKEN or token value in the bwrap argv or inside" "$(! grep -Eq 'GH_TOKEN|GITHUB_TOKEN|secret-' "$A" "$CASE/out"; echo $?)"
+check "N1c no-gh: no warning on stderr" "$(! grep -qi 'token' "$CASE/err"; echo $?)" "err: $(cat "$CASE/err")"
+
+gh_case n-gh
+run_osbx "$CASE/wt" -- env
+A="$CASE/log/bwrap.main.argv"
+run_dir="$(awk '$0=="--setenv"{getline n; getline v; if(n=="HOME")print v}' "$A")"
+check_rc "N2 run without A1_OUTER_NO_GH" 0
+check "N2a default: the gh dir is bound read-only at HOME/.config/gh" "$(argv_seq "$A" --ro-bind "$CASE/ghdir" "$run_dir/.config/gh"; echo $?)" "HOME=$run_dir"
+check "N2b default: exactly one warning line that test code can read the token" "$([[ "$(grep -c 'can read the gh token' "$CASE/err")" -eq 1 ]]; echo $?)" "err: $(cat "$CASE/err")"
+check "N2c default: still no GH_TOKEN/GITHUB_TOKEN in argv or inside (caller had both set)" "$(! grep -Eq 'GH_TOKEN|GITHUB_TOKEN|secret-gh|secret-github' "$A" "$CASE/out"; echo $?)"
+
+gh_case n-flag0 "A1_OUTER_NO_GH=0"
+run_osbx "$CASE/wt" -- true
+check "N3 A1_OUTER_NO_GH=0 is not '1': the gh dir is still bound and warned about" "$(argv_seq "$CASE/log/bwrap.main.argv" --ro-bind "$CASE/ghdir" "$(awk '$0=="--setenv"{getline n; getline v; if(n=="HOME")print v}' "$CASE/log/bwrap.main.argv")/.config/gh" && grep -q 'can read the gh token' "$CASE/err"; echo $?)"
+
+case_start n-nodir
+OSBX_ENV=("A1_OUTER_GH_DIR=$CASE/does-not-exist")
+run_osbx "$CASE/wt" -- true
+check "N4 no gh dir on the host: nothing bound, no warning, run succeeds" "$([[ "$RC" -eq 0 ]] && ! grep -q 'gh' "$CASE/log/bwrap.main.argv" && ! grep -qi 'token' "$CASE/err"; echo $?)"
+
+# ---------- FR-020: install commands need A1_OUTER_NO_GH=1 ----------
+inst_refused() { # inst_refused <label> <command...>
+  local label=$1; shift
+  case_start "inst"
+  run_osbx "$CASE/wt" -- "$@"
+  check_rc "$label: refused with exit 97" 97
+  check "$label b: refused before anything was created (no base dir, no run dir, stubs idle)" "$([[ ! -e "$CASE/base" ]] && nothing_started; echo $?)"
+  check "$label c: the message names A1_OUTER_NO_GH=1" "$(grep -q 'A1_OUTER_NO_GH=1' "$CASE/err"; echo $?)" "err: $(cat "$CASE/err")"
+}
+inst_refused "I1 npm ci" npm ci
+inst_refused "I2 npm install" npm install left-pad
+inst_refused "I3 pnpm install" pnpm install
+inst_refused "I4 yarn install" yarn install
+inst_refused "I5 absolute path /usr/bin/npm ci" /usr/bin/npm ci
+inst_refused "I6 bash -c 'npm ci'" bash -c 'npm ci && echo done'
+
+case_start inst-ok
+OSBX_ENV=("A1_OUTER_NO_GH=1")
+run_osbx "$CASE/wt" -- npm ci
+check "I7 with A1_OUTER_NO_GH=1 npm ci is not refused (reaches the sandbox; npm itself is absent: 127)" "$([[ -e "$CASE/log/bwrap.main.argv" && "$RC" -ne 97 ]]; echo $?)" "rc=$RC err: $(cat "$CASE/err")"
+check "I7b with no-gh the warning is absent and the gh dir is not bound" "$(! grep -qi 'token' "$CASE/err"; echo $?)"
+case_start inst-other
+run_osbx "$CASE/wt" -- npm test
+check "I8 'npm test' is not an install command (reaches the sandbox)" "$([[ -e "$CASE/log/bwrap.main.argv" && "$RC" -ne 97 ]]; echo $?)" "rc=$RC"
+run_osbx "$CASE/wt" -- echo npm ci
+check_rc "I9 'echo npm ci' is not an install command" 0
+
+# ---------- FR-020: --help ----------
+case_start help
+run_osbx --help
+H="$CASE/out"
+check_rc "H1 --help exits 0" 0
+check "H2 it states that A1_OUTER_NO_GH=1 is mandatory for foreign code such as npm ci" "$(grep -q 'A1_OUTER_NO_GH=1' "$H" && grep -qi 'mandatory' "$H" && grep -q 'npm ci' "$H"; echo $?)" "out: $(head -c 400 "$H")"
+miss=""; for v in A1_OUTER_BASE A1_OUTER_NO_GH A1_OUTER_GH_DIR A1_TEST_MEM A1_TEST_SECS; do grep -q "$v" "$H" || miss="$miss $v"; done
+check "H3 it lists every env var the script reads" "$([[ -z "$miss" ]]; echo $?)" "missing:$miss"
+miss=""; for c in 96 97 99; do grep -q "\b$c\b" "$H" || miss="$miss $c"; done
+check "H4 it documents the exit codes 96, 97, 99" "$([[ -z "$miss" ]]; echo $?)" "missing:$miss"
+check "H5 it names the Known Issue of the default gh bind" "$(grep -qi 'known issue' "$H" && grep -qi 'gh' "$H" && grep -qi 'read the' "$H"; echo $?)"
+check "H6 --help creates nothing (no base dir)" "$([[ ! -e "$CASE/base" ]]; echo $?)"
+run_osbx -h
+check_rc "H7 -h is the same" 0
+
+# ---------- FR-022: tool probes ----------
+probe_case() { # probe_case <name> <path-mode> [env...]; path-mode: nobwrap | nosystemd | both
+  case_start "$1"; local mode=$2; shift 2
+  mkdir -p "$CASE/p"
+  [[ "$mode" == nobwrap ]] && ln -s "$STUBS/systemd-run" "$CASE/p/systemd-run"
+  [[ "$mode" == nosystemd ]] && ln -s "$STUBS/bwrap" "$CASE/p/bwrap"
+  [[ "$mode" == both ]] && { ln -s "$STUBS/systemd-run" "$CASE/p/systemd-run"; ln -s "$STUBS/bwrap" "$CASE/p/bwrap"; }
+  OSBX_PATH="$CASE/p:$TOOLS"
+  OSBX_ENV=("$@")
+}
+probe_case p-nobwrap nobwrap
+run_osbx "$CASE/wt" -- touch "$CASE/marks/ran"
+check_rc "P1 bwrap missing from PATH: exit 99" 99
+check "P1b nothing ran: no marker file, no run dir, no base dir" "$(nothing_started && [[ ! -e "$CASE/base" ]]; echo $?)"
+check "P1c the message names bwrap" "$(grep -q 'bwrap' "$CASE/err"; echo $?)" "err: $(cat "$CASE/err")"
+probe_case p-nosystemd nosystemd
+run_osbx "$CASE/wt" -- touch "$CASE/marks/ran"
+check_rc "P2 systemd-run missing from PATH: exit 99" 99
+check "P2b nothing ran, no run dir, no base dir" "$(nothing_started && [[ ! -e "$CASE/base" ]]; echo $?)"
+probe_case p-bwrapfail both STUB_BWRAP_PROBE_FAIL=1
+run_osbx "$CASE/wt" -- touch "$CASE/marks/ran"
+check_rc "P3 bwrap present but its probe fails: exit 99" 99
+check "P3b nothing ran, no run dir, no base dir" "$(nothing_started && [[ ! -e "$CASE/base" ]]; echo $?)"
+probe_case p-sysdfail both STUB_SYSD_PROBE_FAIL=1
+run_osbx "$CASE/wt" -- touch "$CASE/marks/ran"
+check_rc "P4 systemd-run --user --scope fails its probe: exit 99" 99
+check "P4b nothing ran, no run dir, no base dir" "$(nothing_started && [[ ! -e "$CASE/base" ]]; echo $?)"
+probe_case p-ok both
+run_osbx "$CASE/wt" -- touch "$CASE/marks/ran"
+check_rc "P5 both tools fine: runs" 0
+check "P5b the command ran, the probes were called with --user --scope" "$(mark_ran && grep -qx -- '--user' "$CASE/log/systemd.probe.argv" && grep -qx -- '--scope' "$CASE/log/systemd.probe.argv" && [[ -s "$CASE/log/bwrap.probe.argv" ]]; echo $?)"
+probe_case p-order nobwrap
+run_osbx "$CASE/wt" -- npm ci
+check_rc "P6 install refusal (97) comes before the probes (99)" 97
+run_osbx
+check_rc "P7 missing arguments (97) come before the probes (99)" 97
+
+# ---------- FR-023: caps ----------
+case_start caps-default
+run_osbx "$CASE/wt" -- true
+S="$CASE/log/systemd.main.argv"
+check "K1 defaults: MemoryMax=4G MemorySwapMax=0 RuntimeMaxSec=1800" "$(grep -qx 'MemoryMax=4G' "$S" && grep -qx 'MemorySwapMax=0' "$S" && grep -qx 'RuntimeMaxSec=1800' "$S"; echo $?)" "argv: $(tr '\n' ' ' < "$S" 2>/dev/null)"
+case_start caps-override
+OSBX_ENV=("A1_TEST_MEM=2G" "A1_TEST_SECS=600")
+run_osbx "$CASE/wt" -- true
+S="$CASE/log/systemd.main.argv"
+check "K2 overrides A1_TEST_MEM=2G A1_TEST_SECS=600 reach systemd-run, swap stays 0" "$(grep -qx 'MemoryMax=2G' "$S" && grep -qx 'RuntimeMaxSec=600' "$S" && grep -qx 'MemorySwapMax=0' "$S"; echo $?)" "argv: $(tr '\n' ' ' < "$S" 2>/dev/null)"
+case_start caps-empty
+OSBX_ENV=("A1_TEST_MEM=" "A1_TEST_SECS=")
+run_osbx "$CASE/wt" -- true
+check "K2b empty values mean the defaults" "$(grep -qx 'MemoryMax=4G' "$CASE/log/systemd.main.argv" && grep -qx 'RuntimeMaxSec=1800' "$CASE/log/systemd.main.argv"; echo $?)"
+for m in 512M 100K 8G 1T 3; do
+  case_start caps-mem-ok; OSBX_ENV=("A1_TEST_MEM=$m"); run_osbx "$CASE/wt" -- true
+  check "K2c A1_TEST_MEM=$m is accepted and passed through" "$([[ "$RC" -eq 0 ]] && grep -qx "MemoryMax=$m" "$CASE/log/systemd.main.argv"; echo $?)"
+done
+for bad in abc 0 -1 00 0G infinity max 4GB G '4G;x' '4 G' 1.5G 9999999999999; do
+  case_start caps-mem-bad; OSBX_ENV=("A1_TEST_MEM=$bad"); run_osbx "$CASE/wt" -- touch "$CASE/marks/ran"
+  check "K3 invalid A1_TEST_MEM='$bad': exit 97, nothing created or started" "$([[ "$RC" -eq 97 ]] && nothing_started && [[ ! -e "$CASE/base" ]]; echo $?)" "rc=$RC err: $(cat "$CASE/err")"
+done
+for bad in abc 0 -5 1e3 '10 20' 60s 00 99999999999; do
+  case_start caps-secs-bad; OSBX_ENV=("A1_TEST_SECS=$bad"); run_osbx "$CASE/wt" -- touch "$CASE/marks/ran"
+  check "K4 invalid A1_TEST_SECS='$bad': exit 97, nothing created or started" "$([[ "$RC" -eq 97 ]] && nothing_started && [[ ! -e "$CASE/base" ]]; echo $?)" "rc=$RC err: $(cat "$CASE/err")"
+done
+
+# ---------- FR-024 + FR-015: environment allowlist, A1_OUTER_SANDBOX only inside ----------
+case_start env
+OSBX_ENV=("SECRET_X=1" "AWS_SECRET_ACCESS_KEY=abc" "GH_TOKEN=secret-gh" "A1_OUTER_SANDBOX=preset-by-caller")
+run_osbx "$CASE/wt" -- env
+keys="$(sed 's/=.*//' "$CASE/out" | sort | tr '\n' ' ')"
+check_rc "E0 run printing its environment" 0
+check "E1 inside: exactly the allowlisted variables" "$([[ "$keys" == "A1_OUTER_SANDBOX A1_VAULT_ROOT HOME LANG PATH TMPDIR " ]]; echo $?)" "keys: $keys"
+check "E1b inside: A1_OUTER_SANDBOX=1 (the caller's own value does not win)" "$(grep -qx 'A1_OUTER_SANDBOX=1' "$CASE/out"; echo $?)"
+check "E1c inside: A1_VAULT_ROOT is the worktree's .a1/learnings" "$(grep -qx "A1_VAULT_ROOT=$CASE/wt/.a1/learnings" "$CASE/out"; echo $?)"
+check "E2 no secret from the caller's environment inside or in the bwrap argv" "$(! grep -Eq 'SECRET_X|AWS_SECRET|GH_TOKEN|secret-gh' "$CASE/out" "$CASE/log/bwrap.main.argv"; echo $?)"
+check "E3 outside: the host-side processes (systemd-run, bwrap) never see A1_OUTER_SANDBOX" "$(! grep -q 'A1_OUTER_SANDBOX' "$CASE/log/bwrap.hostenv"; echo $?)" "host env: $(grep A1_OUTER "$CASE/log/bwrap.hostenv")"
+case_start env-caller
+after="$(env -i PATH="$OSBX_PATH" HOME="$CASE/home" A1_OUTER_BASE="$CASE/base" STUB_LOG="$CASE/log" bash -c 'bash "$1" "$2" -- true >/dev/null 2>&1; echo "rc=$?"; printenv A1_OUTER_SANDBOX || echo "unset"' _ "$SCRIPT" "$CASE/wt")"
+check "E4 the caller's environment after the script returns has no A1_OUTER_SANDBOX" "$([[ "$after" == "rc=0
+unset" ]]; echo $?)" "after: $after"
