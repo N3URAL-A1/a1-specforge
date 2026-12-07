@@ -10,7 +10,8 @@ wsetup() { # wsetup <label> <config json> [<stub names...>]: project with the re
   chmod +x "$P/bin/wrap" "$P/bin/wrap2"
   stub ok 'exit 0'; stub ok2 'exit 0'
   eval "${WSETUP_HOOK:-:}"
-  cfg "$2"; seal
+  [[ -n "$2" ]] && cfg "$2"
+  seal
   export A1_FX_WLOG="$WORK/wlog-$1"; : > "$A1_FX_WLOG"
 }
 # wlstub <name> <exit code>: a command that appends `<name>` to $A1_FX_CLOG whenever it really runs
@@ -20,3 +21,11 @@ wcommit_head() { printf 'module.exports = 2;\n' > "$P/src/app.js"; g "$P" commit
 wlog() { LC_ALL=C sort "$A1_FX_WLOG" | tr '\n' ';'; }
 WAP='{"argv":["./bin/wrap"],"guard_paths":["bin/wrap"]}'
 
+# wdisp <fingerprint> [by] [reviewer]: a committed config_change disposition for exactly that fingerprint, upheld by a reviewer
+wdisp() {
+  (cd "$P" && node "$TOOLS" disposition add --kind config_change --fingerprint "$1" --reason "fixture: reviewed" --by "${2:-fx}" >/dev/null 2>&1
+   node "$TOOLS" disposition review "$1" --verdict upheld --reason "fixture: ok" --by "${3:-reviewer}" >/dev/null 2>&1)
+  g "$P" add -A; g "$P" commit -q -m "disposition"
+}
+# whead <config json>: commit a new .a1/verify.json on the head branch
+whead() { printf '%s\n' "$1" > "$P/.a1/verify.json"; g "$P" add -A; g "$P" commit -q -m "head config"; }
