@@ -28,7 +28,7 @@ mkdir -p "$STUBS" "$TOOLS" || exit 2
 
 # --- controlled PATH: only the tools the script may use, so "bwrap missing from PATH" is testable ------
 for t in bash env realpath stat mktemp getent cut id git dirname basename rm find chmod sleep kill touch cat \
-         grep sed tr timeout true false date head mkdir ls wc awk sort seq perl python3 readlink mv cp ln uname echo printenv; do
+         grep sed tr timeout true false date head mkdir ls wc awk sort seq perl python3 readlink mv cp ln uname echo printenv sha256sum tee; do
   p="$(type -P "$t" 2>/dev/null)" || continue
   [[ "$p" == /* ]] && ln -s "$p" "$TOOLS/$t"
 done
@@ -147,6 +147,19 @@ argv_seq() {
   awk -v n="$#" -v s="$(printf '%s\n' "$@")" 'BEGIN{split(s,w,"\n")} {l[NR]=$0} END{for(i=1;i<=NR-n+1;i++){m=1;for(j=1;j<=n;j++) if(l[i+j-1]!=w[j]){m=0;break} if(m){exit 0}} exit 1}' "$f"
 }
 
+# argv_pos <file> <word...>: prints the line number where the consecutive words start (first match), status 1 if none.
+argv_pos() {
+  local f=$1; shift
+  [[ -f "$f" ]] || return 1
+  awk -v n="$#" -v s="$(printf '%s\n' "$@")" 'BEGIN{split(s,w,"\n")} {l[NR]=$0} END{for(i=1;i<=NR-n+1;i++){m=1;for(j=1;j<=n;j++) if(l[i+j-1]!=w[j]){m=0;break} if(m){print i; exit 0}} exit 1}' "$f"
+}
+# last_argv_pos <file> <word...>: same, last match.
+last_argv_pos() {
+  local f=$1; shift
+  [[ -f "$f" ]] || return 1
+  awk -v n="$#" -v s="$(printf '%s\n' "$@")" 'BEGIN{split(s,w,"\n")} {l[NR]=$0} END{r=0;for(i=1;i<=NR-n+1;i++){m=1;for(j=1;j<=n;j++) if(l[i+j-1]!=w[j]){m=0;break} if(m){r=i}} if(r){print r; exit 0} exit 1}' "$f"
+}
+
 # in_sandbox: measured, not declared: a write to /var/tmp must fail.
 in_sandbox() {
   local probe="/var/tmp/.a1-osbx-probe.$$"
@@ -169,6 +182,7 @@ fi
 # shellcheck source=/dev/null
 . "$SUITE_DIR/cases-rundir.sh"
 [[ -f "$SUITE_DIR/cases-guards.sh" ]] && . "$SUITE_DIR/cases-guards.sh"
+. "$SUITE_DIR/cases-worktree.sh"
 . "$SUITE_DIR/cases-nested.sh"
 . "$SUITE_DIR/cases-gatelog.sh"
 

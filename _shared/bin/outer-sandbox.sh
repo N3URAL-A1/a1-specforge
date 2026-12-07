@@ -12,12 +12,14 @@
 # only when executed.
 #
 # Exit codes: the command's own status; 97 setup failure; 99 no usable sandbox; 96 cleanup refused (the
-# leftover run dir is named on stderr); 128+N when the script itself got signal N.
+# leftover run dir is named on stderr); 95 a git pointer file of the worktree changed during the run (the file is
+# named on stderr); 128+N when the script itself got signal N.
 
 OSBX_MARKER=.a1-outer-run
 OSBX_EXIT_CLEANUP=96
 OSBX_EXIT_SETUP=97
 OSBX_EXIT_NOSANDBOX=99
+OSBX_EXIT_INTEGRITY=95
 OSBX_KILL_GRACE_SECS=10
 
 OSBX_BASE=""     # canonical base dir (set by osbx_main, read by the removal guard)
@@ -85,6 +87,38 @@ osbx_rm_run_dir() {
   return 0
 }
 
+# osbx_pointer_files WT GITDIR: the git pointer files that sandboxed code must not change, one per line.
+# They decide WHICH git dir and config a later `git status` outside the sandbox uses (core.fsmonitor there
+# is code execution): <wt>/.git when it is a file (linked worktree, submodule), and in a linked worktree
+# <gitdir>/commondir, <gitdir>/gitdir and <gitdir>/config.worktree (listed even when absent: a creation counts).
+osbx_pointer_files() {
+  local wt=$1 gitdir=$2 common=$3
+  [ -f "$wt/.git" ] && printf '%s\n' "$wt/.git"
+  if [ "$gitdir" != "$common" ]; then
+    printf '%s\n' "$gitdir/commondir" "$gitdir/gitdir" "$gitdir/config.worktree"
+  fi
+  return 0
+}
+
+# osbx_fp1 FILE: "<sha256> <file>" or "ABSENT <file>".
+osbx_fp1() {
+  if [ -f "$1" ]; then printf '%s %s\n' "$(sha256sum -- "$1" | cut -d' ' -f1)" "$1"
+  else printf 'ABSENT %s\n' "$1"; fi
+}
+
+# osbx_check_pointers BEFORE FILE...: 0 when every file still has its fingerprint from BEFORE; else names each
+# changed file on stderr and returns 1.
+osbx_check_pointers() {
+  local before=$1 f bad=0; shift
+  for f in "$@"; do
+    if ! printf '%s\n' "$before" | grep -qxF -- "$(osbx_fp1 "$f")"; then
+      osbx_err "INTEGRITY: '$f' was changed by the sandboxed command (a git pointer file; it could make git run code outside the sandbox)"
+      bad=1
+    fi
+  done
+  return $bad
+}
+
 osbx_help() {
   cat <<'HELP'
 Usage: outer-sandbox.sh <worktree> -- <command...>
@@ -126,7 +160,10 @@ has one active writer.
 Exit codes: the command's own status; 97 usage or setup failure (also an invalid cap, a refused
 install command, a refused base dir); 99 no usable sandbox (bwrap or systemd-run --user --scope
 missing or failing its probe, nothing is run); 96 cleanup refused (the leftover run dir is named on
-stderr; a refused cleanup wins over the command's status); 128+N when the script got signal N.
+stderr; a refused cleanup wins over the command's status); 95 a git pointer file of the worktree
+(<wt>/.git when it is a file, and in a linked worktree <gitdir>/commondir, <gitdir>/gitdir,
+<gitdir>/config.worktree) differs after the run (bound read-only inside, hashed before and after; the
+file is named on stderr; wins over the command's status); 128+N when the script got signal N.
 HELP
 }
 
@@ -283,11 +320,17 @@ osbx_main() {
   trap 'osbx_on_signal 15' TERM
   osbx_make_run_dir || return $OSBX_EXIT_SETUP
 
+  local pf=() f
+  while IFS= read -r f; do [ -n "$f" ] && pf+=("$f"); done < <(osbx_pointer_files "$wt" "$gitdir" "$common")
+  local fp="" ; for f in ${pf[@]+"${pf[@]}"}; do fp="$fp$(osbx_fp1 "$f")"$'\n'; done
+
   local bw=(bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs /run)
   [ -d /run/systemd/resolve ] && bw+=(--ro-bind /run/systemd/resolve /run/systemd/resolve)
   # tmpfs over the base dir hides the other run dirs; only this run's dir is bound back
   bw+=(--tmpfs /home --tmpfs "$OSBX_BASE" --bind "$OSBX_RUN" "$OSBX_RUN" --bind "$wt" "$wt" --ro-bind "$common" "$common")
   [ "$gitdir" = "$common" ] || bw+=(--bind "$gitdir" "$gitdir")
+  # read-only overlays AFTER the rw binds (the later mount wins): the pointer files that exist stay unchangeable
+  for f in ${pf[@]+"${pf[@]}"}; do [ -f "$f" ] && bw+=(--ro-bind "$f" "$f"); done
   if [ "${A1_OUTER_NO_GH:-}" != 1 ]; then
     gh_dir=${A1_OUTER_GH_DIR:-$(osbx_passwd_home)/.config/gh}
     if [ -d "$gh_dir" ]; then
@@ -308,6 +351,7 @@ osbx_main() {
   # a trapped signal ends the wait early: wait for the payload to be really gone
   while [ -n "$OSBX_SIG" ] && kill -0 "$OSBX_CHILD" 2>/dev/null; do wait "$OSBX_CHILD"; rc=$?; done
   [ -z "$OSBX_SIG" ] || rc=$((128 + OSBX_SIG))
+  if ! osbx_check_pointers "$fp" ${pf[@]+"${pf[@]}"}; then rc=$OSBX_EXIT_INTEGRITY; fi
   return "$rc"
 }
 
