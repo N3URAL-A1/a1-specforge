@@ -85,6 +85,88 @@ osbx_rm_run_dir() {
   return 0
 }
 
+osbx_help() {
+  cat <<'HELP'
+Usage: outer-sandbox.sh <worktree> -- <command...>
+       outer-sandbox.sh --help
+
+Runs <command> in <worktree> inside bwrap (read-only root, tmpfs over /home, /tmp and /run, cleared
+environment with an allowlist, HOME and TMPDIR in a private mode-700 run dir) under a systemd user
+scope with a memory and a time cap. Only <worktree> is writable (its common .git is read-only).
+The run dir is removed on every way out; a removal the guard refuses is reported and never forced.
+
+A1_OUTER_NO_GH=1 is MANDATORY for any run that executes foreign code (for example npm ci). The script
+refuses a command line starting with 'npm ci', 'npm install', 'pnpm install' or 'yarn install' (also as
+the first word of 'sh -c') unless A1_OUTER_NO_GH=1 is set; other ways to run foreign code are the
+caller's responsibility.
+
+Known Issue: without A1_OUTER_NO_GH=1 the script binds ~/.config/gh read-only into the sandbox (so gh
+works for own code). Read-only does not stop reading: code in the sandbox can read the gh token. The
+script prints one warning line when it does this. Use it for own code only.
+
+Environment variables read:
+  A1_OUTER_BASE     base dir for the run dirs (default /var/tmp/a1-outer-<uid>); must be owned by the
+                    caller and not group/world writable
+  A1_OUTER_NO_GH    1 = do not bind the gh config dir (exactly the value 1; anything else = off)
+  A1_OUTER_GH_DIR   gh config dir to bind (default <passwd home>/.config/gh); bound only if it exists
+  A1_TEST_MEM       memory cap (MemoryMax), digits with optional K, M, G or T (default 4G); swap is always 0
+  A1_TEST_SECS      time cap in seconds (RuntimeMaxSec, default 1800)
+  LANG              passed into the sandbox (default C.UTF-8)
+
+Inside the sandbox only PATH, HOME, TMPDIR, LANG, A1_VAULT_ROOT and A1_OUTER_SANDBOX=1 are set. No
+GH_TOKEN or GITHUB_TOKEN is ever passed. A1_OUTER_SANDBOX is set inside only, never in the caller's
+environment.
+
+Exit codes: the command's own status; 97 usage or setup failure (also an invalid cap, a refused
+install command, a refused base dir); 99 no usable sandbox (bwrap or systemd-run --user --scope
+missing or failing its probe, nothing is run); 96 cleanup refused (the leftover run dir is named on
+stderr; a refused cleanup wins over the command's status); 128+N when the script got signal N.
+HELP
+}
+
+# 0 when "$1" is a valid memory cap (digits, optional K/M/G/T, no leading zero, at most 12 digits).
+osbx_valid_mem() {
+  local n=${1%[KMGT]}
+  case "$n" in ''|*[!0-9]*|0*) return 1;; esac
+  [ "${#n}" -le 12 ]
+}
+
+# 0 when "$1" is a valid number of seconds (digits, no leading zero, at most 9 digits).
+osbx_valid_secs() {
+  case "$1" in ''|*[!0-9]*|0*) return 1;; esac
+  [ "${#1}" -le 9 ]
+}
+
+# 0 when the command line starts with an install command (npm ci, npm install, pnpm install, yarn install),
+# directly or as the first words of `sh -c "<words>"`.
+osbx_install_words() {
+  case "${1##*/} ${2:-}" in "npm ci"|"npm install"|"pnpm install"|"yarn install") return 0;; esac
+  return 1
+}
+osbx_is_install_cmd() {
+  osbx_install_words "$@" && return 0
+  case "${1##*/}" in
+    sh|bash|dash|zsh)
+      if [ "${2:-}" = -c ]; then
+        local IFS=$' \t\n'
+        set -f; set -- ${3:-}; set +f
+        osbx_install_words "$@" && return 0
+      fi;;
+  esac
+  return 1
+}
+
+# osbx_probe: bwrap and systemd-run --user --scope must exist and work, else return 99 and run nothing.
+osbx_probe() {
+  local t=""
+  command -v timeout >/dev/null 2>&1 && t="timeout 10"
+  command -v bwrap >/dev/null 2>&1 || { osbx_err "bwrap not found in PATH; refusing to run without a sandbox"; return $OSBX_EXIT_NOSANDBOX; }
+  command -v systemd-run >/dev/null 2>&1 || { osbx_err "systemd-run not found in PATH; refusing to run without a user scope"; return $OSBX_EXIT_NOSANDBOX; }
+  $t bwrap --ro-bind / / -- true >/dev/null 2>&1 || { osbx_err "bwrap probe failed (cannot create a sandbox here); refusing to run"; return $OSBX_EXIT_NOSANDBOX; }
+  $t systemd-run --user --scope --quiet -- true >/dev/null 2>&1 || { osbx_err "systemd-run --user --scope probe failed; refusing to run"; return $OSBX_EXIT_NOSANDBOX; }
+  return 0
+}
+
 osbx_usage() {
   echo "Usage: outer-sandbox.sh <worktree> -- <command...>" >&2
   echo "       outer-sandbox.sh --help" >&2
@@ -160,12 +242,23 @@ osbx_make_run_dir() {
 
 osbx_main() {
   set -u
-  local wt_arg wt top common gitdir rc
+  local wt_arg wt top common gitdir rc mem secs gh_dir
+  case "${1:-}" in -h|--help) osbx_help; return 0;; esac
+  # the marker and every token-like variable exist only where this script puts them (inside, by --setenv)
+  unset A1_OUTER_SANDBOX GH_TOKEN GITHUB_TOKEN
   if [ $# -lt 3 ] || [ -z "${1:-}" ]; then osbx_usage; return $OSBX_EXIT_SETUP; fi
   wt_arg=$1; shift
   [ "$1" = -- ] || { osbx_usage; return $OSBX_EXIT_SETUP; }
   shift
   [ $# -ge 1 ] && [ -n "$1" ] || { osbx_usage; return $OSBX_EXIT_SETUP; }
+
+  mem=${A1_TEST_MEM:-4G}; secs=${A1_TEST_SECS:-1800}
+  osbx_valid_mem "$mem" || { osbx_err "invalid A1_TEST_MEM '$mem' (digits with optional K, M, G or T, no leading zero)"; return $OSBX_EXIT_SETUP; }
+  osbx_valid_secs "$secs" || { osbx_err "invalid A1_TEST_SECS '$secs' (seconds, digits, no leading zero)"; return $OSBX_EXIT_SETUP; }
+  if [ "${A1_OUTER_NO_GH:-}" != 1 ] && osbx_is_install_cmd "$@"; then
+    osbx_err "refusing to run an install command ('$1 ${2:-}') without A1_OUTER_NO_GH=1: it executes foreign code that could read the gh token. Run: A1_OUTER_NO_GH=1 outer-sandbox.sh ..."
+    return $OSBX_EXIT_SETUP
+  fi
 
   wt=$(realpath -- "$wt_arg" 2>/dev/null)
   [ -n "$wt" ] && [ -d "$wt" ] || { osbx_err "worktree '$wt_arg' is not a directory"; return $OSBX_EXIT_SETUP; }
@@ -175,6 +268,7 @@ osbx_main() {
   common=$(cd "$wt" && realpath -- "$(git rev-parse --git-common-dir)") || return $OSBX_EXIT_SETUP
   gitdir=$(cd "$wt" && realpath -- "$(git rev-parse --git-dir)") || return $OSBX_EXIT_SETUP
 
+  osbx_probe || return $?
   osbx_prepare_base || return $OSBX_EXIT_SETUP
 
   trap osbx_on_exit EXIT
@@ -188,12 +282,20 @@ osbx_main() {
   # tmpfs over the base dir hides the other run dirs; only this run's dir is bound back
   bw+=(--tmpfs /home --tmpfs "$OSBX_BASE" --bind "$OSBX_RUN" "$OSBX_RUN" --bind "$wt" "$wt" --ro-bind "$common" "$common")
   [ "$gitdir" = "$common" ] || bw+=(--bind "$gitdir" "$gitdir")
+  if [ "${A1_OUTER_NO_GH:-}" != 1 ]; then
+    gh_dir=${A1_OUTER_GH_DIR:-$(osbx_passwd_home)/.config/gh}
+    if [ -d "$gh_dir" ]; then
+      mkdir -p -m 700 -- "$OSBX_RUN/home/.config/gh" || { osbx_err "cannot create the gh mount point"; return $OSBX_EXIT_SETUP; }
+      bw+=(--ro-bind "$gh_dir" "$OSBX_RUN/home/.config/gh")
+      osbx_err "WARNING: '$gh_dir' is bound read-only; code in the sandbox can read the gh token. Use A1_OUTER_NO_GH=1 for foreign code."
+    fi
+  fi
   bw+=(--unshare-pid --unshare-ipc --unshare-uts --die-with-parent --new-session
        --clearenv --setenv PATH "$PATH" --setenv HOME "$OSBX_RUN/home" --setenv TMPDIR "$OSBX_RUN/tmp"
        --setenv LANG "${LANG:-C.UTF-8}" --setenv A1_VAULT_ROOT "$wt/.a1/learnings" --setenv A1_OUTER_SANDBOX 1
        --chdir "$wt" -- "$@")
 
-  systemd-run --user --scope --quiet -p MemoryMax=4G -p MemorySwapMax=0 -p RuntimeMaxSec=1800 -- "${bw[@]}" &
+  systemd-run --user --scope --quiet -p MemoryMax="$mem" -p MemorySwapMax=0 -p RuntimeMaxSec="$secs" -- "${bw[@]}" &
   OSBX_CHILD=$!
   wait "$OSBX_CHILD"; rc=$?
   # a trapped signal ends the wait early: wait for the payload to be really gone
