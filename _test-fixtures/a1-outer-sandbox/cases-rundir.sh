@@ -226,3 +226,13 @@ if in_sandbox; then
 else
   skp "G14 hostile system targets (/, /home, /usr, real HOME): not inside a measured sandbox"
 fi
+
+# ---------- guarded removal: nested mode-000 directories (review fix minor 2) ----------
+# Red-making change: back to `find ... -exec chmod u+rwx {} +` (batched after the walk, never enters a 000 dir) -> G15.
+case_start guard-000
+G15BASE="$CASE/g15"; mkdir -p "$G15BASE"; chmod 700 "$G15BASE"; G15BASE="$(cd "$G15BASE" && pwd -P)"
+mkdir -p "$G15BASE/run.LLLLLL/a/b/c"; : > "$G15BASE/run.LLLLLL/.a1-outer-run"; : > "$G15BASE/run.LLLLLL/a/b/c/f"
+chmod 000 "$G15BASE/run.LLLLLL/a/b/c" "$G15BASE/run.LLLLLL/a/b" "$G15BASE/run.LLLLLL/a"
+err="$( ( HOME="$CASE/home"; . "$SCRIPT" || exit 70; OSBX_BASE="$G15BASE"; osbx_rm_run_dir "$G15BASE/run.LLLLLL" ) 2>&1 )"; grc=$?
+check "G15 a run dir with three nested mode-000 directories is removed" "$([[ "$grc" -eq 0 && ! -e "$G15BASE/run.LLLLLL" ]]; echo $?)" "status=$grc err: $err"
+chmod -R u+rwx "$G15BASE" 2>/dev/null

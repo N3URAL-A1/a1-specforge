@@ -101,7 +101,35 @@ if [ -n "\${STUB_FOREIGN_PATH:-}" ]; then
 fi
 exec "$REAL_STAT" "\$@"
 STUB
-chmod +x "$STUBS/bwrap" "$STUBS/systemd-run" "$STUBS/stat"
+REAL_UNAME="$(type -P uname)"; REAL_GETENT="$(type -P getent)"; REAL_MKTEMP="$(type -P mktemp)"
+cat > "$STUBS/uname" <<STUB
+#!/usr/bin/env bash
+# stub uname: STUB_UNAME overrides the answer (a non-Linux host), otherwise the real uname.
+[ -n "\${STUB_UNAME:-}" ] && { echo "\$STUB_UNAME"; exit 0; }
+exec "$REAL_UNAME" "\$@"
+STUB
+cat > "$STUBS/getent" <<STUB
+#!/usr/bin/env bash
+# stub getent: STUB_PASSWD_HOME replaces the home field of the passwd entry (a home outside /home), otherwise the real getent.
+if [ -n "\${STUB_PASSWD_HOME:-}" ] && [ "\${1:-}" = passwd ]; then echo "u:x:\$(id -u):\$(id -g)::\$STUB_PASSWD_HOME:/bin/bash"; exit 0; fi
+exec "$REAL_GETENT" "\$@"
+STUB
+cat > "$STUBS/mktemp" <<STUB
+#!/usr/bin/env bash
+# stub mktemp: STUB_MKTEMP_SIGNAL=<NAME> sends that signal to the TOPMOST outer-sandbox.sh process right after the
+# real mktemp made its directory (the signal window between the creation of the run dir and the bookkeeping).
+d="\$("$REAL_MKTEMP" "\$@")" || exit \$?
+echo "\$d"
+if [ -n "\${STUB_MKTEMP_SIGNAL:-}" ]; then
+  p=\$\$; top=""
+  while [ "\$p" -gt 1 ]; do
+    tr '\0' ' ' < "/proc/\$p/cmdline" 2>/dev/null | grep -q 'outer-sandbox.sh' && top=\$p
+    p="\$(awk '/^PPid/{print \$2}' "/proc/\$p/status" 2>/dev/null)"; [ -n "\$p" ] || break
+  done
+  [ -n "\$top" ] && kill -s "\$STUB_MKTEMP_SIGNAL" "\$top"
+fi
+STUB
+chmod +x "$STUBS/bwrap" "$STUBS/systemd-run" "$STUBS/stat" "$STUBS/uname" "$STUBS/getent" "$STUBS/mktemp"
 
 # --- per-case helpers ------------------------------------------------------------------------------
 CASE="" ; OSBX_PATH="$STUBS:$TOOLS"; OSBX_ENV=(); RC=0
