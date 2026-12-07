@@ -61,3 +61,30 @@ case_start gl-help
 run_osbx --help
 check "L6 --help states the known limit: no exclusion against a writer outside the sandbox on the same worktree log" "$(tr '\n' ' ' < "$CASE/out" | tr -s ' ' | grep -qi 'does not exclude a writer outside the sandbox'; echo $?)"
 check "L6a --help names A1_GATE_LOG_LOCK_DIR" "$(grep -q 'A1_GATE_LOG_LOCK_DIR' "$CASE/out"; echo $?)"
+
+# L7 exclude pattern (review fix, Samuel minor): the common .git is read-only inside, so gate-log.cjs cannot add
+# its info/exclude pattern there. The script appends exactly that pattern BEFORE the sandbox starts (outside,
+# idempotent, nothing else touched), so a fresh clone works.
+# Red-making changes: skip the append -> L7, L7a; append twice / always -> L7b; rewrite instead of append -> L7c;
+# append after the sandbox start -> L7d.
+EXPAT='.a1/phases/*/gate-log.jsonl'
+case_start gl-excl
+rm -f "$CASE/wt/.git/info/exclude"
+run_osbx "$CASE/wt" -- bash -c 'grep -cxF -- "$2" "$1/info/exclude" > "$3"' _ "$CASE/wt/.git" "$EXPAT" "$CASE/marks/seen"
+check_rc "L7 run on a fresh clone (no info/exclude yet)" 0
+check "L7a the pattern is in <common>/info/exclude, and was already there when the command started" "$([[ "$(grep -cxF -- "$EXPAT" "$CASE/wt/.git/info/exclude")" == 1 && "$(cat "$CASE/marks/seen")" == 1 ]]; echo $?)"
+run_osbx "$CASE/wt" -- true
+check "L7b second run: still exactly one line (idempotent)" "$([[ "$(grep -cxF -- "$EXPAT" "$CASE/wt/.git/info/exclude")" == 1 ]]; echo $?)"
+case_start gl-excl2
+printf 'mine\n*.swp' > "$CASE/wt/.git/info/exclude"   # no trailing newline
+run_osbx "$CASE/wt" -- true
+check "L7c existing content is kept, the pattern goes on its own line, nothing else added" "$([[ "$(cat "$CASE/wt/.git/info/exclude")" == "mine
+*.swp
+$EXPAT" ]]; echo $?)" "got: $(cat "$CASE/wt/.git/info/exclude")"
+case_start gl-excl3
+git -C "$CASE/wt" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init || exit 2
+git -C "$CASE/wt" worktree add -q "$CASE/lwt" -b lb || exit 2
+run_osbx "$CASE/lwt" -- true
+check "L7d linked worktree: the pattern goes into the COMMON dir's info/exclude" "$([[ "$(grep -cxF -- "$EXPAT" "$CASE/wt/.git/info/exclude")" == 1 ]]; echo $?)"
+case_start gl-excl4
+check "L7e the run still works when the exclude file cannot be written (note on stderr, no abort)" "$(chmod 444 "$CASE/wt/.git/info/exclude"; rm -f "$CASE/marks/ran"; run_osbx "$CASE/wt" -- touch "$CASE/marks/ran"; chmod 644 "$CASE/wt/.git/info/exclude"; [[ "$RC" -eq 0 && -e "$CASE/marks/ran" ]]; echo $?)"
