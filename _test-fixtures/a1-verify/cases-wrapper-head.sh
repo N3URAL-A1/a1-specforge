@@ -97,10 +97,10 @@ check "WH9 a command that resolves no wrapper is wrapper_missing" 2 'j.error' "w
 
 # ---------- round 2: project in a subfolder of the git root (Reinhard MAJOR) ----------
 # `git cat-file -t <sha>:<rel>` and `rev-parse <sha>:<rel>` resolve ROOT-relative, the argv tokens are project-relative: without
-# `:./` a later argv file or a bootstrap wrapper file of a project below the git root was never found. (Measured: `verify run
+# the `--show-prefix` prefix a later argv file or a bootstrap wrapper file of a project below the git root was never found. (Measured: `verify run
 # --base` itself reads `.a1/verify.json` root-relative, so such a project cannot run with --base at all; the helpers are driven
 # directly here, with the real functions and a real repo.)
-# Red-making change: `${sha}:${rel}` instead of `${sha}:./${rel}` -> WS1, WS2, WS3.
+# Red-making change: `prefix = ''` (no project prefix on the lookup) -> WS1, WS2, WS3.
 WSROOT="$WORK/ws-root"; rm -rf "$WSROOT"; mkdir -p "$WSROOT/proj/bin" "$WSROOT/proj/conf"; git -C "$WSROOT" init -q -b main
 printf 'w\n' > "$WSROOT/proj/bin/wrap"; printf 'k=1\n' > "$WSROOT/proj/conf/w.cfg"; printf 'top\n' > "$WSROOT/top.txt"
 g "$WSROOT" add -A; g "$WSROOT" commit -q -m base; WS_BASE="$(g "$WSROOT" rev-parse HEAD)"
@@ -141,3 +141,15 @@ export A1_FX_CLOG="$WORK/clog-wn3"; : > "$A1_FX_CLOG"
 printf '# swapped target\n' >> "$P/impl/wrap.real"; g "$P" add -A; g "$P" commit -q -m "PR edits the file the wrapper symlink points at"
 vrun "$P" --base main
 check "WN3 the wrapper is a symlink: its target (impl/wrap.real) is guarded together with it" 1 'j.reason+"/"+j.wrapper_files.paths.join()+"/"+j.aborted' "wrapper_files_changed/impl/wrap.real/before_first_spawn"
+
+# ---------- split round: a symlink that escapes the project adds no path outside it (Reinhard round 3) ----------
+# Red-making change: drop the `resolved.startsWith('../')` test of symlinkTarget -> WE1, WE2.
+WE="$WORK/we-root"; rm -rf "$WE"; mkdir -p "$WE/proj/conf" "$WE/proj/impl"; git -C "$WE" init -q -b main
+printf 'top\n' > "$WE/top.txt"; printf 'in\n' > "$WE/proj/impl/real"
+ln -s ../top.txt "$WE/proj/esc"; ln -s ../../top.txt "$WE/proj/conf/esc"; ln -s ../impl/real "$WE/proj/conf/ok"
+g "$WE" add -A; g "$WE" commit -q -m base; WE_SHA="$(g "$WE" rev-parse HEAD)"
+WE_OUT="$(node -e '
+  const W=require(process.argv[1]+"/_shared/lib/verify-wrapper.cjs");
+  const proj=process.argv[2]+"/proj", sha=process.argv[3];
+  process.stdout.write(JSON.stringify([W.symlinkTarget(proj,sha,"esc"),W.symlinkTarget(proj,sha,"conf/esc"),W.symlinkTarget(proj,sha,"conf/ok")]));' "$REPO_ROOT" "$WE" "$WE_SHA" 2>&1)"
+[[ "$WE_OUT" == '[null,null,"impl/real"]' ]] && ok "WE1 escaping links (project root: ../top.txt; subfolder: ../../top.txt) yield no target; WE2 an inside link still resolves (impl/real)" || bad "WE1/WE2 $WE_OUT"

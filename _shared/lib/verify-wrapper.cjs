@@ -120,20 +120,20 @@ function treeEntry(project, sha, rel) {
   return null;
 }
 
-/** Does `<sha>:./<rel>` name a blob or a tree (relative to the project)? */
+/** Is the project-relative `rel` a blob or a tree at `sha` (looked up through treeEntry, relative to the project)? */
 function existsAt(project, sha, rel) {
   const e = treeEntry(project, sha, rel);
   return e !== null && (e.type === 'blob' || e.type === 'tree');
 }
 
-/** The project-relative target of the symlink `rel` at `sha`, or null (not a symlink, absolute or unreadable target). */
+/** The project-relative target of the symlink `rel` at `sha`, or null (not a symlink, absolute, unreadable or escaping the project). */
 function symlinkTarget(project, sha, rel) {
   const e = treeEntry(project, sha, rel);
   if (e === null || e.mode !== SYMLINK_MODE) return null;
   const text = gitRaw(project, ['cat-file', 'blob', e.id]);
   if (text === null || text === '' || text.includes('\0') || path.isAbsolute(text)) return null;
   const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(rel), text.replace(/\n$/, '')));
-  return resolved === '.' || resolved === '..' ? null : resolved.replace(/\/$/, '');
+  return resolved === '.' || resolved === '..' || resolved.startsWith('../') ? null : resolved.replace(/\/$/, '');
 }
 
 /**
@@ -235,4 +235,4 @@ function assertWrapperRan(cmd, r) {
 
 const BOOTSTRAP_SIDE = 'base_skipped_bootstrap';
 
-module.exports = { BOOTSTRAP_SIDE, wrapperFilesChange, wrapperPolicy, effectiveGuardPaths, bootstrapFingerprint, assertClosed, assertWrapperRan, parseWrapper, topWrapper, commandWrapper, applyTop, wrapArgv, ARGV_SEPARATOR };
+module.exports = { BOOTSTRAP_SIDE, wrapperFilesChange, wrapperPolicy, effectiveGuardPaths, symlinkTarget, bootstrapFingerprint, assertClosed, assertWrapperRan, parseWrapper, topWrapper, commandWrapper, applyTop, wrapArgv, ARGV_SEPARATOR };
