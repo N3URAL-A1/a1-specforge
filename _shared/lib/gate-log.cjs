@@ -34,6 +34,7 @@ const UNSCOPED = '_unscoped';
 const EXCLUDE_PATTERN = '.a1/phases/*/gate-log.jsonl';
 const LOG_NAME = 'gate-log.jsonl';
 const LOCK_NAME = 'a1-gate-log.lock.d';
+const LOCK_OVERRIDE_ENV = 'A1_GATE_LOG_LOCK_DIR';
 const LOCK_RETRIES = 400;
 const LOCK_RETRY_DELAY_MS = 25;
 // A holder that died without releasing leaves the directory behind; the section
@@ -253,6 +254,26 @@ function logPathFor(root, scope) {
 }
 
 /**
+ * FR-021: where the lock directory lives. A1_GATE_LOG_LOCK_DIR (set by _shared/bin/outer-sandbox.sh, whose common
+ * .git is read-only) wins only when it is an absolute path to a not-yet-existing entry whose parent is a writable
+ * directory; anything else is ignored and the default <dir>/a1-gate-log.lock.d applies. The mkdir/rename/rmdir
+ * protocol is the same at either location. Known limit: a lock at the override does not exclude a writer that uses
+ * the default location.
+ */
+function lockDirFor(defaultParent) {
+  const fallback = path.join(defaultParent, LOCK_NAME);
+  const want = process.env[LOCK_OVERRIDE_ENV];
+  if (typeof want !== 'string' || want === '' || !path.isAbsolute(want)) return fallback;
+  try { fs.lstatSync(want); return fallback; } catch (e) { if (e.code !== 'ENOENT') return fallback; }
+  const parent = path.dirname(want);
+  try {
+    if (!fs.statSync(parent).isDirectory()) return fallback;
+    fs.accessSync(parent, fs.constants.W_OK | fs.constants.X_OK);
+  } catch (_e) { return fallback; }
+  return want;
+}
+
+/**
  * Append one record. Never throws away a failure: the caller reports it.
  *
  * @param {{root: string, commonDir?: string, scope: string, gateId: string, verdict: string, exitCode: number, headSha?: string, ts?: string}} rec
@@ -264,7 +285,7 @@ function appendGateLine(rec) {
   assertContained(rec.root, scope, file);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   assertContained(rec.root, scope, file);
-  const lock = acquireLock(path.join(rec.commonDir || path.dirname(file), LOCK_NAME));
+  const lock = acquireLock(lockDirFor(rec.commonDir || path.dirname(file)));
   try {
     if (rec.commonDir) ensureExcluded(rec.commonDir); // inside the lock: one writer edits info/exclude at a time (SEC-7)
     const existing = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
