@@ -284,7 +284,9 @@ function noteSpawn(label, id) {
   if (typeof file === 'string' && path.isAbsolute(file)) fs.appendFileSync(file, `${label}\t${id}\n`);
 }
 
-function runCommand(cmd, cwd, tmp, label, env) {
+/** `guard`: the checker of guardChecker() for the snapshot `cwd`; with a wrapped command it runs before every spawn (spec 037 review round 1). */
+function runCommand(cmd, cwd, tmp, label, env, guard) {
+  if (cmd.wrapper && guard) guard(cwd);
   const reportFile = path.join(tmp, `report-${label}`);
   const stdoutFile = path.join(tmp, `stdout-${label}`);
   const argv = W.wrapArgv(cmd.wrapper || null, rep.injectFlags(cmd.kind, cmd.argv, reportFile, cmd.viaScript)); // spec 037 FR-003: the wrapper prefix is added last, after the reporter flags
@@ -362,10 +364,10 @@ function overall(commands, noTestsReason, excused = new Set()) {
 }
 
 /** Base side (FR-015): { ids: Map<commandId, Set>, cache } from the cache or a git-archive snapshot of baseSha. */
-function runBaseSide(project, plan, baseSha, hash, touches, tmp, noCache, env) {
+function runBaseSide(project, plan, baseSha, hash, touches, tmp, noCache, env, guard) {
   const cached = noCache ? null : vb.readCache(project, baseSha, hash, plan.commands);
   const results = cached || vb.withSnapshot(project, baseSha, (dir) => Object.fromEntries(plan.commands.map((c, i) => [c.id, {
-    raw: c.file && !fs.existsSync(path.join(dir, c.file)) ? { absent: true } : runCommand(c, dir, tmp, `b${i}`, env),
+    raw: c.file && !fs.existsSync(path.join(dir, c.file)) ? { absent: true } : runCommand(c, dir, tmp, `b${i}`, env, guard),
   }])));
   if (!cached && !noCache) vb.writeCache(project, baseSha, hash, results);
   const ids = new Map(plan.commands.map((c) => [c.id, results[c.id].raw.absent ? new Set() : vb.idSet(finishCommand(results[c.id].raw, touches))]));
@@ -382,10 +384,10 @@ function runHeadSide(project, plan, head, hash, ctx) {
   let ranLive = false;
   const settled = plan.commands.map((c, i) => {
     const entry = cached ? cached[c.id] : null;
-    const raw = entry ? { ...entry.raw, duration_ms: null } : (ranLive = true, runCommand(c, ctx.cwd, ctx.tmp, `h${i}`, ctx.env)); // FR-002: a cache hit has no duration (null, never 0)
+    const raw = entry ? { ...entry.raw, duration_ms: null } : (ranLive = true, runCommand(c, ctx.cwd, ctx.tmp, `h${i}`, ctx.env, ctx.guard)); // FR-002: a cache hit has no duration (null, never 0)
     results[c.id] = { raw, retry: entry && entry.retry ? { ...entry.retry, duration_ms: null } : null };
     const retry = () => {
-      if (!results[c.id].retry) { ranLive = true; results[c.id] = { raw, retry: runCommand(c, ctx.cwd, ctx.tmp, `r${i}`, ctx.env) }; }
+      if (!results[c.id].retry) { ranLive = true; results[c.id] = { raw, retry: runCommand(c, ctx.cwd, ctx.tmp, `r${i}`, ctx.env, ctx.guard) }; }
       return finishCommand(results[c.id].retry, ctx.touches);
     };
     const done = vb.settle(finishCommand(raw, ctx.touches), retry, ctx.baseIds ? (ctx.baseIds.get(c.id) || new Set()) : null, plan.flakyBase);
@@ -405,16 +407,16 @@ function runHeadSide(project, plan, head, hash, ctx) {
  * @returns {{settled: object[], cache: string, base: object|null, baseMs: number|null, baseRan: string[]}}
  */
 function lazyHeadSide(project, basePlan, headPlan, baseSha, ctx) {
-  const firsts = headPlan.commands.map((c, i) => runCommand(c, ctx.cwd, ctx.tmp, `h${i}`, ctx.env));
+  const firsts = headPlan.commands.map((c, i) => runCommand(c, ctx.cwd, ctx.tmp, `h${i}`, ctx.env, ctx.guards ? ctx.guards.head : undefined));
   const finished = firsts.map((raw) => finishCommand(raw, ctx.touches));
   const red = new Set(headPlan.commands.filter((c, i) => finished[i].reason !== null).map((c) => c.id));
   const need = basePlan.commands.filter((c) => red.has(c.id) || c.kind !== 'none');
   const tBase = process.hrtime.bigint();
-  const base = need.length > 0 ? runBaseSide(project, { ...basePlan, commands: need }, baseSha, null, ctx.touches, ctx.tmp, true, ctx.env) : null;
+  const base = need.length > 0 ? runBaseSide(project, { ...basePlan, commands: need }, baseSha, null, ctx.touches, ctx.tmp, true, ctx.env, ctx.guards ? ctx.guards.base : undefined) : null;
   const baseMs = base ? Math.round(Number(process.hrtime.bigint() - tBase) / 1e6) : null;
   const settled = headPlan.commands.map((c, i) => {
     let retryRaw = null;
-    const retry = () => { retryRaw = runCommand(c, ctx.cwd, ctx.tmp, `r${i}`, ctx.env); return finishCommand(retryRaw, ctx.touches); };
+    const retry = () => { retryRaw = runCommand(c, ctx.cwd, ctx.tmp, `r${i}`, ctx.env, ctx.guards ? ctx.guards.head : undefined); return finishCommand(retryRaw, ctx.touches); };
     const done = vb.settle(finished[i], retry, base ? (base.ids.get(c.id) || new Set()) : new Set(), headPlan.flakyBase);
     return { ...done, duration_ms: typeof firsts[i].duration_ms === 'number' ? firsts[i].duration_ms : null, retry_duration_ms: retryRaw && typeof retryRaw.duration_ms === 'number' ? retryRaw.duration_ms : null };
   });
@@ -493,8 +495,8 @@ function selectSides(project, timed, headTimed, baseSha, head, ctx) {
 /** Eager order (base side first, then head with inline settle): the order of every run but merge-check's. */
 function eagerSides(project, timed, headTimed, ids, ctx) {
   const tBase = process.hrtime.bigint();
-  const base = ids.compareBase ? runBaseSide(project, timed, ids.baseSha, ids.baseHash, ctx.touches, ctx.tmp, ctx.noCache, ctx.env) : null;
-  const runHead = (cwd) => runHeadSide(project, headTimed, ids.head, ids.hash, { tmp: ctx.tmp, touches: ctx.touches, baseIds: base ? base.ids : null, cwd, noCache: ctx.noCache, env: ctx.env });
+  const base = ids.compareBase ? runBaseSide(project, timed, ids.baseSha, ids.baseHash, ctx.touches, ctx.tmp, ctx.noCache, ctx.env, ctx.guards ? ctx.guards.base : undefined) : null;
+  const runHead = (cwd) => runHeadSide(project, headTimed, ids.head, ids.hash, { tmp: ctx.tmp, touches: ctx.touches, baseIds: base ? base.ids : null, cwd, noCache: ctx.noCache, env: ctx.env, guard: ctx.guards ? ctx.guards.head : undefined });
   const baseMs = base ? Math.round(Number(process.hrtime.bigint() - tBase) / 1e6) : null;
   const tHead = process.hrtime.bigint();
   // --base: HEAD runs from a git-archive snapshot like the base side, so git-ignored local files cannot change the verdict.
@@ -622,7 +624,23 @@ function headCommands(project, plan, headSha_) {
   };
 }
 
-/** FR-008: `wrapper_files_changed` record ({paths, fingerprint, text, dispositioned}) or null; only when the base declares a wrapper and compares. */
+/** Review round 1 (MAJOR S): the per-snapshot checkers of the effective guard paths ({base, head}), or null when there is nothing to re-verify. */
+function wrapperGuards(project, policy, baseSha, headSha_) {
+  if (!policy.declared || !baseSha || !headSha_) return null;
+  const paths = W.effectiveGuardPaths(project, policy, [baseSha, headSha_]);
+  return paths.length === 0 ? null : { base: W.guardChecker(project, baseSha, paths), head: W.guardChecker(project, headSha_, paths) };
+}
+
+/**
+ * FR-008: the `wrapper_files` record or null (no effective guard path differs between the merge-base and HEAD). The caller calls it
+ * only when the base declares a wrapper and the run compares against the base.
+ * @param {string} project
+ * @param {string} baseSha merge-base commit
+ * @param {string} headSha_ HEAD commit
+ * @param {{guardPaths: string[], argvs: string[][]}} policy wrapperPolicy of the base config (declared guard_paths plus the argv files)
+ * @returns {{paths: string[], fingerprint: string, text: string, dispositioned: boolean}|null} dispositioned: an upheld, committed, not self-reviewed config_change disposition names this fingerprint
+ * @throws {VerifyError} wrapper_unavailable (a guarded symlink escapes the project), git_failed
+ */
 function wrapperFilesRecord(project, baseSha, headSha_, policy) {
   const change = W.wrapperFilesChange(project, baseSha, headSha_, W.effectiveGuardPaths(project, policy, [baseSha, headSha_]));
   return change === null ? null : { ...change, dispositioned: upheldConfigFingerprints(project, headSha_).has(change.fingerprint) };
@@ -698,14 +716,15 @@ function runVerify(opts) {
   const cleanBefore = head !== null && vb.dirtyPaths(statusPaths(project)).length === 0;
   try {
     const noCache = opts.noCache === true;
+    const guards = opts.base !== undefined ? wrapperGuards(project, plan.wrapperPolicy, baseSha, head) : null;
     const lazy = opts.lazyBase === true && noCache && sel.compareBase;
     let sides;
     if (lazy) {
       const tHead = process.hrtime.bigint();
-      const lz = selectSides(project, timed, headTimed, baseSha, head, { tmp, touches, env: runEnv, envSuite: suiteEnv(runEnv), useRunner: opts.runner === true, lockWaitMs: lock.waitedMs });
+      const lz = selectSides(project, timed, headTimed, baseSha, head, { tmp, touches, guards, env: runEnv, envSuite: suiteEnv(runEnv), useRunner: opts.runner === true, lockWaitMs: lock.waitedMs });
       sides = { base: lz.base, side: lz, baseMs: lz.baseMs, headMs: msSince(tHead) - (lz.baseMs || 0), baseRan: lz.baseRan, runner: lz.runner || null, runnerWaitMs: lz.runnerWaitMs || 0 };
     } else {
-      sides = eagerSides(project, timed, headTimed, { compareBase: sel.compareBase, baseSha, baseHash, head, hash, withBase: opts.base !== undefined }, { tmp, touches, noCache, env: runEnv });
+      sides = eagerSides(project, timed, headTimed, { compareBase: sel.compareBase, baseSha, baseHash, head, hash, withBase: opts.base !== undefined }, { tmp, touches, noCache, guards, env: runEnv });
     }
     const { base, side, baseMs, headMs } = sides;
     const cleanAfter = head !== null && vb.dirtyPaths(statusPaths(project)).length === 0;

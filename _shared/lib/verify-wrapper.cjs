@@ -6,7 +6,9 @@
 // Which file the declaration is read from is decided by the caller (verify-run.cjs): with --base only the merge-base file.
 // Nothing here mutates its input; every function returns new values.
 
+const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const vb = require('./verify-base.cjs');
 const { gitRaw, splitNul } = require('./verify-check.cjs');
 const { fingerprintOf } = require('./disposition-store.cjs');
@@ -104,10 +106,14 @@ const SYMLINK_DEPTH = 5;
  * The tree entry `{mode, type, id}` of the project-relative `rel` at `sha`, or null. Resolved relative to the project (cwd),
  * NOT to the git root: a project below the git root names its files without the prefix (the prefix is added here). Exact names (no pathspec or glob
  * magic): the parent directory is listed and the entry is looked up by name. A git failure counts as no entry.
+ * `prefix` is the project's `--show-prefix`; callers that look up many paths compute it once (showPrefix).
  */
-function treeEntry(project, sha, rel) {
+function showPrefix(project) {
+  return (gitRaw(project, ['rev-parse', '--show-prefix']) || '').trim(); // '' or 'proj/' (the project below the git root)
+}
+
+function treeEntry(project, sha, rel, prefix = showPrefix(project)) {
   if (!sha) return null;
-  const prefix = (gitRaw(project, ['rev-parse', '--show-prefix']) || '').trim(); // '' or 'proj/' (the project below the git root)
   const parent = path.posix.dirname(rel);
   const dir = path.posix.normalize(`${prefix}${parent === '.' ? '' : parent}`).replace(/^\.\/?$/, '').replace(/\/$/, '');
   const out = gitRaw(project, ['ls-tree', '--full-tree', '-z', dir === '' ? `${sha}:` : `${sha}:${dir}`]);
@@ -121,19 +127,29 @@ function treeEntry(project, sha, rel) {
 }
 
 /** Is the project-relative `rel` a blob or a tree at `sha` (looked up through treeEntry, relative to the project)? */
-function existsAt(project, sha, rel) {
-  const e = treeEntry(project, sha, rel);
+function existsAt(project, sha, rel, prefix) {
+  const e = treeEntry(project, sha, rel, prefix);
   return e !== null && (e.type === 'blob' || e.type === 'tree');
 }
 
-/** The project-relative target of the symlink `rel` at `sha`, or null (not a symlink, absolute, unreadable or escaping the project). */
-function symlinkTarget(project, sha, rel) {
-  const e = treeEntry(project, sha, rel);
-  if (e === null || e.mode !== SYMLINK_MODE) return null;
+/**
+ * Classifies the entry `rel` at `sha`: `{kind: 'none'}` (not a symlink or absent), `{kind: 'target', target}` (project-relative) or
+ * `{kind: 'bad', why}` (absolute, empty, escaping the project or unreadable target).
+ */
+function classifyLink(project, sha, rel, prefix) {
+  const e = treeEntry(project, sha, rel, prefix);
+  if (e === null || e.mode !== SYMLINK_MODE) return { kind: 'none' };
   const text = gitRaw(project, ['cat-file', 'blob', e.id]);
-  if (text === null || text === '' || text.includes('\0') || path.isAbsolute(text)) return null;
+  if (text === null || text === '' || text.includes('\0') || path.isAbsolute(text)) return { kind: 'bad', why: 'an absolute, empty or unreadable target' };
   const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(rel), text.replace(/\n$/, '')));
-  return resolved === '.' || resolved === '..' || resolved.startsWith('../') ? null : resolved.replace(/\/$/, '');
+  if (resolved === '.' || resolved === '..' || resolved.startsWith('../')) return { kind: 'bad', why: 'a target outside the project' };
+  return { kind: 'target', target: resolved.replace(/\/$/, '') };
+}
+
+/** The project-relative target of the symlink `rel` at `sha`, or null (not a symlink, absolute, unreadable or escaping the project). */
+function symlinkTarget(project, sha, rel, prefix) {
+  const c = classifyLink(project, sha, rel, prefix);
+  return c.kind === 'target' ? c.target : null;
 }
 
 /**
@@ -146,19 +162,23 @@ function symlinkTarget(project, sha, rel) {
  *    tools/node_modules/...). A file in the project root adds no directory (that would guard the whole project);
  *  - the target of every symlink among these paths (checked at each of `shas`, up to 5 links deep), with the target's
  *    parent directory tree when the link came from an argv file.
- * Sorted, unique. Not covered: an option of the form --flag=path (no element names a file), a symlinked directory
+ * Sorted, unique. A symlink among these paths whose target is absolute, empty or outside the project throws
+ * wrapper_unavailable (never a silently shorter list). Not covered: an option of the form --flag=path (no element names a file), a symlinked directory
  * component, a file outside the project.
  * @param {{guardPaths: string[], argvs: string[][]}} policy from wrapperPolicy
  * @param {(string|null)[]} shas the commits whose trees are searched
  */
 function effectiveGuardPaths(project, policy, shas) {
   const out = new Set();
+  const prefix = showPrefix(project);
   const addDir = (rel) => { const d = path.posix.dirname(rel); if (d !== '.' && d !== '..' && !d.startsWith('../')) out.add(d); };
   const follow = (rel, withDir, depth) => {
     if (depth >= SYMLINK_DEPTH) return;
     for (const sha of shas) {
-      const target = symlinkTarget(project, sha, rel);
-      if (target === null) continue;
+      const link = classifyLink(project, sha, rel, prefix);
+      if (link.kind === 'bad') throw new VerifyError('wrapper_unavailable', `the guarded file ${quote(rel)} is a symlink with ${link.why}; a wrapper must not depend on a file outside the project`);
+      if (link.kind === 'none') continue;
+      const target = link.target;
       out.add(target);
       if (withDir) addDir(target);
       follow(target, withDir, depth + 1);
@@ -169,7 +189,7 @@ function effectiveGuardPaths(project, policy, shas) {
     argv.forEach((tok, i) => {
       const rel = projectRelative(tok);
       if (rel === null) return;
-      if (!((i === 0 && tok.includes('/')) || shas.some((sha) => existsAt(project, sha, rel)))) return;
+      if (!((i === 0 && tok.includes('/')) || shas.some((sha) => existsAt(project, sha, rel, prefix)))) return;
       out.add(rel); addDir(rel); follow(rel, true, 0);
     });
   }
@@ -183,15 +203,21 @@ function effectiveGuardPaths(project, policy, shas) {
  * @returns {string} fingerprint
  */
 function bootstrapFingerprint(project, headSha, policy, configFingerprint) {
-  const entries = effectiveGuardPaths(project, policy, [headSha]).map((p) => { const e = treeEntry(project, headSha, p); return [p, e ? e.id : 'absent']; });
+  const prefix = showPrefix(project);
+  const entries = effectiveGuardPaths(project, policy, [headSha]).map((p) => { const e = treeEntry(project, headSha, p, prefix); return [p, e ? e.id : 'absent']; });
   if (entries.length === 0) return configFingerprint;
   return fingerprintOf(vb.CONFIG_RULE, vb.CONFIG_FILE, vb.canon({ bootstrap_config: configFingerprint, wrapper_files: entries }));
 }
 
 /**
- * FR-008: the files of the base wrapper's `guard_paths` that differ between merge-base and HEAD, with a fingerprint over the
- * sorted path list and the HEAD blob ids (so a disposition covers exactly this content). null when none changed.
- * Paths are passed as literal pathspecs. A git failure is an error of the run (fail closed), never "nothing changed".
+ * FR-008: the guarded paths that differ between merge-base and HEAD, with a fingerprint over the sorted list of changed paths
+ * and their HEAD blob ids (so a disposition covers exactly this content). null when none changed (or no commit pair).
+ * A path that names a directory covers every file below it. Paths are passed as literal pathspecs. A git failure is an error
+ * of the run (fail closed), never "nothing changed".
+ * @param {string} project the project directory (cwd of every git call)
+ * @param {string|null} baseSha merge-base commit
+ * @param {string|null} headSha HEAD commit
+ * @param {string[]} guardPaths the EFFECTIVE guard paths (effectiveGuardPaths), not only the declared guard_paths
  * @returns {{paths: string[], fingerprint: string, text: string}|null}
  */
 function wrapperFilesChange(project, baseSha, headSha, guardPaths) {
@@ -203,6 +229,66 @@ function wrapperFilesChange(project, baseSha, headSha, guardPaths) {
   const entries = paths.map((p) => [p, (gitRaw(project, ['rev-parse', '--verify', `${headSha}:${p}`]) || 'deleted').trim()]);
   const text = vb.canon({ wrapper_files_changed: entries });
   return { paths, fingerprint: fingerprintOf(vb.CONFIG_RULE, vb.CONFIG_FILE, text), text };
+}
+
+const SHA256_HEX = 64;
+const BLOB_NUL = '\0';
+
+function blobId(buf, hexLen) {
+  return crypto.createHash(hexLen === SHA256_HEX ? 'sha256' : 'sha1').update(`blob ${buf.length}${BLOB_NUL}`).update(buf).digest('hex');
+}
+
+/** What commit `sha` holds at `p` and below: Map path -> "mode id" (blobs and symlinks only), plus the gitlink paths. */
+function expectedTree(project, sha, p) {
+  const out = gitRaw(project, ['ls-tree', '-r', '-z', sha, '--', p]);
+  if (out === null) throw new VerifyError('wrapper_unavailable', `cannot read ${quote(p)} of the snapshot's commit to re-verify the wrapper files`);
+  const files = new Map();
+  const links = [];
+  for (const rec of splitNul(out)) {
+    const m = /^(\d+) (\w+) ([0-9a-f]+)\t(.*)$/s.exec(rec);
+    if (!m) continue;
+    if (m[2] === 'commit') links.push(m[4]); else files.set(m[4], `${m[1] === '100755' ? '100755' : m[1] === SYMLINK_MODE ? SYMLINK_MODE : '100644'} ${m[3]}`);
+  }
+  return { files, links };
+}
+
+/** What the snapshot directory really holds at `rel` and below (lstat, no symlink followed): Map path -> "mode id". */
+function actualTree(dir, rel, hexLen, out) {
+  let st;
+  try { st = fs.lstatSync(path.join(dir, rel)); } catch (e) { if (e.code === 'ENOENT') return out; throw e; }
+  if (st.isSymbolicLink()) out.set(rel, `${SYMLINK_MODE} ${blobId(Buffer.from(fs.readlinkSync(path.join(dir, rel))), hexLen)}`);
+  else if (st.isFile()) out.set(rel, `${(st.mode & 0o111) !== 0 ? '100755' : '100644'} ${blobId(fs.readFileSync(path.join(dir, rel)), hexLen)}`);
+  else if (st.isDirectory()) fs.readdirSync(path.join(dir, rel)).sort().forEach((n) => actualTree(dir, `${rel}/${n}`, hexLen, out));
+  else out.set(rel, 'special');
+  return out;
+}
+
+/**
+ * Review round 1 (MAJOR S): a payload can write into the snapshot it runs in, so a guarded wrapper file may be replaced between
+ * two spawns of the same snapshot (first run, retry, next command). Returns a checker `check(dir)` that re-verifies every
+ * effective guard path in the snapshot `dir` against the commit `sha` the snapshot was taken from (lstat, mode class and content
+ * id of every file, symlink text, no extra and no missing file below a guarded directory) and throws wrapper_unavailable on any
+ * difference. Called before EVERY spawn of a wrapped command; nothing is spawned after a mismatch. The commit side is read once.
+ * @param {string} project
+ * @param {string} sha the commit the snapshot holds
+ * @param {string[]} paths effective guard paths
+ * @returns {(dir: string) => void}
+ */
+function guardChecker(project, sha, paths) {
+  let expected = null;
+  return (dir) => {
+    if (expected === null) {
+      const hexLen = (gitRaw(project, ['rev-parse', '--verify', `${sha}^{commit}`]) || '').trim().length;
+      expected = { hexLen, byPath: paths.map((p) => [p, expectedTree(project, sha, p)]) };
+    }
+    for (const [p, exp] of expected.byPath) {
+      const got = actualTree(dir, p, expected.hexLen, new Map());
+      exp.links.forEach((l) => { for (const k of [...got.keys()]) if (k === l || k.startsWith(`${l}/`)) got.delete(k); });
+      const names = [...new Set([...exp.files.keys(), ...got.keys()])].sort();
+      const diff = names.find((n) => exp.files.get(n) !== got.get(n));
+      if (diff !== undefined) throw new VerifyError('wrapper_unavailable', `the guarded wrapper file ${quote(diff)} no longer matches the commit inside the snapshot (a test changed it); nothing was started`);
+    }
+  };
 }
 
 /**
@@ -235,4 +321,4 @@ function assertWrapperRan(cmd, r) {
 
 const BOOTSTRAP_SIDE = 'base_skipped_bootstrap';
 
-module.exports = { BOOTSTRAP_SIDE, wrapperFilesChange, wrapperPolicy, effectiveGuardPaths, symlinkTarget, bootstrapFingerprint, assertClosed, assertWrapperRan, parseWrapper, topWrapper, commandWrapper, applyTop, wrapArgv, ARGV_SEPARATOR };
+module.exports = { BOOTSTRAP_SIDE, wrapperFilesChange, wrapperPolicy, effectiveGuardPaths, guardChecker, symlinkTarget, bootstrapFingerprint, assertClosed, assertWrapperRan, parseWrapper, topWrapper, commandWrapper, applyTop, wrapArgv, ARGV_SEPARATOR };

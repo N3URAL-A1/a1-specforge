@@ -153,3 +153,11 @@ WE_OUT="$(node -e '
   const proj=process.argv[2]+"/proj", sha=process.argv[3];
   process.stdout.write(JSON.stringify([W.symlinkTarget(proj,sha,"esc"),W.symlinkTarget(proj,sha,"conf/esc"),W.symlinkTarget(proj,sha,"conf/ok")]));' "$REPO_ROOT" "$WE" "$WE_SHA" 2>&1)"
 [[ "$WE_OUT" == '[null,null,"impl/real"]' ]] && ok "WE1 escaping links (project root: ../top.txt; subfolder: ../../top.txt) yield no target; WE2 an inside link still resolves (impl/real)" || bad "WE1/WE2 $WE_OUT"
+# WE3: symlinkTarget stays null for an escaping link (WE1), but an escaping or absolute symlink AMONG THE EFFECTIVE GUARD PATHS is an
+# error (wrapper_unavailable), never a silently shorter list. Red-making change: classifyLink's bad kind treated as none.
+WE3_OUT="$(node -e '
+  const W=require(process.argv[1]+"/_shared/lib/verify-wrapper.cjs");
+  const proj=process.argv[2]+"/proj", sha=process.argv[3];
+  const r=(argv)=>{try{return JSON.stringify(W.effectiveGuardPaths(proj,{guardPaths:[],argvs:[argv]},[sha]))}catch(e){return e.reason}};
+  process.stdout.write([r(["./esc"]), r(["./bin","conf/esc"]), r(["./conf/ok"])].join("|"));' "$REPO_ROOT" "$WE" "$WE_SHA" 2>&1)"
+[[ "$WE3_OUT" == 'wrapper_unavailable|wrapper_unavailable|["conf","conf/ok","impl","impl/real"]' ]] && ok "WE3 escaping link as argv[0] or later argv file: wrapper_unavailable; an inside link resolves with its directories" || bad "WE3 $WE3_OUT"
