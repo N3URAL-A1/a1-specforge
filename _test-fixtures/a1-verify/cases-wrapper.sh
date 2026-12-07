@@ -6,21 +6,9 @@
 # command after `--`. side = base | head (the git-archive snapshot the call runs in) | live (no snapshot).
 # The expected log lines are `[...wrapper.argv, "--", ...command.argv]` exactly.
 #
-# Planted-defect proof (record in the wave report): see the end of this file.
+# Planted-defect proofs are recorded in the wave report (defect re-inserted, case named).
 
-wsetup() { # wsetup <label> <config json> [<stub names...>]: project with the recording wrapper and plain ok stubs, sealed on main
-  newproj "$1"
-  printf '#!/usr/bin/env bash\ncase "$(pwd -P)" in *-base-*) s=base;; *-head-*) s=head;; *) s=live;; esac\nprintf "%%s|%%s\\n" "$s" "$0 $*" >> "${A1_FX_WLOG:?}"\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n' > "$P/bin/wrap"
-  printf '#!/usr/bin/env bash\ncase "$(pwd -P)" in *-base-*) s=base;; *-head-*) s=head;; *) s=live;; esac\nprintf "%%s|%%s\\n" "$s" "$0 $*" >> "${A1_FX_WLOG:?}"\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n' > "$P/bin/wrap2"
-  chmod +x "$P/bin/wrap" "$P/bin/wrap2"
-  stub ok 'exit 0'; stub ok2 'exit 0'
-  ${WSETUP_HOOK:-:}
-  cfg "$2"; seal
-  export A1_FX_WLOG="$WORK/wlog-$1"; : > "$A1_FX_WLOG"
-}
-wcommit_head() { printf 'module.exports = 2;\n' > "$P/src/app.js"; g "$P" commit -q -am head; }
-wlog() { LC_ALL=C sort "$A1_FX_WLOG" | tr '\n' ';'; }
-WAP='{"argv":["./bin/wrap"],"guard_paths":["bin/wrap"]}'
+. "$REPO_ROOT/_test-fixtures/a1-verify/wrapper-lib.sh"
 
 # W1: top-level wrapper, two commands, base and head: 4 executions, all wrapped with the same wrapper
 wsetup w1 "{\"wrapper\":$WAP,\"commands\":[{\"id\":\"a\",\"argv\":[\"./bin/ok\"]},{\"id\":\"b\",\"argv\":[\"./bin/ok2\",\"x y\"]}]}"
