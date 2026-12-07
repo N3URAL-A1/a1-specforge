@@ -19,7 +19,7 @@ wsetup() { # wsetup <label> <config json> [<stub names...>]: project with the re
   export A1_FX_WLOG="$WORK/wlog-$1"; : > "$A1_FX_WLOG"
 }
 wcommit_head() { printf 'module.exports = 2;\n' > "$P/src/app.js"; g "$P" commit -q -am head; }
-wlog() { sort "$A1_FX_WLOG" | tr '\n' ';'; }
+wlog() { LC_ALL=C sort "$A1_FX_WLOG" | tr '\n' ';'; }
 WAP='{"argv":["./bin/wrap"],"guard_paths":["bin/wrap"]}'
 
 # W1: top-level wrapper, two commands, base and head: 4 executions, all wrapped with the same wrapper

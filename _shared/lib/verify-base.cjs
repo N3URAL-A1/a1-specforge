@@ -203,7 +203,8 @@ function envDigest(read) {
 }
 
 function commandHash(commands, env) {
-  const norm = commands.map((c) => [c.id, c.argv, c.kind, c.timeoutMs]);
+  // spec 037: the wrapper joins the key only when there is one, so a repo without a wrapper keeps its old keys; a bare cached result never serves a wrapped run
+  const norm = commands.map((c) => (c.wrapper ? [c.id, c.argv, c.kind, c.timeoutMs, [c.wrapper.argv, c.wrapper.guard_paths]] : [c.id, c.argv, c.kind, c.timeoutMs]));
   return crypto.createHash('sha256').update(JSON.stringify([norm, env || ''])).digest('hex').slice(0, 32);
 }
 

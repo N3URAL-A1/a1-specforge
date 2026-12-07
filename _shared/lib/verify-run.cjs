@@ -22,6 +22,7 @@ const hostLib = require('./verify-host.cjs');
 const affectedLib = require('./verify-affected.cjs');
 const lockLib = require('./verify-lock.cjs');
 const runnerLib = require('./verify-runner-path.cjs');
+const W = require('./verify-wrapper.cjs');
 
 const { VerifyError } = vb;
 
@@ -126,7 +127,8 @@ function expandEach(project, pattern, ref = 'HEAD') {
 function eachCommands(cfg, files) {
   const prefix = cfg.argv_prefix === undefined ? [] : checkArgv(cfg.argv_prefix, 'argv_prefix');
   const timeoutMs = checkTimeout(cfg.timeout_ms, 'verify.json');
-  return files.map((rel) => ({ id: rel, file: rel, argv: [...prefix, rel], kind: 'none', viaScript: false, timeoutMs }));
+  const wrapper = W.topWrapper(cfg); // spec 037 FR-001: `each` suites have no per-command entry, they take the top-level wrapper
+  return files.map((rel) => ({ id: rel, file: rel, argv: [...prefix, rel], kind: 'none', viaScript: false, timeoutMs, wrapper }));
 }
 
 function fromConfig(project, cfg, ref) {
@@ -136,7 +138,8 @@ function fromConfig(project, cfg, ref) {
     const argv = checkArgv(c && c.argv, `commands[${i}]`);
     if (c.reporter !== undefined && !rep.REPORTER_KINDS.includes(c.reporter)) throw new VerifyError('bad_config', `commands[${i}]: unknown reporter`);
     const requiresHost = hostLib.validateRequiresHost(c, `commands[${i}]`);
-    out.push({ id: typeof c.id === 'string' && c.id ? c.id : argv.join(' '), argv, requiresHost, kind: c.reporter || rep.detectKind(argv), viaScript: false, timeoutMs: checkTimeout(c.timeout_ms === undefined ? defTimeout : c.timeout_ms, `commands[${i}]`) });
+    const wrapper = W.commandWrapper(c, `commands[${i}]`); // undefined = the top-level wrapper applies (resolveCommands)
+    out.push({ id: typeof c.id === 'string' && c.id ? c.id : argv.join(' '), argv, wrapper, requiresHost, kind: c.reporter || rep.detectKind(argv), viaScript: false, timeoutMs: checkTimeout(c.timeout_ms === undefined ? defTimeout : c.timeout_ms, `commands[${i}]`) });
   });
   if (typeof cfg.each === 'string') {
     out.push(...eachCommands(cfg, expandEach(project, cfg.each, ref)));
@@ -206,6 +209,7 @@ function resolveCommands(project, config, src = fsSource(project), hostCtx = nul
   const cfg = config === undefined ? readJsonFile(path.join(project, '.a1', 'verify.json'), '.a1/verify.json') : config;
   if (cfg !== null && (typeof cfg !== 'object' || Array.isArray(cfg))) throw new VerifyError('bad_config', '.a1/verify.json must be an object');
   const envRed = hostLib.validateEnvRed(cfg);
+  const topWrapper = W.topWrapper(cfg); // validated even when no verify.json command uses it (FR-001)
   const requiresEnv = cfg && Array.isArray(cfg.requires_env) ? cfg.requires_env.filter((n) => typeof n === 'string') : [];
   const flakyBase = cfg && Array.isArray(cfg.flaky_base) ? cfg.flaky_base.filter((n) => typeof n === 'string') : [];
   const reason = cfg && typeof cfg.no_tests_reason === 'string' && cfg.no_tests_reason !== '' ? cfg.no_tests_reason : null;
@@ -213,7 +217,7 @@ function resolveCommands(project, config, src = fsSource(project), hostCtx = nul
   for (const [source, get] of tries) {
     const found = get();
     if (found.length > 0) {
-      const split = source === 'verify.json' && hostCtx ? hostLib.hostFilter(found, hostCtx, hostCtx.memo) : { run: found, skipped: [] };
+      const split = source === 'verify.json' && hostCtx ? hostLib.hostFilter(W.applyTop(found, topWrapper), hostCtx, hostCtx.memo) : { run: W.applyTop(found, topWrapper), skipped: [] };
       return { commands: split.run, skipped: split.skipped, envRed, source, noTestsReason: null, requiresEnv, flakyBase, eachCfg: source === 'verify.json' && typeof cfg.each === 'string' ? cfg : null };
     }
   }
@@ -281,7 +285,7 @@ function noteSpawn(label, id) {
 function runCommand(cmd, cwd, tmp, label, env) {
   const reportFile = path.join(tmp, `report-${label}`);
   const stdoutFile = path.join(tmp, `stdout-${label}`);
-  const argv = rep.injectFlags(cmd.kind, cmd.argv, reportFile, cmd.viaScript);
+  const argv = W.wrapArgv(cmd.wrapper || null, rep.injectFlags(cmd.kind, cmd.argv, reportFile, cmd.viaScript)); // spec 037 FR-003: the wrapper prefix is added last, after the reporter flags
   const t0 = process.hrtime.bigint();
   noteSpawn(label, cmd.id);
   const r = spawnGroup(argv, cwd, stdoutFile, cmd.timeoutMs, env);
