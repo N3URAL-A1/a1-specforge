@@ -113,9 +113,15 @@ Environment variables read:
   A1_TEST_SECS      time cap in seconds (RuntimeMaxSec, default 1800)
   LANG              passed into the sandbox (default C.UTF-8)
 
-Inside the sandbox only PATH, HOME, TMPDIR, LANG, A1_VAULT_ROOT and A1_OUTER_SANDBOX=1 are set. No
-GH_TOKEN or GITHUB_TOKEN is ever passed. A1_OUTER_SANDBOX is set inside only, never in the caller's
+Inside the sandbox only PATH, HOME, TMPDIR, LANG, A1_VAULT_ROOT, A1_GATE_LOG_LOCK_DIR and A1_OUTER_SANDBOX=1
+are set. No GH_TOKEN or GITHUB_TOKEN is ever passed. A1_OUTER_SANDBOX is set inside only, never in the caller's
 environment.
+
+Gate log: the common .git stays read-only, so the lock of the gate log (gate-log.cjs) lives at
+A1_GATE_LOG_LOCK_DIR=<run dir>/gate-log.lock.d, a path the script never creates itself (gate-log.cjs
+makes it). Known limit: during a sandboxed run this lock does not exclude a writer outside the sandbox
+on the same worktree gate log, nor a second sandboxed run on it (each has its own lock dir). A worktree
+has one active writer.
 
 Exit codes: the command's own status; 97 usage or setup failure (also an invalid cap, a refused
 install command, a refused base dir); 99 no usable sandbox (bwrap or systemd-run --user --scope
@@ -293,6 +299,7 @@ osbx_main() {
   bw+=(--unshare-pid --unshare-ipc --unshare-uts --die-with-parent --new-session
        --clearenv --setenv PATH "$PATH" --setenv HOME "$OSBX_RUN/home" --setenv TMPDIR "$OSBX_RUN/tmp"
        --setenv LANG "${LANG:-C.UTF-8}" --setenv A1_VAULT_ROOT "$wt/.a1/learnings" --setenv A1_OUTER_SANDBOX 1
+       --setenv A1_GATE_LOG_LOCK_DIR "$OSBX_RUN/gate-log.lock.d"
        --chdir "$wt" -- "$@")
 
   systemd-run --user --scope --quiet -p MemoryMax="$mem" -p MemorySwapMax=0 -p RuntimeMaxSec="$secs" -- "${bw[@]}" &
