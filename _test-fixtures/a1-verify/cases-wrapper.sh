@@ -105,3 +105,17 @@ W8="$(node -e '
 wsetup w9 "{\"wrapper\":$WAP,\"commands\":[{\"id\":\"a\",\"argv\":[\"./bin/ok\"]}]}"
 vrun "$P"
 [[ "$(wlog)" == "live|./bin/wrap -- ./bin/ok;" ]] && ok "W9 verify run without --base: wrapped from the working-tree file" || bad "W9 log: $(wlog)"
+
+# W10: golden hash. The commandHash of a fixed command set WITHOUT a wrapper is byte-for-byte the value that
+# `git show origin/main:_shared/lib/verify-base.cjs` produced before spec 037 (computed from a git archive of origin/main
+# inside the sandbox, 2026-12-07), so every cached result of a repo without a wrapper stays valid.
+W10="$(node -e '
+  const vb=require(process.argv[1]+"/_shared/lib/verify-base.cjs");
+  const cmds=[{id:"a",argv:["./bin/ok","x y"],kind:"none",timeoutMs:60000},{id:"b",argv:["node","--test"],kind:"tap",timeoutMs:120000}];
+  process.stdout.write(vb.commandHash(cmds,"e")+","+vb.commandHash(cmds,""));' "$REPO_ROOT" 2>&1)"
+[[ "$W10" == "ee7a3c42ae214c959c227ebbcc84949f,a58f20d72f7a6c3aa219eb894ad01a5d" ]] && ok "W10 golden: commandHash without a wrapper equals the pre-037 value of origin/main" || bad "W10 got $W10"
+W10b="$(node -e '
+  const vb=require(process.argv[1]+"/_shared/lib/verify-base.cjs");
+  const c={id:"a",argv:["./bin/ok","x y"],kind:"none",timeoutMs:60000};
+  process.stdout.write([vb.commandHash([c],"e")===vb.commandHash([{...c,wrapper:null}],"e"), vb.commandHash([c],"e")!==vb.commandHash([{...c,wrapper:{argv:["w"],guard_paths:[]}}],"e")].join(","));' "$REPO_ROOT" 2>&1)"
+[[ "$W10b" == "true,true" ]] && ok "W10b wrapper null == no wrapper key; a wrapper changes the hash" || bad "W10b got $W10b"
