@@ -397,8 +397,9 @@ osbx_main() {
        --clearenv --setenv PATH "$PATH" --setenv HOME "$OSBX_RUN/home" --setenv TMPDIR "$OSBX_RUN/tmp"
        --setenv LANG "${LANG:-C.UTF-8}" --setenv A1_VAULT_ROOT "$wt/.a1/learnings" --setenv A1_OUTER_SANDBOX 1
        --setenv A1_GATE_LOG_LOCK_DIR "$OSBX_RUN/gate-log.lock.d"
-       --chdir "$wt" -- "$@")
+       --chdir "$wt" -- env --default-signal=INT,QUIT "$@")
 
+  # the payload is started by a `&` job, which ignores SIGINT and SIGQUIT and passes that on: reset both (env first in argv)
   systemd-run --user --scope --quiet -p MemoryMax="$mem" -p MemorySwapMax=0 -p RuntimeMaxSec="$secs" -- "${bw[@]}" &
   OSBX_CHILD=$!
   wait "$OSBX_CHILD"; rc=$?

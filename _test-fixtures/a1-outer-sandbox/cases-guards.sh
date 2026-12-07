@@ -226,3 +226,17 @@ case_start env-caller
 after="$(env -i PATH="$OSBX_PATH" HOME="$CASE/home" A1_OUTER_BASE="$CASE/base" STUB_LOG="$CASE/log" bash -c 'bash "$1" "$2" -- true >/dev/null 2>&1; echo "rc=$?"; printenv A1_OUTER_SANDBOX || echo "unset"' _ "$SCRIPT" "$CASE/wt")"
 check "E4 the caller's environment after the script returns has no A1_OUTER_SANDBOX" "$([[ "$after" == "rc=0
 unset" ]]; echo $?)" "after: $after"
+
+# ---------- payload signal dispositions (review fix, Reinhard MAJOR) ----------
+# The script starts systemd-run with `&`; a bash `&` job ignores SIGINT and SIGQUIT and the whole tree
+# inherits that (SigIgn 0000000000000006). The payload gets both reset to default.
+# Red-making change: drop `env --default-signal=INT,QUIT` from the payload argv -> Z1, Z1a.
+case_start sigign
+run_osbx "$CASE/wt" -- bash -c 'grep -i "^SigIgn" /proc/$$/status; grep -i "^SigIgn" /proc/self/status'
+mask="$(awk '/^SigIgn/{print $2; exit}' "$CASE/out")"
+check_rc "Z0 payload reads its signal masks" 0
+# (a bash payload ignores SIGQUIT in itself by design, bash(1); its children get the default back, so SIGQUIT is judged on the child)
+check "Z1 SIGINT (bit 1) is not ignored in the payload shell (SigIgn=$mask)" "$([[ -n "$mask" ]] && (( (16#$mask & 2) == 0 )); echo $?)" "out: $(cat "$CASE/out")"
+mask2="$(awk '/^SigIgn/{m=$2} END{print m}' "$CASE/out")"
+check "Z1a SIGINT and SIGQUIT (bits 1 and 2) are both default in a child process of the payload (SigIgn=$mask2)" "$([[ -n "$mask2" ]] && (( (16#$mask2 & 6) == 0 )); echo $?)"
+check "Z1b the payload's own argv is intact (cwd, args, status pass through)" "$(run_osbx "$CASE/wt" -- bash -c 'exit $(( $1 + 1 ))' _ 4; [[ "$RC" -eq 5 ]]; echo $?)"
