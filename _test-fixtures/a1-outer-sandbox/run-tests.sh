@@ -170,6 +170,7 @@ fi
 . "$SUITE_DIR/cases-rundir.sh"
 [[ -f "$SUITE_DIR/cases-guards.sh" ]] && . "$SUITE_DIR/cases-guards.sh"
 . "$SUITE_DIR/cases-nested.sh"
+. "$SUITE_DIR/cases-gatelog.sh"
 
 echo "a1-outer-sandbox: $pass passed, $fail failed, $skip skipped"
 [[ $fail -eq 0 ]]

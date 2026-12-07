@@ -159,7 +159,7 @@ OSBX_ENV=("SECRET_X=1" "AWS_SECRET_ACCESS_KEY=abc" "GH_TOKEN=secret-gh" "A1_OUTE
 run_osbx "$CASE/wt" -- env
 keys="$(sed 's/=.*//' "$CASE/out" | sort | tr '\n' ' ')"
 check_rc "E0 run printing its environment" 0
-check "E1 inside: exactly the allowlisted variables" "$([[ "$keys" == "A1_OUTER_SANDBOX A1_VAULT_ROOT HOME LANG PATH TMPDIR " ]]; echo $?)" "keys: $keys"
+check "E1 inside: exactly the allowlisted variables" "$([[ "$keys" == "A1_GATE_LOG_LOCK_DIR A1_OUTER_SANDBOX A1_VAULT_ROOT HOME LANG PATH TMPDIR " ]]; echo $?)" "keys: $keys"
 check "E1b inside: A1_OUTER_SANDBOX=1 (the caller's own value does not win)" "$(grep -qx 'A1_OUTER_SANDBOX=1' "$CASE/out"; echo $?)"
 check "E1c inside: A1_VAULT_ROOT is the worktree's .a1/learnings" "$(grep -qx "A1_VAULT_ROOT=$CASE/wt/.a1/learnings" "$CASE/out"; echo $?)"
 check "E2 no secret from the caller's environment inside or in the bwrap argv" "$(! grep -Eq 'SECRET_X|AWS_SECRET|GH_TOKEN|secret-gh' "$CASE/out" "$CASE/log/bwrap.main.argv"; echo $?)"
