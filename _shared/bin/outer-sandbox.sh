@@ -138,9 +138,18 @@ Known Issue: without A1_OUTER_NO_GH=1 the script binds ~/.config/gh read-only in
 works for own code). Read-only does not stop reading: code in the sandbox can read the gh token. The
 script prints one warning line when it does this. Use it for own code only.
 
+Known Issue: network. By default the sandbox has the host's network (merge-check needs gh and the
+network). A command in it can reach localhost services and ABSTRACT unix sockets (they are not
+protected by the file system; for example an X11 server started without -auth, seen on this host).
+A1_OUTER_OFFLINE=1 closes this (--unshare-net) and is the choice for any run that needs no network.
+Host-side advice: start Xvnc/Xorg with -nolisten local and with -auth, and bind local services to
+sockets with permissions, not to open abstract names.
+
 Environment variables read:
   A1_OUTER_BASE     base dir for the run dirs (default /var/tmp/a1-outer-<uid>); must be owned by the
                     caller and not group/world writable
+  A1_OUTER_OFFLINE  1 = run without network (bwrap --unshare-net); exactly the value 1. Use it for EVERY run
+                    that needs no network; the default is online (see Known Issue: network)
   A1_OUTER_NO_GH    1 = do not bind the gh config dir (exactly the value 1; anything else = off)
   A1_OUTER_GH_DIR   gh config dir to bind (default <passwd home>/.config/gh); bound only if it exists
   A1_TEST_MEM       memory cap (MemoryMax), digits with optional K, M, G or T (default 4G); swap is always 0
@@ -325,6 +334,7 @@ osbx_main() {
   local fp="" ; for f in ${pf[@]+"${pf[@]}"}; do fp="$fp$(osbx_fp1 "$f")"$'\n'; done
 
   local bw=(bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs /run)
+  [ "${A1_OUTER_OFFLINE:-}" != 1 ] || bw+=(--unshare-net)
   [ -d /run/systemd/resolve ] && bw+=(--ro-bind /run/systemd/resolve /run/systemd/resolve)
   # tmpfs over the base dir hides the other run dirs; only this run's dir is bound back
   bw+=(--tmpfs /home --tmpfs "$OSBX_BASE" --bind "$OSBX_RUN" "$OSBX_RUN" --bind "$wt" "$wt" --ro-bind "$common" "$common")

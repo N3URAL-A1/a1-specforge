@@ -89,6 +89,28 @@ check "H6 --help creates nothing (no base dir)" "$([[ ! -e "$CASE/base" ]]; echo
 run_osbx -h
 check_rc "H7 -h is the same" 0
 
+# ---------- network: A1_OUTER_OFFLINE (review fix, Samuel MAJOR) ----------
+# Default stays online (merge-check needs gh/network; Known Issue: abstract unix sockets and localhost services
+# are reachable). A1_OUTER_OFFLINE=1 adds --unshare-net. Red-making change: never pass it -> O2; always pass it -> O1, O3.
+case_start net-default
+run_osbx "$CASE/wt" -- true
+check "O1 default: no --unshare-net (the run stays online)" "$(! grep -qx -- '--unshare-net' "$CASE/log/bwrap.main.argv"; echo $?)"
+case_start net-offline
+OSBX_ENV=("A1_OUTER_OFFLINE=1")
+run_osbx "$CASE/wt" -- true
+check "O2 A1_OUTER_OFFLINE=1: --unshare-net is in the bwrap argv" "$(grep -qx -- '--unshare-net' "$CASE/log/bwrap.main.argv"; echo $?)"
+for v in 0 yes true ""; do
+  case_start net-other
+  OSBX_ENV=("A1_OUTER_OFFLINE=$v")
+  run_osbx "$CASE/wt" -- true
+  check "O3 A1_OUTER_OFFLINE='$v' is not exactly 1: no --unshare-net" "$(! grep -qx -- '--unshare-net' "$CASE/log/bwrap.main.argv"; echo $?)"
+done
+case_start net-help
+run_osbx --help
+H="$CASE/out"
+check "O4 --help lists A1_OUTER_OFFLINE and recommends it for any run without network need" "$(grep -q 'A1_OUTER_OFFLINE' "$H" && grep -qi 'offline' "$H" && tr '\n' ' ' < "$H" | tr -s ' ' | grep -qi 'needs no network'; echo $?)"
+check "O5 --help names the abstract-socket / localhost exposure of the default as Known Issue with the host-side advice" "$(tr '\n' ' ' < "$H" | tr -s ' ' | grep -qi 'abstract' && grep -qi 'localhost' "$H" && grep -q 'nolisten local' "$H" && grep -q -- '-auth' "$H"; echo $?)"
+
 # ---------- FR-022: tool probes ----------
 probe_case() { # probe_case <name> <path-mode> [env...]; path-mode: nobwrap | nosystemd | both
   case_start "$1"; local mode=$2; shift 2
