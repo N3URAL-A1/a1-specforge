@@ -169,6 +169,7 @@ fi
 # shellcheck source=/dev/null
 . "$SUITE_DIR/cases-rundir.sh"
 [[ -f "$SUITE_DIR/cases-guards.sh" ]] && . "$SUITE_DIR/cases-guards.sh"
+. "$SUITE_DIR/cases-nested.sh"
 
 echo "a1-outer-sandbox: $pass passed, $fail failed, $skip skipped"
 [[ $fail -eq 0 ]]
