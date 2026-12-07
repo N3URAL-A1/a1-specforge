@@ -119,7 +119,7 @@ case_start base-system
 OSBX_ENV=("A1_OUTER_BASE=/usr")
 run_osbx "$CASE/wt" -- touch "$CASE/marks/ran"
 check_rc "B7 a system dir as base is refused" 97
-check "B7b nothing started" "$([[ ! -e "$CASE/marks/ran" && ! -e "$CASE/log/bwrap.main.argv" ]]; echo $?)"
+check "B7b nothing started" "$([[ ! -e "$CASE/marks/ran" && ! -e "$CASE/log/bwrap.main.argv" && ! -e "$CASE/log/systemd.main.argv" ]]; echo $?)"
 
 # worktree argument
 case_start wt-bad
@@ -243,3 +243,18 @@ chmod 000 "$G15BASE/run.LLLLLL/a/b/c" "$G15BASE/run.LLLLLL/a/b" "$G15BASE/run.LL
 err="$( ( HOME="$CASE/home"; . "$SCRIPT" || exit 70; OSBX_BASE="$G15BASE"; osbx_rm_run_dir "$G15BASE/run.LLLLLL" ) 2>&1 )"; grc=$?
 check "G15 a run dir with three nested mode-000 directories is removed" "$([[ "$grc" -eq 0 && ! -e "$G15BASE/run.LLLLLL" ]]; echo $?)" "status=$grc err: $err"
 chmod -R u+rwx "$G15BASE" 2>/dev/null
+
+# ---------- signal windows (review fix minor 7) ----------
+# A signal that arrives right after mktemp made the run dir but before the script's bookkeeping used to exit without a
+# cleanup (the run dir stayed behind). The stub mktemp sends the signal to the script at exactly that point.
+# Red-making change: drop the deferral (traps that exit at once) -> J1..J3 (run dir left behind).
+for sg in TERM:143 INT:130 HUP:129; do
+  sn=${sg%%:*}; want=${sg##*:}
+  case_start "sigwin-$sn"
+  OSBX_ENV=("STUB_MKTEMP_SIGNAL=$sn")
+  spawn_osbx "$CASE/wt" -- touch "$CASE/marks/ran"
+  wait "$SPID"; RC=$?
+  check_rc "J1 $sn right after the run dir was made: exit 128+signal" "$want"
+  check "J2 $sn in that window: no run dir left behind, no LEFTOVER report" "$([[ "$(base_runs)" -eq 0 ]] && ! grep -q LEFTOVER "$CASE/err"; echo $?)" "left: $(ls -A "$CASE/base" 2>/dev/null) err: $(head -c 300 "$CASE/err")"
+  check "J3 $sn in that window: the command never started" "$([[ ! -e "$CASE/marks/ran" && ! -e "$CASE/log/bwrap.main.argv" && ! -e "$CASE/log/systemd.main.argv" ]]; echo $?)"
+done
