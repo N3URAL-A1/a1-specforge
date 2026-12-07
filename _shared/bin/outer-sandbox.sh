@@ -81,7 +81,8 @@ osbx_rm_run_dir() {
   [ -f "$c/$OSBX_MARKER" ] || { osbx_refuse "$p" "no marker file ($OSBX_MARKER) in it"; return 1; }
   [ "$(stat -c %u -- "$c" 2>/dev/null)" = "$(id -u)" ] || { osbx_refuse "$p" "not owned by this user"; return 1; }
   # the sandboxed command may have made read-only or mode-000 dirs: restore access first (never follows symlinks)
-  find "$c" -type d -exec chmod u+rwx {} + 2>/dev/null || true
+  # one chmod per directory, run before find reads that directory: a mode-000 dir is opened up before its children are listed
+  find "$c" -type d -exec chmod u+rwx {} \; 2>/dev/null || true
   rm -rf --one-file-system -- "$c" || { osbx_err "removal of '$c' failed"; return 1; }
   [ ! -e "$c" ] || { osbx_err "'$c' is still there after removal"; return 1; }
   return 0
@@ -358,6 +359,7 @@ osbx_main() {
   set -u
   local wt_arg wt top common gitdir rc mem secs gh_dir
   case "${1:-}" in -h|--help) osbx_help; return 0;; esac
+  if [ "$(uname -s 2>/dev/null)" != Linux ]; then osbx_err "Linux only (bwrap, systemd-run, GNU coreutils)"; return $OSBX_EXIT_NOSANDBOX; fi
   # the marker and every token-like variable exist only where this script puts them (inside, by --setenv)
   unset A1_OUTER_SANDBOX GH_TOKEN GITHUB_TOKEN
   if [ $# -lt 3 ] || [ -z "${1:-}" ]; then osbx_usage; return $OSBX_EXIT_SETUP; fi

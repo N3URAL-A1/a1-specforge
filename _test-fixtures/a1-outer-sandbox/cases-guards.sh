@@ -240,3 +240,17 @@ check "Z1 SIGINT (bit 1) is not ignored in the payload shell (SigIgn=$mask)" "$(
 mask2="$(awk '/^SigIgn/{m=$2} END{print m}' "$CASE/out")"
 check "Z1a SIGINT and SIGQUIT (bits 1 and 2) are both default in a child process of the payload (SigIgn=$mask2)" "$([[ -n "$mask2" ]] && (( (16#$mask2 & 6) == 0 )); echo $?)"
 check "Z1b the payload's own argv is intact (cwd, args, status pass through)" "$(run_osbx "$CASE/wt" -- bash -c 'exit $(( $1 + 1 ))' _ 4; [[ "$RC" -eq 5 ]]; echo $?)"
+
+# ---------- Linux only (review fix minor 6) ----------
+# Red-making change: drop the uname check -> Y1, Y1a, Y1b.
+case_start linux-only
+OSBX_ENV=("STUB_UNAME=Darwin")
+run_osbx "$CASE/wt" -- touch "$CASE/marks/ran"
+check_rc "Y1 on a non-Linux host (uname -s Darwin): exit 99" 99
+check "Y1a the message says 'Linux only (bwrap, systemd-run, GNU coreutils)'" "$(grep -qF 'Linux only (bwrap, systemd-run, GNU coreutils)' "$CASE/err"; echo $?)" "err: $(cat "$CASE/err")"
+check "Y1b nothing ran, no base dir, no run dir, stubs idle" "$(nothing_started && [[ ! -e "$CASE/base" ]]; echo $?)"
+run_osbx --help
+check_rc "Y2 --help still works on any host" 0
+case_start linux-ok
+run_osbx "$CASE/wt" -- true
+check_rc "Y3 on Linux the check passes" 0
