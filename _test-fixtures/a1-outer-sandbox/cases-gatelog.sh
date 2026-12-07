@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Cases for the gate-log lock location of _shared/bin/outer-sandbox.sh (spec 037, FR-021): inside the sandbox
-# A1_GATE_LOG_LOCK_DIR points at <run dir>/gate-log.lock.d (never pre-created), the whole common .git stays
+# A1_GATE_LOG_LOCK_DIR points at <run dir>/tmp/gate-log.lock.d (never pre-created), the whole common .git stays
 # read-only, concurrent runs get separate lock dirs, --help names the known limit. Sourced by run-tests.sh.
 #
 # Red-making changes (each re-inserted into the script and proven red, see the wave report):
@@ -21,7 +21,7 @@ A="$CASE/log/bwrap.main.argv"
 HOME_IN="$(home_of "$A")"; RUN_IN="${HOME_IN%/home}"; LOCK="$(lock_of "$A")"
 check_rc "L0 run printing its environment" 0
 check "L1 argv: A1_GATE_LOG_LOCK_DIR is set by --setenv (once)" "$([[ -n "$LOCK" && "$(grep -c '^A1_GATE_LOG_LOCK_DIR$' "$A")" -eq 1 ]]; echo $?)"
-check "L1a the lock dir is <run dir>/gate-log.lock.d, inside the mode-700 run dir" "$([[ "$LOCK" == "$RUN_IN/gate-log.lock.d" && "${RUN_IN%/*}" == "$CASE/base" ]]; echo $?)" "lock=$LOCK run=$RUN_IN"
+check "L1a the lock dir is <run dir>/tmp/gate-log.lock.d (below the bound tmp, inside the mode-700 run dir)" "$([[ "$LOCK" == "$RUN_IN/tmp/gate-log.lock.d" && "${RUN_IN%/*}" == "$CASE/base" ]]; echo $?)" "lock=$LOCK run=$RUN_IN"
 check "L1b inside the command sees the same value" "$(grep -qx "A1_GATE_LOG_LOCK_DIR=$LOCK" "$CASE/out"; echo $?)" "$(grep A1_GATE "$CASE/out")"
 check "L1c the caller's own A1_GATE_LOG_LOCK_DIR does not reach the sandbox" "$(! grep -q '/host/preset' "$A" "$CASE/out"; echo $?)"
 
@@ -53,7 +53,7 @@ wait "$PID_A"; RC_A=$?; wait "$PID_B"; RC_B=$?
 LA="$(cat "$mk/lock.a" 2>/dev/null)"; LB="$(cat "$mk/lock.b" 2>/dev/null)"
 check "L5 concurrent_runs_separate_lock_dirs: both runs overlapped and ended 0" "$([[ $RC_A -eq 0 && $RC_B -eq 0 ]]; echo $?)" "rc a=$RC_A b=$RC_B"
 check "L5a the two lock dirs differ" "$([[ -n "$LA" && -n "$LB" && "$LA" != "$LB" ]]; echo $?)" "a=$LA b=$LB"
-check "L5b each lock dir lies in its own run dir (two different run dirs)" "$([[ "$(dirname "$LA")" != "$(dirname "$LB")" && "$(dirname "$LA")" == "$(dirname "$(cat "$mk/home.a")")" && "$(dirname "$LB")" == "$(dirname "$(cat "$mk/home.b")")" ]]; echo $?)"
+check "L5b each lock dir lies in its own run dir (two different run dirs)" "$([[ "$(dirname "$LA")" != "$(dirname "$LB")" && "$(dirname "$(dirname "$LA")")" == "$(dirname "$(cat "$mk/home.a")")" && "$(dirname "$(dirname "$LB")")" == "$(dirname "$(cat "$mk/home.b")")" ]]; echo $?)"
 check "L5c both run dirs are gone afterwards" "$([[ "$(base_runs)" -eq 0 ]]; echo $?)"
 
 # L6 --help names the known limit

@@ -15,7 +15,8 @@
 # leftover run dir is named on stderr); 95 a git pointer file of the worktree changed during the run (the file is
 # named on stderr); 128+N when the script itself got signal N.
 
-OSBX_MARKER=.a1-outer-run
+OSBX_MARKER=.a1-outer-run   # lives in <run dir>/meta, which is never bound into the sandbox
+OSBX_META=meta
 OSBX_EXIT_CLEANUP=96
 OSBX_EXIT_SETUP=97
 OSBX_EXIT_NOSANDBOX=99
@@ -78,7 +79,7 @@ osbx_rm_run_dir() {
   esac
   [ -e "$c" ] || return 0
   [ -d "$c" ] || { osbx_refuse "$p" "not a directory"; return 1; }
-  [ -f "$c/$OSBX_MARKER" ] || { osbx_refuse "$p" "no marker file ($OSBX_MARKER) in it"; return 1; }
+  [ -f "$c/$OSBX_META/$OSBX_MARKER" ] || { osbx_refuse "$p" "no marker file ($OSBX_META/$OSBX_MARKER) in it"; return 1; }
   [ "$(stat -c %u -- "$c" 2>/dev/null)" = "$(id -u)" ] || { osbx_refuse "$p" "not owned by this user"; return 1; }
   # the sandboxed command may have made read-only or mode-000 dirs: restore access first (never follows symlinks)
   # one chmod per directory, run before find reads that directory: a mode-000 dir is opened up before its children are listed
@@ -181,7 +182,7 @@ are set. No GH_TOKEN or GITHUB_TOKEN is ever passed. A1_OUTER_SANDBOX is set ins
 environment.
 
 Gate log: the common .git stays read-only, so the lock of the gate log (gate-log.cjs) lives at
-A1_GATE_LOG_LOCK_DIR=<run dir>/gate-log.lock.d, a path the script never creates itself (gate-log.cjs
+A1_GATE_LOG_LOCK_DIR=<run dir>/tmp/gate-log.lock.d, a path the script never creates itself (gate-log.cjs
 makes it). Known limit: during a sandboxed run this lock does not exclude a writer outside the sandbox
 on the same worktree gate log, nor a second sandboxed run on it (each has its own lock dir). A worktree
 has one active writer.
@@ -349,9 +350,9 @@ osbx_make_run_dir() {
   case "${c##*/}" in run.??????) ;; *) osbx_err "run dir '$raw' has an unexpected name; leaving it alone"; return 1;; esac
   [ "$(stat -c '%a %u' -- "$c" 2>/dev/null)" = "700 $(id -u)" ] || { osbx_err "run dir '$c' is not mode 700 and owned by this user; leaving it alone"; return 1; }
   [ -z "$(ls -A -- "$c" 2>/dev/null)" ] || { osbx_err "run dir '$c' is not empty; leaving it alone"; return 1; }
-  : > "$c/$OSBX_MARKER" || { osbx_err "cannot write the marker file in '$c'"; return 1; }
   OSBX_RUN=$c
-  mkdir -m 700 -- "$c/home" "$c/tmp" || { osbx_err "cannot create home and tmp in '$c'"; return 1; }
+  mkdir -m 700 -- "$c/$OSBX_META" "$c/home" "$c/tmp" || { osbx_err "cannot create meta, home and tmp in '$c'"; return 1; }
+  : > "$c/$OSBX_META/$OSBX_MARKER" || { osbx_err "cannot write the marker file in '$c'"; return 1; }
   return 0
 }
 
@@ -402,7 +403,7 @@ osbx_main() {
   [ "${A1_OUTER_OFFLINE:-}" != 1 ] || bw+=(--unshare-net)
   [ -d /run/systemd/resolve ] && bw+=(--ro-bind /run/systemd/resolve /run/systemd/resolve)
   # tmpfs over the base dir hides the other run dirs; only this run's dir is bound back
-  bw+=(--tmpfs /home --tmpfs "$OSBX_BASE" --bind "$OSBX_RUN" "$OSBX_RUN" --bind "$wt" "$wt" --ro-bind "$common" "$common")
+  bw+=(--tmpfs /home --tmpfs "$OSBX_BASE" --bind "$OSBX_RUN/home" "$OSBX_RUN/home" --bind "$OSBX_RUN/tmp" "$OSBX_RUN/tmp" --bind "$wt" "$wt" --ro-bind "$common" "$common")
   [ "$gitdir" = "$common" ] || bw+=(--bind "$gitdir" "$gitdir")
   # read-only overlays AFTER the rw binds (the later mount wins): the pointer files that exist stay unchangeable
   for f in ${pf[@]+"${pf[@]}"}; do [ -f "$f" ] && bw+=(--ro-bind "$f" "$f"); done
@@ -417,7 +418,7 @@ osbx_main() {
   bw+=(--unshare-pid --unshare-ipc --unshare-uts --die-with-parent --new-session
        --clearenv --setenv PATH "$PATH" --setenv HOME "$OSBX_RUN/home" --setenv TMPDIR "$OSBX_RUN/tmp"
        --setenv LANG "${LANG:-C.UTF-8}" --setenv A1_VAULT_ROOT "$wt/.a1/learnings" --setenv A1_OUTER_SANDBOX 1
-       --setenv A1_GATE_LOG_LOCK_DIR "$OSBX_RUN/gate-log.lock.d"
+       --setenv A1_GATE_LOG_LOCK_DIR "$OSBX_RUN/tmp/gate-log.lock.d"
        --chdir "$wt" -- env --default-signal=INT,QUIT "$@")
 
   # the payload is started by a `&` job, which ignores SIGINT and SIGQUIT and passes that on: reset both (env first in argv)
