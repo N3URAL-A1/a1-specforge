@@ -155,8 +155,15 @@ function ensureExcluded(commonDir) {
   let text = '';
   try { text = fs.readFileSync(file, 'utf8'); } catch (_e) { /* created below */ }
   if (text.split('\n').some((l) => l.trim() === EXCLUDE_PATTERN)) return false;
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.appendFileSync(file, `${text === '' || text.endsWith('\n') ? '' : '\n'}${EXCLUDE_PATTERN}\n`, 'utf8');
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.appendFileSync(file, `${text === '' || text.endsWith('\n') ? '' : '\n'}${EXCLUDE_PATTERN}\n`, 'utf8');
+  } catch (e) {
+    // a read-only common .git (the outer sandbox): keep the gate line, say so once; outer-sandbox.sh adds the pattern outside
+    if (e.code !== 'EROFS') throw e;
+    process.stderr.write(`gate-log: ${file} is on a read-only file system; the exclude pattern ${EXCLUDE_PATTERN} was not added (the gate line is kept)\n`);
+    return false;
+  }
   return true;
 }
 
@@ -255,16 +262,24 @@ function logPathFor(root, scope) {
 
 /**
  * FR-021: where the lock directory lives. A1_GATE_LOG_LOCK_DIR (set by _shared/bin/outer-sandbox.sh, whose common
- * .git is read-only) wins only when it is an absolute path to a not-yet-existing entry whose parent is a writable
- * directory; anything else is ignored and the default <dir>/a1-gate-log.lock.d applies. The mkdir/rename/rmdir
- * protocol is the same at either location. Known limit: a lock at the override does not exclude a writer that uses
- * the default location.
+ * .git is read-only) is honoured only when A1_OUTER_SANDBOX=1 is set as well (a stray exported variable must not
+ * silently split the lock) and only when it is an absolute path whose parent is a writable directory and at which
+ * lstat finds either nothing or a real directory owned by this user. An existing directory is a HELD lock (or a
+ * stale one): it goes to acquireLock, which waits for it or steals it like the default lock. A symlink, a file or a
+ * foreign-owned entry is ignored and the default <dir>/a1-gate-log.lock.d applies. The mkdir/rename/rmdir protocol
+ * is the same at either location. Known limit: a lock at the override does not exclude a writer that uses the
+ * default location.
  */
 function lockDirFor(defaultParent) {
   const fallback = path.join(defaultParent, LOCK_NAME);
   const want = process.env[LOCK_OVERRIDE_ENV];
+  if (process.env.A1_OUTER_SANDBOX !== '1') return fallback;
   if (typeof want !== 'string' || want === '' || !path.isAbsolute(want)) return fallback;
-  try { fs.lstatSync(want); return fallback; } catch (e) { if (e.code !== 'ENOENT') return fallback; }
+  try {
+    const st = fs.lstatSync(want);
+    const uid = typeof process.getuid === 'function' ? process.getuid() : null;
+    if (!st.isDirectory() || (uid !== null && st.uid !== uid)) return fallback;
+  } catch (e) { if (e.code !== 'ENOENT') return fallback; }
   const parent = path.dirname(want);
   try {
     if (!fs.statSync(parent).isDirectory()) return fallback;

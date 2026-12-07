@@ -1,15 +1,20 @@
 'use strict';
 
 // gate-log-lock.cjs (spec 037, FR-021): gate-log.cjs reads A1_GATE_LOG_LOCK_DIR for the lock location. The value is
-// used only when it is an absolute path to a not-yet-existing directory whose parent is writable; anything else is
-// ignored and the default <common .git>/a1-gate-log.lock.d applies. The mkdir/rename/rmdir protocol is unchanged.
+// honoured only together with A1_OUTER_SANDBOX=1 and only when it is an absolute path, its parent is a writable
+// directory and nothing but a directory owned by this user (a held or stale lock: waited for or stolen like the
+// default one) lies at the path; anything else is ignored and the default <common .git>/a1-gate-log.lock.d applies.
+// The mkdir/rename/rmdir protocol is unchanged. An EROFS while writing info/exclude is skipped with one stderr note.
 //
 // The cases drive the real appendGateLine; the lock directories it creates are observed by wrapping fs.mkdirSync
 // (the module calls it through the fs object), never by a copy of the logic.
 // Measured red (each re-inserted, see the wave report): ignore the env var (GL1, GL8); accept a relative path (GL2);
-// drop the existence check (GL3, GL3b); drop the parent-writable check (GL4, GL4b); change the default name (GL5, GL6).
+// fall back for an existing directory (GL3, GL3i, GL9b); drop the no-symlink check (GL3b); drop the owner check (GL3g);
+// honour the override without A1_OUTER_SANDBOX=1 (GL10); drop the parent-writable check (GL4, GL4b);
+// change the default name (GL5, GL6); let EROFS on info/exclude escape (GL11).
 
 const fs = require('fs');
+const { spawn } = require('child_process');
 const path = require('path');
 const { check, eq, done } = require('../lib.cjs');
 
@@ -35,10 +40,13 @@ function mkRepo() {
   return { dir, root, common, log: path.join(root, '.a1', 'phases', 'pr-1', 'gate-log.jsonl') };
 }
 
-// appends one line with ENV set to `override` (undefined = unset); returns the lock dirs that were created
-function append(repo, override) {
+// appends one line with ENV set to `override` (undefined = unset) and A1_OUTER_SANDBOX=1 (unless sandbox === false);
+// returns the lock dirs that were created
+function append(repo, override, sandbox = true) {
   const saved = process.env[ENV];
+  const savedSbx = process.env.A1_OUTER_SANDBOX;
   if (override === undefined) delete process.env[ENV]; else process.env[ENV] = override;
+  if (sandbox) process.env.A1_OUTER_SANDBOX = '1'; else delete process.env.A1_OUTER_SANDBOX;
   const made = [];
   const realMkdir = fs.mkdirSync;
   fs.mkdirSync = function patched(p, ...rest) {
@@ -50,6 +58,7 @@ function append(repo, override) {
   } finally {
     fs.mkdirSync = realMkdir;
     if (saved === undefined) delete process.env[ENV]; else process.env[ENV] = saved;
+    if (savedSbx === undefined) delete process.env.A1_OUTER_SANDBOX; else process.env.A1_OUTER_SANDBOX = savedSbx;
   }
   return made;
 }
@@ -85,22 +94,49 @@ const lines = (repo) => fs.readFileSync(repo.log, 'utf8').split('\n').filter((l)
   eq('GL2c empty override ignored: default lock used', append(r, ''), [path.join(r.common, DEFAULT_NAME)]);
 }
 
-// GL3: existing dir ignored (it must never count as a held lock nor be removed)
+// GL3: an existing directory at the override IS a lock (held or stale): it is never skipped for the default.
+// A stale one (old, dead owner) is stolen by the normal logic and the override is used.
 {
   const r = mkRepo();
   const lock = path.join(r.dir, 'existing.lock.d');
   fs.mkdirSync(lock);
-  fs.writeFileSync(path.join(lock, 'keep'), 'x');
+  fs.writeFileSync(path.join(lock, 'owner'), '99999:dead');
+  const old = new Date(Date.now() - STALE_AGE_MS);
+  fs.utimesSync(lock, old, old);
   const made = append(r, lock);
-  eq('GL3 existing override dir ignored: default lock used', made, [path.join(r.common, DEFAULT_NAME)]);
-  check('GL3a existing dir is left untouched', fs.existsSync(path.join(lock, 'keep')));
+  eq('GL3 stale lock dir at the override: stolen, only the override is ever locked (mkdir tried, EEXIST, stolen, mkdir again)', [...new Set(made)], [lock]);
+  eq('GL3a the gate line was appended', lines(r), 1);
+  check('GL3d the default location was never used', !fs.existsSync(path.join(r.common, DEFAULT_NAME)));
+}
+// an existing entry that is not a directory is ignored (default lock used), and left untouched
+{
+  const r = mkRepo();
+  const lock = path.join(r.dir, 'file.lock.d');
+  fs.writeFileSync(lock, 'x');
+  eq('GL3e a regular file at the override: ignored, default lock used', append(r, lock), [path.join(r.common, DEFAULT_NAME)]);
+  check('GL3f the file is left in place', fs.readFileSync(lock, 'utf8') === 'x');
+}
+// a directory owned by someone else is ignored (the uid check uses the real stat of the real directory)
+{
+  const r = mkRepo();
+  const lock = path.join(r.dir, 'foreign.lock.d');
+  fs.mkdirSync(lock);
+  const realUid = process.getuid;
+  process.getuid = () => realUid.call(process) + 1;
+  let made;
+  let err = null;
+  try { made = append(r, lock); } catch (e) { err = e; } finally { process.getuid = realUid; }
+  eq(`GL3g a lock dir owned by another user: ignored, default lock used${err ? ` (threw: ${err.message})` : ''}`, made, [path.join(r.common, DEFAULT_NAME)]);
+  check('GL3h the foreign dir is left in place', fs.existsSync(lock));
 }
 {
   const r = mkRepo();
   const lock = path.join(r.dir, 'dangling.lock.d');
   fs.symlinkSync(path.join(r.dir, 'nowhere'), lock);
-  const made = append(r, lock);
-  eq('GL3b dangling symlink at the override ignored: default lock used', made, [path.join(r.common, DEFAULT_NAME)]);
+  let made;
+  let err = null;
+  try { made = append(r, lock); } catch (e) { err = e; }
+  eq(`GL3b dangling symlink at the override ignored: default lock used${err ? ` (threw: ${err.message})` : ''}`, made, [path.join(r.common, DEFAULT_NAME)]);
   check('GL3c the symlink is left in place', fs.lstatSync(lock).isSymbolicLink());
 }
 
@@ -187,4 +223,97 @@ const lines = (repo) => fs.readFileSync(repo.log, 'utf8').split('\n').filter((l)
   fs.chmodSync(r.common, 0o755);
 }
 
-done();
+// GL10: without A1_OUTER_SANDBOX=1 the override is ignored (a stray exported variable must not split the lock)
+{
+  const r = mkRepo();
+  const lock = path.join(r.dir, `stray-${DEFAULT_NAME}`);
+  eq('GL10 override without A1_OUTER_SANDBOX=1: ignored, default lock used', append(r, lock, false), [path.join(r.common, DEFAULT_NAME)]);
+}
+
+// GL11: EROFS while writing info/exclude is skipped with ONE stderr note, the gate line is kept; other errors are not swallowed
+{
+  const r = mkRepo();
+  fs.writeFileSync(path.join(r.common, 'info', 'exclude'), '# nothing yet\n');
+  const realAppend = fs.appendFileSync;
+  const realWrite = process.stderr.write;
+  const notes = [];
+  fs.appendFileSync = function patched(f, ...rest) {
+    if (String(f).endsWith(path.join('info', 'exclude'))) throw Object.assign(new Error('EROFS: read-only file system'), { code: 'EROFS' });
+    return realAppend.call(fs, f, ...rest);
+  };
+  process.stderr.write = (chunk) => { notes.push(String(chunk)); return true; };
+  let threw = null;
+  try { append(r, undefined); } catch (e) { threw = e; } finally { fs.appendFileSync = realAppend; process.stderr.write = realWrite; }
+  check('GL11 EROFS on info/exclude does not lose the gate line', threw === null && lines(r) === 1, threw && threw.message);
+  eq('GL11a exactly one stderr note, naming info/exclude', notes.filter((n) => n.includes('info/exclude') || n.includes(path.join('info', 'exclude'))).length, 1);
+}
+{
+  const r = mkRepo();
+  fs.writeFileSync(path.join(r.common, 'info', 'exclude'), '# nothing yet\n');
+  const realAppend = fs.appendFileSync;
+  fs.appendFileSync = function patched(f, ...rest) {
+    if (String(f).endsWith(path.join('info', 'exclude'))) throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+    return realAppend.call(fs, f, ...rest);
+  };
+  let threw = null;
+  try { append(r, undefined); } catch (e) { threw = e; } finally { fs.appendFileSync = realAppend; }
+  check('GL11b any other error (EACCES) is not swallowed', threw !== null && threw.code === 'EACCES');
+}
+
+// GL3i/GL9: a HELD lock at the override (fresh existing dir) is waited for by a second writer in another process;
+// two writers on the same override with a read-only common dir both land their line, in order.
+const CHILD = `
+const G = require(process.argv[1]);
+G.appendGateLine({ root: process.argv[2], commonDir: process.argv[3], scope: 'pr-1', gateId: process.argv[4], verdict: 'pass', exitCode: 0, headSha: 'abc' });
+`;
+function child(r, gate, lock) {
+  return new Promise((resolve) => {
+    const p = spawn(process.execPath, ['-e', CHILD, path.join(LIB, 'gate-log.cjs'), r.root, r.common, gate], {
+      env: { ...process.env, [ENV]: lock, A1_OUTER_SANDBOX: '1' }, stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let err = '';
+    p.stderr.on('data', (d) => { err += d; });
+    p.on('exit', (code) => resolve({ code, err }));
+  });
+}
+const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+
+(async () => {
+  {
+    const r = mkRepo();
+    const lock = path.join(r.dir, `held-${DEFAULT_NAME}`);
+    fs.mkdirSync(lock);
+    fs.writeFileSync(path.join(lock, 'owner'), `${process.pid}:held`); // fresh: a live holder
+    const c = child(r, 'merge-check', lock);
+    await sleep(700);
+    check('GL3i a held lock at the override: the second writer waits (no line yet, no fallback to the default lock)', !fs.existsSync(r.log) && !fs.existsSync(path.join(r.common, DEFAULT_NAME)));
+    fs.rmSync(lock, { recursive: true, force: true }); // the holder releases
+    const res = await c;
+    eq('GL3j after the release the waiting writer finishes with exit 0', res.code, 0);
+    eq('GL3k and its line is in the log', lines(r), 1);
+  }
+  {
+    const r = mkRepo();
+    const lock = path.join(r.dir, `two-${DEFAULT_NAME}`);
+    fs.chmodSync(path.join(r.common, 'info'), 0o555);
+    fs.chmodSync(r.common, 0o555);
+    let writable = true;
+    try { fs.accessSync(r.common, fs.constants.W_OK); } catch (_e) { writable = false; }
+    if (writable) {
+      console.log('PASS  GL9 (skipped: this user ignores directory modes)');
+    } else {
+      const results = await Promise.all([child(r, 'gate-a', lock), child(r, 'gate-b', lock), child(r, 'gate-c', lock)]);
+      eq('GL9 three writers on the same override with a read-only common dir: all exit 0', results.map((x) => x.code), [0, 0, 0]);
+      const got = fs.readFileSync(r.log, 'utf8').split('\n').filter((l) => l !== '');
+      eq('GL9a all three lines landed', got.length, 3);
+      check('GL9b the hash chain is intact (each prev is the sha256 of the line before)', got.every((l, i) => {
+        const prev = JSON.parse(l).prev;
+        return i === 0 ? prev === '0'.repeat(64) : prev === require('crypto').createHash('sha256').update(got[i - 1]).digest('hex');
+      }));
+      check('GL9c the lock dir is gone and the common dir is untouched', !fs.existsSync(lock) && fs.readdirSync(r.common).join(',') === 'info');
+    }
+    fs.chmodSync(path.join(r.common, 'info'), 0o755);
+    fs.chmodSync(r.common, 0o755);
+  }
+  done();
+})();
