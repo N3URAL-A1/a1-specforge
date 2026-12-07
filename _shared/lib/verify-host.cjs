@@ -49,8 +49,9 @@ function probeBashMajor(argv0, { spawn = spawnSync, timeoutMs = PROBE_TIMEOUT_MS
   return { major: Number(out) };
 }
 
+// A wrapped command is never probed: the probe would start argv[0] bare, outside the wrapper (spec 037).
 function isBash32Candidate(c) {
-  return c.requiresHost === null && !c.file && typeof c.id === 'string' && c.id.endsWith(BASH32_SUFFIX);
+  return c.requiresHost === null && !c.file && !c.wrapper && typeof c.id === 'string' && c.id.endsWith(BASH32_SUFFIX);
 }
 
 /**

@@ -217,7 +217,9 @@ function resolveCommands(project, config, src = fsSource(project), hostCtx = nul
   for (const [source, get] of tries) {
     const found = get();
     if (found.length > 0) {
-      const split = source === 'verify.json' && hostCtx ? hostLib.hostFilter(W.applyTop(found, topWrapper), hostCtx, hostCtx.memo) : { run: W.applyTop(found, topWrapper), skipped: [] };
+      const applied = W.applyTop(found, topWrapper);
+      W.assertClosed(W.wrapperPolicy(cfg), applied); // before the host filter: nothing may be started (probed) bare when a wrapper is declared (spec 037)
+      const split = source === 'verify.json' && hostCtx ? hostLib.hostFilter(applied, hostCtx, hostCtx.memo) : { run: applied, skipped: [] };
       return { commands: split.run, skipped: split.skipped, envRed, source, noTestsReason: null, requiresEnv, flakyBase, wrapperPolicy: W.wrapperPolicy(cfg), eachCfg: source === 'verify.json' && typeof cfg.each === 'string' ? cfg : null };
     }
   }
@@ -553,7 +555,9 @@ function selectBasePlan(project, baseSha, headSha_, guard, hostCtx) {
     // spec 037 FR-012, the sole exception to base-only: the base declares no wrapper at all, so the PR supplies it. The base side is
     // not run (it would run bare), the head set runs with the head's wrapper, and the change is forced like any first config.
     const plan = resolveCommands(project, guard.head, headSrc, hostCtx);
-    return { plan, compareBase: false, bootstrap: true, change: guard.change || forced(plan.commands) };
+    const change = guard.change || forced(plan.commands);
+    // the disposition the bootstrap needs covers the content of the head's wrapper files as well (a later swap invalidates it)
+    return { plan, compareBase: false, bootstrap: true, change: { ...change, fingerprint: W.bootstrapFingerprint(project, headSha_, plan.wrapperPolicy, change.fingerprint) } };
   }
   if (basePlan === null) {
     if (baseDeclares) throw new VerifyError('wrapper_missing', 'the merge-base .a1/verify.json declares a wrapper but resolves no command set; the head commands have no base wrapper to run under');
@@ -620,8 +624,23 @@ function headCommands(project, plan, headSha_) {
 
 /** FR-008: `wrapper_files_changed` record ({paths, fingerprint, text, dispositioned}) or null; only when the base declares a wrapper and compares. */
 function wrapperFilesRecord(project, baseSha, headSha_, policy) {
-  const change = W.wrapperFilesChange(project, baseSha, headSha_, policy.guardPaths);
+  const change = W.wrapperFilesChange(project, baseSha, headSha_, W.effectiveGuardPaths(project, policy, [baseSha, headSha_]));
   return change === null ? null : { ...change, dispositioned: upheldConfigFingerprints(project, headSha_).has(change.fingerprint) };
+}
+
+/**
+ * The record of a run that stopped before the first spawn because a guarded wrapper file changed and no upheld disposition
+ * covers it (spec 037 FR-008): verdict fail, reason wrapper_files_changed, no command results, nothing was started.
+ */
+function abortedRecord(c) {
+  const { opts, plan, extra } = c;
+  return {
+    scope: opts.affected === true ? 'affected' : 'full', verdict: 'fail', reason: 'wrapper_files_changed', reasons: ['wrapper_files_changed', ...extra.filter((r) => r !== 'wrapper_files_changed')], no_tests_reason: plan.noTestsReason,
+    host: hostLib.hostRecord(opts.host), skipped_on_host: plan.skipped, source: plan.source, head_sha: c.head, config_digest: c.configDigest, base_sha: c.baseSha, tree_clean: null,
+    touches_source: false, changed_files: c.changed.length, flaky: [], pre_existing_red: [], cache: { head: 'none', base: 'none' },
+    ...(c.configChanged ? { config_changed: c.configChanged } : {}), ...(c.removed ? { suite_removed: c.removed } : {}), wrapper_files: c.wrapperFiles,
+    aborted: 'before_first_spawn', commands: [], lock: 'none', lock_wait_ms: 0, duration_ms: { head: 0, base: 0, total: c.ms },
+  };
 }
 
 const pairs = (commands, key) => commands.flatMap((c) => c[key].map((id) => ({ command: c.id, id })));
@@ -657,6 +676,15 @@ function runVerify(opts) {
   const headSet = headCommands(project, runPlan, sel.compareBase && head ? head : null);
   const headTimed = { ...timed, commands: withTimeout(headSet.commands) };
   W.assertClosed(plan.wrapperPolicy, [...timed.commands, ...headTimed.commands]); // spec 037 FR-004, FR-011: before any spawn, before the lock
+  // Spec 037 review fix: what the run is judged by is known before the first spawn (it needs only git). A wrapper script is
+  // executed from the snapshot of the side it runs on, so a changed one must never act before a disposition covers it.
+  const firstConfig = cfgGuard !== null && cfgGuard.base === null && cfgGuard.head !== null;
+  const configChanged = configChangeRecord(project, sel.change, head, firstConfig);
+  const removed = suiteRemovedRecord(project, headSet.removed, head);
+  const wrapperFiles = cfgGuard !== null && sel.compareBase && head ? wrapperFilesRecord(project, baseSha, head, plan.wrapperPolicy) : null;
+  const extra = [...(configChanged && !configChanged.dispositioned ? [firstConfig ? 'verify_config_first' : 'verify_config_changed'] : []), ...(removed && !removed.dispositioned ? ['suite_removed'] : []),
+    ...(wrapperFiles && !wrapperFiles.dispositioned ? ['wrapper_files_changed'] : [])];
+  if (wrapperFiles && !wrapperFiles.dispositioned) return abortedRecord({ opts, project, plan, head, baseSha, configDigest, changed, configChanged, removed, wrapperFiles, extra, ms: msSince(tTotal) });
   const hash = vb.commandHash(headTimed.commands, vb.envDigest((n) => readLockfile(project, n)));
   const baseHash = baseSha ? vb.commandHash(timed.commands, vb.envDigest((n) => gitRaw(project, ['show', `${baseSha}:${n}`]))) : hash;
   let lock;
@@ -683,20 +711,15 @@ function runVerify(opts) {
     const cleanAfter = head !== null && vb.dirtyPaths(statusPaths(project)).length === 0;
     const skipped = base ? vb.applySkipIncrease(side.settled, base.skipped, skipIncreaseDispositions(project)) : side.settled;
     const settled = skipped.map((c) => ({ ...c, base_duration_ms: base ? base.durations.get(c.id) ?? null : null }));
-    const firstConfig = cfgGuard !== null && cfgGuard.base === null && cfgGuard.head !== null;
-    const configChanged = configChangeRecord(project, sel.change, head, firstConfig);
     const env = hostLib.applyEnvRed(plan.envRed, hostLib.hostRecord(opts.host).platform, settled, [...new Set([...settled.map((c) => c.id), ...plan.commands.map((c) => c.id), ...plan.skipped.map((s) => s.id)])], sel.compareBase, opts.base !== undefined);
-    const removed = suiteRemovedRecord(project, headSet.removed, head);
-    const wrapperFiles = cfgGuard !== null && sel.compareBase && head ? wrapperFilesRecord(project, baseSha, head, plan.wrapperPolicy) : null;
-    const extra = [...(configChanged && !configChanged.dispositioned ? [firstConfig ? 'verify_config_first' : 'verify_config_changed'] : []), ...(removed && !removed.dispositioned ? ['suite_removed'] : []),
-      ...(wrapperFiles && !wrapperFiles.dispositioned ? ['wrapper_files_changed'] : []),
-      ...(plan.skipped.length > 0 && settled.length === 0 && plan.noTestsReason === null ? [hostLib.ALL_SKIPPED_REASON] : [])];
+    const allSkipped = plan.skipped.length > 0 && settled.length === 0 && plan.noTestsReason === null ? [hostLib.ALL_SKIPPED_REASON] : [];
+    const reasonsExtra = [...extra, ...allSkipped];
     const hints = hostLib.skipHints(plan.skipped, settled.length);
     const ranIds = new Set(runPlan.commands.map((c) => c.id));
     const affectedRec = aff ? { affected: { selection: aff.selection, reason: aff.reason, paths: aff.paths, changed: aff.changed ? aff.changed.length : 0, selected: runPlan.commands.length, total: plan.commands.length, not_run: plan.commands.map((c) => c.id).filter((id) => !ranIds.has(id)).sort() } } : {};
     return {
       scope: opts.affected === true ? 'affected' : 'full', ...affectedRec,
-      ...withReasons(overall(settled, plan.noTestsReason, env.excused), extra), host: hostLib.hostRecord(opts.host), skipped_on_host: plan.skipped, ...(hints.length > 0 ? { hints } : {}), ...(env.envRed.length > 0 ? { env_red: env.envRed } : {}), ...(env.warnings.length > 0 ? { warnings: env.warnings } : {}), source: plan.source, head_sha: head, config_digest: configDigest, base_sha: baseSha, tree_clean: head === null ? null : (cleanBefore && cleanAfter),
+      ...withReasons(overall(settled, plan.noTestsReason, env.excused), reasonsExtra), host: hostLib.hostRecord(opts.host), skipped_on_host: plan.skipped, ...(hints.length > 0 ? { hints } : {}), ...(env.envRed.length > 0 ? { env_red: env.envRed } : {}), ...(env.warnings.length > 0 ? { warnings: env.warnings } : {}), source: plan.source, head_sha: head, config_digest: configDigest, base_sha: baseSha, tree_clean: head === null ? null : (cleanBefore && cleanAfter),
       touches_source: touches, changed_files: changed.length, flaky: pairs(side.settled, 'flaky_ids'), pre_existing_red: pairs(side.settled, 'pre_existing_red_ids'),
       cache: { head: side.cache, base: base ? base.cache : (lazy ? 'off' : 'none') }, ...(configChanged ? { config_changed: configChanged } : {}), ...(removed ? { suite_removed: removed } : {}), ...(wrapperFiles ? { wrapper_files: wrapperFiles } : {}),
       ...(sel.bootstrap === true ? { base_side: W.BOOTSTRAP_SIDE, base_pass_count: 0 } : {}), commands: settled,

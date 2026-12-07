@@ -1,7 +1,7 @@
 'use strict';
 
 // Test-sandbox wrapper of `.a1/verify.json` (spec 037-test-sandbox-wrapper).
-// A wrapper is `{ argv: [<non-empty strings>], guard_paths: [<repo-relative paths>] }`. A top-level `wrapper` applies to every
+// A wrapper is `{ argv: [<non-empty strings>], guard_paths: [<project-relative paths>] }`. A top-level `wrapper` applies to every
 // command; a per-command `wrapper` replaces it for that command. The executed argv is `[...wrapper.argv, '--', ...command.argv]`.
 // Which file the declaration is read from is decided by the caller (verify-run.cjs): with --base only the merge-base file.
 // Nothing here mutates its input; every function returns new values.
@@ -28,7 +28,7 @@ function checkWrapperArgv(argv, where) {
 
 function checkGuardPath(p, where) {
   const unsafe = typeof p !== 'string' || p === '' || p.includes('\0') || path.isAbsolute(p) || p.startsWith('/') || p.split('/').some((s) => s === '..');
-  if (unsafe) throw new VerifyError('bad_config', `${where}.guard_paths: ${JSON.stringify(p)} is not a repo-relative path without ..`);
+  if (unsafe) throw new VerifyError('bad_config', `${where}.guard_paths: ${JSON.stringify(p)} is not a project-relative path without ..`);
   return p;
 }
 
@@ -44,7 +44,7 @@ function parseWrapper(value, where) {
   const extra = Object.keys(value).filter((k) => !WRAPPER_KEYS.includes(k));
   if (extra.length > 0) throw new VerifyError('bad_config', `${where}: unknown key ${JSON.stringify(extra[0])}`);
   const argv = checkWrapperArgv(value.argv, where);
-  if (value.guard_paths !== undefined && !Array.isArray(value.guard_paths)) throw new VerifyError('bad_config', `${where}.guard_paths must be an array of repo-relative paths`);
+  if (value.guard_paths !== undefined && !Array.isArray(value.guard_paths)) throw new VerifyError('bad_config', `${where}.guard_paths must be an array of project-relative paths`);
   const guard = (value.guard_paths || []).map((p) => checkGuardPath(p, where));
   return { argv, guard_paths: guard };
 }
@@ -61,12 +61,6 @@ function commandWrapper(entry, where) {
   return parseWrapper(entry.wrapper, `${where}.wrapper`);
 }
 
-/** The wrapper that applies to a raw command entry of `cfg`: the per-command one over the top-level one, else null. */
-function resolveWrapper(cfg, entry, where) {
-  const own = commandWrapper(entry, where);
-  return own === undefined ? topWrapper(cfg) : own;
-}
-
 /** Fills the commands that carry no wrapper decision (`wrapper === undefined`) with `top`; commands are copied, never mutated. */
 function applyTop(commands, top) {
   return commands.map((c) => (c.wrapper === undefined ? { ...c, wrapper: top } : c));
@@ -75,11 +69,6 @@ function applyTop(commands, top) {
 /** `[...wrapper.argv, '--', ...argv]` as a new array; a command without a wrapper keeps its argv (copy). */
 function wrapArgv(wrapper, argv) {
   return wrapper ? [...wrapper.argv, ARGV_SEPARATOR, ...argv] : argv.slice();
-}
-
-/** Stable text of a command's wrapper for the cache key; '' for none. */
-function wrapperKey(wrapper) {
-  return wrapper ? JSON.stringify([wrapper.argv, wrapper.guard_paths]) : '';
 }
 
 const UNAVAILABLE_EXIT = 99;
@@ -92,13 +81,60 @@ const quote = (v) => JSON.stringify(String(v).slice(0, ID_MAX));
  * declared: a top-level or any per-command `wrapper` key; destructive: `destructive_tests: true` (FR-011).
  */
 function wrapperPolicy(cfg) {
-  if (!isPlainObject(cfg)) return { declared: false, destructive: false, guardPaths: [] };
+  if (!isPlainObject(cfg)) return { declared: false, destructive: false, guardPaths: [], argvs: [] };
   const own = (o) => isPlainObject(o) && Object.prototype.hasOwnProperty.call(o, 'wrapper');
   const declared = own(cfg) || (Array.isArray(cfg.commands) && cfg.commands.some(own));
-  const guards = [cfg, ...(Array.isArray(cfg.commands) ? cfg.commands : [])]
-    .filter(own).map((o) => o.wrapper).filter(isPlainObject)
-    .flatMap((w) => (Array.isArray(w.guard_paths) ? w.guard_paths.filter((p) => typeof p === 'string') : []));
-  return { declared, destructive: cfg.destructive_tests === true, guardPaths: [...new Set(guards)].sort() };
+  const wrappers = [cfg, ...(Array.isArray(cfg.commands) ? cfg.commands : [])].filter(own).map((o) => o.wrapper).filter(isPlainObject);
+  const guards = wrappers.flatMap((w) => (Array.isArray(w.guard_paths) ? w.guard_paths.filter((p) => typeof p === 'string') : []));
+  const argvs = wrappers.map((w) => (Array.isArray(w.argv) ? w.argv.filter((t) => typeof t === 'string') : [])).filter((a) => a.length > 0);
+  return { declared, destructive: cfg.destructive_tests === true, guardPaths: [...new Set(guards)].sort(), argvs };
+}
+
+/** `bin/wrap` for `./bin/wrap`; null when the element cannot name a project file (absolute, option-like, escaping, empty). */
+function projectRelative(token) {
+  if (typeof token !== 'string' || token === '' || token.startsWith('-') || path.isAbsolute(token) || token.includes('\0')) return null;
+  const n = path.posix.normalize(token);
+  return n === '.' || n === '..' || n.startsWith('../') || n.startsWith('/') ? null : n.replace(/\/$/, '');
+}
+
+/** Does `<sha>:<rel>` name a blob or a tree? (a git failure counts as no) */
+function existsAt(project, sha, rel) {
+  if (!sha) return false;
+  const t = gitRaw(project, ['cat-file', '-t', `${sha}:${rel}`]);
+  return t !== null && /^(blob|tree)$/.test(t.trim());
+}
+
+/**
+ * The paths whose change between merge-base and HEAD is a wrapper change: the declared `guard_paths` plus every
+ * project-relative element of a wrapper argv that is a file or directory of the project: argv[0] when it carries a `/`
+ * (it runs from the snapshot of the side it runs on), any later element that exists at one of `shas`. Declared or not,
+ * guard_paths [] or absent does not take argv files out. Sorted, unique.
+ * @param {{guardPaths: string[], argvs: string[][]}} policy from wrapperPolicy
+ * @param {(string|null)[]} shas the commits whose trees are searched for later argv elements
+ */
+function effectiveGuardPaths(project, policy, shas) {
+  const out = new Set(policy.guardPaths);
+  for (const argv of policy.argvs || []) {
+    argv.forEach((tok, i) => {
+      const rel = projectRelative(tok);
+      if (rel === null) return;
+      if ((i === 0 && tok.includes('/')) || shas.some((sha) => existsAt(project, sha, rel))) out.add(rel);
+    });
+  }
+  return [...out].sort();
+}
+
+/**
+ * Bootstrap (the PR supplies the wrapper): the fingerprint the mandatory disposition covers = the config-change
+ * fingerprint plus the HEAD content id of every guarded wrapper file, so a later commit that swaps the wrapper script
+ * invalidates an earlier disposition. Unchanged when the head has no such file.
+ * @returns {string} fingerprint
+ */
+function bootstrapFingerprint(project, headSha, policy, configFingerprint) {
+  const entries = effectiveGuardPaths(project, policy, [headSha])
+    .map((p) => [p, (gitRaw(project, ['rev-parse', '--verify', `${headSha}:${p}`]) || 'absent').trim()]);
+  if (entries.length === 0) return configFingerprint;
+  return fingerprintOf(vb.CONFIG_RULE, vb.CONFIG_FILE, vb.canon({ bootstrap_config: configFingerprint, wrapper_files: entries }));
 }
 
 /**
@@ -148,4 +184,4 @@ function assertWrapperRan(cmd, r) {
 
 const BOOTSTRAP_SIDE = 'base_skipped_bootstrap';
 
-module.exports = { BOOTSTRAP_SIDE, wrapperFilesChange, wrapperPolicy, assertClosed, assertWrapperRan, parseWrapper, topWrapper, commandWrapper, resolveWrapper, applyTop, wrapArgv, wrapperKey, ARGV_SEPARATOR };
+module.exports = { BOOTSTRAP_SIDE, wrapperFilesChange, wrapperPolicy, effectiveGuardPaths, bootstrapFingerprint, assertClosed, assertWrapperRan, parseWrapper, topWrapper, commandWrapper, applyTop, wrapArgv, ARGV_SEPARATOR };
