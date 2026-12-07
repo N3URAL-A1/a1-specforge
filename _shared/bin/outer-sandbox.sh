@@ -28,6 +28,7 @@ OSBX_RUN=""      # the run dir this process created and must remove
 OSBX_CHILD=""    # pid of the running sandbox
 OSBX_KILLER=""   # pid of the grace-period killer after a signal
 OSBX_SIG=""      # number of the signal that reached this script
+OSBX_PENDING=""  # number of a signal that arrived while the start was deferred (run dir creation .. sandbox start)
 
 osbx_err() { echo "outer-sandbox: $*" >&2; }
 osbx_canon() { realpath -m -- "$1" 2>/dev/null; }
@@ -319,6 +320,11 @@ osbx_on_exit() {
   exit "$rc"
 }
 
+# Deferral trap (HUP, INT, TERM) for the start: from before the run dir is made until the sandbox pid is recorded no
+# signal may end the script half way (a run dir without bookkeeping, a sandbox without a recorded pid). The signal is
+# remembered and acted on once the start is complete.
+osbx_defer() { OSBX_PENDING=$1; }
+
 # Signal trap (HUP, INT, TERM): stop the sandbox and let the main flow run the cleanup. After the grace
 # period a stubborn payload gets SIGKILL. Before the sandbox started: exit at once (the EXIT trap cleans up).
 osbx_on_signal() {
@@ -365,9 +371,9 @@ osbx_make_run_dir() {
     osbx_err "run dir '$raw' is not directly below '$OSBX_BASE'; leaving it alone"; return 1
   fi
   case "${c##*/}" in run.??????) ;; *) osbx_err "run dir '$raw' has an unexpected name; leaving it alone"; return 1;; esac
-  [ "$(stat -c '%a %u' -- "$c" 2>/dev/null)" = "700 $(id -u)" ] || { osbx_err "run dir '$c' is not mode 700 and owned by this user; leaving it alone"; return 1; }
-  [ -z "$(ls -A -- "$c" 2>/dev/null)" ] || { osbx_err "run dir '$c' is not empty; leaving it alone"; return 1; }
-  OSBX_RUN=$c
+  OSBX_RUN=$c   # from here on every way out tries the guarded removal (it refuses a dir without the marker)
+  [ "$(stat -c '%a %u' -- "$c" 2>/dev/null)" = "700 $(id -u)" ] || { OSBX_RUN=""; osbx_err "run dir '$c' is not mode 700 and owned by this user; leaving it alone"; return 1; }
+  [ -z "$(ls -A -- "$c" 2>/dev/null)" ] || { OSBX_RUN=""; osbx_err "run dir '$c' is not empty; leaving it alone"; return 1; }
   mkdir -m 700 -- "$c/$OSBX_META" "$c/home" "$c/tmp" || { osbx_err "cannot create meta, home and tmp in '$c'"; return 1; }
   : > "$c/$OSBX_META/$OSBX_MARKER" || { osbx_err "cannot write the marker file in '$c'"; return 1; }
   return 0
@@ -406,9 +412,9 @@ osbx_main() {
   osbx_prepare_base || return $OSBX_EXIT_SETUP
 
   trap osbx_on_exit EXIT
-  trap 'osbx_on_signal 1' HUP
-  trap 'osbx_on_signal 2' INT
-  trap 'osbx_on_signal 15' TERM
+  trap 'osbx_defer 1' HUP
+  trap 'osbx_defer 2' INT
+  trap 'osbx_defer 15' TERM
   osbx_make_run_dir || return $OSBX_EXIT_SETUP
   osbx_ensure_exclude "$common"
 
@@ -452,9 +458,14 @@ osbx_main() {
        --setenv A1_GATE_LOG_LOCK_DIR "$OSBX_RUN/tmp/gate-log.lock.d"
        --chdir "$wt" -- env --default-signal=INT,QUIT "$@")
 
+  [ -z "$OSBX_PENDING" ] || exit $((128 + OSBX_PENDING))   # a signal came during the setup: nothing started, the EXIT trap cleans up
   # the payload is started by a `&` job, which ignores SIGINT and SIGQUIT and passes that on: reset both (env first in argv)
   systemd-run --user --scope --quiet -p MemoryMax="$mem" -p MemorySwapMax=0 -p RuntimeMaxSec="$secs" -- "${bw[@]}" &
   OSBX_CHILD=$!
+  trap 'osbx_on_signal 1' HUP
+  trap 'osbx_on_signal 2' INT
+  trap 'osbx_on_signal 15' TERM
+  [ -z "$OSBX_PENDING" ] || osbx_on_signal "$OSBX_PENDING"   # a signal that came while the sandbox was starting
   wait "$OSBX_CHILD"; rc=$?
   # a trapped signal ends the wait early: wait for the payload to be really gone
   while [ -n "$OSBX_SIG" ] && kill -0 "$OSBX_CHILD" 2>/dev/null; do wait "$OSBX_CHILD"; rc=$?; done
