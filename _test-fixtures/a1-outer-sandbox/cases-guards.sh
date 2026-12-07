@@ -3,9 +3,9 @@
 # probes, caps, environment allowlist (FR-019, FR-020, FR-022, FR-023, FR-024). Sourced by run-tests.sh.
 #
 # Red-making changes (each re-inserted into the script and proven red, see the wave report):
-#   - bind the gh dir even with A1_OUTER_NO_GH=1            -> N1
+#   - bind the gh dir without A1_OUTER_GH=1                 -> N1, N3
 #   - drop the warning line                                 -> N2
-#   - drop the install-command refusal                      -> I1..I5
+#   - drop the install-command refusal                      -> I1..I6, I7c
 #   - skip the bwrap probe / systemd-run probe              -> P3 / P4
 #   - exit 1 instead of 99 for a missing tool               -> P1, P2
 #   - pass GH_TOKEN into --setenv                           -> E2
@@ -15,46 +15,48 @@
 mark_ran() { [[ -e "$CASE/marks/ran" ]]; }
 nothing_started() { ! mark_ran && [[ ! -e "$CASE/log/bwrap.main.argv" && ! -e "$CASE/log/systemd.main.argv" && "$(base_runs)" -eq 0 ]]; }
 
-# ---------- FR-019: gh token handling ----------
-gh_case() { # gh_case <name>: case dir with a fake gh config dir
+# ---------- FR-019: gh token handling (owner decision: gh is OPT-IN with A1_OUTER_GH=1) ----------
+gh_case() { # gh_case <name> [env...]: case dir with a fake gh config dir
   case_start "$1"; shift
   mkdir -p "$CASE/ghdir" && echo "oauth_token: secret-token-value" > "$CASE/ghdir/hosts.yml"
   OSBX_ENV=("A1_OUTER_GH_DIR=$CASE/ghdir" "GH_TOKEN=secret-gh" "GITHUB_TOKEN=secret-github" "$@")
 }
-gh_case n-nogh "A1_OUTER_NO_GH=1"
+gh_case n-default
 run_osbx "$CASE/wt" -- env
 A="$CASE/log/bwrap.main.argv"
-check_rc "N0 run with A1_OUTER_NO_GH=1" 0
-check "N1 no-gh: no argv word mentions the gh dir, .config/gh, hosts.yml" "$(! grep -Eq "ghdir|\.config/gh|hosts\.yml" "$A"; echo $?)" "argv: $(tr '\n' ' ' < "$A" 2>/dev/null)"
-check "N1b no-gh: no GH_TOKEN, GITHUB_TOKEN or token value in the bwrap argv or inside" "$(! grep -Eq 'GH_TOKEN|GITHUB_TOKEN|secret-' "$A" "$CASE/out"; echo $?)"
-check "N1c no-gh: no warning on stderr" "$(! grep -qi 'token' "$CASE/err"; echo $?)" "err: $(cat "$CASE/err")"
+check_rc "N0 run without A1_OUTER_GH" 0
+check "N1 default: no argv word mentions the gh dir, .config/gh, hosts.yml" "$(! grep -Eq "ghdir|\.config/gh|hosts\.yml" "$A"; echo $?)" "argv: $(tr '\n' ' ' < "$A" 2>/dev/null)"
+check "N1b default: no GH_TOKEN, GITHUB_TOKEN or token value in the bwrap argv or inside" "$(! grep -Eq 'GH_TOKEN|GITHUB_TOKEN|secret-' "$A" "$CASE/out"; echo $?)"
+check "N1c default: no warning on stderr" "$(! grep -qi 'token' "$CASE/err"; echo $?)" "err: $(cat "$CASE/err")"
 
-gh_case n-gh
+gh_case n-gh "A1_OUTER_GH=1"
 run_osbx "$CASE/wt" -- env
 A="$CASE/log/bwrap.main.argv"
 run_dir="$(awk '$0=="--setenv"{getline n; getline v; if(n=="HOME")print v}' "$A")"
-check_rc "N2 run without A1_OUTER_NO_GH" 0
-check "N2a default: the gh dir is bound read-only at HOME/.config/gh" "$(argv_seq "$A" --ro-bind "$CASE/ghdir" "$run_dir/.config/gh"; echo $?)" "HOME=$run_dir"
-check "N2b default: exactly one warning line that test code can read the token" "$([[ "$(grep -c 'can read the gh token' "$CASE/err")" -eq 1 ]]; echo $?)" "err: $(cat "$CASE/err")"
-check "N2c default: still no GH_TOKEN/GITHUB_TOKEN in argv or inside (caller had both set)" "$(! grep -Eq 'GH_TOKEN|GITHUB_TOKEN|secret-gh|secret-github' "$A" "$CASE/out"; echo $?)"
+check_rc "N2 run with A1_OUTER_GH=1" 0
+check "N2a opt-in: the gh dir is bound read-only at HOME/.config/gh" "$(argv_seq "$A" --ro-bind "$CASE/ghdir" "$run_dir/.config/gh"; echo $?)" "HOME=$run_dir"
+check "N2b opt-in: exactly one warning line that code in the sandbox can read the token" "$([[ "$(grep -c 'can read the gh token' "$CASE/err")" -eq 1 ]]; echo $?)" "err: $(cat "$CASE/err")"
+check "N2c opt-in: still no GH_TOKEN/GITHUB_TOKEN in argv or inside (caller had both set)" "$(! grep -Eq 'GH_TOKEN|GITHUB_TOKEN|secret-gh|secret-github' "$A" "$CASE/out"; echo $?)"
 
-gh_case n-flag0 "A1_OUTER_NO_GH=0"
-run_osbx "$CASE/wt" -- true
-check "N3 A1_OUTER_NO_GH=0 is not '1': the gh dir is still bound and warned about" "$(argv_seq "$CASE/log/bwrap.main.argv" --ro-bind "$CASE/ghdir" "$(awk '$0=="--setenv"{getline n; getline v; if(n=="HOME")print v}' "$CASE/log/bwrap.main.argv")/.config/gh" && grep -q 'can read the gh token' "$CASE/err"; echo $?)"
+for v in 0 yes true ""; do
+  gh_case n-flag-other "A1_OUTER_GH=$v"
+  run_osbx "$CASE/wt" -- true
+  check "N3 A1_OUTER_GH='$v' is not exactly 1: no gh bind, no warning" "$(! grep -Eq "ghdir|\.config/gh" "$CASE/log/bwrap.main.argv" && ! grep -qi 'token' "$CASE/err"; echo $?)"
+done
 
 case_start n-nodir
-OSBX_ENV=("A1_OUTER_GH_DIR=$CASE/does-not-exist")
+OSBX_ENV=("A1_OUTER_GH=1" "A1_OUTER_GH_DIR=$CASE/does-not-exist")
 run_osbx "$CASE/wt" -- true
-check "N4 no gh dir on the host: nothing bound, no warning, run succeeds" "$([[ "$RC" -eq 0 ]] && ! grep -q 'gh' "$CASE/log/bwrap.main.argv" && ! grep -qi 'token' "$CASE/err"; echo $?)"
+check "N4 A1_OUTER_GH=1 but no gh dir on the host: nothing bound, no warning, run succeeds" "$([[ "$RC" -eq 0 ]] && ! grep -q 'gh' "$CASE/log/bwrap.main.argv" && ! grep -qi 'token' "$CASE/err"; echo $?)"
 
-# ---------- FR-020: install commands need A1_OUTER_NO_GH=1 ----------
+# ---------- FR-020: install commands need A1_OUTER_OFFLINE=1 ----------
 inst_refused() { # inst_refused <label> <command...>
   local label=$1; shift
   case_start "inst"
   run_osbx "$CASE/wt" -- "$@"
   check_rc "$label: refused with exit 97" 97
   check "$label b: refused before anything was created (no base dir, no run dir, stubs idle)" "$([[ ! -e "$CASE/base" ]] && nothing_started; echo $?)"
-  check "$label c: the message names A1_OUTER_NO_GH=1" "$(grep -q 'A1_OUTER_NO_GH=1' "$CASE/err"; echo $?)" "err: $(cat "$CASE/err")"
+  check "$label c: the message names A1_OUTER_OFFLINE=1 and says to fetch dependencies outside the sandbox first" "$(grep -q 'A1_OUTER_OFFLINE=1' "$CASE/err" && grep -qi 'outside the sandbox' "$CASE/err"; echo $?)" "err: $(cat "$CASE/err")"
 }
 inst_refused "I1 npm ci" npm ci
 inst_refused "I2 npm install" npm install left-pad
@@ -64,10 +66,14 @@ inst_refused "I5 absolute path /usr/bin/npm ci" /usr/bin/npm ci
 inst_refused "I6 bash -c 'npm ci'" bash -c 'npm ci && echo done'
 
 case_start inst-ok
-OSBX_ENV=("A1_OUTER_NO_GH=1")
+OSBX_ENV=("A1_OUTER_OFFLINE=1")
 run_osbx "$CASE/wt" -- npm ci
-check "I7 with A1_OUTER_NO_GH=1 npm ci is not refused (reaches the sandbox; npm itself is absent: 127)" "$([[ -e "$CASE/log/bwrap.main.argv" && "$RC" -ne 97 ]]; echo $?)" "rc=$RC err: $(cat "$CASE/err")"
-check "I7b with no-gh the warning is absent and the gh dir is not bound" "$(! grep -qi 'token' "$CASE/err"; echo $?)"
+check "I7 with A1_OUTER_OFFLINE=1 npm ci is not refused (reaches the sandbox, offline; npm itself is absent: 127)" "$([[ -e "$CASE/log/bwrap.main.argv" && "$RC" -ne 97 ]] && grep -qx -- '--unshare-net' "$CASE/log/bwrap.main.argv"; echo $?)" "rc=$RC err: $(cat "$CASE/err")"
+check "I7b the gh dir is not bound and there is no warning (gh is opt-in)" "$(! grep -qi 'token' "$CASE/err"; echo $?)"
+case_start inst-offline-other
+OSBX_ENV=("A1_OUTER_OFFLINE=0")
+run_osbx "$CASE/wt" -- npm ci
+check_rc "I7c A1_OUTER_OFFLINE=0 is not '1': npm ci is refused" 97
 case_start inst-other
 run_osbx "$CASE/wt" -- npm test
 check "I8 'npm test' is not an install command (reaches the sandbox)" "$([[ -e "$CASE/log/bwrap.main.argv" && "$RC" -ne 97 ]]; echo $?)" "rc=$RC"
@@ -79,12 +85,12 @@ case_start help
 run_osbx --help
 H="$CASE/out"
 check_rc "H1 --help exits 0" 0
-check "H2 it states that A1_OUTER_NO_GH=1 is mandatory for foreign code such as npm ci" "$(grep -q 'A1_OUTER_NO_GH=1' "$H" && grep -qi 'mandatory' "$H" && grep -q 'npm ci' "$H"; echo $?)" "out: $(head -c 400 "$H")"
-miss=""; for v in A1_OUTER_BASE A1_OUTER_NO_GH A1_OUTER_GH_DIR A1_TEST_MEM A1_TEST_SECS; do grep -q "$v" "$H" || miss="$miss $v"; done
+check "H2 it states that A1_OUTER_OFFLINE=1 is mandatory for foreign code such as npm ci" "$(grep -q 'A1_OUTER_OFFLINE=1' "$H" && grep -qi 'mandatory' "$H" && grep -q 'npm ci' "$H"; echo $?)" "out: $(head -c 400 "$H")"
+miss=""; for v in A1_OUTER_BASE A1_OUTER_GH A1_OUTER_OFFLINE A1_OUTER_GH_DIR A1_TEST_MEM A1_TEST_SECS; do grep -q "$v" "$H" || miss="$miss $v"; done
 check "H3 it lists every env var the script reads" "$([[ -z "$miss" ]]; echo $?)" "missing:$miss"
 miss=""; for c in 96 97 99; do grep -q "\b$c\b" "$H" || miss="$miss $c"; done
 check "H4 it documents the exit codes 96, 97, 99" "$([[ -z "$miss" ]]; echo $?)" "missing:$miss"
-check "H5 it names the Known Issue of the default gh bind" "$(grep -qi 'known issue' "$H" && grep -qi 'gh' "$H" && grep -qi 'read the' "$H"; echo $?)"
+check "H5 it names the Known Issue of the gh opt-in and says that without A1_OUTER_GH=1 gh is not bound" "$(grep -qi 'known issue' "$H" && grep -q 'A1_OUTER_GH=1' "$H" && grep -qi 'read the' "$H" && ! grep -q 'NO_GH' "$H"; echo $?)"
 check "H6 --help creates nothing (no base dir)" "$([[ ! -e "$CASE/base" ]]; echo $?)"
 run_osbx -h
 check_rc "H7 -h is the same" 0
