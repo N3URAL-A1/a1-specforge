@@ -12,6 +12,9 @@
 # error and cgroup v1, exits 99 and runs nothing (fail closed, no bare fallback).
 #
 # Test inputs (default to the real files): A1_PROC_SELF_CGROUP, A1_CGROUP_ROOT. A1_WRAPPER_SECS lowers the cap.
+# A1_PROC_SELF_CGROUP and A1_CGROUP_ROOT are a TEST SEAM of this stub only. The real wrapper must NOT copy them: it
+# reads /proc/self/cgroup and /sys/fs/cgroup and nothing else, because an environment variable that moves those
+# paths would let the code under test fake a proven cap.
 # Exit codes: the command's own status (124 when the time cap ended it); 97 usage; 99 cap not proven.
 
 WRAP_EXIT_SETUP=97
