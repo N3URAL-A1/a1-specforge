@@ -63,12 +63,12 @@ sig_case "R6 cleanup_on_sighup" HUP 129
 
 # a refused removal is reported, never forced (marker deleted by the command), exit code 96
 case_start refused
-run_osbx "$CASE/wt" -- bash -c 'rm -f "$(dirname "$HOME")/.a1-outer-run"'
+run_osbx "$CASE/wt" -- bash -c 'rm -f "$(dirname "$HOME")/meta/.a1-outer-run"'
 check_rc "R7 cleanup_refused_reported: exit 96 although the command succeeded" 96
 left="$(ls -A "$CASE/base" | grep '^run\.' | head -1)"
 check "R7b the refused run dir is left in place" "$([[ -n "$left" && -d "$CASE/base/$left" ]]; echo $?)" "base: $(ls -A "$CASE/base" 2>/dev/null)"
 check "R7c stderr reports the leftover path and the reason" "$(grep -q "LEFTOVER" "$CASE/err" && grep -q "$CASE/base/$left" "$CASE/err" && grep -q 'marker' "$CASE/err"; echo $?)" "err: $(cat "$CASE/err")"
-run_osbx "$CASE/wt" -- bash -c 'rm -f "$(dirname "$HOME")/.a1-outer-run"; exit 5'
+run_osbx "$CASE/wt" -- bash -c 'rm -f "$(dirname "$HOME")/meta/.a1-outer-run"; exit 5'
 check_rc "R7d a refused removal wins over the command's own failure code" 96
 check "R7e stderr names the command's exit code 5" "$(grep -q 'exit status was 5' "$CASE/err"; echo $?)" "err: $(cat "$CASE/err")"
 
@@ -148,7 +148,9 @@ check "A7 only allowlisted variables are set" "$([[ "$names" == "A1_GATE_LOG_LOC
 home_v="$(awk '$0=="--setenv"{getline n; getline v; if(n=="HOME")print v}' "$A")"
 tmp_v="$(awk '$0=="--setenv"{getline n; getline v; if(n=="TMPDIR")print v}' "$A")"
 check "A8 HOME and TMPDIR lie inside one run dir below the base" "$([[ "$home_v" == "$CASE/base/run."*/home && "$tmp_v" == "$CASE/base/run."*/tmp && "${home_v%/home}" == "${tmp_v%/tmp}" ]]; echo $?)" "HOME=$home_v TMPDIR=$tmp_v"
-check "A9 the run dir is bound writable, the worktree too" "$(argv_seq "$A" --bind "${home_v%/home}" "${home_v%/home}" && argv_seq "$A" --bind "$CASE/wt" "$CASE/wt"; echo $?)"
+RUN_V="${home_v%/home}"
+check "A9 only the run dir's home and tmp are bound writable (not the run dir itself), the worktree too" "$(argv_seq "$A" --bind "$RUN_V/home" "$RUN_V/home" && argv_seq "$A" --bind "$RUN_V/tmp" "$RUN_V/tmp" && argv_seq "$A" --bind "$CASE/wt" "$CASE/wt" && ! argv_seq "$A" --bind "$RUN_V" "$RUN_V"; echo $?)" "binds: $(awk '$0=="--bind"{getline s; print s}' "$A" | tr '\n' ' ')"
+check "A9a nothing bound anywhere names the run dir's meta dir or the marker (the payload cannot reach them)" "$(! grep -q "$RUN_V/meta" "$A" && ! grep -q 'a1-outer-run' "$A"; echo $?)"
 check "A10 the common .git is bound read-only" "$(argv_seq "$A" --ro-bind "$CASE/wt/.git" "$CASE/wt/.git"; echo $?)"
 check "A11 the command comes after --, behind the signal reset (env --default-signal=INT,QUIT)" "$(tail -4 "$A" | head -1 | grep -qx -- '--' && argv_seq "$A" -- env --default-signal=INT,QUIT true; echo $?)" "tail: $(tail -4 "$A" | tr '\n' ' ')"
 
@@ -163,6 +165,11 @@ check "C1 two concurrent runs both succeed (each saw the other's run dir)" "$([[
 check "C2 they used different run dirs" "$([[ -s "$CASE/marks/a" && -s "$CASE/marks/b" && "$(cat "$CASE/marks/a")" != "$(cat "$CASE/marks/b")" ]]; echo $?)"
 check "C3 both run dirs are removed" "$([[ "$(base_runs)" -eq 0 ]]; echo $?)" "left: $(ls -A "$CASE/base" 2>/dev/null)"
 
+# the marker lives in a meta dir that is never bound (review fix minor 3)
+case_start meta
+run_osbx "$CASE/wt" -- bash -c 'r="$(dirname "$HOME")"; ls -A "$r" > "$1"; [ -f "$r/meta/.a1-outer-run" ] && echo marker >> "$1"' _ "$CASE/marks/meta"
+check "D6 while the command runs the marker is in <run dir>/meta, and the old place <run dir>/.a1-outer-run is not used" "$(grep -qx meta "$CASE/marks/meta" && grep -qx marker "$CASE/marks/meta" && ! grep -qx '.a1-outer-run' "$CASE/marks/meta"; echo $?)" "ls: $(cat "$CASE/marks/meta")"
+
 # ---------- FR-017 guard: hostile removal targets (the function is sourced, the script is not run) ----------
 # osbx_rm_run_dir TARGET removes only an owned dir that carries the marker, sits DIRECTLY below $OSBX_BASE,
 # and is not a system dir, HOME or an ancestor of HOME. Every refusal: stderr reason, status 1, nothing removed.
@@ -170,7 +177,7 @@ case_start guard
 GBASE="$CASE/gbase"; GHOME="$CASE/ghome"; mkdir -p "$GBASE" "$GHOME" "$CASE/outside"; chmod 700 "$GBASE"
 GBASE="$(cd "$GBASE" && pwd -P)"
 G_HOME="$GHOME"; G_BASE="$GBASE"
-mkrun() { mkdir -p "$1" && : > "$1/.a1-outer-run" && : > "$1/keep"; }   # a run-dir lookalike with marker and a sentinel
+mkrun() { mkdir -p "$1/meta" && : > "$1/meta/.a1-outer-run" && : > "$1/keep"; }   # a run-dir lookalike with marker and a sentinel
 # guard_check <label> <reason regexp> <target> <sentinel...>
 guard_check() {
   local label=$1 want=$2 target=$3 err grc s alive=0
@@ -192,12 +199,12 @@ mkrun "$GBASE/run.DDDDDD"
 G_HOME="$GBASE/run.DDDDDD" guard_check "G5a target equal to HOME (marker, right place)" 'protected path \(HOME' "$GBASE/run.DDDDDD" "$GBASE/run.DDDDDD/keep"
 mkrun "$GBASE/run.EEEEEE"; mkdir -p "$GBASE/run.EEEEEE/home"
 G_HOME="$GBASE/run.EEEEEE/home" guard_check "G5b target is an ancestor of HOME (marker, right place)" 'protected path \(HOME' "$GBASE/run.EEEEEE" "$GBASE/run.EEEEEE/keep"
-mkdir -p "$GBASE/run.FFFFFF/sub"; : > "$GBASE/run.FFFFFF/.a1-outer-run"; mkrun "$GBASE/run.FFFFFF/sub"
+mkdir -p "$GBASE/run.FFFFFF/sub" "$GBASE/run.FFFFFF/meta"; : > "$GBASE/run.FFFFFF/meta/.a1-outer-run"; mkrun "$GBASE/run.FFFFFF/sub"
 guard_check "G6 nested below a run dir (not directly below the base)" 'directly below' "$GBASE/run.FFFFFF/sub" "$GBASE/run.FFFFFF/sub/keep"
-mkdir -p "$GBASE/other"; : > "$GBASE/other/.a1-outer-run"; : > "$GBASE/other/keep"
+mkdir -p "$GBASE/other/meta"; : > "$GBASE/other/meta/.a1-outer-run"; : > "$GBASE/other/keep"
 guard_check "G7 right place, marker, but not a run.XXXXXX name" 'name|run dir' "$GBASE/other" "$GBASE/other/keep"
-: > "$GBASE/.a1-outer-run"; : > "$GBASE/keep"
-guard_check "G8 the base dir itself (marker planted)" 'directly below|name|run dir|protected' "$GBASE" "$GBASE/keep" "$GBASE/.a1-outer-run"
+mkdir -p "$GBASE/meta"; : > "$GBASE/meta/.a1-outer-run"; : > "$GBASE/keep"
+guard_check "G8 the base dir itself (marker planted)" 'directly below|name|run dir|protected' "$GBASE" "$GBASE/keep" "$GBASE/meta/.a1-outer-run"
 mkrun "$CASE/decoy"
 ln -s "$CASE/decoy" "$GBASE/run.GGGGGG"
 guard_check "G9 symlink named like a run dir pointing at a marker dir" 'symlink' "$GBASE/run.GGGGGG" "$CASE/decoy/keep"
@@ -231,7 +238,7 @@ fi
 # Red-making change: back to `find ... -exec chmod u+rwx {} +` (batched after the walk, never enters a 000 dir) -> G15.
 case_start guard-000
 G15BASE="$CASE/g15"; mkdir -p "$G15BASE"; chmod 700 "$G15BASE"; G15BASE="$(cd "$G15BASE" && pwd -P)"
-mkdir -p "$G15BASE/run.LLLLLL/a/b/c"; : > "$G15BASE/run.LLLLLL/.a1-outer-run"; : > "$G15BASE/run.LLLLLL/a/b/c/f"
+mkdir -p "$G15BASE/run.LLLLLL/meta" "$G15BASE/run.LLLLLL/a/b/c"; : > "$G15BASE/run.LLLLLL/meta/.a1-outer-run"; : > "$G15BASE/run.LLLLLL/a/b/c/f"
 chmod 000 "$G15BASE/run.LLLLLL/a/b/c" "$G15BASE/run.LLLLLL/a/b" "$G15BASE/run.LLLLLL/a"
 err="$( ( HOME="$CASE/home"; . "$SCRIPT" || exit 70; OSBX_BASE="$G15BASE"; osbx_rm_run_dir "$G15BASE/run.LLLLLL" ) 2>&1 )"; grc=$?
 check "G15 a run dir with three nested mode-000 directories is removed" "$([[ "$grc" -eq 0 && ! -e "$G15BASE/run.LLLLLL" ]]; echo $?)" "status=$grc err: $err"
