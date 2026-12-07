@@ -72,11 +72,12 @@ const lines = (repo) => fs.readFileSync(repo.log, 'utf8').split('\n').filter((l)
 {
   const r = mkRepo();
   const cwd = process.cwd();
+  fs.mkdirSync(path.join(r.dir, 'rel-lock')); // the relative parent exists and is writable: only the absolute-path rule can reject it
   process.chdir(r.dir);
   let made;
   try { made = append(r, `rel-lock/${DEFAULT_NAME}`); } finally { process.chdir(cwd); }
   eq('GL2 relative override ignored: default lock used', made, [path.join(r.common, DEFAULT_NAME)]);
-  check('GL2a relative override: nothing created at the relative path', !fs.existsSync(path.join(r.dir, 'rel-lock')));
+  check('GL2a relative override: nothing created at the relative path', fs.readdirSync(path.join(r.dir, 'rel-lock')).length === 0);
   eq('GL2b relative override: line appended', lines(r), 1);
 }
 {
