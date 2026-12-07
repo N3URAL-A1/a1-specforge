@@ -1,3 +1,28 @@
 {
-  "reservations": []
+  "reservations": [
+    {
+      "type": "code_scope",
+      "paths": [
+        "_shared/lib/verify-wrapper.cjs",
+        "_shared/lib/verify-run.cjs",
+        "_shared/lib/verify-base.cjs",
+        "_shared/lib/verify-runner-path.cjs",
+        "_shared/lib/verify-reuse.cjs",
+        "_shared/lib/verify-reporters.cjs",
+        "_shared/lib/pr-merge-check.cjs",
+        "_shared/lib/help-verify.cjs",
+        "_shared/lib/help-merge-check.cjs",
+        "_shared/lib/gate-log.cjs",
+        "_shared/bin/",
+        "_test-fixtures/a1-verify/",
+        "_test-fixtures/a1-pr-merge-check/",
+        "_test-fixtures/a1-outer-sandbox/",
+        "_test-fixtures/a1-lib-units/cases/gate-log-lock.cjs",
+        "_test-fixtures/suite-groups.json"
+      ],
+      "by": "043-test-sandbox-wrapper",
+      "at": "2026-12-07T17:53:17.586Z",
+      "stage": "started"
+    }
+  ]
 }
