@@ -259,6 +259,7 @@
       "title": "a1-tools gates",
       "kind": "cli",
       "paths": [
+        "_shared/lib/gate-log.cjs",
         "_shared/lib/gates-cli.cjs",
         "_shared/lib/gates-lint.cjs",
         "_shared/lib/help-gates.cjs",
@@ -444,6 +445,24 @@
       "expect": {
         "exit": 0,
         "stdout": "\"mode\": \"spec-only\"[\\s\\S]*\"title\": \"Demo modernize run\""
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "outer-sandbox",
+      "title": "outer-sandbox.sh",
+      "kind": "cli",
+      "paths": [
+        "_shared/bin/outer-sandbox.sh"
+      ],
+      "reach": [
+        "bash",
+        "_shared/bin/outer-sandbox.sh",
+        "--help"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "Usage: outer-sandbox\\.sh <worktree> -- <command\\.\\.\\.>"
       },
       "timeout_ms": 30000
     },
