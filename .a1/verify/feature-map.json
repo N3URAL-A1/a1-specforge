@@ -89,6 +89,10 @@
         "_shared/lib/ci-yaml.cjs",
         "_shared/lib/help-ci.cjs"
       ],
+      "load_only": [
+        "_shared/lib/ci-docs-paths.cjs",
+        "_shared/lib/ci-docs-self-lines.cjs"
+      ],
       "reach": [
         "bash",
         "-c",
@@ -98,10 +102,6 @@
         "exit": 1,
         "stdout": "\\nname: ci\\n[\\s\\S]*timeout-minutes: 5[\\s\\S]*\"id\": \"CI-005\""
       },
-      "load_only": [
-        "_shared/lib/ci-docs-paths.cjs",
-        "_shared/lib/ci-docs-self-lines.cjs"
-      ],
       "timeout_ms": 30000
     },
     {
@@ -323,6 +323,18 @@
         "_shared/lib/intent-steps.cjs",
         "_shared/lib/intent-validate.cjs"
       ],
+      "load_only": [
+        "_shared/lib/intent-agent.cjs",
+        "_shared/lib/intent-approve.cjs",
+        "_shared/lib/intent-doctor.cjs",
+        "_shared/lib/intent-list.cjs",
+        "_shared/lib/intent-post-update.cjs",
+        "_shared/lib/intent-prepare.cjs",
+        "_shared/lib/intent-seal.cjs",
+        "_shared/lib/intent-tick.cjs",
+        "_shared/lib/intent-worktree.cjs",
+        "_shared/lib/intent.cjs"
+      ],
       "reach": [
         "bash",
         "-c",
@@ -336,18 +348,6 @@
         "exit": 0,
         "stdout": "\"title\": \"a1 intent note frontmatter"
       },
-      "load_only": [
-        "_shared/lib/intent-agent.cjs",
-        "_shared/lib/intent-approve.cjs",
-        "_shared/lib/intent-doctor.cjs",
-        "_shared/lib/intent-list.cjs",
-        "_shared/lib/intent-post-update.cjs",
-        "_shared/lib/intent-prepare.cjs",
-        "_shared/lib/intent-seal.cjs",
-        "_shared/lib/intent-tick.cjs",
-        "_shared/lib/intent-worktree.cjs",
-        "_shared/lib/intent.cjs"
-      ],
       "timeout_ms": 30000
     },
     {
@@ -405,6 +405,10 @@
         "_shared/lib/metrics-runs.cjs",
         "_shared/lib/metrics.cjs"
       ],
+      "load_only": [
+        "_shared/lib/metrics-cost.cjs",
+        "_shared/lib/metrics-phase-time.cjs"
+      ],
       "reach": [
         "bash",
         "-c",
@@ -419,10 +423,6 @@
         "exit": 0,
         "stdout": "runs: 2\\n"
       },
-      "load_only": [
-        "_shared/lib/metrics-cost.cjs",
-        "_shared/lib/metrics-phase-time.cjs"
-      ],
       "timeout_ms": 30000
     },
     {
@@ -545,6 +545,9 @@
         "_shared/lib/pr-merge-guards.cjs",
         "_shared/lib/pr.cjs"
       ],
+      "load_only": [
+        "_shared/lib/pr-review-record.cjs"
+      ],
       "reach": [
         "bash",
         "-c",
@@ -554,9 +557,6 @@
         "exit": 2,
         "stdout": "\"count\": 1[\\s\\S]*\"slug\": \"pilot-fixture\"[\\s\\S]*--pr <number> is required"
       },
-      "load_only": [
-        "_shared/lib/pr-review-record.cjs"
-      ],
       "timeout_ms": 30000
     },
     {
@@ -568,6 +568,9 @@
         "_shared/lib/probe-config-file.cjs",
         "_shared/lib/probe-config.cjs",
         "_shared/lib/probe.cjs"
+      ],
+      "load_only": [
+        "_shared/lib/probe-net.cjs"
       ],
       "reach": [
         "bash",
@@ -584,9 +587,6 @@
         "exit": 0,
         "stdout": "\"no_probes\":true"
       },
-      "load_only": [
-        "_shared/lib/probe-net.cjs"
-      ],
       "timeout_ms": 30000
     },
     {
@@ -609,6 +609,9 @@
         "_shared/lib/product-vision.cjs",
         "_shared/lib/product.cjs"
       ],
+      "load_only": [
+        "_shared/lib/product-validate-ci.cjs"
+      ],
       "reach": [
         "bash",
         "-c",
@@ -618,9 +621,6 @@
         "exit": 0,
         "stdout": "\"valid\": true,\\s+\"errors\": \\[\\][\\s\\S]*unknown product subcommand: bogus[\\s\\S]*Product modules \\(spec 023-module-roadmap-views\\)"
       },
-      "load_only": [
-        "_shared/lib/product-validate-ci.cjs"
-      ],
       "timeout_ms": 30000
     },
     {
@@ -632,6 +632,13 @@
         "_shared/lib/profile-ears.cjs",
         "_shared/lib/profile.cjs"
       ],
+      "load_only": [
+        "_shared/lib/profile-nfr.cjs",
+        "_shared/lib/profile-resolve.cjs",
+        "_shared/lib/profile-simulate.cjs",
+        "_shared/lib/profile-stride.cjs",
+        "_shared/lib/profile-triggers.cjs"
+      ],
       "reach": [
         "bash",
         "-c",
@@ -641,13 +648,6 @@
         "exit": 0,
         "stdout": "checked 8 requirement\\(s\\), 0 finding\\(s\\)"
       },
-      "load_only": [
-        "_shared/lib/profile-nfr.cjs",
-        "_shared/lib/profile-resolve.cjs",
-        "_shared/lib/profile-simulate.cjs",
-        "_shared/lib/profile-stride.cjs",
-        "_shared/lib/profile-triggers.cjs"
-      ],
       "timeout_ms": 30000
     },
     {
@@ -899,6 +899,13 @@
         "_shared/lib/vault-lint.cjs",
         "_shared/lib/vault-writer.cjs"
       ],
+      "load_only": [
+        "_shared/lib/vault-contract.cjs",
+        "_shared/lib/vault-hub.cjs",
+        "_shared/lib/vault-mirror.cjs",
+        "_shared/lib/vault-product-hook.cjs",
+        "_shared/lib/vault-sync.cjs"
+      ],
       "reach": [
         "bash",
         "-c",
@@ -911,13 +918,6 @@
         "exit": 1,
         "stdout": "type_missing\\tproject/demo/spec/001-login\\.md"
       },
-      "load_only": [
-        "_shared/lib/vault-contract.cjs",
-        "_shared/lib/vault-hub.cjs",
-        "_shared/lib/vault-mirror.cjs",
-        "_shared/lib/vault-product-hook.cjs",
-        "_shared/lib/vault-sync.cjs"
-      ],
       "timeout_ms": 30000
     },
     {
@@ -938,7 +938,14 @@
         "_shared/lib/verify-reporters.cjs",
         "_shared/lib/verify-reuse.cjs",
         "_shared/lib/verify-run.cjs",
-        "_shared/lib/verify-runner-path.cjs"
+        "_shared/lib/verify-runner-path.cjs",
+        "_shared/lib/verify-wrapper.cjs"
+      ],
+      "load_only": [
+        "_shared/lib/verify-affected-map.cjs",
+        "_shared/lib/verify-feature-check.cjs",
+        "_shared/lib/verify-feature-cli.cjs",
+        "_shared/lib/verify-feature-run.cjs"
       ],
       "reach": [
         "node",
@@ -951,12 +958,6 @@
         "exit": 0,
         "stdout": "\"stale\":\\[\\],\"missing\":\\[\\]"
       },
-      "load_only": [
-        "_shared/lib/verify-affected-map.cjs",
-        "_shared/lib/verify-feature-check.cjs",
-        "_shared/lib/verify-feature-cli.cjs",
-        "_shared/lib/verify-feature-run.cjs"
-      ],
       "timeout_ms": 30000
     },
     {
@@ -1036,20 +1037,6 @@
         "_shared/lib/xprov-scope.cjs",
         "_shared/lib/xprov.cjs"
       ],
-      "reach": [
-        "bash",
-        "-c",
-        "A1_GATE_LOG_SKIP_ROOT=\"$PWD\" node _shared/a1-tools.cjs \"$@\"",
-        "a1",
-        "xprov",
-        "scope",
-        "--paths",
-        ".a1/verify/fixtures/paths-docs.txt"
-      ],
-      "expect": {
-        "exit": 0,
-        "stdout": "\"docs_only\": true,\\s+\"total\": 2"
-      },
       "load_only": [
         "_shared/lib/xprov-accept.cjs",
         "_shared/lib/xprov-allowlist.cjs",
@@ -1099,16 +1086,21 @@
         "_shared/lib/xprov-snapshot.cjs",
         "_shared/lib/xprov-waivers.cjs"
       ],
-      "timeout_ms": 30000
-    },
-    {
-      "id": "verify-2",
-      "title": "a1-tools verify",
-      "kind": "cli",
-      "paths": [
-        "_shared/lib/verify-wrapper.cjs"
+      "reach": [
+        "bash",
+        "-c",
+        "A1_GATE_LOG_SKIP_ROOT=\"$PWD\" node _shared/a1-tools.cjs \"$@\"",
+        "a1",
+        "xprov",
+        "scope",
+        "--paths",
+        ".a1/verify/fixtures/paths-docs.txt"
       ],
-      "proposed": true
+      "expect": {
+        "exit": 0,
+        "stdout": "\"docs_only\": true,\\s+\"total\": 2"
+      },
+      "timeout_ms": 30000
     }
   ]
 }
