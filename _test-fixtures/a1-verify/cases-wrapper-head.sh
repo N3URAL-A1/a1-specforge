@@ -72,7 +72,7 @@ check "WH6b the disposition for that fingerprint clears the bootstrap run: exit 
 swap_wrap
 vrun "$P" --base main
 check "WH7 a later commit swaps the wrapper script: the earlier disposition no longer covers it (new fingerprint, exit 1)" 1 "j.reason+\"/\"+j.config_changed.dispositioned+\"/\"+(j.config_changed.fingerprint!==\"$WH6FP\")" "verify_config_changed/false/true"
-# (the bootstrap necessarily runs the head wrapper, inside the outer sandbox by contract; what the later swap must not keep is the verdict pass)
+# (the bootstrap necessarily runs the head wrapper, so the caller must isolate it; what the later swap must not keep is the verdict pass)
 wcs wh7 "{\"commands\":[$CMD_A]}"
 printf 'k=1\n' > "$P/helper.cfg"
 whead "{\"wrapper\":{\"argv\":[\"./bin/wrap\"],\"guard_paths\":[\"helper.cfg\"]},\"commands\":[$CMD_A]}"

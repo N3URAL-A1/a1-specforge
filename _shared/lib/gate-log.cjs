@@ -34,7 +34,6 @@ const UNSCOPED = '_unscoped';
 const EXCLUDE_PATTERN = '.a1/phases/*/gate-log.jsonl';
 const LOG_NAME = 'gate-log.jsonl';
 const LOCK_NAME = 'a1-gate-log.lock.d';
-const LOCK_OVERRIDE_ENV = 'A1_GATE_LOG_LOCK_DIR';
 const LOCK_RETRIES = 400;
 const LOCK_RETRY_DELAY_MS = 25;
 // A holder that died without releasing leaves the directory behind; the section
@@ -155,15 +154,8 @@ function ensureExcluded(commonDir) {
   let text = '';
   try { text = fs.readFileSync(file, 'utf8'); } catch (_e) { /* created below */ }
   if (text.split('\n').some((l) => l.trim() === EXCLUDE_PATTERN)) return false;
-  try {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.appendFileSync(file, `${text === '' || text.endsWith('\n') ? '' : '\n'}${EXCLUDE_PATTERN}\n`, 'utf8');
-  } catch (e) {
-    // a read-only common .git (the outer sandbox): keep the gate line, say so once; outer-sandbox.sh adds the pattern outside
-    if (e.code !== 'EROFS') throw e;
-    process.stderr.write(`gate-log: ${file} is on a read-only file system; the exclude pattern ${EXCLUDE_PATTERN} was not added (the gate line is kept)\n`);
-    return false;
-  }
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.appendFileSync(file, `${text === '' || text.endsWith('\n') ? '' : '\n'}${EXCLUDE_PATTERN}\n`, 'utf8');
   return true;
 }
 
@@ -261,34 +253,6 @@ function logPathFor(root, scope) {
 }
 
 /**
- * FR-021: where the lock directory lives. A1_GATE_LOG_LOCK_DIR (set by _shared/bin/outer-sandbox.sh, whose common
- * .git is read-only) is honoured only when A1_OUTER_SANDBOX=1 is set as well (a stray exported variable must not
- * silently split the lock) and only when it is an absolute path whose parent is a writable directory and at which
- * lstat finds either nothing or a real directory owned by this user. An existing directory is a HELD lock (or a
- * stale one): it goes to acquireLock, which waits for it or steals it like the default lock. A symlink, a file or a
- * foreign-owned entry is ignored and the default <dir>/a1-gate-log.lock.d applies. The mkdir/rename/rmdir protocol
- * is the same at either location. Known limit: a lock at the override does not exclude a writer that uses the
- * default location.
- */
-function lockDirFor(defaultParent) {
-  const fallback = path.join(defaultParent, LOCK_NAME);
-  const want = process.env[LOCK_OVERRIDE_ENV];
-  if (process.env.A1_OUTER_SANDBOX !== '1') return fallback;
-  if (typeof want !== 'string' || want === '' || !path.isAbsolute(want)) return fallback;
-  try {
-    const st = fs.lstatSync(want);
-    const uid = typeof process.getuid === 'function' ? process.getuid() : null;
-    if (!st.isDirectory() || (uid !== null && st.uid !== uid)) return fallback;
-  } catch (e) { if (e.code !== 'ENOENT') return fallback; }
-  const parent = path.dirname(want);
-  try {
-    if (!fs.statSync(parent).isDirectory()) return fallback;
-    fs.accessSync(parent, fs.constants.W_OK | fs.constants.X_OK);
-  } catch (_e) { return fallback; }
-  return want;
-}
-
-/**
  * Append one record. Never throws away a failure: the caller reports it.
  *
  * @param {{root: string, commonDir?: string, scope: string, gateId: string, verdict: string, exitCode: number, headSha?: string, ts?: string}} rec
@@ -300,7 +264,7 @@ function appendGateLine(rec) {
   assertContained(rec.root, scope, file);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   assertContained(rec.root, scope, file);
-  const lock = acquireLock(lockDirFor(rec.commonDir || path.dirname(file)));
+  const lock = acquireLock(path.join(rec.commonDir || path.dirname(file), LOCK_NAME));
   try {
     if (rec.commonDir) ensureExcluded(rec.commonDir); // inside the lock: one writer edits info/exclude at a time (SEC-7)
     const existing = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
