@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-04T09:30:42.185Z",
+  "generated": "2026-12-07T17:42:50.854Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -538,6 +538,18 @@
       "finished": "2026-12-04",
       "spec_path": "project/a1-specforge/spec/036-plan-major-coverage.md",
       "plan_path": "project/a1-specforge/plans/036-plan-major-coverage-wave-plan.md"
+    },
+    {
+      "id": "043-test-sandbox-wrapper",
+      "milestone": "continuous",
+      "title": "Merge-check runs verify suites inside the repo's test sandbox wrapper (wrapper key from the base verify.json, fail closed, bootstrap skip) and a fixed outer sandbox",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [],
+      "started": null,
+      "finished": null,
+      "spec_path": "project/a1-specforge/spec/037-test-sandbox-wrapper.md",
+      "plan_path": "project/a1-specforge/plans/037-test-sandbox-wrapper-wave-plan.md"
     }
   ],
   "next": "006-specforge-kritis-profile",

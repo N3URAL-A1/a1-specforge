@@ -4,7 +4,7 @@ type: roadmap
 project: a1-specforge
 title: "a1-specforge — Roadmap"
 status: active
-updated: 2026-12-04
+updated: 2026-12-07
 source: "migrated from docs/roadmap.md v3.0 (2026-07-10)"
 milestones:
   - id: m0-repo-extract
@@ -435,6 +435,16 @@ features:
     finished: 2026-12-04
     spec_path: project/a1-specforge/spec/036-plan-major-coverage.md
     plan_path: project/a1-specforge/plans/036-plan-major-coverage-wave-plan.md
+  - id: 043-test-sandbox-wrapper
+    milestone: continuous
+    title: "Merge-check runs verify suites inside the repo's test sandbox wrapper (wrapper key from the base verify.json, fail closed, bootstrap skip) and a fixed outer sandbox"
+    status: planned
+    stage: null
+    depends_on: []
+    started: null
+    finished: null
+    spec_path: project/a1-specforge/spec/037-test-sandbox-wrapper.md
+    plan_path: project/a1-specforge/plans/037-test-sandbox-wrapper-wave-plan.md
 next: 006-specforge-kritis-profile
 ---
 
@@ -521,8 +531,6 @@ None.
 
 ## Changelog
 
-- **2026-10-23** — 020-live-probes -> complete — stage transition via `product stage`
-- **2026-10-23** — 020-live-probes -> review — stage transition via `product stage`
 - **2026-10-23** — 020-live-probes -> verify — stage transition via `product stage`
 - **2026-10-24** — 020-live-probes -> merge — stage transition via `product stage`
 - **2026-10-24** — 020-live-probes -> origin-cleanup — stage transition via `product stage`
@@ -621,6 +629,8 @@ None.
 - **2026-12-04** — 042-plan-major-coverage -> merge — stage transition via `product stage`
 - **2026-12-04** — 042-plan-major-coverage -> origin-cleanup — stage transition via `product stage`
 - **2026-12-04** — 042-plan-major-coverage -> done — stage transition via `product stage`
+- **2026-12-07** — feature '043-test-sandbox-wrapper' added — new feature via `product add-feature`
+- **2026-12-07** — feature.md created for '043-test-sandbox-wrapper' — formal spec/plan attached via `product feature-init`
 
 ## Appendix — migrated details
 
