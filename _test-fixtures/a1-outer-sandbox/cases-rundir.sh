@@ -150,7 +150,7 @@ tmp_v="$(awk '$0=="--setenv"{getline n; getline v; if(n=="TMPDIR")print v}' "$A"
 check "A8 HOME and TMPDIR lie inside one run dir below the base" "$([[ "$home_v" == "$CASE/base/run."*/home && "$tmp_v" == "$CASE/base/run."*/tmp && "${home_v%/home}" == "${tmp_v%/tmp}" ]]; echo $?)" "HOME=$home_v TMPDIR=$tmp_v"
 check "A9 the run dir is bound writable, the worktree too" "$(argv_seq "$A" --bind "${home_v%/home}" "${home_v%/home}" && argv_seq "$A" --bind "$CASE/wt" "$CASE/wt"; echo $?)"
 check "A10 the common .git is bound read-only" "$(argv_seq "$A" --ro-bind "$CASE/wt/.git" "$CASE/wt/.git"; echo $?)"
-check "A11 the command comes after --" "$(tail -2 "$A" | head -1 | grep -qx -- '--' && tail -1 "$A" | grep -qx true; echo $?)" "tail: $(tail -3 "$A" | tr '\n' ' ')"
+check "A11 the command comes after --, behind the signal reset (env --default-signal=INT,QUIT)" "$(tail -4 "$A" | head -1 | grep -qx -- '--' && argv_seq "$A" -- env --default-signal=INT,QUIT true; echo $?)" "tail: $(tail -4 "$A" | tr '\n' ' ')"
 
 # ---------- concurrent runs: separate run dirs ----------
 case_start concurrent
