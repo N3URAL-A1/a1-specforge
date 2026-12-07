@@ -213,13 +213,23 @@ refuses (exit 97) an install command unless A1_OUTER_OFFLINE=1 is set: npm ci|in
 pnpm install|i|add, yarn (bare, install, add), bun install|i|add, pip|pip3 install, python -m pip install,
 uv sync|add|pip install; also behind an env prefix and as the first words of sh|bash -c or -lc. Dependencies
 must be fetched OUTSIDE the sandbox first, the run itself then has no network. Only the first words are
-inspected (not 'cd x && npm ci', not a script that runs npm, not other tools); every other way to run foreign
-code is the caller's responsibility.
+inspected (not 'cd x && npm ci', not a script that runs npm, not npx, pnpm dlx, pnpm exec, yarn dlx, bunx, not
+'env -S "..."', not 'sh -o option -c ...', not other tools); every other way to run foreign code is the
+caller's responsibility.
 
 gh is OPT-IN: without A1_OUTER_GH=1 no gh config and no token is in the sandbox. With A1_OUTER_GH=1
 the script binds ~/.config/gh read-only (so gh works for own, reviewed code, for example merge-check).
 Known Issue: read-only does not stop reading: code in the sandbox can read the gh token. The script
 prints one warning line when it does this. Never combine A1_OUTER_GH=1 with foreign code.
+
+Git inside the sandbox is read-only: the common .git AND the whole per-worktree git dir (index, HEAD,
+config.worktree ...) are bound read-only, so git add, git commit, git checkout and git stash do not work in the
+sandboxed shell (accepted: a test run does not commit). Reading (status, diff, log, show, archive) works.
+Before and after the run the script compares the git pointer files, the mode-160000 (gitlink) index entries
+and every .git entry below the worktree other than <worktree>/.git; any new, removed or changed one ends the run
+with exit 95 and is named on stderr. A worktree flagged 95 must get NO host git status (or any other host git
+command that walks into submodules) before it is inspected by hand and cleaned up: a planted nested repository
+with core.fsmonitor would run code outside the sandbox.
 
 Known Issue: network. By default the sandbox has the host's network (merge-check needs gh and the
 network). A command in it can reach localhost services and ABSTRACT unix sockets (they are not

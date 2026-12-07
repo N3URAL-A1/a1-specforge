@@ -283,3 +283,11 @@ for h in /usr /etc / /tmp /var/tmp /run /does/not/exist; do
   tm="$(awk '$0=="--tmpfs"{getline s; print s}' "$CASE/log/bwrap.main.argv" | tr '\n' ' ')"
   check "V2b a passwd HOME of '$h' (system dir, already hidden or missing) is not given a second tmpfs" "$([[ "$tm" == "/tmp /var/tmp /run /home $CASE/base " ]]; echo $?)" "rc=$RC tmpfs: $tm err: $(head -c 200 "$CASE/err")"
 done
+
+# ---------- --help states the round-2 facts ----------
+case_start help2
+run_osbx --help
+H="$CASE/out"; HF="$(tr '\n' ' ' < "$H" | tr -s ' ')"
+check "H8 --help says git add/commit do not work inside (whole gitdir read-only) and names exit 95 for gitlinks and nested .git entries" "$(grep -qi 'git add' "$H" && grep -qi 'read-only' "$H" && grep -qi 'gitlink' "$H" && grep -qi 'nested' "$H"; echo $?)"
+check "H9 --help: a worktree flagged 95 must get no host git status" "$(grep -qi 'NO host git status' "$H"; echo $?)"
+check "H10 --help names the first-words limits: npx, dlx, exec, env -S, sh -o" "$(grep -q 'npx' "$H" && grep -q 'dlx' "$H" && grep -q 'exec' "$H" && grep -qF 'env -S' "$H" && grep -qF 'sh -o' "$H"; echo $?)"
