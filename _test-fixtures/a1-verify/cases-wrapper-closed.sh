@@ -100,8 +100,9 @@ vrun "$P" --base main
 [[ "$(lines "$A1_FX_CLOG")" == "4" && "$(lines "$A1_FX_WLOG")" == "4" ]] && ok "CL5a per-command path, base and head: 4 executions, 4 wrapper lines" || bad "CL5a clog=$(clog) wlog=$(wlog)"
 
 # lazy order with a retry: c2 is red on head only -> head c1, head c2, base c2, retry c2
-WCS_HOOK="wlstub c1 0; wlstub c2 0" wcs cl5b "{\"wrapper\":$WAP,\"commands\":[{\"id\":\"c1\",\"argv\":[\"./bin/c1\"]},{\"id\":\"c2\",\"argv\":[\"./bin/c2\"]}]}"; unset WCS_HOOK
-wlstub c2 1; printf 'module.exports = 2;\n' > "$P/src/app.js"; g "$P" add -A; g "$P" commit -q -m "head: c2 red"
+WCS_HOOK="wlstub c1 0; stub c2 'echo c2 >> \"\${A1_FX_CLOG:?}\"; [ -e src/red ] && exit 1; exit 0'" wcs cl5b "{\"wrapper\":$WAP,\"commands\":[{\"id\":\"c1\",\"argv\":[\"./bin/c1\"]},{\"id\":\"c2\",\"argv\":[\"./bin/c2\"]}]}"; unset WCS_HOOK
+# c2 turns red on head through a file outside the wrapper's directory (bin/ is guarded: the wrapper's neighbours are part of it)
+printf 'module.exports = 2;\n' > "$P/src/app.js"; : > "$P/src/red"; g "$P" add -A; g "$P" commit -q -m "head: c2 red"
 wv_run "$P" cl5b "$LAZY"
 check "CL5b lazy order: c2 red on head only -> command_failed" 0 'j.verdict+"/"+j.reason' "fail/command_failed"
 [[ "$(lines "$A1_FX_CLOG")" == "4" && "$(lines "$A1_FX_WLOG")" == "4" ]] && ok "CL5b lazy head, base and retry paths: 4 executions, 4 wrapper lines" || bad "CL5b clog=$(clog) wlog=$(wlog)"

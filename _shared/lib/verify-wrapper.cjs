@@ -97,28 +97,80 @@ function projectRelative(token) {
   return n === '.' || n === '..' || n.startsWith('../') || n.startsWith('/') ? null : n.replace(/\/$/, '');
 }
 
-/** Does `<sha>:<rel>` name a blob or a tree? (a git failure counts as no) */
+const SYMLINK_MODE = '120000';
+const SYMLINK_DEPTH = 5;
+
+/**
+ * The tree entry `{mode, type, id}` of the project-relative `rel` at `sha`, or null. Resolved relative to the project (cwd),
+ * NOT to the git root: a project below the git root names its files without the prefix (the prefix is added here). Exact names (no pathspec or glob
+ * magic): the parent directory is listed and the entry is looked up by name. A git failure counts as no entry.
+ */
+function treeEntry(project, sha, rel) {
+  if (!sha) return null;
+  const prefix = (gitRaw(project, ['rev-parse', '--show-prefix']) || '').trim(); // '' or 'proj/' (the project below the git root)
+  const parent = path.posix.dirname(rel);
+  const dir = path.posix.normalize(`${prefix}${parent === '.' ? '' : parent}`).replace(/^\.\/?$/, '').replace(/\/$/, '');
+  const out = gitRaw(project, ['ls-tree', '--full-tree', '-z', dir === '' ? `${sha}:` : `${sha}:${dir}`]);
+  if (out === null) return null;
+  const name = path.posix.basename(rel);
+  for (const rec of out.split('\0')) {
+    const m = /^(\d+) (\w+) ([0-9a-f]+)\t(.*)$/s.exec(rec);
+    if (m && m[4] === name) return { mode: m[1], type: m[2], id: m[3] };
+  }
+  return null;
+}
+
+/** Does `<sha>:./<rel>` name a blob or a tree (relative to the project)? */
 function existsAt(project, sha, rel) {
-  if (!sha) return false;
-  const t = gitRaw(project, ['cat-file', '-t', `${sha}:${rel}`]);
-  return t !== null && /^(blob|tree)$/.test(t.trim());
+  const e = treeEntry(project, sha, rel);
+  return e !== null && (e.type === 'blob' || e.type === 'tree');
+}
+
+/** The project-relative target of the symlink `rel` at `sha`, or null (not a symlink, absolute or unreadable target). */
+function symlinkTarget(project, sha, rel) {
+  const e = treeEntry(project, sha, rel);
+  if (e === null || e.mode !== SYMLINK_MODE) return null;
+  const text = gitRaw(project, ['cat-file', 'blob', e.id]);
+  if (text === null || text === '' || text.includes('\0') || path.isAbsolute(text)) return null;
+  const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(rel), text.replace(/\n$/, '')));
+  return resolved === '.' || resolved === '..' ? null : resolved.replace(/\/$/, '');
 }
 
 /**
- * The paths whose change between merge-base and HEAD is a wrapper change: the declared `guard_paths` plus every
- * project-relative element of a wrapper argv that is a file or directory of the project: argv[0] when it carries a `/`
- * (it runs from the snapshot of the side it runs on), any later element that exists at one of `shas`. Declared or not,
- * guard_paths [] or absent does not take argv files out. Sorted, unique.
+ * The paths whose change between merge-base and HEAD is a wrapper change (spec 037, review fixes):
+ *  - the declared `guard_paths`;
+ *  - every project-relative element of a wrapper argv that is a file or directory of the project: argv[0] when it carries
+ *    a `/` (it runs from the snapshot of the side it runs on), any later element that exists at one of `shas`. Declared or
+ *    not, `guard_paths` [] or absent does not take argv files out;
+ *  - the parent directory tree of every such argv file (an interpreter script loads its neighbours: tools/json.py,
+ *    tools/node_modules/...). A file in the project root adds no directory (that would guard the whole project);
+ *  - the target of every symlink among these paths (checked at each of `shas`, up to 5 links deep), with the target's
+ *    parent directory tree when the link came from an argv file.
+ * Sorted, unique. Not covered: an option of the form --flag=path (no element names a file), a symlinked directory
+ * component, a file outside the project.
  * @param {{guardPaths: string[], argvs: string[][]}} policy from wrapperPolicy
- * @param {(string|null)[]} shas the commits whose trees are searched for later argv elements
+ * @param {(string|null)[]} shas the commits whose trees are searched
  */
 function effectiveGuardPaths(project, policy, shas) {
-  const out = new Set(policy.guardPaths);
+  const out = new Set();
+  const addDir = (rel) => { const d = path.posix.dirname(rel); if (d !== '.' && d !== '..' && !d.startsWith('../')) out.add(d); };
+  const follow = (rel, withDir, depth) => {
+    if (depth >= SYMLINK_DEPTH) return;
+    for (const sha of shas) {
+      const target = symlinkTarget(project, sha, rel);
+      if (target === null) continue;
+      out.add(target);
+      if (withDir) addDir(target);
+      follow(target, withDir, depth + 1);
+    }
+  };
+  for (const g of policy.guardPaths) { out.add(g); follow(g, false, 0); }
   for (const argv of policy.argvs || []) {
     argv.forEach((tok, i) => {
       const rel = projectRelative(tok);
       if (rel === null) return;
-      if ((i === 0 && tok.includes('/')) || shas.some((sha) => existsAt(project, sha, rel))) out.add(rel);
+      if (!((i === 0 && tok.includes('/')) || shas.some((sha) => existsAt(project, sha, rel)))) return;
+      out.add(rel); addDir(rel); follow(rel, true, 0);
     });
   }
   return [...out].sort();
@@ -126,13 +178,12 @@ function effectiveGuardPaths(project, policy, shas) {
 
 /**
  * Bootstrap (the PR supplies the wrapper): the fingerprint the mandatory disposition covers = the config-change
- * fingerprint plus the HEAD content id of every guarded wrapper file, so a later commit that swaps the wrapper script
- * invalidates an earlier disposition. Unchanged when the head has no such file.
+ * fingerprint plus the HEAD content id of every guarded wrapper file or directory, so a later commit that swaps the wrapper
+ * script (or adds a neighbour) invalidates an earlier disposition. Unchanged when the head has no such path.
  * @returns {string} fingerprint
  */
 function bootstrapFingerprint(project, headSha, policy, configFingerprint) {
-  const entries = effectiveGuardPaths(project, policy, [headSha])
-    .map((p) => [p, (gitRaw(project, ['rev-parse', '--verify', `${headSha}:${p}`]) || 'absent').trim()]);
+  const entries = effectiveGuardPaths(project, policy, [headSha]).map((p) => { const e = treeEntry(project, headSha, p); return [p, e ? e.id : 'absent']; });
   if (entries.length === 0) return configFingerprint;
   return fingerprintOf(vb.CONFIG_RULE, vb.CONFIG_FILE, vb.canon({ bootstrap_config: configFingerprint, wrapper_files: entries }));
 }

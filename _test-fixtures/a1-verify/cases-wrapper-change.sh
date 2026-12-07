@@ -46,7 +46,7 @@ vrun "$P" --base main
 check "WC2f the wrapper file changes again: the old disposition no longer matches (new fingerprint), exit 1" 1 "j.reason+\"/\"+(j.wrapper_files.fingerprint!==\"$WC2EFP\")" "wrapper_files_changed/true"
 # a file outside guard_paths changing is not a wrapper change
 wcs wc2g "{\"wrapper\":$WAP,\"commands\":[$CMD_A]}"
-printf '# other\n' >> "$P/bin/wrap2"; g "$P" add -A; g "$P" commit -q -m "unguarded script"
+mkdir -p "$P/other"; printf '# other\n' > "$P/other/wrap2"; g "$P" add -A; g "$P" commit -q -m "unguarded script (outside the wrapper's directory tree, which is guarded as a whole)"
 vrun "$P" --base main
 check "WC2g a script outside guard_paths changed: pass" 0 'j.verdict' "pass"
 
