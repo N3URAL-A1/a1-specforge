@@ -70,7 +70,7 @@ check "R7b the refused run dir is left in place" "$([[ -n "$left" && -d "$CASE/b
 check "R7c stderr reports the leftover path and the reason" "$(grep -q "LEFTOVER" "$CASE/err" && grep -q "$CASE/base/$left" "$CASE/err" && grep -q 'marker' "$CASE/err"; echo $?)" "err: $(cat "$CASE/err")"
 run_osbx "$CASE/wt" -- bash -c 'rm -f "$(dirname "$HOME")/.a1-outer-run"; exit 5'
 check_rc "R7d a refused removal wins over the command's own failure code" 96
-check "R7e stderr names the command's exit code 5" "$(grep -q 'command exit 5\|exit code 5\|status 5' "$CASE/err"; echo $?)" "err: $(cat "$CASE/err")"
+check "R7e stderr names the command's exit code 5" "$(grep -q 'exit status was 5' "$CASE/err"; echo $?)" "err: $(cat "$CASE/err")"
 
 # ---------- FR-016: the run dir ----------
 case_start rundir
@@ -189,14 +189,14 @@ guard_check "G3 marker dir outside the base dir" 'directly below' "$CASE/outside
 mkdir -p "$GBASE/run.CCCCCC"; : > "$GBASE/run.CCCCCC/keep"
 guard_check "G4 run-dir name below the base but no marker file" 'marker' "$GBASE/run.CCCCCC" "$GBASE/run.CCCCCC/keep"
 mkrun "$GBASE/run.DDDDDD"
-G_HOME="$GBASE/run.DDDDDD" guard_check "G5a target equal to HOME (marker, right place)" 'HOME|protected' "$GBASE/run.DDDDDD" "$GBASE/run.DDDDDD/keep"
+G_HOME="$GBASE/run.DDDDDD" guard_check "G5a target equal to HOME (marker, right place)" 'protected path \(HOME' "$GBASE/run.DDDDDD" "$GBASE/run.DDDDDD/keep"
 mkrun "$GBASE/run.EEEEEE"; mkdir -p "$GBASE/run.EEEEEE/home"
-G_HOME="$GBASE/run.EEEEEE/home" guard_check "G5b target is an ancestor of HOME (marker, right place)" 'HOME|protected' "$GBASE/run.EEEEEE" "$GBASE/run.EEEEEE/keep"
+G_HOME="$GBASE/run.EEEEEE/home" guard_check "G5b target is an ancestor of HOME (marker, right place)" 'protected path \(HOME' "$GBASE/run.EEEEEE" "$GBASE/run.EEEEEE/keep"
 mkdir -p "$GBASE/run.FFFFFF/sub"; : > "$GBASE/run.FFFFFF/.a1-outer-run"; mkrun "$GBASE/run.FFFFFF/sub"
 guard_check "G6 nested below a run dir (not directly below the base)" 'directly below' "$GBASE/run.FFFFFF/sub" "$GBASE/run.FFFFFF/sub/keep"
 mkdir -p "$GBASE/other"; : > "$GBASE/other/.a1-outer-run"; : > "$GBASE/other/keep"
 guard_check "G7 right place, marker, but not a run.XXXXXX name" 'name|run dir' "$GBASE/other" "$GBASE/other/keep"
-: > "$GBASE/.a1-outer-run"
+: > "$GBASE/.a1-outer-run"; : > "$GBASE/keep"
 guard_check "G8 the base dir itself (marker planted)" 'directly below|name|run dir|protected' "$GBASE" "$GBASE/keep" "$GBASE/.a1-outer-run"
 mkrun "$CASE/decoy"
 ln -s "$CASE/decoy" "$GBASE/run.GGGGGG"
@@ -221,7 +221,7 @@ if in_sandbox; then
   REALHOME="$(getent passwd "$(id -u)" | cut -d: -f6)"
   for hp in / /home /usr /var/tmp "$REALHOME" "$(dirname "$REALHOME")"; do
     [[ -n "$hp" ]] || continue
-    guard_check "G14 hostile target '$hp'" 'protected|HOME' "$hp" "/usr/bin/env" "$GBASE"
+    guard_check "G14 hostile target '$hp'" 'protected path' "$hp" "/usr/bin/env" "$GBASE"
   done
 else
   skp "G14 hostile system targets (/, /home, /usr, real HOME): not inside a measured sandbox"
