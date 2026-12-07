@@ -445,6 +445,16 @@ features:
     finished: null
     spec_path: project/a1-specforge/spec/037-test-sandbox-wrapper.md
     plan_path: project/a1-specforge/plans/037-test-sandbox-wrapper-wave-plan.md
+  - id: 044-codex-on-request
+    milestone: continuous
+    title: "Codex review gates run only on request: per-case owner yes in chat (hook-verified request question), default Reinhard-only"
+    status: planned
+    stage: null
+    depends_on: []
+    started: null
+    finished: null
+    spec_path: project/a1-specforge/spec/038-codex-on-request.md
+    plan_path: null
 next: 006-specforge-kritis-profile
 ---
 
@@ -531,8 +541,6 @@ None.
 
 ## Changelog
 
-- **2026-10-23** — 020-live-probes -> verify — stage transition via `product stage`
-- **2026-10-24** — 020-live-probes -> merge — stage transition via `product stage`
 - **2026-10-24** — 020-live-probes -> origin-cleanup — stage transition via `product stage`
 - **2026-10-24** — 020-live-probes -> done — stage transition via `product stage`
 - **2026-10-24** — 021-dashboard -> started — stage transition via `product stage`
@@ -631,6 +639,8 @@ None.
 - **2026-12-04** — 042-plan-major-coverage -> done — stage transition via `product stage`
 - **2026-12-07** — feature '043-test-sandbox-wrapper' added — new feature via `product add-feature`
 - **2026-12-07** — feature.md created for '043-test-sandbox-wrapper' — formal spec/plan attached via `product feature-init`
+- **2026-12-07** — feature '044-codex-on-request' added — new feature via `product add-feature`
+- **2026-12-07** — feature.md created for '044-codex-on-request' — formal spec/plan attached via `product feature-init`
 
 ## Appendix — migrated details
 
