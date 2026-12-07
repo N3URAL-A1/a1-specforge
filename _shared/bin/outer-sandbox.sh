@@ -119,6 +119,21 @@ osbx_check_pointers() {
   return $bad
 }
 
+OSBX_EXCLUDE_PATTERN='.a1/phases/*/gate-log.jsonl'
+
+# osbx_ensure_exclude COMMON: appends the gate-log pattern to <common>/info/exclude (outside the sandbox, before it
+# starts: inside, the common .git is read-only). Idempotent, touches nothing else; a failure is a note, not an abort.
+osbx_ensure_exclude() {
+  local file=$1/info/exclude
+  if [ -f "$file" ] && grep -qxF -- "$OSBX_EXCLUDE_PATTERN" "$file" 2>/dev/null; then return 0; fi
+  {
+    mkdir -p -- "$1/info"
+    if [ -s "$file" ] && [ -n "$(tail -c1 -- "$file")" ]; then printf '\n' >> "$file"; fi
+    printf '%s\n' "$OSBX_EXCLUDE_PATTERN" >> "$file"
+  } 2>/dev/null || osbx_err "note: could not add '$OSBX_EXCLUDE_PATTERN' to '$file'; gate lines are still written, the pattern is missing (git status may show the log)"
+  return 0
+}
+
 osbx_help() {
   cat <<'HELP'
 Usage: outer-sandbox.sh <worktree> -- <command...>
@@ -169,6 +184,9 @@ A1_GATE_LOG_LOCK_DIR=<run dir>/gate-log.lock.d, a path the script never creates 
 makes it). Known limit: during a sandboxed run this lock does not exclude a writer outside the sandbox
 on the same worktree gate log, nor a second sandboxed run on it (each has its own lock dir). A worktree
 has one active writer.
+
+Before the sandbox starts the script appends the pattern .a1/phases/*/gate-log.jsonl to
+<common .git>/info/exclude if it is missing (gate-log.cjs cannot do it inside; nothing else is touched).
 
 Exit codes: the command's own status; 97 usage or setup failure (also an invalid cap, a refused
 install command, a refused base dir); 99 no usable sandbox (bwrap or systemd-run --user --scope
@@ -372,6 +390,7 @@ osbx_main() {
   trap 'osbx_on_signal 2' INT
   trap 'osbx_on_signal 15' TERM
   osbx_make_run_dir || return $OSBX_EXIT_SETUP
+  osbx_ensure_exclude "$common"
 
   local pf=() f
   while IFS= read -r f; do [ -n "$f" ] && pf+=("$f"); done < <(osbx_pointer_files "$wt" "$gitdir" "$common")
