@@ -537,7 +537,8 @@ function baseConfigGuard(project, baseSha, headSha_) {
  * Base resolves a set: that set, plus a forced `change` when the autodetected set (script bodies included) differs at HEAD (Q23).
  * Base resolves none (no verify.json, nothing autodetectable): the HEAD set runs, there is nothing to compare against,
  * and the change is forced because the PR itself supplies what judges it.
- * @returns {{plan: object, compareBase: boolean, change: {fields: string[], fingerprint: string}|null}}
+ * Spec 037: a base without any wrapper and a head that declares one is the bootstrap branch (`bootstrap: true`, base side skipped).
+ * @returns {{plan: object, compareBase: boolean, bootstrap?: boolean, change: {fields: string[], fingerprint: string}|null}}
  */
 function selectBasePlan(project, baseSha, headSha_, guard, hostCtx) {
   const baseSrc = gitSource(project, baseSha);
@@ -546,8 +547,16 @@ function selectBasePlan(project, baseSha, headSha_, guard, hostCtx) {
   try { basePlan = resolveCommands(project, guard.base, baseSrc, hostCtx); } catch (e) {
     if (!(e instanceof VerifyError) || e.reason !== 'no_test_command') throw e;
   }
+  const baseDeclares = W.wrapperPolicy(guard.base).declared;
   const forced = (commands) => ({ fields: ['commands'], fingerprint: fingerprintOf(vb.CONFIG_RULE, vb.CONFIG_FILE, detectSignature(commands)) });
+  if (!baseDeclares && W.wrapperPolicy(guard.head).declared) {
+    // spec 037 FR-012, the sole exception to base-only: the base declares no wrapper at all, so the PR supplies it. The base side is
+    // not run (it would run bare), the head set runs with the head's wrapper, and the change is forced like any first config.
+    const plan = resolveCommands(project, guard.head, headSrc, hostCtx);
+    return { plan, compareBase: false, bootstrap: true, change: guard.change || forced(plan.commands) };
+  }
   if (basePlan === null) {
+    if (baseDeclares) throw new VerifyError('wrapper_missing', 'the merge-base .a1/verify.json declares a wrapper but resolves no command set; the head commands have no base wrapper to run under');
     const plan = resolveCommands(project, guard.head, headSrc, hostCtx);
     return { plan, compareBase: false, change: guard.change || forced(plan.commands) };
   }
@@ -607,6 +616,12 @@ function headCommands(project, plan, headSha_) {
     commands: [...plan.commands.filter((c) => !c.file), ...headEach],
     removed: [...baseIds].filter((id) => !headIds.has(id)).sort(),
   };
+}
+
+/** FR-008: `wrapper_files_changed` record ({paths, fingerprint, text, dispositioned}) or null; only when the base declares a wrapper and compares. */
+function wrapperFilesRecord(project, baseSha, headSha_, policy) {
+  const change = W.wrapperFilesChange(project, baseSha, headSha_, policy.guardPaths);
+  return change === null ? null : { ...change, dispositioned: upheldConfigFingerprints(project, headSha_).has(change.fingerprint) };
 }
 
 const pairs = (commands, key) => commands.flatMap((c) => c[key].map((id) => ({ command: c.id, id })));
@@ -672,7 +687,9 @@ function runVerify(opts) {
     const configChanged = configChangeRecord(project, sel.change, head, firstConfig);
     const env = hostLib.applyEnvRed(plan.envRed, hostLib.hostRecord(opts.host).platform, settled, [...new Set([...settled.map((c) => c.id), ...plan.commands.map((c) => c.id), ...plan.skipped.map((s) => s.id)])], sel.compareBase, opts.base !== undefined);
     const removed = suiteRemovedRecord(project, headSet.removed, head);
+    const wrapperFiles = cfgGuard !== null && sel.compareBase && head ? wrapperFilesRecord(project, baseSha, head, plan.wrapperPolicy) : null;
     const extra = [...(configChanged && !configChanged.dispositioned ? [firstConfig ? 'verify_config_first' : 'verify_config_changed'] : []), ...(removed && !removed.dispositioned ? ['suite_removed'] : []),
+      ...(wrapperFiles && !wrapperFiles.dispositioned ? ['wrapper_files_changed'] : []),
       ...(plan.skipped.length > 0 && settled.length === 0 && plan.noTestsReason === null ? [hostLib.ALL_SKIPPED_REASON] : [])];
     const hints = hostLib.skipHints(plan.skipped, settled.length);
     const ranIds = new Set(runPlan.commands.map((c) => c.id));
@@ -681,7 +698,8 @@ function runVerify(opts) {
       scope: opts.affected === true ? 'affected' : 'full', ...affectedRec,
       ...withReasons(overall(settled, plan.noTestsReason, env.excused), extra), host: hostLib.hostRecord(opts.host), skipped_on_host: plan.skipped, ...(hints.length > 0 ? { hints } : {}), ...(env.envRed.length > 0 ? { env_red: env.envRed } : {}), ...(env.warnings.length > 0 ? { warnings: env.warnings } : {}), source: plan.source, head_sha: head, config_digest: configDigest, base_sha: baseSha, tree_clean: head === null ? null : (cleanBefore && cleanAfter),
       touches_source: touches, changed_files: changed.length, flaky: pairs(side.settled, 'flaky_ids'), pre_existing_red: pairs(side.settled, 'pre_existing_red_ids'),
-      cache: { head: side.cache, base: base ? base.cache : (lazy ? 'off' : 'none') }, ...(configChanged ? { config_changed: configChanged } : {}), ...(removed ? { suite_removed: removed } : {}), commands: settled,
+      cache: { head: side.cache, base: base ? base.cache : (lazy ? 'off' : 'none') }, ...(configChanged ? { config_changed: configChanged } : {}), ...(removed ? { suite_removed: removed } : {}), ...(wrapperFiles ? { wrapper_files: wrapperFiles } : {}),
+      ...(sel.bootstrap === true ? { base_side: W.BOOTSTRAP_SIDE, base_pass_count: 0 } : {}), commands: settled,
       ...(lazy ? { base_run: { mode: 'lazy', ran: sides.baseRan, of: timed.commands.length } } : {}),
       ...(sides.runner ? { runner_source: sides.runner.fallback === null ? 'base' : 'none', runner: sides.runner } : {}),
       lock: lock.mode, lock_wait_ms: lock.waitedMs + (sides.runnerWaitMs || 0),

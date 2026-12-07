@@ -7,7 +7,11 @@
 // Nothing here mutates its input; every function returns new values.
 
 const path = require('path');
-const { VerifyError } = require('./verify-base.cjs');
+const vb = require('./verify-base.cjs');
+const { gitRaw, splitNul } = require('./verify-check.cjs');
+const { fingerprintOf } = require('./disposition-store.cjs');
+
+const { VerifyError } = vb;
 
 const WRAPPER_KEYS = Object.freeze(['argv', 'guard_paths']);
 const ARGV_SEPARATOR = '--';
@@ -88,10 +92,30 @@ const quote = (v) => JSON.stringify(String(v).slice(0, ID_MAX));
  * declared: a top-level or any per-command `wrapper` key; destructive: `destructive_tests: true` (FR-011).
  */
 function wrapperPolicy(cfg) {
-  if (!isPlainObject(cfg)) return { declared: false, destructive: false };
+  if (!isPlainObject(cfg)) return { declared: false, destructive: false, guardPaths: [] };
   const own = (o) => isPlainObject(o) && Object.prototype.hasOwnProperty.call(o, 'wrapper');
   const declared = own(cfg) || (Array.isArray(cfg.commands) && cfg.commands.some(own));
-  return { declared, destructive: cfg.destructive_tests === true };
+  const guards = [cfg, ...(Array.isArray(cfg.commands) ? cfg.commands : [])]
+    .filter(own).map((o) => o.wrapper).filter(isPlainObject)
+    .flatMap((w) => (Array.isArray(w.guard_paths) ? w.guard_paths.filter((p) => typeof p === 'string') : []));
+  return { declared, destructive: cfg.destructive_tests === true, guardPaths: [...new Set(guards)].sort() };
+}
+
+/**
+ * FR-008: the files of the base wrapper's `guard_paths` that differ between merge-base and HEAD, with a fingerprint over the
+ * sorted path list and the HEAD blob ids (so a disposition covers exactly this content). null when none changed.
+ * Paths are passed as literal pathspecs. A git failure is an error of the run (fail closed), never "nothing changed".
+ * @returns {{paths: string[], fingerprint: string, text: string}|null}
+ */
+function wrapperFilesChange(project, baseSha, headSha, guardPaths) {
+  if (!baseSha || !headSha || guardPaths.length === 0) return null;
+  const out = gitRaw(project, ['diff', '--name-only', '--no-renames', '-z', baseSha, headSha, '--', ...guardPaths.map((p) => `:(literal)${p}`)]);
+  if (out === null) throw new VerifyError('git_failed', 'cannot diff the wrapper guard_paths between the merge-base and HEAD');
+  const paths = splitNul(out).sort();
+  if (paths.length === 0) return null;
+  const entries = paths.map((p) => [p, (gitRaw(project, ['rev-parse', '--verify', `${headSha}:${p}`]) || 'deleted').trim()]);
+  const text = vb.canon({ wrapper_files_changed: entries });
+  return { paths, fingerprint: fingerprintOf(vb.CONFIG_RULE, vb.CONFIG_FILE, text), text };
 }
 
 /**
@@ -122,4 +146,6 @@ function assertWrapperRan(cmd, r) {
   if (REFUSED_EXITS.includes(r.status)) throw new VerifyError('wrapper_refused', `wrapper ${name} refused command ${quote(cmd.id)} (exit ${r.status})`);
 }
 
-module.exports = { wrapperPolicy, assertClosed, assertWrapperRan, parseWrapper, topWrapper, commandWrapper, resolveWrapper, applyTop, wrapArgv, wrapperKey, ARGV_SEPARATOR };
+const BOOTSTRAP_SIDE = 'base_skipped_bootstrap';
+
+module.exports = { BOOTSTRAP_SIDE, wrapperFilesChange, wrapperPolicy, assertClosed, assertWrapperRan, parseWrapper, topWrapper, commandWrapper, resolveWrapper, applyTop, wrapArgv, wrapperKey, ARGV_SEPARATOR };
