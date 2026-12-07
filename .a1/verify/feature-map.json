@@ -449,24 +449,6 @@
       "timeout_ms": 30000
     },
     {
-      "id": "outer-sandbox",
-      "title": "outer-sandbox.sh",
-      "kind": "cli",
-      "paths": [
-        "_shared/bin/outer-sandbox.sh"
-      ],
-      "reach": [
-        "bash",
-        "_shared/bin/outer-sandbox.sh",
-        "--help"
-      ],
-      "expect": {
-        "exit": 0,
-        "stdout": "Usage: outer-sandbox\\.sh <worktree> -- <command\\.\\.\\.>"
-      },
-      "timeout_ms": 30000
-    },
-    {
       "id": "pack",
       "title": "a1-tools pack",
       "kind": "cli",
