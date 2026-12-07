@@ -150,12 +150,12 @@ run_osbx() {
   RC=$?
 }
 
-# spawn_osbx <script args...>: same, in the background with default INT/QUIT dispositions (a bash `&` job ignores
-# SIGINT, and an ignored signal cannot be trapped); the pid is in SPID, output in $CASE/out<SPAWN_TAG> and $CASE/err<SPAWN_TAG>.
+# spawn_osbx <script args...>: same, in the background with default INT/QUIT/HUP dispositions (a bash `&` job ignores SIGINT and a nohup run ignores SIGHUP; an ignored signal cannot be trapped)
+# the pid is in SPID, output in $CASE/out<SPAWN_TAG> and $CASE/err<SPAWN_TAG>.
 spawn_osbx() {
   local starter=()
-  if command -v perl >/dev/null 2>&1; then starter=(perl -e '$SIG{INT}="DEFAULT"; $SIG{QUIT}="DEFAULT"; exec @ARGV or die "exec: $!"')
-  elif command -v python3 >/dev/null 2>&1; then starter=(python3 -I -c 'import os,signal,sys; signal.signal(signal.SIGINT, signal.SIG_DFL); signal.signal(signal.SIGQUIT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])')
+  if command -v perl >/dev/null 2>&1; then starter=(perl -e '$SIG{INT}="DEFAULT"; $SIG{QUIT}="DEFAULT"; $SIG{HUP}="DEFAULT"; exec @ARGV or die "exec: $!"')
+  elif command -v python3 >/dev/null 2>&1; then starter=(python3 -I -c 'import os,signal,sys; signal.signal(signal.SIGINT, signal.SIG_DFL); signal.signal(signal.SIGQUIT, signal.SIG_DFL); signal.signal(signal.SIGHUP, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])')
   fi
   ${starter[@]+"${starter[@]}"} env -i PATH="$OSBX_PATH" HOME="$CASE/home" LANG=C.UTF-8 A1_OUTER_BASE="$CASE/base" STUB_LOG="$CASE/log" \
     ${OSBX_ENV[@]+"${OSBX_ENV[@]}"} bash "$SCRIPT" "$@" >"$CASE/out${SPAWN_TAG:-}" 2>"$CASE/err${SPAWN_TAG:-}" &
