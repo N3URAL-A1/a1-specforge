@@ -130,10 +130,12 @@ scope with a memory and a time cap. Only <worktree> is writable (its common .git
 The run dir is removed on every way out; a removal the guard refuses is reported and never forced.
 
 A1_OUTER_OFFLINE=1 is MANDATORY for any run that executes foreign code (for example npm ci). The script
-refuses (exit 97) a command line starting with 'npm ci', 'npm install', 'pnpm install' or 'yarn install'
-(also as the first words of 'sh -c') unless A1_OUTER_OFFLINE=1 is set: dependencies must be fetched
-OUTSIDE the sandbox first, the run itself then has no network. Other ways to run foreign code are the
-caller's responsibility.
+refuses (exit 97) an install command unless A1_OUTER_OFFLINE=1 is set: npm ci|install|i|add|install-test,
+pnpm install|i|add, yarn (bare, install, add), bun install|i|add, pip|pip3 install, python -m pip install,
+uv sync|add|pip install; also behind an env prefix and as the first words of sh|bash -c or -lc. Dependencies
+must be fetched OUTSIDE the sandbox first, the run itself then has no network. Only the first words are
+inspected (not 'cd x && npm ci', not a script that runs npm, not other tools); every other way to run foreign
+code is the caller's responsibility.
 
 gh is OPT-IN: without A1_OUTER_GH=1 no gh config and no token is in the sandbox. With A1_OUTER_GH=1
 the script binds ~/.config/gh read-only (so gh works for own, reviewed code, for example merge-check).
@@ -191,22 +193,62 @@ osbx_valid_secs() {
   [ "${#1}" -le 9 ]
 }
 
-# 0 when the command line starts with an install command (npm ci, npm install, pnpm install, yarn install),
-# directly or as the first words of `sh -c "<words>"`.
+# osbx_install_words WORDS...: 0 when the words start with a package install command (the first word may carry a
+# path): npm ci|install|i|add|install-test|it|clean-install|ic, pnpm|bun install|i|add, yarn (bare, with only
+# flags, install, add), pip|pip3 install, python[3] -m pip install, uv sync|add|pip install.
 osbx_install_words() {
-  case "${1##*/} ${2:-}" in "npm ci"|"npm install"|"pnpm install"|"yarn install") return 0;; esac
+  local a=${1##*/} b=${2:-} c=${3:-} d=${4:-}
+  case "$a" in
+    npm) case "$b" in ci|install|i|add|install-test|it|clean-install|ic) return 0;; esac;;
+    pnpm|bun) case "$b" in install|i|add) return 0;; esac;;
+    yarn) case "$b" in ""|-*|install|add) return 0;; esac;;
+    pip|pip3|pip3.*) [ "$b" = install ] && return 0;;
+    python|python3|python3.*) [ "$b" = -m ] && case "$c" in pip|pip3) [ "$d" = install ] && return 0;; esac;;
+    uv) case "$b" in sync|add) return 0;; pip) [ "$c" = install ] && return 0;; esac;;
+  esac
   return 1
 }
+
+# osbx_is_install_cmd WORDS...: 0 when the command line is an install command: directly, behind an `env`
+# prefix (options, NAME=value), or as the first words of `sh|bash|dash|zsh [-lc|-c|...] "<words>"` (nested up
+# to 4 levels). Only the FIRST words are inspected: `cd x && npm ci` or a script that runs npm is not caught.
 osbx_is_install_cmd() {
-  osbx_install_words "$@" && return 0
-  case "${1##*/}" in
-    sh|bash|dash|zsh)
-      if [ "${2:-}" = -c ]; then
+  local depth=0 w
+  while [ "$depth" -lt 4 ]; do
+    depth=$((depth + 1))
+    while [ $# -gt 0 ]; do   # env prefix and NAME=value words
+      case "$1" in
+        [A-Za-z_]*=*) shift;;
+        env|*/env) shift
+          while [ $# -gt 0 ]; do
+            case "$1" in
+              -u|--unset|-C|--chdir|-S|--split-string) shift; [ $# -gt 0 ] && shift;;
+              -*|[A-Za-z_]*=*) shift;;
+              *) break;;
+            esac
+          done;;
+        *) break;;
+      esac
+    done
+    [ $# -gt 0 ] || return 1
+    osbx_install_words "$@" && return 0
+    case "${1##*/}" in
+      sh|bash|dash|zsh)
+        shift
+        while [ $# -gt 0 ]; do
+          case "$1" in
+            --*) shift;;
+            -*c*) shift; break;;      # -c, -lc, -ec ...: the next word is the command string
+            -*) shift;;
+            *) return 1;;
+          esac
+        done
+        [ $# -gt 0 ] || return 1
         local IFS=$' \t\n'
-        set -f; set -- ${3:-}; set +f
-        osbx_install_words "$@" && return 0
-      fi;;
-  esac
+        set -f; set -- $1; set +f;;
+      *) return 1;;
+    esac
+  done
   return 1
 }
 

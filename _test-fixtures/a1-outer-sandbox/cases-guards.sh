@@ -64,6 +64,29 @@ inst_refused "I3 pnpm install" pnpm install
 inst_refused "I4 yarn install" yarn install
 inst_refused "I5 absolute path /usr/bin/npm ci" /usr/bin/npm ci
 inst_refused "I6 bash -c 'npm ci'" bash -c 'npm ci && echo done'
+# review fix (Samuel minor): more spellings of the same thing
+inst_refused "I6a npm i" npm i left-pad
+inst_refused "I6b npm add" npm add left-pad
+inst_refused "I6c npm install-test" npm install-test
+inst_refused "I6d bare yarn" yarn
+inst_refused "I6e yarn add" yarn add left-pad
+inst_refused "I6f pnpm i" pnpm i
+inst_refused "I6g pnpm add" pnpm add left-pad
+inst_refused "I6h bun install" bun install
+inst_refused "I6i bun add" bun add left-pad
+inst_refused "I6j env prefix" env FOO=1 npm ci
+inst_refused "I6k env with an option and an assignment" env -i FOO=1 /usr/bin/npm install
+inst_refused "I6l bash -lc" bash -lc 'npm ci'
+inst_refused "I6m sh -lc" sh -lc 'pnpm i'
+inst_refused "I6n sh -c with env inside" sh -c 'env X=1 npm ci'
+inst_refused "I6o pip install" pip install requests
+inst_refused "I6p pip3 install" pip3 install requests
+inst_refused "I6q python -m pip install" python -m pip install requests
+inst_refused "I6r python3 -m pip install" python3 -m pip install requests
+inst_refused "I6s uv pip install" uv pip install requests
+inst_refused "I6t uv sync" uv sync
+inst_refused "I6u uv add" uv add requests
+inst_refused "I6v bash -lc with env and uv" bash -lc 'env A=1 uv sync'
 
 case_start inst-ok
 OSBX_ENV=("A1_OUTER_OFFLINE=1")
@@ -74,6 +97,12 @@ case_start inst-offline-other
 OSBX_ENV=("A1_OUTER_OFFLINE=0")
 run_osbx "$CASE/wt" -- npm ci
 check_rc "I7c A1_OUTER_OFFLINE=0 is not '1': npm ci is refused" 97
+for okcmd in "npm test" "npm run build" "yarn test" "pnpm test" "pip list" "python -m pytest" "uv run pytest" "bash -c true" "env FOO=1 true"; do
+  case_start inst-notinstall
+  # shellcheck disable=SC2086
+  run_osbx "$CASE/wt" -- $okcmd
+  check "I8a '$okcmd' is not an install command (reaches the sandbox)" "$([[ -e "$CASE/log/bwrap.main.argv" && "$RC" -ne 97 ]]; echo $?)" "rc=$RC err: $(head -c 200 "$CASE/err")"
+done
 case_start inst-other
 run_osbx "$CASE/wt" -- npm test
 check "I8 'npm test' is not an install command (reaches the sandbox)" "$([[ -e "$CASE/log/bwrap.main.argv" && "$RC" -ne 97 ]]; echo $?)" "rc=$RC"
@@ -85,6 +114,7 @@ case_start help
 run_osbx --help
 H="$CASE/out"
 check_rc "H1 --help exits 0" 0
+check "H2a --help is honest: only the first words are inspected, other ways are the caller's job" "$(tr '\n' ' ' < "$H" | tr -s ' ' | grep -qi 'first words' && grep -qi "caller's responsibility" "$H"; echo $?)"
 check "H2 it states that A1_OUTER_OFFLINE=1 is mandatory for foreign code such as npm ci" "$(grep -q 'A1_OUTER_OFFLINE=1' "$H" && grep -qi 'mandatory' "$H" && grep -q 'npm ci' "$H"; echo $?)" "out: $(head -c 400 "$H")"
 miss=""; for v in A1_OUTER_BASE A1_OUTER_GH A1_OUTER_OFFLINE A1_OUTER_GH_DIR A1_TEST_MEM A1_TEST_SECS; do grep -q "$v" "$H" || miss="$miss $v"; done
 check "H3 it lists every env var the script reads" "$([[ -z "$miss" ]]; echo $?)" "missing:$miss"
