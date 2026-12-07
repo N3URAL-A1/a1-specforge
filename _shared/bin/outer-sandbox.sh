@@ -129,14 +129,16 @@ environment with an allowlist, HOME and TMPDIR in a private mode-700 run dir) un
 scope with a memory and a time cap. Only <worktree> is writable (its common .git is read-only).
 The run dir is removed on every way out; a removal the guard refuses is reported and never forced.
 
-A1_OUTER_NO_GH=1 is MANDATORY for any run that executes foreign code (for example npm ci). The script
-refuses a command line starting with 'npm ci', 'npm install', 'pnpm install' or 'yarn install' (also as
-the first word of 'sh -c') unless A1_OUTER_NO_GH=1 is set; other ways to run foreign code are the
+A1_OUTER_OFFLINE=1 is MANDATORY for any run that executes foreign code (for example npm ci). The script
+refuses (exit 97) a command line starting with 'npm ci', 'npm install', 'pnpm install' or 'yarn install'
+(also as the first words of 'sh -c') unless A1_OUTER_OFFLINE=1 is set: dependencies must be fetched
+OUTSIDE the sandbox first, the run itself then has no network. Other ways to run foreign code are the
 caller's responsibility.
 
-Known Issue: without A1_OUTER_NO_GH=1 the script binds ~/.config/gh read-only into the sandbox (so gh
-works for own code). Read-only does not stop reading: code in the sandbox can read the gh token. The
-script prints one warning line when it does this. Use it for own code only.
+gh is OPT-IN: without A1_OUTER_GH=1 no gh config and no token is in the sandbox. With A1_OUTER_GH=1
+the script binds ~/.config/gh read-only (so gh works for own, reviewed code, for example merge-check).
+Known Issue: read-only does not stop reading: code in the sandbox can read the gh token. The script
+prints one warning line when it does this. Never combine A1_OUTER_GH=1 with foreign code.
 
 Known Issue: network. By default the sandbox has the host's network (merge-check needs gh and the
 network). A command in it can reach localhost services and ABSTRACT unix sockets (they are not
@@ -150,7 +152,7 @@ Environment variables read:
                     caller and not group/world writable
   A1_OUTER_OFFLINE  1 = run without network (bwrap --unshare-net); exactly the value 1. Use it for EVERY run
                     that needs no network; the default is online (see Known Issue: network)
-  A1_OUTER_NO_GH    1 = do not bind the gh config dir (exactly the value 1; anything else = off)
+  A1_OUTER_GH       1 = bind the gh config dir read-only (exactly the value 1; anything else = off)
   A1_OUTER_GH_DIR   gh config dir to bind (default <passwd home>/.config/gh); bound only if it exists
   A1_TEST_MEM       memory cap (MemoryMax), digits with optional K, M, G or T (default 4G); swap is always 0
   A1_TEST_SECS      time cap in seconds (RuntimeMaxSec, default 1800)
@@ -307,8 +309,8 @@ osbx_main() {
   mem=${A1_TEST_MEM:-4G}; secs=${A1_TEST_SECS:-1800}
   osbx_valid_mem "$mem" || { osbx_err "invalid A1_TEST_MEM '$mem' (digits with optional K, M, G or T, no leading zero)"; return $OSBX_EXIT_SETUP; }
   osbx_valid_secs "$secs" || { osbx_err "invalid A1_TEST_SECS '$secs' (seconds, digits, no leading zero)"; return $OSBX_EXIT_SETUP; }
-  if [ "${A1_OUTER_NO_GH:-}" != 1 ] && osbx_is_install_cmd "$@"; then
-    osbx_err "refusing to run an install command ('$1 ${2:-}') without A1_OUTER_NO_GH=1: it executes foreign code that could read the gh token. Run: A1_OUTER_NO_GH=1 outer-sandbox.sh ..."
+  if [ "${A1_OUTER_OFFLINE:-}" != 1 ] && osbx_is_install_cmd "$@"; then
+    osbx_err "refusing to run an install command ('$1 ${2:-}') without A1_OUTER_OFFLINE=1: it executes foreign code and the default has network access. Fetch the dependencies outside the sandbox first, then run with A1_OUTER_OFFLINE=1."
     return $OSBX_EXIT_SETUP
   fi
 
@@ -341,12 +343,12 @@ osbx_main() {
   [ "$gitdir" = "$common" ] || bw+=(--bind "$gitdir" "$gitdir")
   # read-only overlays AFTER the rw binds (the later mount wins): the pointer files that exist stay unchangeable
   for f in ${pf[@]+"${pf[@]}"}; do [ -f "$f" ] && bw+=(--ro-bind "$f" "$f"); done
-  if [ "${A1_OUTER_NO_GH:-}" != 1 ]; then
+  if [ "${A1_OUTER_GH:-}" = 1 ]; then
     gh_dir=${A1_OUTER_GH_DIR:-$(osbx_passwd_home)/.config/gh}
     if [ -d "$gh_dir" ]; then
       mkdir -p -m 700 -- "$OSBX_RUN/home/.config/gh" || { osbx_err "cannot create the gh mount point"; return $OSBX_EXIT_SETUP; }
       bw+=(--ro-bind "$gh_dir" "$OSBX_RUN/home/.config/gh")
-      osbx_err "WARNING: '$gh_dir' is bound read-only; code in the sandbox can read the gh token. Use A1_OUTER_NO_GH=1 for foreign code."
+      osbx_err "WARNING: '$gh_dir' is bound read-only; code in the sandbox can read the gh token. Own, reviewed code only."
     fi
   fi
   bw+=(--unshare-pid --unshare-ipc --unshare-uts --die-with-parent --new-session
