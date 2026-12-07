@@ -89,3 +89,5 @@ Rotated entries beyond the 100-entry ROADMAP.md Changelog window (append-only, o
 - **2026-10-23** — 020-live-probes -> started — stage transition via `product stage`
 - **2026-10-23** — 020-live-probes -> complete — stage transition via `product stage`
 - **2026-10-23** — 020-live-probes -> review — stage transition via `product stage`
+- **2026-10-23** — 020-live-probes -> verify — stage transition via `product stage`
+- **2026-10-24** — 020-live-probes -> merge — stage transition via `product stage`
