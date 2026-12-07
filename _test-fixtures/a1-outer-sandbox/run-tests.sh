@@ -29,7 +29,7 @@ mkdir -p "$STUBS" "$TOOLS" || exit 2
 # --- controlled PATH: only the tools the script may use, so "bwrap missing from PATH" is testable ------
 for t in bash env realpath stat mktemp getent cut id git dirname basename rm find chmod sleep kill touch cat \
          grep sed tr timeout true false date head mkdir ls wc awk sort seq perl python3 readlink mv cp ln uname; do
-  p="$(command -v "$t" 2>/dev/null)" || continue
+  p="$(type -P "$t" 2>/dev/null)" || continue
   [[ "$p" == /* ]] && ln -s "$p" "$TOOLS/$t"
 done
 REAL_STAT="$(command -v stat)"
