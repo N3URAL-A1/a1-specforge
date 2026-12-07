@@ -78,4 +78,48 @@ function wrapperKey(wrapper) {
   return wrapper ? JSON.stringify([wrapper.argv, wrapper.guard_paths]) : '';
 }
 
-module.exports = { parseWrapper, topWrapper, commandWrapper, resolveWrapper, applyTop, wrapArgv, wrapperKey, ARGV_SEPARATOR };
+const UNAVAILABLE_EXIT = 99;
+const REFUSED_EXITS = Object.freeze([97, 98]);
+const ID_MAX = 200;
+const quote = (v) => JSON.stringify(String(v).slice(0, ID_MAX));
+
+/**
+ * What a config declares about the wrapper, read once from the file that judges the run (the merge-base file with --base).
+ * declared: a top-level or any per-command `wrapper` key; destructive: `destructive_tests: true` (FR-011).
+ */
+function wrapperPolicy(cfg) {
+  if (!isPlainObject(cfg)) return { declared: false, destructive: false };
+  const own = (o) => isPlainObject(o) && Object.prototype.hasOwnProperty.call(o, 'wrapper');
+  const declared = own(cfg) || (Array.isArray(cfg.commands) && cfg.commands.some(own));
+  return { declared, destructive: cfg.destructive_tests === true };
+}
+
+/**
+ * Pre-run check (FR-004, FR-011), called before the first spawn: a declared risk without any wrapper is `wrapper_required`;
+ * a declared wrapper with a command that resolves none is `wrapper_missing` naming that command.
+ * @param {{declared: boolean, destructive: boolean}} policy from wrapperPolicy
+ * @param {{id: string, wrapper?: object|null}[]} commands every command that can run on either side
+ */
+function assertClosed(policy, commands) {
+  if (policy.destructive && !policy.declared) throw new VerifyError('wrapper_required', 'destructive_tests is true but .a1/verify.json declares no wrapper');
+  if (!policy.declared) return;
+  const open = commands.find((c) => !c.wrapper);
+  if (open) throw new VerifyError('wrapper_missing', `command ${quote(open.id)} resolves no wrapper, but .a1/verify.json declares one`);
+}
+
+/**
+ * Exit mapping after the spawn (FR-006): for a wrapped command, a wrapper that cannot start or exits 99 is `wrapper_unavailable`,
+ * exit 97 or 98 is `wrapper_refused`. Throws, so the run stops; the command is never retried and never run bare.
+ * Exit 97/98/99 of a wrapped command is always attributed to the wrapper.
+ * @param {{id: string, wrapper?: object|null}} cmd
+ * @param {{spawnError?: boolean, status?: number|null}} r the spawn result
+ */
+function assertWrapperRan(cmd, r) {
+  if (!cmd.wrapper) return;
+  const name = quote(cmd.wrapper.argv[0]);
+  if (r.spawnError === true) throw new VerifyError('wrapper_unavailable', `cannot start wrapper ${name} for command ${quote(cmd.id)} (missing or not executable)`);
+  if (r.status === UNAVAILABLE_EXIT) throw new VerifyError('wrapper_unavailable', `wrapper ${name} exited ${UNAVAILABLE_EXIT} (sandbox unavailable) for command ${quote(cmd.id)}`);
+  if (REFUSED_EXITS.includes(r.status)) throw new VerifyError('wrapper_refused', `wrapper ${name} refused command ${quote(cmd.id)} (exit ${r.status})`);
+}
+
+module.exports = { wrapperPolicy, assertClosed, assertWrapperRan, parseWrapper, topWrapper, commandWrapper, resolveWrapper, applyTop, wrapArgv, wrapperKey, ARGV_SEPARATOR };

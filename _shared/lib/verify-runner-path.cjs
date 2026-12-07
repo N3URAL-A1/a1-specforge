@@ -55,6 +55,7 @@ function ruleOf(c) {
  * @returns {{ok: true} | {ok: false, why: string}} why = the first failing rule
  */
 function eligibility(basePlan, headCommands) {
+  if (basePlan && [...basePlan.commands, ...headCommands].some((c) => c.wrapper)) return { ok: false, why: 'wrapper_declared' }; // spec 037 FR-005: the runner starts ids itself, so it never runs for a wrapped plan
   if (!basePlan || basePlan.source !== 'verify.json') return { ok: false, why: 'plan source is not verify.json' };
   if (Array.isArray(basePlan.skipped) && basePlan.skipped.length > 0) return { ok: false, why: 'plan has host-skipped commands' };
   const all = [...basePlan.commands, ...headCommands];

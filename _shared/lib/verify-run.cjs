@@ -218,10 +218,10 @@ function resolveCommands(project, config, src = fsSource(project), hostCtx = nul
     const found = get();
     if (found.length > 0) {
       const split = source === 'verify.json' && hostCtx ? hostLib.hostFilter(W.applyTop(found, topWrapper), hostCtx, hostCtx.memo) : { run: W.applyTop(found, topWrapper), skipped: [] };
-      return { commands: split.run, skipped: split.skipped, envRed, source, noTestsReason: null, requiresEnv, flakyBase, eachCfg: source === 'verify.json' && typeof cfg.each === 'string' ? cfg : null };
+      return { commands: split.run, skipped: split.skipped, envRed, source, noTestsReason: null, requiresEnv, flakyBase, wrapperPolicy: W.wrapperPolicy(cfg), eachCfg: source === 'verify.json' && typeof cfg.each === 'string' ? cfg : null };
     }
   }
-  if (reason) return { commands: [], skipped: [], envRed, source: 'no_tests_reason', noTestsReason: reason, requiresEnv, flakyBase, eachCfg: null };
+  if (reason) return { commands: [], skipped: [], envRed, source: 'no_tests_reason', noTestsReason: reason, requiresEnv, flakyBase, wrapperPolicy: W.wrapperPolicy(cfg), eachCfg: null };
   throw new VerifyError('no_test_command', 'no .a1/verify.json command, package.json typecheck/build/test script or pytest config found; declare no_tests_reason in .a1/verify.json if the project has no tests');
 }
 
@@ -289,6 +289,7 @@ function runCommand(cmd, cwd, tmp, label, env) {
   const t0 = process.hrtime.bigint();
   noteSpawn(label, cmd.id);
   const r = spawnGroup(argv, cwd, stdoutFile, cmd.timeoutMs, env);
+  W.assertWrapperRan(cmd, r); // spec 037 FR-006: before the generic spawn_failed, and never a retry or a bare run
   const durationMs = Math.round(Number(process.hrtime.bigint() - t0) / 1e6);
   // FR-041: a command that cannot start (unknown runner) is an error of the tool, never a verdict.
   if (r.spawnError === true) throw new VerifyError('spawn_failed', `cannot start ${JSON.stringify(cmd.argv.join(' ').slice(0, 200))} (unknown runner or not executable) in ${path.basename(cwd)}`);
@@ -428,6 +429,7 @@ const sideRecord = (ids, res) => ({ requested: ids.length, exit: res.exit, ms: r
  * @returns {{settled: object[], cache: string, base: object|null, baseMs: number|null, baseRan: string[], runnerWaitMs: number, runner: {fallback: null, why: null, contract: number, sides: object}}}
  */
 function runnerSides(project, basePlan, headPlan, baseSha, ctx, rp) {
+  if ([...basePlan.commands, ...headPlan.commands].some((c) => c.wrapper)) throw new VerifyError('wrapper_unavailable', 'the runner path cannot carry a wrapper'); // defence in depth: eligibility() already keeps it out
   let waited = 0;
   const timeoutMs = headPlan.commands[0].timeoutMs;
   const deps = { spawnGroup, noteSpawn };
@@ -639,6 +641,7 @@ function runVerify(opts) {
   const timed = { ...runPlan, flakyBase, commands: withTimeout(plan.commands) };
   const headSet = headCommands(project, runPlan, sel.compareBase && head ? head : null);
   const headTimed = { ...timed, commands: withTimeout(headSet.commands) };
+  W.assertClosed(plan.wrapperPolicy, [...timed.commands, ...headTimed.commands]); // spec 037 FR-004, FR-011: before any spawn, before the lock
   const hash = vb.commandHash(headTimed.commands, vb.envDigest((n) => readLockfile(project, n)));
   const baseHash = baseSha ? vb.commandHash(timed.commands, vb.envDigest((n) => gitRaw(project, ['show', `${baseSha}:${n}`]))) : hash;
   let lock;

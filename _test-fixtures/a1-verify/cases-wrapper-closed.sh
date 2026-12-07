@@ -19,7 +19,7 @@ wv_run() {
   OUT="$(cd "$1" && env -u A1_VERIFY_LOCK_TOKEN A1_VERIFY_LOCK_DIR="$WORK/wv-$2/vlock" A1_SUITE_LOCK_DIR="$WORK/wv-$2/rlock" A1_VERIFY_LOCK_WAIT_MS=5000 node -e '
       const r = require(process.argv[1]);
       try { process.stdout.write(JSON.stringify(r.runVerify({ project: process.argv[2], ...JSON.parse(process.argv[3]) }))); }
-      catch (e) { if (!(e instanceof r.VerifyError)) throw e; process.stdout.write(JSON.stringify({ error: e.reason, message: e.message })); }' \
+      catch (e) { if (!(e instanceof r.VerifyError)) throw e; process.exitCode = 2; process.stdout.write(JSON.stringify({ error: e.reason, message: e.message })); }' \
     "$REPO_ROOT/_shared/lib/verify-run.cjs" "$1" "$3" 2>"$WORK/err")"; RC=$?
   ERR="$(cat "$WORK/err")"
 }
@@ -51,7 +51,7 @@ for N in 99 98 97; do
   WL_N=$N WCS_HOOK="wl_stubs; exit_wrapper" wcs "cl2-$N" "{\"wrapper\":$WAP,\"commands\":$CMDS}"; unset WCS_HOOK
   wcommit_head
   vrun "$P" --base main
-  check "CL2 wrapper exits $N: exit 2 $want naming the code" 2 "j.error+\"/\"+/exit $N/.test(j.message)" "$want/true"
+  check "CL2 wrapper exits $N: exit 2 $want naming the code" 2 "j.error+\"/\"+/exit(ed)? $N/.test(j.message)" "$want/true"
   [[ "$(wlog)" == "call;" && -z "$(clog)" ]] && ok "CL2 $N: the wrapper was called once, no retry, no bare command" || bad "CL2 $N: wlog=$(wlog) clog=$(clog)"
   : > "$A1_FX_WLOG"
   wv_run "$P" "cl2l-$N" "$LAZY"
