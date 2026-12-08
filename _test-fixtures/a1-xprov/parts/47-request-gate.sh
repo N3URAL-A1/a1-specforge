@@ -62,12 +62,22 @@ mktree47() {
     if (n !== 1) { console.error("mutation needle count " + n + " in " + rel + ": " + from.slice(0, 70)); process.exit(3); }
     fs.writeFileSync(f, s.replace(from, () => to));
   ' "$TREE" "$MUT47_REL" "$MUT47_FROM" "$MUT47_TO" || bad "RG harness: mutation failed in $MUT47_REL: $MUT47_FROM"
+  # wave 5: the spawn-time guards of part 48 back the lookup up; an arm may name MORE production changes (the same guard dropped there): JSON [[lib file, from, to], ...]
+  [[ -z "${MUT47_MORE:-}" ]] && return 0
+  node -e '
+    const fs = require("fs"); const tree = process.argv[1];
+    for (const [rel, from, to] of JSON.parse(process.argv[2])) {
+      const f = tree + "/_shared/lib/" + rel; const s = fs.readFileSync(f, "utf8"); const n = s.split(from).length - 1;
+      if (n !== 1) { console.error("mutation needle count " + n + " in " + rel + ": " + from.slice(0, 70)); process.exit(3); }
+      fs.writeFileSync(f, s.replace(from, () => to));
+    }
+  ' "$TREE" "$MUT47_MORE" || bad "RG harness: further mutation failed: $MUT47_MORE"
 }
-red47() {   # red47 <name> <scenario fn> <want> <lib file> <from> <to> — the scenario on the real tree gives <want>; with one production change it does not
+red47() {   # red47 <name> <scenario fn> <want> <lib file> <from> <to> [<more JSON>] — the scenario on the real tree gives <want>; with the production change(s) it does not
   local name="$1" fn="$2" want="$3" got mut
   got="$($fn)"
   [[ "$got" == "$want" ]] || { bad "$name: real tree gave '$got', wanted '$want'"; return 0; }
-  mut="$(MUT47_REL="_shared/lib/$4" MUT47_FROM="$5" MUT47_TO="$6" $fn)"
+  mut="$(MUT47_REL="_shared/lib/$4" MUT47_FROM="$5" MUT47_TO="$6" MUT47_MORE="${7:-}" $fn)"
   [[ "$mut" != "$want" ]] && ok "$name RED [mutant]: with the production change the outcome flips ('$want' -> '$mut')" || bad "$name RED [mutant]: the guard is dead, the mutant still gives '$mut'"
 }
 scenNoRequest47() { prep47; plan47; echo "$(calls47)"; }
@@ -97,7 +107,7 @@ caseRG1() {
   [[ "$G_ERR" == *"codex_not_requested"* ]] && ok "RG1 the stderr notice names codex_not_requested" || bad "RG1 stderr lacks the notice: $G_ERR"
 }
 caseRG1
-red47 "RG1" scenNoRequest47 "0" xprov-gate.cjs "const asked = RG.requestRefusal(ctx.root) === null ? RG.findRequest(ctx) : null;" "const asked = RG.findRequest(ctx) || { audit: undefined };"
+red47 "RG1" scenNoRequest47 "0" xprov-gate.cjs "const asked = RG.requestRefusal(ctx.root) === null ? RG.findRequest(ctx) : null;" "const asked = RG.findRequest(ctx) || { audit: undefined };" '[["xprov-gate.cjs","const early = RG.gateRefusal(ctx, asked);","const early = null;"],["xprov-gate.cjs","const late = RG.gateRefusal(ctx, asked, sent === null ? '"'"''"'"' : sent);","const late = null;"]]'
 
 # ---------- RG2: the request releases exactly one run; the egress line names it (FR-025) ----------
 caseRG2() {
@@ -149,8 +159,8 @@ caseRG3() {
   assert_eq "RG3 a plan request: design gate made 0 runner calls" "$(calls47)" "0"
 }
 caseRG3
-red47 "RG3 plan sha" scenEdited47 "0" xprov-request-gate.cjs "return t.sha === sha && t.doc ===" "return t.doc ==="
-red47 "RG3 repo key" scenSameFolder47 "0" xprov-request-gate.cjs "e.marker !== null && e.marker.repo === key && e.marker.phase" "e.marker !== null && e.marker.phase"
+red47 "RG3 plan sha" scenEdited47 "0" xprov-request-gate.cjs "return t.sha === sha && t.doc ===" "return t.doc ===" '[["xprov-request-gate.cjs","if (o.sent !== undefined && o.sent !== expected)","if (false)"]]'
+red47 "RG3 repo key" scenSameFolder47 "0" xprov-request-gate.cjs "e.marker !== null && e.marker.repo === key && e.marker.phase" "e.marker !== null && e.marker.phase" '[["xprov-request-gate.cjs","m.audit === o.request && m.repo === key","m.audit === o.request"],["xprov-request-gate.cjs","if (marker.repo !== key) return","if (false) return"],["xprov-request-gate.cjs","AU.verifyLineOf(marker.audit, key, AU.ACTION.CONSENT_REQUEST, auditFile)","AU.verifyLineOf(marker.audit, JSON.parse(require(\"fs\").readFileSync(AU.auditPath(), \"utf8\").split(\"\\n\")[0]).repo, AU.ACTION.CONSENT_REQUEST, auditFile)"]]'
 
 # ---------- RG4: second claim, deleted index row ----------
 caseRG4() {
@@ -215,6 +225,6 @@ caseRG7() {
 }
 caseRG7
 scenAfterPass47() { prep47; grant47 "$PHASE_REPO" p47 >/dev/null; FAKE_RUNNER_CASE=approved plan47; printf '\n## edited after a pass\n' >> "$PHASE_REPO/.a1/phases/p47/PLAN.md"; rm -f "$COUNT47"; plan47; echo "$(calls47)"; }
-red47 "RG7 successor needs a REVISE" scenAfterPass47 "0" xprov-request-gate.cjs "if (ctx.isDesign || !(ctx.round > 1) || !reviseRecorded(ctx, ctx.round - 1)) return null;" "if (ctx.isDesign) return null;"
+red47 "RG7 successor needs a REVISE" scenAfterPass47 "0" xprov-request-gate.cjs "if (ctx.isDesign || !(ctx.round > 1) || !reviseRecorded(ctx, ctx.round - 1)) return null;" "if (ctx.isDesign) return null;" '[["xprov-request-gate.cjs","if (mine.length > 0 && !reopened(o, design))","if (false)"]]'
 
 export HOME="$SAVED_HOME_47"

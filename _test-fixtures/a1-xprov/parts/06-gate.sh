@@ -442,7 +442,9 @@ caseR8() {
   gate6 --gate "$GATE_PLAN" --round 2 --resume "$PHASE_PLAN" --feedback "$PHASE_PLAN"
   assert_rc "R8l gate refuses --resume/--feedback (rounds are fresh, a1 builds the feedback)" 2 "$G_RC"
   [[ ! -f "$ARGV6_FILE" ]] && ok "R8l runner not called on the forced resume" || bad "R8l runner called on the forced resume"
-  gate6 --gate "$GATE_PLAN" --round 2
+  # spec 038 FR-026: a request pays for ONE review cycle (round 2 only after its own REVISE), so the deliberate round 2 after a pass is a changed plan = a new request (gate6 claims it)
+  printf '\n## revised after the pass\n' >> "$PHASE_PLAN"
+  FAKE_RUNNER_BIND_PLAN=1 gate6 --gate "$GATE_PLAN" --round 2
   assert_rc "R8l explicit round 2 after a pass runs fresh (exit 0)" 0 "$G_RC" "$G_ERR"
   assert_json "R8l no --resume in the fresh round-2 argv" "$(cat "$ARGV6_FILE")" "j.includes('--resume')" "false"
 
