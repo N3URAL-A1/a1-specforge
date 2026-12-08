@@ -410,6 +410,7 @@ l2_re() {
 caseL2() {
   local re bad_planted good_planted hits n
   re="$(l2_re)"
+  # a1-fx-lint: allow-data planted idioms, test data of the L2 matcher self-test, never run
   bad_planted='x="$(mk''temp -d)"
 y=$(mk''temp)
 z="$(mk''temp -d -t)"
@@ -417,6 +418,7 @@ mk''temp -d
 u=$(mk''temp -d 2>/dev/null)
 v=$(mk''temp -d > "$f")
 w=$(mk''temp --directory)'
+  # a1-fx-lint: allow-data planted idioms, test data of the L2 matcher self-test, never run
   good_planted='x="$(mk''temp -d "${TMPDIR:-/tmp}/a.XXXXXX")"
 y="$(mk''temp "$R/f.XXXXXX")"
 echo "mk''temp gave no directory"

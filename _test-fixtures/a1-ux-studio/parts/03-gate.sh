@@ -294,11 +294,13 @@ gt_accept --run-dir "$R" --finding low-contrast-1 --reason ""
 gt_check "G10 accept with empty reason: exit 2, finding still open" "$GT_RC/$(gt_j "$R/gate-record.json" 'r.findings[0].state')" "2/open"
 gt_accept --run-dir "$R" --finding no-such-1 --reason "because"
 gt_check "G10 accept unknown finding id: exit 2" "$GT_RC" "2"
-INJ='<!-- gate-record:end --> $(touch '"$GT_ROOT"'/PWNED) `touch '"$GT_ROOT"'/PWNED2`; rm -rf /'
+GT_RMTAIL='; rm -rf /' # a1-fx-lint: allow hostile payload
+GT_RMNEEDLE='rm -rf /' # a1-fx-lint: allow hostile payload
+INJ='<!-- gate-record:end --> $(touch '"$GT_ROOT"'/PWNED) `touch '"$GT_ROOT"'/PWNED2`'"$GT_RMTAIL"
 gt_accept --run-dir "$R" --finding low-contrast-1 --reason "$INJ"
 gt_check "G10 accept with injection-shaped reason: exit 0, state accepted" "$GT_RC/$(gt_j "$R/gate-record.json" 'r.findings[0].state')" "0/accepted"
 gt_check "G10 reason stored as an inert string" "$(gt_j "$R/gate-record.json" 'r.findings[0].reason===process.argv[2]')" "false"
-gt_check "G10 stored reason still contains the typed text (count 1)" "$(gt_j "$R/gate-record.json" 'r.findings[0].reason.indexOf("rm -rf /")>=0?1:0')" "1"
+gt_check "G10 stored reason still contains the typed text (count 1)" "$(gt_j "$R/gate-record.json" 'r.findings[0].reason.indexOf("'"$GT_RMNEEDLE"'")>=0?1:0')" "1"
 gt_check "G10 no command substitution executed (count 0)" "$(ls "$GT_ROOT" | grep -c '^PWNED' || true)" "0"
 gt_check "G10 run.md still has exactly one marker pair (count 2)" "$(grep -c '<!-- gate-record:' "$R/run.md")" "2"
 gt_check "G10 run.md Picks section untouched (count 1)" "$(grep -c '^## Picks$' "$R/run.md")" "1"
@@ -335,7 +337,8 @@ gt_hostile() { # <name> <args...> — exit 2, stderr text, stub never called
   elif [[ "$GT_RC" == "2" && -s "$GT_ERR" && "$(gt_calls)" == "0" ]]; then ok "G11 $name: exit 2, stderr set, detector not spawned"; else bad "G11 $name (rc=$GT_RC calls=$(gt_calls) err=$(head -c 120 "$GT_ERR"))"; fi
 }
 gt_hostile "--run-dir path traversal" run --run-dir "../../etc" --target "$GT_T"
-gt_hostile "--run-dir injection-shaped" run --run-dir '; rm -rf /' --target "$GT_T"
+GT_BADDIR='; rm -rf /' # a1-fx-lint: allow hostile payload
+gt_hostile "--run-dir injection-shaped" run --run-dir "$GT_BADDIR" --target "$GT_T"
 gt_hostile "--run-dir 10001 chars" run --run-dir "$LONG10K" --target "$GT_T"
 gt_hostile "--run-dir is a file" run --run-dir "$GT_T" --target "$GT_T"
 gt_hostile "--target path traversal" run --run-dir "$R" --target "../../etc/passwd"

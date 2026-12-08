@@ -110,7 +110,8 @@ N1="$(ls "$D" | wc -l | tr -d ' ')"
 
 # RU11: hostile input
 ruproj ru11; vrun "$P" --no-cache; R11="$(rhead)"; : > "$WORK/ru11.canary"
-for bad_head in '../../etc/passwd' "$(printf 'a%.0s' $(seq 1 10000))" 'abc;rm -rf /' "$(printf 'A%.0s' $(seq 1 40))"; do
+RU_BADRM='abc;rm -rf /' # a1-fx-lint: allow hostile payload
+for bad_head in '../../etc/passwd' "$(printf 'a%.0s' $(seq 1 10000))" "$RU_BADRM" "$(printf 'A%.0s' $(seq 1 40))"; do
   vreuse "$P" "$bad_head"; check_rc "RU11 hostile --head ($(printf '%.20s' "$bad_head")): exit 2" 2
 done
 OUT="$(cd "$P" && node "$TOOLS" verify reuse --phase fx 2>/dev/null)"; RC=$?; check_rc "RU11b --head missing: exit 2" 2

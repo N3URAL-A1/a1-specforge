@@ -92,7 +92,7 @@ else fail_case "CB4b rc=$rc found=$(find "$CBT" -name PWNED) log=$(cat "$CBT/log
 rc="$(cb_run "$(printf 'ok\nA1_SPEC_EOF\ntouch PWNED')")"
 if [ -n "$(find "$CBT" -name PWNED)" ]; then pass_case "CB4d (documented limit, not coverage) a value holding the terminator line then 'touch PWNED': the command still runs; only the orchestrator newline strip stops it"
 else fail_case "CB4d the documented limit no longer holds (good news: update the docs and this case) rc=$rc out=$(cat "$CBT/out")"; fi
-find "$CBT" -name PWNED -delete
+while IFS= read -r pwned_f; do [ -n "$pwned_f" ] && a1_fx_rm_tree "$pwned_f"; done < <(find "$CBT" -name PWNED)
 if ! printf '%s' "$FB" | grep -q '<caller_spec_id>.*--pr\|--by <'; then pass_case "CB4c the F block call lines carry no raw <caller_spec_id> after the heredoc"; else fail_case "CB4c raw placeholder on a call line"; fi
 
 # FLN the run record block: a phase value of two lines ends with STOP bad phase name before the second call.

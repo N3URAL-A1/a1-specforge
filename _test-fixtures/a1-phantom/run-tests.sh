@@ -25,6 +25,14 @@ FIX="$REPO_ROOT/_test-fixtures/a1-phantom"
 
 DIRS=(clean phantoms no-code-tag)
 
+# The bootstrap rewrites history and files of the fixture dirs: work on a copy below the suite root (no nested .git is copied).
+mk_workdir FIXWORK a1-phantom-fix
+for d in "${DIRS[@]}"; do
+  mkdir -p "$FIXWORK/$d"
+  (cd "$FIX/$d" && tar --exclude=.git -cf - .) | (cd "$FIXWORK/$d" && tar -xf -)
+done
+FIX="$FIXWORK"
+
 bootstrap() {
   local dir="$1"
   # Content must be present in the working tree (carried by the main repo).
@@ -40,7 +48,7 @@ bootstrap() {
   local own_top
   own_top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null || true)"
   if [[ ! -d "$dir/.git" || "$own_top" != "$(cd "$dir" && pwd)" ]]; then
-    rm -rf "$dir/.git"
+    [[ -e "$dir/.git" ]] && a1_fx_rm_tree "$dir/.git"
     git -C "$dir" init -q
     # commit 1: baseline (stubs) — copy .baseline/ over the real files.
     local saved
@@ -50,9 +58,9 @@ bootstrap() {
     git -C "$dir" add -A
     git -C "$dir" -c user.email=ci@test -c user.name=ci commit -qm 'init: plan and stubs'
     # restore final impl and commit 2.
-    rm -rf "$dir/PLAN.md" "$dir/src"
+    a1_fx_rm_tree "$dir/PLAN.md"; a1_fx_rm_tree "$dir/src"
     cp -R "$saved/." "$dir/"
-    rm -rf "$saved"
+    a1_fx_rm_tree "$saved"
     git -C "$dir" add -A
     git -C "$dir" -c user.email=ci@test -c user.name=ci commit -qm 'feat: implement plan tasks'
   fi

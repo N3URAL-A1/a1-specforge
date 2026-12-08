@@ -217,7 +217,7 @@ function start_file(   n, parts, base) {
   exempt = (rel == "_test-fixtures/lib/tmp.sh" || rel == "_test-fixtures/lib/safe-tmp.cjs")
   n = split(rel, parts, "/"); base = parts[n]
   is_entry = (base ~ /^run.*\.sh$/ && index(rel, "_test-fixtures/") == 1)
-  guard_seen = 0; q = ""; cont = 0; acc = ""; rm_imported = 0
+  guard_seen = 0; q = ""; datablk = ""; data_pending = ""; cont = 0; acc = ""; rm_imported = 0
 }
 function load_baseline(   line, p1, p2, rule, path, text, key) {
   if (basefile == "") return
@@ -235,13 +235,19 @@ function load_baseline(   line, p1, p2, rule, path, text, key) {
   close(basefile)
 }
 # one logical line
-function handle(raw, ln,   txt, code, q0, need, allow_reason, p, i, j, nm, f, dyn, ntg, rec, dd, lit_bad, lead, ok, hit, k, tr, nc) {
+function handle(raw, ln,   txt, code, lead_bad, q0, need, allow_reason, p, i, j, nm, f, dyn, ntg, rec, dd, lit_bad, lead, ok, hit, k, tr, nc) {
   txt = trim(raw)
   if (txt == "") return
   if (q == "") {
-    if (txt ~ /^#/) return
+    if (txt ~ /^#/) {
+      # standalone data-block marker: applies to the quoted string the NEXT statement opens (mktemp-d text only)
+      p = index(txt, "a1-fx-lint: allow-data ")
+      if (p > 0 && !js && trim(substr(txt, p + 23)) != "") data_pending = trim(substr(txt, p + 23))
+      return
+    }
     if (js && (txt ~ /^\/\// || txt ~ /^\*/ || txt ~ /^\/\*/)) return
   }
+  if (q == "") { datablk = data_pending; data_pending = "" }
   q0 = q; cmt = ""; code = raw
   need = (q != "" || index(raw, SQ) > 0 || index(raw, DQ) > 0 || index(raw, BT) > 0 || index(raw, js ? "//" : "#") > 0)
   if (need) code = cut_comment(raw, js)
@@ -257,7 +263,7 @@ function handle(raw, ln,   txt, code, q0, need, allow_reason, p, i, j, nm, f, dy
   for (i = 1; i <= nt; i++) {
     nm = basename_of(norm(tk[i]))
     if (nm == "rm" && !after_git(i)) {
-      dd = 0; rec = 0; ntg = 0; dyn = 0; lit_bad = 0; lead = 0
+      dd = 0; rec = 0; ntg = 0; dyn = 0; lit_bad = 0; lead = 0; lead_bad = 0
       for (j = i + 1; j <= nt && tk[j] != ";"; j++) {
         f = norm(tk[j])
         if (!dd && f == "--") { dd = 1; continue }
@@ -266,14 +272,14 @@ function handle(raw, ln,   txt, code, q0, need, allow_reason, p, i, j, nm, f, dy
         ntg++
         if (index(tk[j], "$") > 0 || index(tk[j], "{}") > 0) dyn = 1
         if (f ~ /^~/ || index(f, "*") > 0 || index(f, "?") > 0 || index(f, "..") > 0) lit_bad = 1
-        if (substr(f, 1, 1) == "/") lead = 1
+        if (substr(f, 1, 1) == "/") { lead = 1; if (f !~ /^\/tmp\/[A-Za-z0-9._-]+$/ || f ~ /^\/tmp\/\.+$/) lead_bad = 1 }
       }
       if (rec) {
         if (ntg == 0) dyn = 1
         if (dyn) emit("rm-rf-var", ln, txt)
         else {
           ok = (allow_reason != "" && !js && !lit_bad)
-          if (ok && lead && !in_data(i)) ok = 0
+          if (ok && lead && lead_bad && !in_data(i)) ok = 0
           if (ok) { nallow++; print "LINT-ALLOW " rel ":" ln " " allow_reason }
           else emit("rm-rf-literal", ln, txt)
         }
@@ -281,7 +287,10 @@ function handle(raw, ln,   txt, code, q0, need, allow_reason, p, i, j, nm, f, dy
     } else if (nm == "mktemp") {
       for (j = i + 1; j <= nt && tk[j] != ";"; j++) {
         f = norm(tk[j])
-        if (f == "--directory" || (substr(f, 1, 1) == "-" && substr(f, 2, 1) != "-" && f ~ /^-[A-Za-z]+$/ && index(f, "d") > 0)) { emit("mktemp-d", ln, txt); break }
+        if (f == "--directory" || (substr(f, 1, 1) == "-" && substr(f, 2, 1) != "-" && f ~ /^-[A-Za-z]+$/ && index(f, "d") > 0)) {
+          if (datablk != "" && !js && tq[i]) { nallow++; print "LINT-ALLOW " rel ":" ln " " datablk } else emit("mktemp-d", ln, txt)
+          break
+        }
       }
     } else if (nm == "find") {
       for (j = i + 1; j <= nt && tk[j] != ";"; j++) if (norm(tk[j]) == "-delete") { emit("find-delete", ln, txt); break }

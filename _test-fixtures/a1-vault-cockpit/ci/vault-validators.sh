@@ -28,7 +28,7 @@ TOOLS="$REPO_ROOT/_shared/a1-tools.cjs"
 fail() { echo "FAIL  $1" >&2; exit 1; }
 pass() { echo "PASS  $1"; }
 
-[[ -n "${A1_VAULT_ROOT:-}" ]] || fail "A1_VAULT_ROOT is not set (the caller passes a mktemp -d directory)"
+[[ -n "${A1_VAULT_ROOT:-}" ]] || fail "A1_VAULT_ROOT is not set (the caller passes a scratch directory)"
 [[ -z "${A1_VAULT_WRITER_HOST:-}" ]] || fail "A1_VAULT_WRITER_HOST must be unset"
 [[ -z "${A1_HOST_ID:-}" ]] || fail "A1_HOST_ID must be unset"
 VAULT="$(cd "$A1_VAULT_ROOT" 2>/dev/null && pwd -P)" || fail "A1_VAULT_ROOT does not exist: $A1_VAULT_ROOT"

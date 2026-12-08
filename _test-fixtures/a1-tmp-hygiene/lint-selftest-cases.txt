@@ -126,6 +126,20 @@ G	-	git rm -r --cached x # git as the command word
 G	-	mg_git "$p" rm -r -q x
 G	-	cat file | grep "rm " # not a recursive rm
 G	-	rm -rf payload-dir # a1-fx-lint: allow fixture payload text
+## --- absolute /tmp literal with a fixed single-component name may carry the marker (leaked-path cleanup in a test)
+G	-	rm -rf /tmp/a1-tools-ESCAPED # a1-fx-lint: allow removes a leaked fixed path
+B	rm-rf-literal	rm -rf /tmp/a1-tools-ESCAPED
+B	rm-rf-literal	rm -rf /tmp/a/b # a1-fx-lint: allow nested path
+B	rm-rf-literal	rm -rf /tmp # a1-fx-lint: allow no name
+B	rm-rf-literal	rm -rf /tmp/ # a1-fx-lint: allow no name
+B	rm-rf-literal	rm -rf /tmp/* # a1-fx-lint: allow glob
+B	rm-rf-literal	rm -rf /tmp/.. # a1-fx-lint: allow dotdot
+B	rm-rf-literal	rm -rf /tmp/. # a1-fx-lint: allow dot
+B	rm-rf-literal	rm -rf /tmp/x/../y # a1-fx-lint: allow dotdot inside
+B	rm-rf-literal	rm -rf /var/tmp/x # a1-fx-lint: allow other prefix
+B	rm-rf-literal	rm -rf /etc # a1-fx-lint: allow system dir
+B	rm-rf-literal	rm -rf /tmp/ok /etc # a1-fx-lint: allow second target
+B	rm-rf-var	rm -rf /tmp/$x # a1-fx-lint: allow variable
 @cjs
 ## --- rmSync / fs.rm / fsp.rm
 B	rmsync	fs.rmSync(dir, { recursive: true, force: true });

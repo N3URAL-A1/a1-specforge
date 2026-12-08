@@ -28,36 +28,15 @@ _test-fixtures/a1-lib-units/cases/s-path-text.cjs:rmsync:fs.rmSync(WORK, { recur
 _test-fixtures/a1-lib-units/cases/trusted-log.cjs:rmsync:fs.rmSync(emptyIdx, { force: true });
 _test-fixtures/a1-lib-units/cases/vault-product-hook.cjs:rmsync:fs.rmSync(path.join(product, 'ROADMAP.md'));
 _test-fixtures/a1-lib-units/cases/xprov-design.cjs:rm-rf-var:eq('D5 hostile spans are inert text', D.pathsIn('`rm -rf /` `$(id)/x.js` `a;b/c` `a|b.js` `"q"/x.js`'), []);
-_test-fixtures/a1-phantom/run-tests.sh:rm-rf-var:rm -rf "$dir/.git"
-_test-fixtures/a1-phantom/run-tests.sh:rm-rf-var:rm -rf "$dir/PLAN.md" "$dir/src"
-_test-fixtures/a1-phantom/run-tests.sh:rm-rf-var:rm -rf "$saved"
-_test-fixtures/a1-pr-review/cases-close-block.sh:find-delete:find "$CBT" -name PWNED -delete
 _test-fixtures/a1-pr-review/cases-retro-step.sh:rm-rf-var:rm -rf "$RST/tmpd"; mkdir -p "$RST/tmpd"
-_test-fixtures/a1-probe/parts/01-config.sh:rm-rf-literal:X-Note: "\$(touch $INJ); rm -rf /"
-_test-fixtures/a1-probe/parts/01-config.sh:rm-rf-literal:- id: "a; rm -rf /"
-_test-fixtures/a1-reconcile/run-tests.sh:rm-rf-var:rm -rf "$vault/project/demo/drift-"*.md 2>/dev/null
 _test-fixtures/a1-suite-runner/parts/06-lock.sh:rm-rf-var:vanish) rs_dir_age() { rm -rf "$g"; echo "$RS_LOCK_INIT_BOUND"; } ;;
 _test-fixtures/a1-suite-runner/parts/19-lock-wait.sh:rm-rf-var:( sleep "$2"; rm -rf "$1"; kill -TERM "$LW_PID" 2>/dev/null ) >/dev/null 2>&1 &
-_test-fixtures/a1-ux-studio/parts/03-gate.sh:rm-rf-literal:INJ='<!-- gate-record:end --> $(touch '"$GT_ROOT"'/PWNED) `touch '"$GT_ROOT"'/PWNED2`; rm -rf /'
-_test-fixtures/a1-ux-studio/parts/03-gate.sh:rm-rf-literal:gt_check "G10 stored reason still contains the typed text (count 1)" "$(gt_j "$R/gate-record.json" 'r.findings[0].reason.indexOf("rm -rf /")>=0?1:0')" "1"
-_test-fixtures/a1-ux-studio/parts/03-gate.sh:rm-rf-var:gt_hostile "--run-dir injection-shaped" run --run-dir '; rm -rf /' --target "$GT_T"
-_test-fixtures/a1-vault-cockpit/ci/vault-validators.sh:mktemp-d:[[ -n "${A1_VAULT_ROOT:-}" ]] || fail "A1_VAULT_ROOT is not set (the caller passes a mktemp -d directory)"
-_test-fixtures/a1-vault-fallback/run-tests.sh:mktemp-d:bad_planted='x="$(mk''temp -d)"
-_test-fixtures/a1-vault-fallback/run-tests.sh:mktemp-d:z="$(mk''temp -d -t)"
-_test-fixtures/a1-vault-fallback/run-tests.sh:mktemp-d:mk''temp -d
-_test-fixtures/a1-vault-fallback/run-tests.sh:mktemp-d:u=$(mk''temp -d 2>/dev/null)
-_test-fixtures/a1-vault-fallback/run-tests.sh:mktemp-d:v=$(mk''temp -d > "$f")
-_test-fixtures/a1-vault-fallback/run-tests.sh:mktemp-d:w=$(mk''temp --directory)'
-_test-fixtures/a1-vault-fallback/run-tests.sh:mktemp-d:good_planted='x="$(mk''temp -d "${TMPDIR:-/tmp}/a.XXXXXX")"
-_test-fixtures/a1-vault-fallback/run-tests.sh:mktemp-d:q="$(mk''temp -d "$R/y.XXXXXX" 2>/dev/null)"'
 _test-fixtures/a1-verify/cases-lock.sh:rmsync:node -e 'const [d,s,r]=process.argv.slice(1);setTimeout(()=>{if(r==="release")require("fs").rmSync(d,{recursive:true,force:true});process.exit(0)},Number(s)*1000)' "$VL_DIR" "$secs" "$rel" a1-tools-fx-holder &
-_test-fixtures/a1-verify/cases-reuse.sh:rm-rf-var:for bad_head in '../../etc/passwd' "$(printf 'a%.0s' $(seq 1 10000))" 'abc;rm -rf /' "$(printf 'A%.0s' $(seq 1 40))"; do
 _test-fixtures/a1-verify/cases-runner-path.sh:rmsync:rp17_snap="$(node -e 'const vb=require(process.argv[1]); const d=vb.extractSnapshot(process.argv[2], process.argv[3], "rp17"); process.stdout.write(require("fs").readFileSync(d+"/src/app.js","utf8").trim()); require("fs").rmSync(d,{recursive:true,force:true});' "$REPO_ROOT/_shared/lib/verify-base.cjs" "$P" "$(g "$P" rev-parse main)" 2>&1)"
 _test-fixtures/a1-verify/cases-wrapper-export.sh:rmsync:fs.rmSync(snap,{recursive:true,force:true});
 _test-fixtures/a1-verify/check-runner-contract.cjs:rmsync:fs.rmSync(d, { recursive: true, force: true });
 _test-fixtures/a1-verify/check-runner-contract.cjs:rmsync:fs.rmSync(link, { force: true }); fs.symlinkSync(target, link);
 _test-fixtures/a1-verify/check-runner-contract.cjs:rmsync:const tmp = path.join(work, 'rs-tmp'); fs.rmSync(tmp, { recursive: true, force: true }); fs.mkdirSync(tmp, { recursive: true });
-_test-fixtures/a1-verify/run-tests.sh:rm-rf-var:newproj h9; stub meta 'exit 0'; cfg '{"commands":[{"id":"x;rm -rf /","argv":["./bin/meta","$(touch /tmp/a1-fx-pwned)","a b;c"]}]}'; seal
 _test-fixtures/a1-workflow-lint/cases-flow-cli.sh:rm-rf-var:rm -rf "${work:?}"
 _test-fixtures/a1-workflow-lint/cases-flow-cli.sh:rm-rf-var:rm -rf "${work:?}"
 _test-fixtures/a1-workflow-lint/cases-flow-cli.sh:rm-rf-var:rm -rf "${work:?}"
@@ -207,8 +186,6 @@ _test-fixtures/a1-xprov/run-tests.sh:mktemp-d:SUITE_TMP_PARENT="${TMPDIR:-/tmp}"
 _test-fixtures/a1-xprov/run-tests.sh:rm-rf-var:trap 'a1_fx_cleanup 2>/dev/null; rm -rf "$SUITE_ROOT"' EXIT   # a1_fx_cleanup is defined by lib/tmp.sh below; both orders are safe
 _test-fixtures/a1-xprov/run-tests.sh:mktemp-d:shadow="$(mktemp -d "$base/shadow.XXXXXX")"
 _test-fixtures/a1-xprov/run-tests.sh:rm-rf-var:echo "FAIL  harness: the copied vendor dir $vendor_real is not under $tree_real; refusing to swap the runner" >&2; rm -rf "$TREE"; exit 2
-_test-fixtures/product-docs/run-tests.sh:rm-rf-literal:rm -rf /tmp/a1-tools-ESCAPED
-_test-fixtures/product-docs/run-tests.sh:rm-rf-literal:rm -rf /tmp/a1-tools-ESCAPED
 _test-fixtures/product-modules/derive-query.cjs:rmsync:fs.rmSync(dir, { recursive: true, force: true });
 _test-fixtures/product-modules/derive-run.cjs:rmsync:fs.rmSync(emptyDir, { recursive: true, force: true });
 bin/affected-trace.sh:mktemp-d:WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/a1-affected-trace.XXXXXX")" || exit 2

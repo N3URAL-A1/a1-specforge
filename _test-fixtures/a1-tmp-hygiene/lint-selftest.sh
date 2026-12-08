@@ -144,6 +144,24 @@ findings_of "$LINT_OUT" | grep -q 'rm-rf-literal' || fail "marker text in a stri
 run_lint --no-baseline --paths "$TREE/mjs.cjs"
 findings_of "$LINT_OUT" | grep -q 'rm-rf-literal' || fail "marker in a js file must not allow a literal rm" "$LINT_OUT"
 
+# 2j data block marker: a standalone `# a1-fx-lint: allow-data <reason>` comment line allows mktemp-d text inside the
+# quoted string that the NEXT statement opens (planted idioms of a static check); nothing else, nothing after it
+MKT="mk""temp"
+printf '# a1-fx-lint: allow-data planted idioms\nbad=%sx="$(%s -d)"\ny=$(%s -d)%s\nr=$(%s -d)\n' "'" "$MKT" "$MKT" "'" "$MKT" > "$TREE/dblock.sh"
+printf 'bad=%sx="$(%s -d)"\ny=$(%s -d)%s\n' "'" "$MKT" "$MKT" "'" > "$TREE/dblock-nomark.sh"
+printf '# a1-fx-lint: allow-data planted idioms\nr=$(%s -d)\n# a1-fx-lint: allow-data not data\nbad=%sa\n%s "$x"\nb%s\n' "$MKT" "'" "$BS" "'" > "$TREE/dblock-rm.sh"
+printf '# a1-fx-lint: allow-data\nbad=%sx="$(%s -d)"\ny%s\n' "'" "$MKT" "'" > "$TREE/dblock-noreason.sh"
+CASE_N=$((CASE_N + 5)); BAD_N=$((BAD_N + 4)); GOOD_N=$((GOOD_N + 1))
+run_lint --no-baseline --paths "$TREE/dblock.sh"
+[[ "$(findings_of "$LINT_OUT" | tr '\n' ' ')" == "4 mktemp-d " ]] || fail "allow-data: lines 2-3 (inside the opened string) are allowed, the real call on line 4 is flagged" "$LINT_OUT"
+case "$LINT_OUT" in *"allow_markers="[1-9]*) ;; *) fail "allow-data: the allowed lines must be counted and listed" "$LINT_OUT" ;; esac
+run_lint --no-baseline --paths "$TREE/dblock-nomark.sh"
+findings_of "$LINT_OUT" | grep -q 'mktemp-d' || fail "the same string without the marker comment is flagged" "$LINT_OUT"
+run_lint --no-baseline --paths "$TREE/dblock-rm.sh"
+findings_of "$LINT_OUT" | grep -q 'rm-rf-var' || fail "allow-data never allows a deletion inside the string" "$LINT_OUT"
+run_lint --no-baseline --paths "$TREE/dblock-noreason.sh"
+findings_of "$LINT_OUT" | grep -q 'mktemp-d' || fail "allow-data without a reason is no marker" "$LINT_OUT"
+
 # ---- 3. baseline behaviour (FR-012)
 TREL="${TREE#"$W"/}"
 printf 'echo hi\n%s "$x"\n' "$BS" > "$TREE/base.sh"

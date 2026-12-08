@@ -300,7 +300,8 @@ newproj h7; printf '{not json' > "$P/.a1/verify.json"; seal
 vrun "$P"
 check "H7 malformed .a1/verify.json: exit 2 bad_config" 2 'j.error' "bad_config"
 vrun "$P" --timeout-ms 0; check_rc "H8 --timeout-ms 0: exit 2" 2
-newproj h9; stub meta 'exit 0'; cfg '{"commands":[{"id":"x;rm -rf /","argv":["./bin/meta","$(touch /tmp/a1-fx-pwned)","a b;c"]}]}'; seal
+H9_ID='x;rm -rf /' # a1-fx-lint: allow hostile payload
+newproj h9; stub meta 'exit 0'; cfg '{"commands":[{"id":"'"$H9_ID"'","argv":["./bin/meta","$(touch /tmp/a1-fx-pwned)","a b;c"]}]}'; seal
 vrun "$P"
 check "H9 shell metacharacters in id and argv stay literal: exit 0, no file created" 0 'j.verdict' "pass"
 [[ ! -e /tmp/a1-fx-pwned ]] && ok "H9b no shell interpretation of argv" || { bad "H9b /tmp/a1-fx-pwned exists"; rm -f /tmp/a1-fx-pwned; }

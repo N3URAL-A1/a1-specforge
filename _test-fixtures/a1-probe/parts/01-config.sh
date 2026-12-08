@@ -251,6 +251,7 @@ probe run --project "../../../../etc/does-not-exist"; expect "T1 traversal-shape
 expect_lacks "T1b ... and is no stub run" "$ERR" "not implemented"
 probe run --project "$WORK/no-such-dir"; expect "T2 missing project dir exits 2" "2" "$RC"
 INJ="$WORK/inj-marker"
+PB_RM='rm -rf /' # a1-fx-lint: allow hostile payload
 put t-inject <<YML
 version: 1
 hosts:
@@ -262,7 +263,7 @@ probes:
     kind: http
     url: http://$H:$P/ok
     headers:
-      X-Note: "\$(touch $INJ); rm -rf /"
+      X-Note: "\$(touch $INJ); $PB_RM"
     expect:
       status: 200
 YML
@@ -288,7 +289,7 @@ put t-badid <<YML
 version: 1
 hosts: []
 probes:
-  - id: "a; rm -rf /"
+  - id: "a; $PB_RM"
     kind: tcp
     host: $H
     port: 1
