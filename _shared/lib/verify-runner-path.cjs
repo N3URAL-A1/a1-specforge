@@ -68,11 +68,24 @@ function eligibility(basePlan, headCommands) {
   return { ok: true };
 }
 
+/** Writes the RUNNER_FILES of baseSha into `dir` from raw blobs (ls-tree + cat-file under the pinned env; no git archive, so no attribute or filter applies). */
 function extractRunnerFiles(project, baseSha, dir) {
-  const a = spawnSync('git', ['-C', project, 'archive', '--format=tar', baseSha, ...RUNNER_FILES], { shell: false, encoding: 'buffer', maxBuffer: 16 * 1024 * 1024, timeout: ARCHIVE_TIMEOUT_MS, env: vb.verifyGitEnv(project) }); // SEC-2: no replace refs, no caller GIT_* redirects
-  if (a.status !== 0) return false;
-  const x = spawnSync('tar', ['-xf', '-', '-C', dir], { shell: false, input: a.stdout, stdio: ['pipe', 'ignore', 'ignore'], timeout: ARCHIVE_TIMEOUT_MS });
-  return x.status === 0;
+  const l = spawnSync('git', ['-C', project, 'ls-tree', '-z', baseSha, '--', ...RUNNER_FILES], { shell: false, encoding: 'utf8', timeout: ARCHIVE_TIMEOUT_MS, env: vb.verifyGitEnv(project) });
+  if (l.status !== 0 || typeof l.stdout !== 'string') return false;
+  const found = {};
+  for (const rec of l.stdout.split('\0').filter(Boolean)) {
+    const m = /^(100644|100755) blob ([0-9a-f]+)\t(.+)$/.exec(rec);
+    if (m) found[m[3]] = { mode: m[1] === '100755' ? 0o755 : 0o644, id: m[2] };
+  }
+  if (!RUNNER_FILES.every((f) => found[f])) return false;
+  for (const f of RUNNER_FILES) {
+    const c = spawnSync('git', ['-C', project, 'cat-file', 'blob', found[f].id], { shell: false, maxBuffer: 16 * 1024 * 1024, timeout: ARCHIVE_TIMEOUT_MS, env: vb.verifyGitEnv(project) });
+    if (c.status !== 0) return false;
+    const full = path.join(dir, f);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, c.stdout, { mode: found[f].mode });
+  }
+  return true;
 }
 
 /**

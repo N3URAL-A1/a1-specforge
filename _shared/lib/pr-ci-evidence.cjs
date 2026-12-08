@@ -54,7 +54,7 @@ function parseCiEvidence(cfg) {
 /** True when any of the paths differs between the commits; a git failure counts as changed. */
 function pathsChanged(project, baseSha, paths) {
   if (paths.length === 0) return false;
-  const r = spawnSync('git', ['-C', project, '--literal-pathspecs', 'diff', '--quiet', baseSha, 'HEAD', '--', ...paths], { shell: false, stdio: 'ignore', timeout: GIT_TIMEOUT_MS });
+  const r = spawnSync('git', ['-C', project, '--literal-pathspecs', 'diff', '--quiet', baseSha, 'HEAD', '--', ...paths], { shell: false, stdio: 'ignore', timeout: GIT_TIMEOUT_MS, env: vb.verifyGitEnv(project) });
   return r.error || r.status !== 0;
 }
 

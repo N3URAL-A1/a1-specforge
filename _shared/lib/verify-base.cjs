@@ -2,7 +2,7 @@
 
 // `verify run --base` support (spec 017 FR-015, FR-016, FR-039):
 //   - merge-base resolution that fails closed (shallow clone without the base: exit 2, message names the fetch),
-//   - a `git archive` snapshot of the merge-base in a guarded temp dir (never a checkout in the live tree),
+//   - a snapshot (ls-tree + raw blobs, no git archive) of the merge-base in a guarded temp dir (never a checkout in the live tree),
 //   - the pure settle rules: single retry -> flaky, flaky_base, head-vs-base failing-set subset compare,
 //   - the result cache `.a1/verify-cache/<sha>-<command hash>.json` (git-excluded like the gate log),
 //   - flakyBaseGrown(): the frozen-list check `pr merge-check` uses (reason flaky_base_grown, wave 10).
@@ -14,7 +14,6 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 const { pinnedGitEnv } = require('./xprov-common.cjs');
-const { gitRaw } = require('./verify-check.cjs');
 
 /** pinnedGitEnv for the verify git calls on the user's project: GIT_CONFIG_GLOBAL=/dev/null drops a global safe.directory, so the
  * project path is pinned as safe (appended after the existing pinned keys; the xprov callers keep the plain pinnedGitEnv). */
@@ -51,9 +50,9 @@ class VerifyError extends Error {
 /** Merge-base sha of `ref` and HEAD; exit 2 (VerifyError) when git cannot resolve it. */
 function resolveMergeBase(project, ref) {
   if (typeof ref !== 'string' || ref.startsWith('-') || /[\0\s]/.test(ref)) throw new VerifyError('base_unresolved', `unsafe --base ${JSON.stringify(ref)}`);
-  const sha = gitRaw(project, ['rev-parse', '--verify', `${ref}^{commit}`]);
+  const sha = gitPinned(project, ['rev-parse', '--verify', `${ref}^{commit}`]);
   if (sha === null) throw new VerifyError('base_unresolved', `--base ${ref} does not resolve to a commit; in a shallow clone run: git fetch origin ${ref} (and deepen with --unshallow)`);
-  const mb = gitRaw(project, ['merge-base', sha.trim(), 'HEAD']);
+  const mb = gitPinned(project, ['merge-base', sha.trim(), 'HEAD']);
   if (mb === null || !SHA_RE.test(mb.trim())) throw new VerifyError('base_unresolved', `no merge-base between ${ref} and HEAD (shallow clone?); run: git fetch --unshallow origin ${ref}`);
   return mb.trim();
 }
@@ -312,7 +311,7 @@ function readCache(project, sha, hash, commands) {
 
 function ensureCacheExcluded(project) {
   if (inIntentChild()) return; // an intent child writes no info/exclude (Q20)
-  const common = (gitRaw(project, ['rev-parse', '--git-common-dir']) || '').trim();
+  const common = (gitPinned(project, ['rev-parse', '--git-common-dir']) || '').trim();
   if (common === '') return;
   const file = path.resolve(project, common, 'info', 'exclude');
   let text = '';

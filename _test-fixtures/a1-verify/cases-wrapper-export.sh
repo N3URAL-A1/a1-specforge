@@ -268,7 +268,12 @@ TR1_OUT="$(node -e '
     t(["env","PATH=/opt/x/bin:/bin","FOO=a/b","{wrapper_dir}/wrap"],"bin"), t(["docker","run","--rm"]), t(["timeout",".5m","{wrapper_dir}/wrap"],"bin"), t(["nice","-n","5"]), t(["/usr/bin/env","-i"]),
     t(["./bin/wrap"]), t(["bin/wrap"],"bin"), t(["python3","tools/wrap.py"]), t(["docker/run"]), t(["bash","wrap.sh"]), t(["env","bin/wrap"])
   ].join(","));' "$REPO_ROOT" "$P" "$(g "$P" rev-parse HEAD)" 2>&1)"
-[[ "$TR1_OUT" == "ok,ok,ok,ok,ok,bad_config,bad_config,bad_config,bad_config,bad_config,bad_config" ]] && ok "TR1 entry rule: env PATH=/FOO=a/b, docker (with a docker/ dir), timeout .5m, nice -n 5 and an absolute program pass; ./bin/wrap, bin/wrap, python3 tools/wrap.py, docker/run, bash wrap.sh and env bin/wrap stay bad_config" || bad "TR1 $TR1_OUT"
+TR1_NAMES=("env PATH= FOO=a/b" "docker (docker/ dir exists)" "timeout .5m" "nice -n 5" "/usr/bin/env -i" "./bin/wrap" "bin/wrap" "python3 tools/wrap.py" "docker/run" "bash wrap.sh (root file)" "env bin/wrap")
+TR1_WANT=(ok ok ok ok ok bad_config bad_config bad_config bad_config bad_config bad_config)
+IFS=, read -r -a TR1_GOT <<< "$TR1_OUT"
+for i in "${!TR1_NAMES[@]}"; do
+  [[ "${TR1_GOT[$i]:-}" == "${TR1_WANT[$i]}" ]] && ok "TR1.$i entry rule ${TR1_NAMES[$i]}: ${TR1_WANT[$i]}" || bad "TR1.$i ${TR1_NAMES[$i]}: got '${TR1_GOT[$i]:-}' want ${TR1_WANT[$i]} (all: $TR1_OUT)"
+done
 
 # ---------- R2: a failed discard is a wrapper error, the final cleanup never skips the lock; read-only leftovers go ----------
 wcs tr2 "{\"wrapper\":$WAP,\"commands\":$CMDS}"; wcommit_head

@@ -12,7 +12,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync, spawn } = require('child_process');
-const { gitRaw, headSha, splitNul, diffNames } = require('./verify-check.cjs');
+const { headSha, splitNul, diffNames } = require('./verify-check.cjs');
 const rep = require('./verify-reporters.cjs');
 const vb = require('./verify-base.cjs');
 const { emitExit } = require('./emit-exit.cjs');
@@ -75,7 +75,7 @@ function checkEachPattern(pattern) {
 
 /** Regular files (modes 100644/100755) of a commit's tree, repo-relative, via `git ls-tree -r -z`; null when git cannot read it. */
 function treeFiles(project, ref) {
-  const out = gitRaw(project, ['ls-tree', '-r', '-z', ref]);
+  const out = vb.gitPinned(project, ['ls-tree', '-r', '-z', ref]);
   if (out === null) return null;
   return out.split('\0').filter(Boolean).map((l) => /^100(?:644|755) blob [0-9a-f]+\t(.+)$/s.exec(l)).filter(Boolean).map((m) => m[1]);
 }
@@ -156,9 +156,9 @@ function fsSource(project) {
 function gitSource(project, sha) {
   return {
     ref: sha,
-    has: (n) => gitRaw(project, ['cat-file', '-e', `${sha}:${n}`]) !== null,
+    has: (n) => vb.gitPinned(project, ['cat-file', '-e', `${sha}:${n}`]) !== null,
     readJson: (n) => {
-      const text = gitRaw(project, ['show', `${sha}:${n}`]);
+      const text = vb.gitPinned(project, ['show', `${sha}:${n}`]);
       if (text === null) return null;
       if (Buffer.byteLength(text) > MAX_CONFIG_BYTES) throw new VerifyError('bad_config', `${n} at ${sha.slice(0, 12)} is larger than 1 MiB`);
       try { return JSON.parse(text); } catch (e) { throw new VerifyError('bad_config', `${n} at ${sha.slice(0, 12)} is not valid JSON: ${e.message}`); }
@@ -343,7 +343,7 @@ function isSourcePath(p) {
 }
 
 function statusPaths(project) {
-  const parts = splitNul(gitRaw(project, ['status', '--porcelain=v1', '-z', '--untracked-files=all'])) || [];
+  const parts = splitNul(vb.gitPinned(project, ['status', '--porcelain=v1', '-z', '--untracked-files=all'])) || [];
   const out = [];
   for (let i = 0; i < parts.length; i++) {
     out.push(parts[i].slice(3));
@@ -355,9 +355,9 @@ function statusPaths(project) {
 function resolveBase(project, ref) {
   if (ref !== undefined) return vb.resolveMergeBase(project, ref);
   for (const c of BASE_CANDIDATES) {
-    const sha = gitRaw(project, ['rev-parse', '--verify', `${c}^{commit}`]);
+    const sha = vb.gitPinned(project, ['rev-parse', '--verify', `${c}^{commit}`]);
     if (sha === null) continue;
-    const mb = gitRaw(project, ['merge-base', sha.trim(), 'HEAD']);
+    const mb = vb.gitPinned(project, ['merge-base', sha.trim(), 'HEAD']);
     return (mb || sha).trim();
   }
   return null;
@@ -431,7 +431,7 @@ function lazyHeadSide(project, basePlan, headPlan, baseSha, ctx) {
     const done = vb.settle(finished[i], retry, base ? (base.ids.get(c.id) || new Set()) : new Set(), headPlan.flakyBase);
     return { ...done, duration_ms: typeof firsts[i].duration_ms === 'number' ? firsts[i].duration_ms : null, retry_duration_ms: retryRaw && typeof retryRaw.duration_ms === 'number' ? retryRaw.duration_ms : null };
   });
-  return { settled, cache: 'off', base, baseMs, baseRan: need.filter((c) => !c.file || gitRaw(project, ['cat-file', '-e', `${baseSha}:${c.file}`]) !== null).map((c) => c.id) };   // same present-at-base rule as the runner path (a file absent at base did not run)
+  return { settled, cache: 'off', base, baseMs, baseRan: need.filter((c) => !c.file || vb.gitPinned(project, ['cat-file', '-e', `${baseSha}:${c.file}`]) !== null).map((c) => c.id) };   // same present-at-base rule as the runner path (a file absent at base did not run)
 }
 
 const sideRecord = (ids, res) => ({ requested: ids.length, exit: res.exit, ms: res.ms, lock_wait_ms: res.lockWaitMs, checks_skipped: res.checksSkipped, summary_notes: res.summaryNotes });
@@ -459,7 +459,7 @@ function runnerSides(project, basePlan, headPlan, baseSha, ctx, rp) {
   const finished = headPlan.commands.map((c) => finishCommand(head.records.get(c.id), ctx.touches));
   const red = new Set(headPlan.commands.filter((c, i) => finished[i].reason !== null).map((c) => c.id));
   const need = basePlan.commands.filter((c) => red.has(c.id) || c.kind !== 'none');
-  const present = need.filter((c) => gitRaw(project, ['cat-file', '-e', `${baseSha}:${c.id}`]) !== null);
+  const present = need.filter((c) => vb.gitPinned(project, ['cat-file', '-e', `${baseSha}:${c.id}`]) !== null);
   const tBase = process.hrtime.bigint();
   const baseRes = present.length > 0 ? vb.withSnapshot(project, baseSha, (dir) => call('base', dir, present.map((c) => c.id)), 'base') : null;
   const base = need.length > 0 ? {
@@ -528,7 +528,7 @@ function readLockfile(project, name) {
 
 /** `.a1/verify.json` of a commit (null = none there); size-capped and parsed like the working-tree file. */
 function configAt(project, sha, which) {
-  const text = gitRaw(project, ['show', `${sha}:${vb.CONFIG_FILE}`]);
+  const text = vb.gitPinned(project, ['show', `${sha}:${vb.CONFIG_FILE}`]);
   if (text !== null && Buffer.byteLength(text) > MAX_CONFIG_BYTES) throw new VerifyError('bad_config', `the ${which} .a1/verify.json is larger than 1 MiB`);
   return vb.parseVerifyJson(text, which);
 }
@@ -713,7 +713,7 @@ function runVerify(opts) {
     ...(wrapperFiles && !wrapperFiles.dispositioned ? ['wrapper_files_changed'] : [])];
   if (wrapperFiles && !wrapperFiles.dispositioned) return abortedRecord({ opts, project, plan, head, baseSha, configDigest, changed, configChanged, removed, wrapperFiles, extra, ms: msSince(tTotal) });
   const hash = vb.commandHash(headTimed.commands, vb.envDigest((n) => readLockfile(project, n)));
-  const baseHash = baseSha ? vb.commandHash(timed.commands, vb.envDigest((n) => gitRaw(project, ['show', `${baseSha}:${n}`]))) : hash;
+  const baseHash = baseSha ? vb.commandHash(timed.commands, vb.envDigest((n) => vb.gitPinned(project, ['show', `${baseSha}:${n}`]))) : hash;
   let lock;
   try { lock = lockLib.acquireVerifyLock({ env: process.env }); } catch (e) {
     if (e instanceof lockLib.LockError) throw new VerifyError(e.reason, e.message);

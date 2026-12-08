@@ -22,7 +22,6 @@ const { VerifyError, runVerify, resolveCommands, gitSource } = require('./verify
 const hostLib = require('./verify-host.cjs');
 const vb = require('./verify-base.cjs');
 const { resolveMergeBase, flakyBaseGrown } = vb;
-const { gitRaw } = require('./verify-check.cjs');
 const { pendingOrOverturned, reviewIntegrity, entriesAt, DispositionError } = require('./disposition-store.cjs');
 const G = require('./pr-merge-guards.cjs');
 const CE = require('./pr-ci-evidence.cjs');
@@ -124,7 +123,7 @@ function resolveBaseRef(opts) {
   const info = parseJsonOrNull(r.stdout);
   const name = info && typeof info.baseRefName === 'string' ? info.baseRefName : '';
   if (r.status !== 0 || !BRANCH_RE.test(name)) throw new MergeCheckError('base_unresolved', 'gh pr view gave no base branch; pass --base <ref>');
-  return gitRaw(opts.project, ['rev-parse', '--verify', `origin/${name}^{commit}`]) !== null ? `origin/${name}` : name;
+  return vb.gitPinned(opts.project, ['rev-parse', '--verify', `origin/${name}^{commit}`]) !== null ? `origin/${name}` : name;
 }
 
 const BUG_REPORT_TYPE = 'bug-report';
@@ -158,13 +157,13 @@ function bugResolves(opts, baseSha) {
   const peek = peekVaultRoot();
   const slug = projectSlug(opts);
   if (peek && slug !== null && isFixReportText(readFileOrNull(path.join(peek.root, 'project', slug, 'fixes', `${stem}.md`)))) return true;
-  return !!baseSha && isFixReportText(gitRaw(opts.project, ['show', `${baseSha}:.a1/fixes/${stem}.md`]));
+  return !!baseSha && isFixReportText(vb.gitPinned(opts.project, ['show', `${baseSha}:.a1/fixes/${stem}.md`]));
 }
 
 /** Reasons from a flaky_base change: the head's .a1/verify.json lists ids the base's did not. */
 function flakyBaseReasons(project, baseSha) {
-  const baseText = gitRaw(project, ['show', `${baseSha}:.a1/verify.json`]);
-  const headText = gitRaw(project, ['show', 'HEAD:.a1/verify.json']); // the committed head, never the working tree
+  const baseText = vb.gitPinned(project, ['show', `${baseSha}:.a1/verify.json`]);
+  const headText = vb.gitPinned(project, ['show', 'HEAD:.a1/verify.json']); // the committed head, never the working tree
   return flakyBaseGrown(baseText, headText).map((id) => ({ reason: 'flaky_base_grown', id }));
 }
 
@@ -208,24 +207,24 @@ function headPlanCounts(project, rawCfg) {
 /** ci_evidence path (no local run): hint naming the host-specific ids of the committed head plan; [] when none or unreadable. */
 function ciHostHints(project) {
   let cfg = null;
-  try { cfg = vb.parseVerifyJson(gitRaw(project, ['show', 'HEAD:.a1/verify.json']), 'head'); } catch (_e) { return []; }
+  try { cfg = vb.parseVerifyJson(vb.gitPinned(project, ['show', 'HEAD:.a1/verify.json']), 'head'); } catch (_e) { return []; }
   return hostLib.ciSkipHints(hostLib.hostSpecificIds(cfg));
 }
 
 /** The CI-evidence decision: head config from HEAD, base config from the tip of the base ref; no shortcut under a gh override. */
 function ciDecision(opts, baseRef, baseSha) {
   if (opts.noCiEvidence) return { used: false, why: 'disabled_by_flag', checks: [], reasons: [] }; // the forced local run never parses ci_evidence
-  const raw = vb.parseVerifyJson(gitRaw(opts.project, ['show', 'HEAD:.a1/verify.json']), 'head'); // the committed head, never the working tree
+  const raw = vb.parseVerifyJson(vb.gitPinned(opts.project, ['show', 'HEAD:.a1/verify.json']), 'head'); // the committed head, never the working tree
   const evidence = CE.parseCiEvidence(raw);
   let baseEvidence;
   let baseCfg = null;
   let baseUnreadable = false;
   if (evidence !== null) {
-    const baseText = gitRaw(opts.project, ['show', `${baseRef}:.a1/verify.json`]);
+    const baseText = vb.gitPinned(opts.project, ['show', `${baseRef}:.a1/verify.json`]);
     try { const b = baseText === null ? null : vb.parseVerifyJson(baseText, 'base'); baseEvidence = b && typeof b === 'object' ? b.ci_evidence : undefined; } catch (_e) { baseUnreadable = true; }
   }
   if (evidence !== null && !baseUnreadable) { // the wrapper that judges the run is the MERGE-BASE one (not the tip of the base ref)
-    const mbText = gitRaw(opts.project, ['show', `${baseSha}:.a1/verify.json`]);
+    const mbText = vb.gitPinned(opts.project, ['show', `${baseSha}:.a1/verify.json`]);
     try { baseCfg = mbText === null ? null : vb.parseVerifyJson(mbText, 'base'); } catch (_e) { baseUnreadable = true; }
   }
   return CE.decide({
