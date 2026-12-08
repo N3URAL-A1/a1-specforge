@@ -134,3 +134,49 @@ Also run at the end: `bash _test-fixtures/a1-vault-fallback/run-tests.sh` (L1, L
 ### Leftover sandbox run dirs
 
 The draft `outer-sbx.sh` never deletes its run dir. This wave started 15 sandbox invocations, so it left 15 `/var/tmp/ai-harness-7/outer.*` dirs behind (probe 1, baseline 3 of which one was killed early, baseline of the two red suites 1, red run 1, green run 1, regression after 1 and after 2, lint snapshot 2, lint and baseline 1, mutation 1, final checks 2, old-guard red 1). None deleted.
+
+## Wave 1 fix round (Samuel findings SEC-1 to SEC-10 and owner condition A)
+
+All runs again through `outer-sbx.sh` (sha256 prefix c5ff3b799c5c), none bare.
+
+| Item | Change | Proof |
+|---|---|---|
+| A real home | tmp.sh and safe-tmp.cjs take the real home from the account database (`getent passwd`, macOS `dscl`, `~user`; cjs `os.userInfo()`), never from `$HOME`. The real home and every ancestor are refused as root, TMPDIR and deletion target. A fake HOME below TMPDIR stays fine (SEC-4: cjs has the same TMPDIR rule as tmp.sh). | counter-test case `passwd-home` (HOME faked below TMPDIR, mktemp hands back the real home): exit 2, canaries kept; unit cases for rm_tree of the real home and its parent, TMPDIR = real home; hygiene G11, G14, G14b, G15, C7, C8, C9 |
+| SEC-1 | all operands of `rm` scanned (flags after the target), `\`-continued lines joined, `r""m` and `$R` as command word reported (fail closed), `find -delete` (rule `find-delete`), `rmtree` (rule `rmtree`), open quote carried across lines (comment is not cut while a quote is open) | probe files p.sh and p.cjs: old lint 2 findings (rest allowed or missed), new lint 21 findings; self-test cases |
+| SEC-2 | marker only in the cut-off comment part; never for a literal with `~`, a glob or `..`, nor with a leading `/` outside a quoted payload; no marker in .cjs/.js | self-test cases and specials 2i |
+| SEC-3 | backtick is a quote; `.rm(`, destructured `rm` from fs or fs/promises (bare `rm(` then counts), `rmdirSync`, `.rmdir(`, `spawnSync('rm', [...])` | self-test cjs cases |
+| SEC-5, 6, 7 | `after_git` only when the command word is `git` or `*_git`; guard exemption anchored at the repo root (`--root DIR` for the self-test); source pattern `(source\|.) "path/lib/tmp.sh"` at the command start | specials 2g, 2h |
+| SEC-8, 10 | `BASHPID == $$` in addition to `BASH_SUBSHELL` (bash 3.2 has no BASHPID: falls back to BASH_SUBSHELL alone); a fresh root must be empty (no adoption of an existing dir), the marker is written with noclobber | counter-test `u-adopt`, hygiene G16, C10 |
+| SEC-9 | documentation only: the headers of tmp.sh, safe-tmp.cjs and lint-tests.sh state the threat model (mistakes, not an attacker) | headers |
+
+Numbers after the round:
+- `LINT-RAN files=415 rules=7 class_count=506`, `LINT-DETAIL excepted=506 new=0 stale=0` (was 494, rules=5). The 12 new baseline entries are real: find -delete (2), `rmdirSync` (1), the vault-fallback suite's planted payload strings with `mk''temp -d` that the rejoining now sees (8), `entry-no-guard` for the hygiene suite that tests tmp.sh without sourcing it (1); some other entries changed rule or text because quotes now carry across lines (payload strings in xprov, kritis, intent suites). Baseline rewritten once with `--baseline <empty file> --write-baseline`, the diff against the old list was read line by line.
+- `LINT-SELFTEST cases=176 bad=119 good=57` (was 127/76/51), all matched.
+- Counter-test: `counter-test cases=9 canary_deleted=0 frozen_canary_deleted=8`, `sandbox-counter-test: 54 passed, 0 failed` (was 48). The frozen guard is still red.
+- a1-tmp-hygiene: 51 passed (was 44, originally 21).
+- 58 suites before and after: identical rc and counts, except a1-tmp-hygiene 21 to 51. `a1-vault-fallback` 24 passed (one run went red on a bare-mktemp idiom in my new G16 line, fixed with a split literal). `bin/run-suites.sh --check-groups`: ok, 68 suites in 2 ci jobs.
+
+Guard self-proof for the new checks (defect re-inserted in a snapshot copy, the named test went red; all 24 reverted afterwards):
+
+| Defect | Red test |
+|---|---|
+| N1 real-home check disabled | G11; counter: real-home unit cases (3 FAIL) |
+| N2 real home taken from HOME | G11, G12; counter: 4 FAIL |
+| N3 non-empty root adopted | G16; counter `u-adopt` |
+| N5 cjs real home from env HOME | C7, C8 |
+| N6 cjs non-empty root adopted | C10 |
+| N7 flags after the target ignored | self-test sh lines 92 to 94, 102 |
+| N8 continuation not joined | special 2f |
+| N9 open quote not carried | special 2f (2 cases) |
+| N10 split command word not rejoined | 4 sh cases |
+| N11 variable as command word | 2 cases |
+| N12 find -delete, N13 rmtree | 2 cases each |
+| N14 marker for `~`/glob/`..`, N15 marker in js, N16 marker from whole line, N17 leading slash | 4, 2, 2, 1 cases |
+| N18 backtick no quote, N19 `.rm(`, N20 destructured rm, N21 rmdir, N22 comma/bracket kept | 1, 2, 3, 2, 2 cases |
+| N23 any rm after git skipped, N24 exemption not anchored, N25 source text anywhere | 4+, 2, 2 cases |
+
+Not provable by a test, stated openly: the `BASHPID == $$` part of SEC-8 (the cases that make BASHPID differ from `$$` while BASH_SUBSHELL is 0 do not exist on this bash; the BASH_SUBSHELL cases G7 and the unit subshell case stay red-proven) and the noclobber write of SEC-10 (it only matters in a race; the empty-root check before it is red-proven).
+
+Note for Wave 5 (CI wiring): `--baseline FILE`, `--write-baseline` and `--shrink-baseline` must never appear in a CI or verify call. The gate call is plain `bash _test-fixtures/lib/lint-tests.sh`.
+
+Leftover sandbox run dirs: this round started 68 `outer-sbx.sh` runs (total in /var/tmp/ai-harness-7: 147, was 79). None deleted by me.
