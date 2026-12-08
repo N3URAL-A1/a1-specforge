@@ -97,9 +97,11 @@ caseR11() {
   SNAP_FEEDBACK="$PHASE_DIR/xreview/plan-review-xprov-plan-r1.dispositions.md" snap5
   run5 review
   local prev; prev="$(jget "$U_OUT" 'j.result_path')"
+  local n_fb; n_fb="$(ls "$ARGV_DIR" | wc -l | tr -d ' ')"
   run5 review --round 2 --feedback "$FEEDCOPY"
-  assert_json "R11l a fresh review appends --feedback <the scanned copy> and no --resume" "$(cat "$ARGV_FILE")" \
-    "j.includes('--resume') + '/' + j[j.indexOf('--feedback') + 1]" "false/$FEEDCOPY"
+  # Spec 038 review 4 (SEC-8): --round 2 alone releases no feedback; it needs a completed REVISE of THIS request (the gate path, parts 06 R6c and 10 FR1, runs that case)
+  assert_json "R11l --round 2 with a feedback copy but no REVISE of this request on record: refused, nothing spawned" "$U_OUT" "j.reason + '/' + String($U_RC)" "snapshot_failed/1"
+  assert_eq "R11l …no runner argv written" "$(ls "$ARGV_DIR" | wc -l | tr -d ' ')" "$n_fb"
   local n_resume; n_resume="$(ls "$ARGV_DIR" | wc -l | tr -d ' ')"
   run5 review --resume "$prev" --feedback "$FEEDCOPY"
   [[ $U_RC -eq 2 ]] && ok "R11m run refuses --resume (exit 2)" || bad "R11m run --resume (rc=$U_RC)"

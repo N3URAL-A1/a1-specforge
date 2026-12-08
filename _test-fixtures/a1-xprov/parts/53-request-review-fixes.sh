@@ -335,18 +335,64 @@ runfb53() {
   R_OUT="$(cd "$REPO53" && node "$TREE_TOOLS" xprov run --mode review --snapshot "$SNAP53" --plan "$SNAP53.inputs/PLAN.md" --feedback "$SNAP53.inputs/feedback.md" --round "$round" --phase p53 --gate "$GATE_PLAN" --timeout 7 "$@" 2>"$TMP53/run-err.txt" </dev/null)"; R_RC=$?
 }
 scenFbRound1_53() { prep53; local rq; rq="$(audit53)"; snapfb53 "$(dispo53)"; local w0; w0="$(written53)"; runfb53 1 --request "$rq"; echo "rc$R_RC/$(calls53)/$([[ "$(written53)" == "$w0" ]] && echo same || echo changed)"; }
-scenFbRound2_53() { prep53; local rq; rq="$(audit53)"; snapfb53 "$(dispo53)"; runfb53 2 --request "$rq"; echo "rc$R_RC/$(calls53)/$(json_get "$R_OUT" "String(j.ok)")"; }
-scenFbForeign53() {   # the snapshot was made from a dispositions file that the phase no longer holds: the copy is no copy of the phase's dispositions
-  prep53; local rq d; rq="$(audit53)"; d="$(dispo53)"; snapfb53 "$d"; printf -- '- R1: rewritten later\n' > "$d"; local w0; w0="$(written53)"; runfb53 2 --request "$rq"; echo "rc$R_RC/$(calls53)/$([[ "$(written53)" == "$w0" ]] && echo same || echo changed)"
+# setupRevise53 — round 1 of the gate is a REVISE of the claimed request; the host writes the round 1 dispositions. Sets RQ53 (the request) and DISP53 (the dispositions file).
+setupRevise53() {
+  prep53; xp_grant_request "$REPO53" p53 || return 1
+  SEQ53="[{}]"; gateR53 revise
+  RQ53="$(json_get "$(tail -n 1 "$HOME/.a1-xprov/egress-audit.jsonl")" "j.request")"; DISP53="$(json_get "$G_OUT" "j.next.dispositions_path")"
+  mkdir -p "$(dirname "$DISP53")"; printf 'R1: accepted - will fix\n' > "$DISP53"; rm -f "$COUNT53"
+}
+fbsum53() { echo "rc$R_RC/$(json_get "$R_OUT" "j.reason || 'ok'")/$(calls53)"; }
+scenFbRound2_53() { setupRevise53 || return 0; snapfb53 "$DISP53"; runfb53 2 --request "$RQ53"; fbsum53; }
+scenFbNoRevise53() { prep53; local rq; rq="$(audit53)"; snapfb53 "$(dispo53)"; runfb53 2 --request "$rq"; fbsum53; }   # SEC-8: --round 2 alone, no REVISE of this request
+scenFbForeign53() {   # the snapshot was made from a dispositions file that the phase no longer holds: the copy is no copy of it
+  setupRevise53 || return 0; snapfb53 "$DISP53"; printf -- '- R1: rewritten later\n' > "$DISP53"; runfb53 2 --request "$RQ53"; fbsum53
+}
+scenFbPrefix53() {   # the phase's file became a strict prefix of the copy (the copy is longer by a newline): a "contains" rule would take it
+  setupRevise53 || return 0; snapfb53 "$DISP53"; printf '%s' "$(cat "$DISP53")" > "$DISP53"; runfb53 2 --request "$RQ53"; fbsum53
+}
+scenFbRewritten53() {   # feedback.md and inputs.json rewritten together after the scan (the copy stays a valid note extension); the scan record in the owner dir is the witness
+  setupRevise53 || return 0; snapfb53 "$DISP53"
+  printf '\n\nexcluded (unchanged, secret hit): src/x53.js\n' >> "$SNAP53.inputs/feedback.md"
+  node -e '
+    const fs = require("fs"), crypto = require("crypto"); const dir = process.argv[1] + ".inputs"; const f = dir + "/inputs.json"; const j = JSON.parse(fs.readFileSync(f, "utf8"));
+    j.feedback = crypto.createHash("sha256").update(fs.readFileSync(dir + "/feedback.md")).digest("hex"); fs.writeFileSync(f, JSON.stringify(j, null, 2) + "\n");
+  ' "$SNAP53"
+  runfb53 2 --request "$RQ53"; fbsum53
+}
+scenPlanRewritten53() {   # the same for the PLAN.md copy: a new plan hash in inputs.json only
+  setupRevise53 || return 0; snapfb53 "$DISP53"
+  printf '\n## rewritten after the scan\n' >> "$SNAP53.inputs/PLAN.md"
+  node -e '
+    const fs = require("fs"), crypto = require("crypto"); const dir = process.argv[1] + ".inputs"; const f = dir + "/inputs.json"; const j = JSON.parse(fs.readFileSync(f, "utf8"));
+    j.plan = crypto.createHash("sha256").update(fs.readFileSync(dir + "/PLAN.md")).digest("hex"); fs.writeFileSync(f, JSON.stringify(j, null, 2) + "\n");
+  ' "$SNAP53"
+  runfb53 2 --request "$RQ53"; fbsum53
 }
 caseRF10() {
   assert_eq "RF10 --feedback in round 1: exit 2, 0 runner calls, nothing written" "$(scenFbRound1_53)" "rc2/0/same"
-  assert_eq "RF10 a valid round 2: the copy of the phase's dispositions runs once" "$(scenFbRound2_53)" "rc0/1/true"
-  assert_eq "RF10 a copy that is no copy of a dispositions file of the phase: exit 2, 0 runner calls, nothing written" "$(scenFbForeign53)" "rc2/0/same"
+  assert_eq "RF10 a valid round 2 after a REVISE of the request: the copy of the round 1 dispositions runs once" "$(scenFbRound2_53)" "rc0/ok/1"
+  assert_eq "RF10 a copy that is no copy of the phase's dispositions: refused (snapshot_failed), 0 runner calls" "$(scenFbForeign53)" "rc1/snapshot_failed/0"
   red53 "RF10 M16 (red if round 1 may carry feedback)" scenFbRound1_53 "rc2/0/same" '[["xprov-run-feedback.cjs","if (!(o.round >= FIRST_FEEDBACK_ROUND))","if (false)"]]'
-  red53 "RF10 M17 (red if the copy need not match a dispositions file of the phase)" scenFbForeign53 "rc2/0/same" '[["xprov-run-feedback.cjs","return holds ? null :","return true ? null :"]]'
+  red53 "RF10 M17 (red if the copy need not equal what the snapshot or gate builds)" scenFbForeign53 "rc1/snapshot_failed/0" '[["xprov-run-feedback.cjs","return builtTexts(ctx).some((b) => equalsBuilt(copy, b)) ? null :","return true ? null :"]]'
 }
 caseRF10
+
+# ---------- RF13: round 4 (Samuel SEC-6b, SEC-8) ----------
+#   RF13 SEC-8: --feedback needs a completed REVISE of THIS request; --round 2 alone is refused                                   [M: feedbackAllowed check]
+#   RF13 SEC-6b: the input copies are held to the scan record's hashes (owner artifacts dir), not to inputs.json alone               [M: record source]
+#   RF13 SEC-6b: the feedback copy EQUALS what is built (dispositions, or findings + dispositions, plus at most the note lines)      [M: equality, M: note rule]
+caseRF13() {
+  assert_eq "RF13 SEC-8: --round 2 with a dispositions copy but no REVISE of this request on record: refused, 0 runner calls" "$(scenFbNoRevise53)" "rc1/snapshot_failed/0"
+  assert_eq "RF13 SEC-6b: feedback.md and inputs.json rewritten together after the scan: refused, 0 runner calls" "$(scenFbRewritten53)" "rc1/snapshot_failed/0"
+  assert_eq "RF13 SEC-6b: PLAN.md copy and inputs.json rewritten together after the scan: refused, 0 runner calls" "$(scenPlanRewritten53)" "rc1/snapshot_failed/0"
+  assert_eq "RF13 SEC-6b: a copy that is the phase's dispositions plus a stray newline is no equal (not a note extension): refused" "$(scenFbPrefix53)" "rc1/snapshot_failed/0"
+  red53 "RF13 M20 (red if --round alone releases feedback)" scenFbNoRevise53 "rc1/snapshot_failed/0" '[["xprov-run-feedback.cjs","if (!allowed) return","if (false) return"]]'
+  red53 "RF13 M21 (red if the feedback hash is held to inputs.json only)" scenFbRewritten53 "rc1/snapshot_failed/0" '[["xprov-run.cjs","const record = ctx.scan.inputs;","const record = storedInputHashes(ctx.snapshot);"],["xprov-run.cjs","if (!record || !RUN_FEEDBACK.sameHashes(record, storedInputHashes(ctx.snapshot)))","if (!record)"]]'
+  red53 "RF13 M22 (red if the plan hash is held to inputs.json only)" scenPlanRewritten53 "rc1/snapshot_failed/0" '[["xprov-run.cjs","const record = ctx.scan.inputs;","const record = storedInputHashes(ctx.snapshot);"],["xprov-run.cjs","if (!record || !RUN_FEEDBACK.sameHashes(record, storedInputHashes(ctx.snapshot)))","if (!record)"]]'
+  red53 "RF13 M23 (red if any extension of the built text is taken)" scenFbPrefix53 "rc1/snapshot_failed/0" '[["xprov-run-feedback.cjs","if (!rest.startsWith(NOTE_SEPARATOR) || !rest.endsWith('"'"'\\n'"'"')) return false;","if (false) return false;"],["xprov-run-feedback.cjs","return lines.length <= EX.MAX_EXCLUDED && lines.every((l) => NOTE_LINE_RE.test(l));","return true;"]]'
+}
+caseRF13
 
 scenInspect53() {   # a claimed request, the right snapshot, --mode inspect --base
   prep53; local rq w0; rq="$(audit53)"; snap53 ".a1/phases/p53/PLAN.md"; w0="$(written53)"
