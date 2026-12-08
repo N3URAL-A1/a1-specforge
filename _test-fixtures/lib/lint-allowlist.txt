@@ -1,0 +1,4 @@
+# lint-allowlist.txt: tooling whose own deletion guard is proven by lib/allowlist-guard-test.sh (spec 039, owner decision 2026-12-08).
+# TAB separated: path, rule, text, own guard, reason. The entry count is fixed in lib/lint-tests.sh (ALLOWLIST_COUNT); it cannot grow without review.
+bin/run-suites.sh	rm-rf-var	rm -rf "$RS_TMP" || true	rs_cleanup: only a path ending in a1-suite-XXXXXX	allowlist-guard-test.sh: refuses empty, /, fake HOME, real home, TMPDIR dirs, dotdot (rc 0, canaries kept), removes its own dir
+bin/run-suites.sh	mktemp-d	RS_TMP="$(mktemp -d "${TMPDIR:-/tmp}/a1-suite-XXXXXX")" || rs_die "cannot create a work directory under ${TMPDIR:-/tmp}"	rs_cleanup: the only deleter of RS_TMP (same guard)	creation site; allowlist-guard-test.sh proves the deleter refuses anything but a1-suite-XXXXXX

@@ -170,6 +170,4 @@ bin/affected-trace.sh:rm-rf-var:rm -rf "${home:?}"
 bin/ci-install-gitleaks.sh:mktemp-d:WORK="$(mktemp -d "${TMPDIR:-/tmp}/a1-gitleaks-install.XXXXXX")" || exit 2
 bin/ci-install-gitleaks.sh:rm-rf-var:trap 'rm -rf "$WORK"' EXIT
 bin/run-suites-proc.sh:mktemp-d:stale="$(mktemp -d "$lock.stale.XXXXXX" 2>/dev/null)"
-bin/run-suites.sh:rm-rf-var:rm -rf "$RS_TMP" || true
 bin/run-suites.sh:rm-rf-var:rm -rf "$d" || true
-bin/run-suites.sh:mktemp-d:RS_TMP="$(mktemp -d "${TMPDIR:-/tmp}/a1-suite-XXXXXX")" || rs_die "cannot create a work directory under ${TMPDIR:-/tmp}"

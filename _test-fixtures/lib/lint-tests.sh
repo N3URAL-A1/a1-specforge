@@ -43,13 +43,19 @@ export LC_ALL
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO="$(cd "$HERE/../.." && pwd -P)"
 BASELINE="$HERE/lint-baseline.txt"
+# Allowlist (spec 039 owner decision 2026-12-08): tooling under bin/ whose OWN guard is proven by
+# lib/allowlist-guard-test.sh (refuses /, HOME, the real home, an empty path). File format, TAB separated, one entry per line:
+#   path <TAB> rule <TAB> text <TAB> own guard <TAB> reason      (path and text as in lint-baseline.txt)
+# The number of entries is FIXED here: the allowlist cannot grow (or shrink) without a change to this line, which needs review.
+ALLOWLIST="$HERE/lint-allowlist.txt"
+ALLOWLIST_COUNT=2
 USE_BASELINE=1
 MODE=check
 VERBOSE=0
 PATHS=()
 BIN_FILES="affected-trace.sh ci-install-gitleaks.sh check-assert-deletions.sh install.sh install-specforge-alias.sh verify-install-sync.sh run-suites.sh run-suites-proc.sh run-suites-report.sh"
 
-usage() { echo "usage: lint-tests.sh [--paths PATH...] [--no-baseline | --baseline FILE] [--shrink-baseline | --write-baseline] [--root DIR] [--verbose]" >&2; exit 2; }
+usage() { echo "usage: lint-tests.sh [--paths PATH...] [--no-baseline | --baseline FILE] [--shrink-baseline | --write-baseline] [--allowlist FILE] [--root DIR] [--verbose]" >&2; exit 2; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -59,11 +65,26 @@ while [ $# -gt 0 ]; do
     --shrink-baseline) MODE=shrink; shift ;;
     --write-baseline) MODE=write; shift ;;
     --root) [ $# -ge 2 ] || usage; REPO="$(cd "$2" && pwd -P)" || usage; shift 2 ;;
+    --allowlist) [ $# -ge 2 ] || usage; ALLOWLIST="$2"; shift 2 ;;
     --verbose) VERBOSE=1; shift ;;
     *) usage ;;
   esac
 done
 [ "$USE_BASELINE" -eq 0 ] && [ "$MODE" != check ] && { echo "lint-tests: --no-baseline cannot be combined with $MODE" >&2; exit 2; }
+
+AL_N=0
+if [ -f "$ALLOWLIST" ]; then
+  while IFS= read -r al_line || [ -n "$al_line" ]; do
+    case "$al_line" in ''|'#'*) continue ;; esac
+    AL_N=$((AL_N + 1))
+    al_fields="$(printf '%s' "$al_line" | awk -F'\t' '{ n = 0; for (i = 1; i <= NF; i++) if ($i != "") n++; print NF " " n }')"
+    if [ "$al_fields" != "5 5" ]; then echo "LINT-ALLOWLIST-FORMAT entry $AL_N needs 5 non-empty TAB fields (path, rule, text, own guard, reason)" >&2; exit 1; fi
+  done < "$ALLOWLIST"
+fi
+if [ "$AL_N" -ne "$ALLOWLIST_COUNT" ]; then
+  echo "LINT-ALLOWLIST-COUNT $ALLOWLIST has $AL_N entries; the fixed counter in lint-tests.sh says $ALLOWLIST_COUNT (change only with review)" >&2
+  exit 1
+fi
 
 is_excluded() {
   case "$1" in
@@ -109,7 +130,7 @@ fi
 OUT=""; [ "$MODE" != check ] && OUT="$BASELINE.new.$$"
 
 # One awk process for the whole tree. FILENAME is absolute; rel is the repo-relative form (or the absolute path outside).
-awk -v repo="$REPO" -v basefile="$BASEFILE" -v full="$FULL" -v mode="$MODE" -v outfile="$OUT" \
+awk -v repo="$REPO" -v alfile="$ALLOWLIST" -v basefile="$BASEFILE" -v full="$FULL" -v mode="$MODE" -v outfile="$OUT" \
     -v verbose="$VERBOSE" -v nfiles="$NFILES" '
 function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
 # remove quote, escape, comma, bracket and backtick characters everywhere, so a split command word is rejoined
@@ -192,8 +213,9 @@ function in_data(i,   k, w) {
   return 1
 }
 function emit(rule, ln, text,   key) {
-  cls++
   key = rel SUBSEP rule SUBSEP text
+  if ((key in al) && alu[key] < al[key]) { alu[key]++; alused++; if (verbose) print "ALLOWED " rel ":" ln " " rule " " text; return }
+  cls++
   if (mode == "write") { wlist[++nw] = rel ":" rule ":" text; return }
   if ((key in bl) && used[key] < bl[key]) { used[key]++; exc++; if (verbose) print "EXCEPTED " rel ":" ln " " rule " " text; return }
   nw_new++
@@ -218,6 +240,17 @@ function start_file(   n, parts, base) {
   n = split(rel, parts, "/"); base = parts[n]
   is_entry = (base ~ /^run.*\.sh$/ && index(rel, "_test-fixtures/") == 1)
   guard_seen = 0; q = ""; datablk = ""; data_pending = ""; cont = 0; acc = ""; rm_imported = 0
+}
+function load_allowlist(   line, n, f) {
+  if (alfile == "") return
+  while ((getline line < alfile) > 0) {
+    sub(/\r$/, "", line)
+    if (line ~ /^[ \t]*(#|$)/) continue
+    n = split(line, f, "\t")
+    if (n < 3) continue
+    al[f[1] SUBSEP f[2] SUBSEP f[3]]++; nal++
+  }
+  close(alfile)
 }
 function load_baseline(   line, p1, p2, rule, path, text, key) {
   if (basefile == "") return
@@ -314,7 +347,8 @@ BEGIN {
   RE_DESTR = "[{]([^}]*[^A-Za-z0-9_])?" "rm" "(Sync)?([^A-Za-z0-9_][^}]*)?[}]"
   RE_RMTREE = "(^|[^A-Za-z0-9_])" "rm" "tree" "([^A-Za-z0-9_]|$)"
   RE_SRC = "^(source|[.])[ \t]+[\"" SQ "]?(.*[^A-Za-z0-9_])?(lib/|lib[\"" SQ "][ \t]*&&[ \t]*pwd[)][\"" SQ "]?/)tmp[.]sh"
-  cls = 0; exc = 0; nw_new = 0; nallow = 0; nw = 0; nbl = 0; nentries = 0; cur_file = ""; q = ""; cont = 0
+  cls = 0; exc = 0; nw_new = 0; nallow = 0; nw = 0; nbl = 0; nentries = 0; nal = 0; alused = 0; cur_file = ""; q = ""; cont = 0
+  load_allowlist()
   load_baseline()
 }
 FNR == 1 { start_file() }
@@ -337,6 +371,12 @@ END {
     left = bl[k] - used[k]
     if (left > 0) { stale += left; print "STALE " kp[1] " " kp[2] " " kp[3] }
   }
+  stale_al = 0
+  for (k in al) {
+    split(k, kp, SUBSEP)
+    if (!full && !(kp[1] in scanned)) continue
+    if (alu[k] < al[k]) { stale_al++; print "STALE-ALLOWLIST " kp[1] " " kp[2] " " kp[3] }
+  }
   for (k in used) rem[k] = used[k]
   if (mode == "shrink" && nw_new == 0) {
     for (n = 1; n <= nbl; n++) {
@@ -358,8 +398,8 @@ END {
     print "LINT-WRITE entries=" nw
   }
   print "LINT-RAN files=" nfiles " rules=7 class_count=" cls
-  print "LINT-DETAIL excepted=" exc " new=" nw_new " stale=" stale " allow_markers=" nallow " baseline_entries=" nentries
-  exit ((nw_new > 0 || stale > 0) ? 1 : 0)
+  print "LINT-DETAIL excepted=" exc " new=" nw_new " stale=" stale " allow_markers=" nallow " baseline_entries=" nentries " allowlist_entries=" nal " allowlist_used=" alused
+  exit ((nw_new > 0 || stale > 0 || stale_al > 0) ? 1 : 0)
 }' ${FILES[@]+"${FILES[@]}"}
 RC=$?
 
