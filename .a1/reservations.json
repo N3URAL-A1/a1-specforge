@@ -144,10 +144,13 @@
         "bin/run-suites.sh",
         "bin/run-suites-proc.sh",
         "bin/run-suites-report.sh",
-        ".a1/phases/045-specforge-test-guard/"
+        ".a1/phases/045-specforge-test-guard/",
+        ".a1/verify.json",
+        ".a1/verify/feature-map.json",
+        ".github/workflows/test.yml"
       ],
       "by": "045-specforge-test-guard",
-      "at": "2026-12-08T03:21:56.646Z",
+      "at": "2026-12-08T08:46:35.164Z",
       "stage": "started"
     }
   ]
