@@ -207,8 +207,6 @@ Suite counts, before = after (rc and counts identical, taken with `snap.sh` in t
 
 Migrated (12 findings): a1-checklist 1, a1-cmd-injection 5, a1-dashboard 4 (3 `a1_fx_rm_tree`, 1 `# a1-fx-lint: allow` on the `'; rm -rf /'` slug payload), a1-depth-pass 1, a1-disposition 0.
 
-Not migrated mechanically (left in the baseline, 2 entries):
-- `a1-depth-pass/run-tests.sh:298`: hostile payload `"; rm -rf / ; ..."` inside a multi-line `node -e '...'` block. The marker needs a shell comment on that line, but the line is inside an open quote (a `#` would be a JS syntax error and the lint does not cut comments in an open quote). Only a text change of the payload would satisfy the lint; not done.
-- `a1-disposition/run-tests.sh:280`: `lockrun()` does `rm -rf "$d"` and is always called in `$(...)`. `a1_fx_rm_tree` refuses subshells (exit 2, H1-H5 went red, reverted). Needs a logic change (drop the rm, the dir is fresh) or a guard decision.
+Follow-up (owner decision, same round): a1-depth-pass:298 payload head now lives in a shell assignment `INJ_HEAD='; rm -rf / ; ' # a1-fx-lint: allow hostile slug payload` outside the open quote and is passed to `node -e` as argv[4] (resulting string identical); a1-disposition `lockrun` no longer runs the no-op `rm -rf "$d"` (each name used once, dir fresh below the suite root). Counts after: a1-depth-pass 74/0, a1-disposition 128/0 (equal to before). Block lint class_count=0; baseline entries 506 -> 492.
 
 Kept green: a1-vault-fallback 24 passed, a1-tmp-hygiene 51 passed.

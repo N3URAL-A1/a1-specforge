@@ -1,7 +1,5 @@
 # lint-baseline.txt: accepted findings of lint-tests.sh, one `file:rule:line text` entry each (spec 039).
 # The list may only shrink: lint-tests.sh --shrink-baseline. Empty at feature close.
-_test-fixtures/a1-depth-pass/run-tests.sh:rm-rf-literal:const payload = "; rm -rf / ; $(touch " + dir + "/pwn-subst) `touch " + dir + "/pwn-tick` <script>alert(1)</script> && touch " + dir + "/pwn-and";
-_test-fixtures/a1-disposition/run-tests.sh:rm-rf-var:lockrun() { local d="$WORK/lk-$1"; rm -rf "$d"; mkdir -p "$d"; node "$LOCKJS" "$LIB" "$1" "$d" 2>&1; }
 _test-fixtures/a1-feature-verify/cases-config.sh:rm-rf-var:DSP="$WORK/dispatch"; rm -rf "${DSP:?}"; mkdir -p "$DSP"; cp -R "$LIBROOT/_shared" "$DSP/_shared"
 _test-fixtures/a1-feature-verify/cases-feature-0lib.sh:rm-rf-var:P="$WORK/$1"; SPY="$WORK/spy-$1"; rm -rf "${P:?}" "$SPY"
 _test-fixtures/a1-feature-verify/cases-feature-run.sh:rm-rf-var:SENT="$WORK/sentinel-vault"; rm -rf "$SENT"; mkdir -p "$SENT"
