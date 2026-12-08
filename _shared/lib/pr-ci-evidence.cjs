@@ -11,6 +11,7 @@
 const { spawnSync } = require('child_process');
 const { VerifyError } = require('./verify-run.cjs');
 const vb = require('./verify-base.cjs');
+const W = require('./verify-wrapper.cjs');
 
 const CONFIG_FILE = '.a1/verify.json';
 const ALLOWED_KEYS = Object.freeze(['workflow', 'checks', 'unchanged']);
@@ -87,7 +88,18 @@ function judge(evidence, counted) {
 }
 
 /**
- * @param {{project:string, baseSha:string, evidence:object|null, baseEvidence:object|null|undefined, baseUnreadable:boolean, disabled:boolean,
+ * True when a file the base wrapper executes (declared guard_paths, argv files, their directory trees, symlink targets) differs
+ * between the merge-base and HEAD. An unreadable guard set (git failure, escaping symlink) counts as changed: the local run
+ * then reports the real error. No wrapper at the base: false.
+ */
+function wrapperFilesDiffer(project, baseSha, baseCfg) {
+  const policy = W.wrapperPolicy(baseCfg);
+  if (!policy.declared) return false;
+  try { return W.wrapperFilesChange(project, baseSha, 'HEAD', W.effectiveGuardPaths(project, policy, [baseSha, 'HEAD'])) !== null; } catch (_e) { return true; }
+}
+
+/**
+ * @param {{project:string, baseSha:string, baseCfg:(object|null|undefined), evidence:object|null, baseEvidence:object|null|undefined, baseUnreadable:boolean, disabled:boolean,
  *   override:boolean, hasCountingReporter:()=>boolean, listChecks:()=>(Array|null)}} a
  *   baseEvidence = raw ci_evidence of the base ref tip (undefined = none there); listChecks = all PR checks as gh reports them, or null when gh reports none.
  * @returns {{used:boolean, why:string, checks:object[], reasons:object[]}}
@@ -101,6 +113,7 @@ function decide(a) {
   if (vb.canon(a.baseEvidence) !== vb.canon(a.rawEvidence)) return no('base_config_differs');
   if (pathsChanged(a.project, a.baseSha, [CONFIG_FILE])) return no('verify_config_changed');
   if (pathsChanged(a.project, a.baseSha, a.evidence.unchanged)) return no('protected_path_changed');
+  if (wrapperFilesDiffer(a.project, a.baseSha, a.baseCfg)) return no('wrapper_files_changed'); // spec 037 FR-008: only `verify run` reports and gates a changed wrapper file
   if (a.hasCountingReporter()) return no('counting_reporter'); // skip_increase, zero_tests, implausible_crash, retry and --bug exist only in `verify run`
   const list = a.listChecks();
   if (!Array.isArray(list)) return no('check_missing');

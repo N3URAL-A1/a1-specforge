@@ -218,13 +218,18 @@ function ciDecision(opts, baseRef, baseSha) {
   const raw = vb.parseVerifyJson(gitRaw(opts.project, ['show', 'HEAD:.a1/verify.json']), 'head'); // the committed head, never the working tree
   const evidence = CE.parseCiEvidence(raw);
   let baseEvidence;
+  let baseCfg = null;
   let baseUnreadable = false;
   if (evidence !== null) {
     const baseText = gitRaw(opts.project, ['show', `${baseRef}:.a1/verify.json`]);
     try { const b = baseText === null ? null : vb.parseVerifyJson(baseText, 'base'); baseEvidence = b && typeof b === 'object' ? b.ci_evidence : undefined; } catch (_e) { baseUnreadable = true; }
   }
+  if (evidence !== null && !baseUnreadable) { // the wrapper that judges the run is the MERGE-BASE one (not the tip of the base ref)
+    const mbText = gitRaw(opts.project, ['show', `${baseSha}:.a1/verify.json`]);
+    try { baseCfg = mbText === null ? null : vb.parseVerifyJson(mbText, 'base'); } catch (_e) { baseUnreadable = true; }
+  }
   return CE.decide({
-    project: opts.project, baseSha, evidence, rawEvidence: evidence === null ? undefined : raw.ci_evidence, baseEvidence, baseUnreadable,
+    project: opts.project, baseSha, baseCfg, evidence, rawEvidence: evidence === null ? undefined : raw.ci_evidence, baseEvidence, baseUnreadable,
     disabled: false, hasCountingReporter: () => headPlanCounts(opts.project, raw), override: !!process.env.A1_GH_BIN, listChecks: () => allChecks(opts.pr, opts.project),
   });
 }
