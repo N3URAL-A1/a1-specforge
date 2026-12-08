@@ -227,6 +227,7 @@ rb_commit() { ( cd "$PHASE_REPO" && git add -A && git commit -qm "$1" ); PHASE_H
 rb_gate() {
   RB_N=$((RB_N + 1)); RB_ARGV="$TMP20/argv-$RB_N.json"
   FAKE_RUNNER_ARGV_FILE="$RB_ARGV" FAKE_RUNNER_CASE=approved fake_runner_env
+  xp_grant_try "$PHASE_REPO" p20 >/dev/null # spec 038: request granted
   G20_OUT="$( [[ -n "$RB_PATH" ]] && export PATH="$RB_PATH"; cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov gate --phase p20 --gate "$GATE_PLAN" --timeout 7 "$@" 2>"$TMP20/gate-err.txt")"; G20_RC=$?
   G20_ERR="$(cat "$TMP20/gate-err.txt")"
 }

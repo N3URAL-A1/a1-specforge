@@ -70,6 +70,7 @@ prep30() {
 gate30() {
   ARGV30_N=$((ARGV30_N + 1)); ARGV30_FILE="$ARGV30_DIR/argv-$ARGV30_N.json"
   FAKE_RUNNER_ARGV_FILE="$ARGV30_FILE" FAKE_RUNNER_CASE="${FAKE_RUNNER_CASE:-approved}" fake_runner_env
+  xp_grant_try "$PHASE_REPO" p30 >/dev/null # spec 038: request granted
   G_OUT="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov gate --phase p30 --timeout 7 "$@" 2>"$TMP30/err.txt" </dev/null)"; G_RC=$?; G_ERR="$(cat "$TMP30/err.txt")"
 }
 sub30() { G_OUT="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov "$@" 2>"$TMP30/err.txt" </dev/null)"; G_RC=$?; G_ERR="$(cat "$TMP30/err.txt")"; [[ -n "${DEBUG30:-}" ]] && { echo "== $*"; echo "$G_OUT" | head -c 800; echo "$G_ERR" | head -c 800; } >> "$DEBUG30"; }
@@ -179,7 +180,7 @@ scen_dp5b() { # round 2 is a pass: nothing to dispose
   printf 'r1\n' > "$(json_get "$G_OUT" "j.next.dispositions_path")"
   node -e 'const fs=require("fs");const j=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));j.response.verdict="APPROVED";j.response.findings=[];fs.writeFileSync(process.argv[2],JSON.stringify(j,null,2)+"\n");' "$TMP30/r1.json" "$TMP30/r2.json"
   FAKE_RUNNER_CASE="$TMP30/r2.json" gate30 --gate "$GATE_PLAN" --round 2
-  sub30 dispose --phase p30 --gate "$GATE_PLAN"; echo "$G_RC/$(json_get "$G_OUT" "j.refused")/$(json_get "$(cat "$PHASE_DIR/xreview/index.json")" "j.filter((e) => e.accepted).length")"
+  sub30 dispose --phase p30 --gate "$GATE_PLAN"; echo "$G_RC/$(json_get "$G_OUT" "j.refused")/$(json_get "$(cat "$PHASE_DIR/xreview/index.json")" "j.filter((e) => e.accepted && e.accepted !== 'owner_requested').length")"
 }
 scen_dp5c() { # an attempt row (runner_failed) next to one round is not round 2
   prep30; mk_result30 "$TMP30/r1.json" M1:medium; FAKE_RUNNER_CASE="$TMP30/r1.json" gate30 --gate "$GATE_PLAN"

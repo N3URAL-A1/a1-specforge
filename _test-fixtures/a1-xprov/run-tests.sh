@@ -416,6 +416,16 @@ xp_grant_request() {
   return 0
 }
 
+# xp_store_holds_permit <repo> — the owner store (permits.json) holds an entry for the repository's key.
+xp_store_holds_permit() {
+  node -e '
+    const fs = require("fs"), path = require("path");
+    const C = require(path.join(process.argv[1], "_shared", "lib", "xprov-common.cjs")); const key = C.commonDirOf(process.argv[2]);
+    let p = {}; try { p = JSON.parse(fs.readFileSync(path.join(process.env.HOME, ".a1-xprov", "permits.json"), "utf8")).permits || {}; } catch (_e) { p = {}; }
+    process.exit(key !== null && p[key] ? 0 : 1);
+  ' "$TREE" "$1"
+}
+
 # xp_vouch_customer <repo> — a repository whose origin is a CUSTOMER origin (a local bare path, another org) gets the owner's stored Einstufung with an
 # a1-ludwig-legal record and its audit line, exactly the shape the owner store holds (spec 038 FR-010: Codex can run there only with that record).
 # An own-org origin needs nothing; an existing entry for the same origin is kept. Written here from the documented format.
@@ -446,10 +456,13 @@ xp_grant_try() {
   local repo="$1" phase="$2" doc="${3:-}" extra="" tu="toolu_grant_$RANDOM$RANDOM" out
   [[ -n "$doc" ]] && extra=",\"doc\":\"$doc\""
   # A fixture repo has no origin and would count as a customer repo (no Ludwig record): a permitted one gets the own-org origin, the permit is re-bound.
-  if [[ -f "$repo/.a1/xprov.json" ]] && ! git -C "$repo" config --local --get remote.origin.url >/dev/null 2>&1; then
-    git -C "$repo" remote add origin https://github.com/N3URAL-A1/fixture.git && rebind_permit "$repo"
+  # Only where the OWNER STORE holds the permit: a file-only (forged) permit stays exactly as the case built it.
+  if xp_store_holds_permit "$repo"; then
+    if ! git -C "$repo" config --local --get remote.origin.url >/dev/null 2>&1; then
+      git -C "$repo" remote add origin https://github.com/N3URAL-A1/fixture.git && rebind_permit "$repo"
+    fi
+    xp_vouch_customer "$repo"
   fi
-  [[ -f "$repo/.a1/xprov.json" ]] && xp_vouch_customer "$repo"
   local base="\"tree\":\"$TREE\",\"root\":\"$repo\",\"kind\":\"request\",\"phase\":\"$phase\"$extra"
   out="$(node "$FAKE/consent-sim.cjs" "{\"cmd\":\"ask\",$base,\"tool_use\":\"$tu\",\"session\":\"sess_grant\"}" 2>&1)" \
     && node "$FAKE/consent-sim.cjs" "{\"cmd\":\"answer\",$base,\"mode\":\"yes\",\"tool_use\":\"$tu\",\"session\":\"sess_grant\",\"template\":\"$CASES/consent/post-tool-use.answers.template.json\"}" >/dev/null 2>&1 \
@@ -457,6 +470,13 @@ xp_grant_try() {
   out="$(cd "$repo" && node "$TREE_TOOLS" xprov consent request --phase "$phase" ${doc:+--doc "$doc"} 2>&1)" \
     || { echo "xprov consent request failed for $phase: ${out:0:200}"; return 1; }
   return 0
+}
+
+# xp_grant_args <repo> <phase> [gate flags…] — xp_grant_try for the target the gate flags name: `--doc <path>` = that architecture document, else the plan.
+xp_grant_args() {
+  local repo="$1" phase="$2" doc="" prev="" a; shift 2
+  for a in "$@"; do [[ "$prev" == --doc ]] && doc="$a"; prev="$a"; done
+  xp_grant_try "$repo" "$phase" ${doc:+"$doc"} >/dev/null
 }
 
 # ---------- parts, in NN order ----------

@@ -44,13 +44,15 @@ gate35() {
   local gate="$1"; shift
   local seq='[{}]'   # (not "${VAR:-[{}]}": the first } would end the expansion)
   FAKE_RUNNER_CASE="${FAKE_RUNNER_CASE:-approved}" FAKE_RUNNER_BIND_PLAN="${FAKE_RUNNER_BIND_PLAN:-1}" FAKE_RUNNER_COUNT_FILE="$COUNT35" FAKE_RUNNER_SEQUENCE="${FAKE_RUNNER_SEQUENCE:-$seq}" fake_runner_env
+  [[ "${NO_GRANT35:-0}" == 1 ]] || xp_grant_args "$PHASE_REPO" p35 "$@" # spec 038 (a usage error such as a short --timeout comes before any request lookup: nothing granted, nothing written): request granted
   G_OUT="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov gate --phase p35 --gate "$gate" --timeout "${TIMEOUT35:-7}" "$@" 2>"$TMP35/err.txt" </dev/null)"; G_RC=$?
   G_ERR="$(cat "$TMP35/err.txt")"
 }
 plan35() { FAKE_RUNNER_BIND_PLAN=0 gate35 "$GATE_PLAN" "$@"; }
 design35() { gate35 "$GATE_DESIGN" --doc docs/adr/x.md "$@"; }
 calls35() { if [[ -f "$COUNT35" ]]; then wc -l < "$COUNT35" | tr -d ' '; else echo 0; fi; }
-index35() { cat "$PHASE_REPO/.a1/phases/p35/xreview/index.json" 2>/dev/null || echo '[]'; }
+# index35 — the gate's own index rows; the `owner_requested` row of a claimed request (spec 038) is left out
+index35() { node -e 'const f=process.argv[1],fs=require("fs");process.stdout.write(JSON.stringify(fs.existsSync(f)?JSON.parse(fs.readFileSync(f,"utf8")).filter((e)=>e.accepted!=="owner_requested"):[]))' "$PHASE_REPO/.a1/phases/p35/xreview/index.json"; }
 obs35() { tail -n 1 "$PHASE_REPO/.a1/phases/p35/observations.jsonl" 2>/dev/null || echo '{}'; }
 # one-line summary: exit / verdict/reason / runner calls
 sum35() { echo "$G_RC/$(json_get "$G_OUT" "j.verdict + '/' + j.reason")/$(calls35)"; }
@@ -216,9 +218,9 @@ scen_m8() { # <variant>
                mkdir -p "$ad/claudex-forged"; forge35 "$GATE_PLAN" current "$ad/claudex-forged/result.json" ;;
     real)      FAKE_RUNNER_CODEX_STDOUT=usage-limit plan35 >/dev/null ;;
     othersha)  FAKE_RUNNER_CODEX_STDOUT=usage-limit plan35 >/dev/null
-               node -e 'const fs=require("fs");const f=process.argv[1];const a=JSON.parse(fs.readFileSync(f,"utf8"));a[0].plan_sha256="0".repeat(64);fs.writeFileSync(f,JSON.stringify(a,null,2)+"\n");' "$PHASE_REPO/.a1/phases/p35/xreview/index.json" ;;
+               node -e 'const fs=require("fs");const f=process.argv[1];const a=JSON.parse(fs.readFileSync(f,"utf8"));a.find((r)=>r.accepted!=="owner_requested").plan_sha256="0".repeat(64);fs.writeFileSync(f,JSON.stringify(a,null,2)+"\n");' "$PHASE_REPO/.a1/phases/p35/xreview/index.json" ;;
     othergate) FAKE_RUNNER_CODEX_STDOUT=usage-limit design35 >/dev/null
-               node -e 'const fs=require("fs");const f=process.argv[1];const a=JSON.parse(fs.readFileSync(f,"utf8"));const sha=require("crypto").createHash("sha256").update(fs.readFileSync(process.argv[2])).digest("hex");a[0].gate="plan-review-xprov";a[0].plan_sha256=sha;fs.writeFileSync(f,JSON.stringify(a,null,2)+"\n");const mf=require("path").join(require("path").dirname(a[0].result_path),"a1-unavailable.json");const m=JSON.parse(fs.readFileSync(mf,"utf8"));m.plan_sha256=sha;fs.writeFileSync(mf,JSON.stringify(m));' "$PHASE_REPO/.a1/phases/p35/xreview/index.json" "$PHASE_REPO/.a1/phases/p35/PLAN.md" ;;
+               node -e 'const fs=require("fs");const f=process.argv[1];const a=JSON.parse(fs.readFileSync(f,"utf8"));const sha=require("crypto").createHash("sha256").update(fs.readFileSync(process.argv[2])).digest("hex");const R0=a.find((r)=>r.accepted!=="owner_requested");R0.gate="plan-review-xprov";R0.plan_sha256=sha;fs.writeFileSync(f,JSON.stringify(a,null,2)+"\n");const mf=require("path").join(require("path").dirname(R0.result_path),"a1-unavailable.json");const m=JSON.parse(fs.readFileSync(mf,"utf8"));m.plan_sha256=sha;fs.writeFileSync(mf,JSON.stringify(m));' "$PHASE_REPO/.a1/phases/p35/xreview/index.json" "$PHASE_REPO/.a1/phases/p35/PLAN.md" ;;
   esac
   loadcheck35
 }
@@ -253,8 +255,8 @@ restore_min35() {
 }
 scen_m10() {
   prep35; restore_min35
-  TIMEOUT35=1 FAKE_RUNNER_CODEX_STDOUT=usage-limit plan35; local a="$G_RC/$(calls35)"
-  TIMEOUT35=59 FAKE_RUNNER_CODEX_STDOUT=usage-limit design35; a="$a/$G_RC/$(calls35)"
+  NO_GRANT35=1 TIMEOUT35=1 FAKE_RUNNER_CODEX_STDOUT=usage-limit plan35; local a="$G_RC/$(calls35)"
+  NO_GRANT35=1 TIMEOUT35=59 FAKE_RUNNER_CODEX_STDOUT=usage-limit design35; a="$a/$G_RC/$(calls35)"
   local nothing=no; [[ ! -e "$PHASE_REPO/.a1/phases/p35/xreview" ]] && nothing=yes
   TIMEOUT35=60 plan35; echo "$a/nothing=$nothing/$G_RC/$(calls35)"
 }

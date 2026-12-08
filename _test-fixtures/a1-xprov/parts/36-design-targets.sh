@@ -42,6 +42,7 @@ commit36() { ( cd "$PHASE_REPO" && git add -A && git commit -qm "$1" ); }
 # gate36 <doc> — one real design gate call (the fake runner counts every call in $COUNT36)
 gate36() {
   FAKE_RUNNER_CASE="${G36_CASE:-approved}" FAKE_RUNNER_BIND_PLAN=1 FAKE_RUNNER_COUNT_FILE="$COUNT36" FAKE_RUNNER_SEQUENCE='[{}]' fake_runner_env
+  xp_grant_try "$PHASE_REPO" p36 "$1" >/dev/null # spec 038: request granted
   ( cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov gate --phase p36 --gate "$GATE36" --doc "$1" --timeout 7 >/dev/null 2>&1 )
 }
 calls36() { if [[ -f "$COUNT36" ]]; then wc -l < "$COUNT36" | tr -d ' '; else echo 0; fi; }
@@ -166,6 +167,7 @@ caseT8() {
 }
 probe_gate_calls36() {
   local before; before="$(calls36)"
+  xp_grant_try "$PHASE_REPO" p36 docs/adr/a.md >/dev/null # spec 038: request granted
   G36_CASE=revise; ( cd "$PHASE_REPO" && FAKE_RUNNER_CASE=revise FAKE_RUNNER_BIND_PLAN=1 FAKE_RUNNER_COUNT_FILE="$COUNT36" node "$1" xprov gate --phase p36 --gate "$GATE36" --doc docs/adr/a.md --timeout 7 >/dev/null 2>&1 ); unset G36_CASE
   echo "$(( $(calls36) - before ))"
 }
