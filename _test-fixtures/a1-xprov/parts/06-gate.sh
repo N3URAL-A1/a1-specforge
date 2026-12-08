@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# spec 038: request granted (gate6 claims an owner request first; idx6 leaves the request row out of the index checks).
 # Part 06 — Wave 6: the gate driver (`xprov gate`), `load-check`,
 # `waive` (`wave-status` and the wave gate were removed in spec 025 W4). Sourced by run-tests.sh. Cases R2, R3, R4, R6, R7 from the wave
 # plan's Wave 6 fixture table; every case names the single production change
@@ -77,6 +78,8 @@ gate6() {
   # FAKE_RUNNER_* variable visible here (incl. a caller's `FAKE_RUNNER_CASE=…
   # gate6` / `FAKE_RUNNER_REFUSE=1 gate6` prefix) is written right before the call.
   FAKE_RUNNER_ARGV_FILE="$ARGV6_FILE" FAKE_RUNNER_CASE="${FAKE_RUNNER_CASE:-approved}" fake_runner_env
+  # spec 038: request granted (Codex runs only on a claimed owner request; where none can be claimed the gate refuses as before)
+  [[ "${NO_GRANT6:-0}" == 1 ]] || xp_grant_try "$PHASE_REPO" p6 >/dev/null
   G_OUT="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov gate --phase p6 --timeout 7 "$@" 2>"$TMP06/gate-err.txt")"; G_RC=$?
   G_ERR="$(cat "$TMP06/gate-err.txt")"
 }
@@ -86,6 +89,9 @@ sub6() {
   G_OUT="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov "$@" 2>"$TMP06/sub-err.txt")"; G_RC=$?
   G_ERR="$(cat "$TMP06/sub-err.txt")"
 }
+
+# idx6 — the gate's own index rows: the `owner_requested` row of a claimed request (spec 038, written by `xprov consent request`) is left out
+idx6() { node -e 'const f=process.argv[1],fs=require("fs");process.stdout.write(JSON.stringify(fs.existsSync(f)?JSON.parse(fs.readFileSync(f,"utf8")).filter((e)=>e.accepted!=="owner_requested"):[]))' "$PHASE_DIR/xreview/index.json"; }
 
 snapshots_left() { ls -d "$SNAPS6"/snap-* 2>/dev/null | wc -l | tr -d ' '; }
 
@@ -118,7 +124,7 @@ caseR2() {
   prep6
   A1_XPROV_CODEX_HOME=".codex-a1-review" gate6 --gate "$GATE_PLAN"
   assert_rc "R2g a relative A1_XPROV_CODEX_HOME is a usage error" 2 "$G_RC"
-  [[ ! -e "$PHASE_DIR/PLAN-REVIEW-LOG.md" && ! -e "$PHASE_DIR/xreview" && "$(snapshots_left)" == "0" ]] && ok "R2g exit 2 wrote nothing (no log, no xreview/, no snapshot)" || bad "R2g exit 2 left writes behind: $(ls "$PHASE_DIR")"
+  [[ ! -e "$PHASE_DIR/PLAN-REVIEW-LOG.md" && "$(idx6)" == "[]" && "$(snapshots_left)" == "0" ]] && ok "R2g exit 2 wrote nothing (no log, no gate index row, no snapshot)" || bad "R2g exit 2 left writes behind: $(ls "$PHASE_DIR")"
 
   # everything compliant, approved case → pass, all Diana keys present, log + index + observation written
   prep6
@@ -132,7 +138,7 @@ caseR2() {
   log="$PHASE_DIR/PLAN-REVIEW-LOG.md"
   grep -q "verdict: pass" "$log" && grep -q "xreview: " "$log" && grep -q "result: " "$log" \
     && ok "R2c PLAN-REVIEW-LOG.md carries verdict, XREVIEW path and result path" || bad "R2c log lacks verdict/xreview/result"
-  assert_json "R2c index.json holds one plan-review-xprov pass entry, round 1" "$(cat "$PHASE_DIR/xreview/index.json")" "j.length + '/' + j[0].gate + '/' + j[0].verdict + '/' + j[0].round" "1/$GATE_PLAN/pass/1"
+  assert_json "R2c index.json holds one plan-review-xprov pass entry, round 1" "$(idx6)" "j.length + '/' + j[0].gate + '/' + j[0].verdict + '/' + j[0].round" "1/$GATE_PLAN/pass/1"
   assert_json "R2c one observation: agent xprov-codex, type gap, pattern xprov_finding, skill a1-plan" "$(tail -n 1 "$PHASE_DIR/observations.jsonl")" "[j.agent, j.type, j.pattern, j.skill, String(j.wave)].join('/')" "xprov-codex/gap/xprov_finding/a1-plan/null"
   assert_eq "R2c exactly one observation line" "$(wc -l < "$PHASE_DIR/observations.jsonl" | tr -d ' ')" "1"
   assert_eq "R2c the snapshot was removed after normalize" "$(snapshots_left)" "0"
@@ -242,7 +248,7 @@ caseR6() {
   local fbcopy; fbcopy="$(json_get "$(cat "$ARGV6_FILE")" "j[j.indexOf('--feedback') + 1]")"
   [[ ! -e "$fbcopy" ]] && ok "R6r the feedback copy is removed with its snapshot" || bad "R6r the feedback copy survived at $fbcopy"
   rm -f "$XHOME/sessions/2026/10/03/rollout-2026-10-03T10-00-00-canary.jsonl"
-  assert_json "R6c index.json holds two plan rounds" "$(cat "$PHASE_DIR/xreview/index.json")" "j.filter((e) => e.gate === '$GATE_PLAN').map((e) => e.round).join(',')" "1,2"
+  assert_json "R6c index.json holds two plan rounds" "$(idx6)" "j.filter((e) => e.gate === '$GATE_PLAN').map((e) => e.round).join(',')" "1,2"
   FAKE_RUNNER_CASE=revise gate6 --gate "$GATE_PLAN" --round 3
   assert_rc "R6d --round 3 is round_cap before any runner call" 1 "$G_RC"
   assert_json "R6d reason round_cap, step round" "$G_OUT" "[j.reason, j.step].join('/')" "round_cap/round"
@@ -377,14 +383,14 @@ caseR8() {
   assert_json "R8a step snapshot, reason secret_in_snapshot" "$G_OUT" "[j.step, j.reason, j.verdict].join('/')" "snapshot/secret_in_snapshot/fail"
   [[ ! -f "$ARGV6_FILE" ]] && ok "R8a runner never called" || bad "R8a runner called after a snapshot failure"
   assert_eq "R8a no snapshot left" "$(snapshots_left)" "0"
-  [[ ! -e "$PHASE_DIR/xreview/index.json" ]] && ok "R8a no index entry" || bad "R8a index.json written"
+  [[ "$(idx6)" == "[]" ]] && ok "R8a no index entry" || bad "R8a index.json written"
   grep -q "step: snapshot" "$PHASE_DIR/PLAN-REVIEW-LOG.md" && ok "R8a log names step snapshot" || bad "R8a log lacks step snapshot"
   # (b) step run: a pre-run_dir refusal is runner_failed, no index entry, snapshot removed
   prep6
   FAKE_RUNNER_REFUSE=1 gate6 --gate "$GATE_PLAN"
   assert_rc "R8b gate exits 1 when the runner refuses" 1 "$G_RC"
   assert_json "R8b step run, reason runner_failed" "$G_OUT" "[j.step, j.reason].join('/')" "run/runner_failed"
-  [[ ! -e "$PHASE_DIR/xreview/index.json" ]] && ok "R8b no index entry after a runner failure" || bad "R8b index.json written"
+  [[ "$(idx6)" == "[]" ]] && ok "R8b no index entry after a runner failure" || bad "R8b index.json written"
   assert_eq "R8b snapshot removed" "$(snapshots_left)" "0"
   # (c) a waiver is not a round
   prep6
@@ -399,7 +405,7 @@ caseR8() {
   gate6 --gate "$GATE_PLAN"
   assert_rc "R8d gate exits 1 when the observation cannot be written" 1 "$G_RC"
   assert_json "R8d verdict fail, step observe, reason malformed, next null" "$G_OUT" "[j.verdict, j.step, j.reason, String(j.next)].join('/')" "fail/observe/malformed/null"
-  assert_json "R8d normalize's pass entry stays in index.json (reviewed, but unattributed → fail)" "$(cat "$PHASE_DIR/xreview/index.json")" "j[0].verdict" "pass"
+  assert_json "R8d normalize's pass entry stays in index.json (reviewed, but unattributed → fail)" "$(idx6)" "j[0].verdict" "pass"
   # (e) hostile observed_models[0] never costs the observation
   prep6
   case_with_sha approved "$approved_sha" "$TMP06/hostile-model.result.json" 'evil<model>|;rm -rf'
