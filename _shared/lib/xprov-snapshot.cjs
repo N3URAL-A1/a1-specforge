@@ -77,6 +77,7 @@ const C = require('./xprov-common.cjs');
 const AL = require('./xprov-allowlist.cjs');
 const SR = require('./xprov-scan-records.cjs');
 const EX = require('./xprov-snapshot-exclude.cjs');
+const RUN_FEEDBACK = require('./xprov-run-feedback.cjs'); // spec 038 SEC-6: which --feedback the CLI copies
 const CH = require('./xprov-consent-hits.cjs');
 const HC = require('./xprov-hit-cover.cjs');
 const { resolveTool } = require('./xprov-preflight.cjs');
@@ -1017,6 +1018,8 @@ function cmdXprovSnapshot(args) {
   for (const key of ['plan', 'feedback']) {
     if (flags[key] === undefined) continue;
     if (!fs.existsSync(String(flags[key]))) usage(`--${key} not found: ${flags[key]}`);
+    const sourceWrong = key === 'feedback' ? RUN_FEEDBACK.sourceProblem(String(flags[key]), primaryRoot) : null; // spec 038 SEC-6
+    if (sourceWrong) usage(sourceWrong);
     inputs.push({ key, source: path.resolve(String(flags[key])), label: label(String(flags[key])) });
   }
   const r = snapshot({ sourceRepo: repo, commit: flags.commit, base: flags.base, primaryRoot, inputs });

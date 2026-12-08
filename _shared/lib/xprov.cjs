@@ -76,6 +76,8 @@ const SUBCOMMANDS = Object.freeze({
   dispose: Object.freeze({ module: 'xprov-dispose.cjs', fn: 'cmdXprovDispose', wave: 9 }),
   // Spec 025 (wave 7): the design files a review still owes — selection only, not a gate (no registry row).
   'design-targets': Object.freeze({ module: 'xprov-design.cjs', fn: 'cmdXprovDesignTargets', wave: 7 }),
+  // Spec 038 (wave 1, FR-012): the deterministic recommendation for the owner question; never a yes.
+  recommend: Object.freeze({ module: 'xprov-recommend.cjs', fn: 'cmdXprovRecommend', wave: 1 }),
 });
 const SUBCOMMAND_NAMES = Object.freeze(Object.keys(SUBCOMMANDS));
 
@@ -112,6 +114,13 @@ const REASON_LIST = Object.freeze([
   'pr_merge_blocked', // wave 10, retired with the PR diff gate (spec 025 W3): kept so old log lines stay readable
   'codex_unavailable', // spec 025 W6 (FR-019): the Codex run itself failed (usage limit, transport, timeout) — verdict not_applicable, the pipeline continues Claude-only
   'owner_declined', // spec 028 W6 (FR-023): the owner answered yes to the decline question for one unrun plan-review target — nothing goes to Codex, accepted only through a1's marker
+  // Spec 038 (wave 1): reason constants of the request-only default; the behavior behind them ships in waves 3 to 6.
+  'codex_not_requested', // the gate has no claimed owner request for this repo, phase, gate and target hash: no spawn
+  'request_not_confirmed', // the claim found no confirmed owner answer (marker missing, no or stale)
+  'request_unverified', // the audit line of the request is not in the chain or belongs to another repo or action
+  'request_target_changed', // the target hash of the request differs from the target at spawn
+  'request_budget_spent', // the request already paid for its spawn budget
+  'request_expired', // the request is older than its lifetime
 ]);
 const REASONS = Object.freeze(Object.fromEntries(REASON_LIST.map((r) => [r, r])));
 

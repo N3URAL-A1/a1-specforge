@@ -144,6 +144,7 @@ caseLG2() {
   lg_permitted A2 || return 0
   local da="$LG37_TMP/res-A2"
   FAKE_RUNNER_CASE=approved fake_runner_env
+  xp_grant_try "$LG_REPO" p37 >/dev/null # spec 038: request granted
   lg_cmd "$da" gate gate --phase p37 --gate "$LG37_PLAN_GATE" --timeout 7
   lg_cmd "$da" loadcheck load-check --phase p37
   lg_permitted B2 || return 0
@@ -156,6 +157,7 @@ $LG_REPO/.a1-review/xreview/XREVIEW.md
 $LG_REPO/.a1-review/xreview/observations.jsonl"
   before="$(lg_sums "$fixed")"
   FAKE_RUNNER_CASE=approved fake_runner_env
+  xp_grant_try "$LG_REPO" p37 >/dev/null # spec 038: request granted
   lg_cmd "$db" gate gate --phase p37 --gate "$LG37_PLAN_GATE" --timeout 7
   lg_cmd "$db" loadcheck load-check --phase p37
   after="$(lg_sums "$fixed")"
@@ -176,7 +178,7 @@ $LG_REPO/.a1-review/xreview/observations.jsonl"
     const same = s.every((row, i) => JSON.stringify(row) === JSON.stringify(l[i]));
     process.stdout.write([l.length - s.length, same, l[s.length] && l[s.length].gate].join("/"));
   ' "$LG_CASES/index.json" "$LG_PHASE_DIR/xreview/index.json" 2>&1)"
-  assert_eq "LG2 index.json: one new row after the four legacy rows, which are unchanged" "$got" "1/true/$LG37_PLAN_GATE"
+  assert_eq "LG2 index.json: two new rows (the request row, then the gate row) after the four legacy rows, which are unchanged" "$got" "2/true/$LG37_PLAN_GATE"
   local seed_len; seed_len="$(wc -c < "$LG_CASES/XREVIEW.md" | tr -d ' ')"
   assert_eq "LG2 XREVIEW.md keeps the legacy section as its first bytes" "$(head -c "$seed_len" "$LG_PHASE_DIR/XREVIEW.md" | cmp -s - "$LG_CASES/XREVIEW.md" && echo same || echo changed)" "same"
 }

@@ -58,6 +58,7 @@ prep29() {
 gate29() {
   ARGV29_N=$((ARGV29_N + 1)); ARGV29_FILE="$ARGV29_DIR/argv-$ARGV29_N.json"; rm -f "$COUNT29"
   FAKE_RUNNER_ARGV_FILE="$ARGV29_FILE" FAKE_RUNNER_COUNT_FILE="$COUNT29" FAKE_RUNNER_SEQUENCE="${SEQ29:-[$OK29]}" FAKE_RUNNER_CASE="${FAKE_RUNNER_CASE:-approved}" fake_runner_env
+  xp_grant_try "$PHASE_REPO" p29 >/dev/null # spec 038: request granted
   G_OUT="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov gate --phase p29 --timeout 7 "$@" 2>"$TMP29/err.txt" </dev/null)"; G_RC=$?; G_ERR="$(cat "$TMP29/err.txt")"
   [[ -n "${DEBUG29:-}" ]] && { echo "== gate $*"; echo "$G_OUT" | head -c 1500; echo "$G_ERR" | head -c 1200; } >> "$DEBUG29"
 }

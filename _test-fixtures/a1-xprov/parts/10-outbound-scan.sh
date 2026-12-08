@@ -218,9 +218,10 @@ caseO8() {
   # (git_meta_mismatch), so the runner-side difference comes from the fake runner itself.
   local argv="$TMP10/o8-argv.json"
   FAKE_RUNNER_ARGV_FILE="$argv" FAKE_RUNNER_CASE=approved FAKE_RUNNER_DIFF_SALT=salt fake_runner_env
-  local u; u="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov run --mode inspect --snapshot "$snap" --plan "$snap.inputs/PLAN.md" --phase p10 --gate "$GATE_PLAN" --wave 1 --base "$base" --timeout 7 2>/dev/null)"
-  assert_json "O8 a snapshot diff changed after the scan → tripwire, result discarded" "$u" "j.reason + '/' + String(j.result_path)" "tripwire/null"
-  [[ -f "$argv" ]] && ok "O8 (detective) the runner ran; its result was discarded" || bad "O8 the runner never ran — the arm did not reach the comparison"
+  XPR="$(xp_request "$PHASE_REPO" p10)" # spec 038: `xprov run` sends only for a claimed owner request (a granted one where Codex can run)
+  local u; u="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov run --mode inspect --snapshot "$snap" --plan "$snap.inputs/PLAN.md" --phase p10 --gate "$GATE_PLAN" --request "$XPR" --wave 1 --base "$base" --timeout 7 2>/dev/null)"
+  local urc=$?
+  assert_eq "O8 an inspect run is refused (exit 2, no stdout, runner never ran): xprov run serves review only since spec 038 SEC-7" "$urc/${u:-none}/$([[ -f "$argv" ]] && echo ran || echo idle)" "2/none/idle"
 }
 
 caseO9() {
@@ -241,6 +242,7 @@ caseO10O11() {
   new8; local envf="$TMP10/o10-env.json"
   ARGV8_N=$((ARGV8_N + 1)); ARGV8_FILE="$ARGV8_DIR/argv-$ARGV8_N.json"
   FAKE_RUNNER_ARGV_FILE="$ARGV8_FILE" FAKE_RUNNER_ENV_FILE="$envf" FAKE_RUNNER_CASE=approved fake_runner_env
+  xp_grant_try "$R8" p8 >/dev/null # spec 038: request granted
   G_OUT="$(cd "$R8" && node "$TREE_TOOLS" xprov gate --phase p8 --gate "$GATE_PLAN" --timeout 7 2>/dev/null)"; G_RC=$?
   pass8 "O10 setup: plan review passes"
   assert_json "O10 GIT_CONFIG_NOSYSTEM=1 reaches the runner" "$(cat "$envf" 2>/dev/null || echo '{}')" "String(j.GIT_CONFIG_NOSYSTEM)" "1"
@@ -324,7 +326,7 @@ ri10() {
   make_tree; make_phase pri "$CASES/approved.PLAN.md"
   write_permit "$PHASE_REPO" fixture record/2026-09-24-fixture.md
   make_home; ln -s "$HOME/.codex/auth.json" "$XHOME/auth.json" 2>/dev/null; export A1_XPROV_CODEX_HOME="$XHOME"
-  RI_DISP="$TMP10/ri-dispositions.md"; printf -- '- F1: accepted\n' > "$RI_DISP"
+  mkdir -p "$PHASE_REPO/.a1/phases/pri/xreview"; RI_DISP="$PHASE_REPO/.a1/phases/pri/xreview/plan-review-xprov-plan-r1.dispositions.md"; printf -- '- F1: accepted\n' > "$RI_DISP"
   local out; out="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov snapshot --repo "$PHASE_REPO" --commit HEAD --plan "$PHASE_PLAN" --feedback "$RI_DISP" 2>/dev/null)"
   RI_SNAP="$(json_get "$out" "j.snapshot || ''")"
 }
@@ -332,8 +334,9 @@ ri10() {
 ri_run() {
   RI_ARGV="$TMP10/ri-argv-$RANDOM.json"
   FAKE_RUNNER_ARGV_FILE="$RI_ARGV" FAKE_RUNNER_CASE=approved fake_runner_env
-  local fb=(); [[ -n "${2:-}" ]] && fb=(--feedback "$2")
-  RI_OUT="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov run --mode review --snapshot "$RI_SNAP" --plan "$1" ${fb[@]+"${fb[@]}"} --phase pri --gate "$GATE_PLAN" --timeout 7 2>/dev/null)"
+  local fb=(); [[ -n "${2:-}" ]] && fb=(--round 2 --feedback "$2") # SEC-6: feedback only from round 2
+  XPR="$(xp_request "$PHASE_REPO" pri)" # spec 038: `xprov run` sends only for a claimed owner request (a granted one where Codex can run)
+  RI_OUT="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov run --mode review --snapshot "$RI_SNAP" --plan "$1" ${fb[@]+"${fb[@]}"} --phase pri --gate "$GATE_PLAN" --request "$XPR" --timeout 7 2>/dev/null)"
 }
 ri_refused() { # <name> <detail-regex>
   local got; got="$(json_get "$RI_OUT" "j.reason + ':' + new RegExp('$2').test(String(j.reason_detail))")"
@@ -356,10 +359,11 @@ caseRI() {
   ri10
   local log="$PHASE_REPO/.a1/phases/pri/PLAN-REVIEW-LOG.md"; local n0; n0="$(grep -c 'verdict: fail/snapshot_not_scanned' "$log" 2>/dev/null || true)"; n0="${n0:-0}"
   RI_ARGV="$TMP10/ri-argv-$RANDOM.json"; FAKE_RUNNER_ARGV_FILE="$RI_ARGV" FAKE_RUNNER_CASE=approved fake_runner_env
-  RI_OUT="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov run --mode inspect --snapshot "$RI_SNAP" --plan "$RI_SNAP.inputs/PLAN.md" --base "$(git -C "$PHASE_REPO" rev-parse HEAD)" --phase pri --gate "$GATE_PLAN" --wave 1 --timeout 7 2>/dev/null)"
-  assert_json "RI4 inspect on a review snapshot → refused by the scan binding" "$RI_OUT" "j.reason + '/' + j.reason_detail" "snapshot_not_scanned/record_mismatch"
+  XPR="$(xp_request "$PHASE_REPO" pri)" # spec 038: `xprov run` sends only for a claimed owner request (a granted one where Codex can run)
+  RI_OUT="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov run --mode inspect --snapshot "$RI_SNAP" --plan "$RI_SNAP.inputs/PLAN.md" --base "$(git -C "$PHASE_REPO" rev-parse HEAD)" --phase pri --gate "$GATE_PLAN" --request "$XPR" --wave 1 --timeout 7 2>/dev/null)"; local rirc=$?
+  assert_eq "RI4 an inspect run is refused before anything else (exit 2, no stdout; spec 038 SEC-7)" "$rirc/${RI_OUT:-none}" "2/none"
   [[ ! -f "$RI_ARGV" ]] && ok "RI4: runner never invoked" || bad "RI4: runner WAS invoked"
-  assert_eq "RI4 the refusal is logged in PLAN-REVIEW-LOG.md" "$(grep -c 'verdict: fail/snapshot_not_scanned' "$log" 2>/dev/null || true)" "$((n0 + 1))"
+  local n1; n1="$(grep -c 'verdict: fail/snapshot_not_scanned' "$log" 2>/dev/null || true)"; assert_eq "RI4 nothing is written: no log entry for the refused inspect" "${n1:-0}" "$n0"
 }
 
 # pname10 — a secret-shaped file NAME, assembled at runtime (no source line matches).
