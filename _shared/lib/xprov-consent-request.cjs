@@ -15,13 +15,29 @@
 //   cwdMatches(cwd, key) -> boolean       the common git dir of the session cwd equals the key of the repository the question names (FR-028)
 //   buildText(ctx)                        the question text from `ctx.request` (see the registry entry of xprov-consent-question.cjs)
 //
+//   request({ root, phase, doc?, specSize?, now? }) -> { ok: true, state: 'requested' | reason: 'already_claimed', ... } | { ok: false, reason, detail }
+//       The claim (spec 038 FR-008, wave 3). Under the owner-store lock: (0) a request already claimed for this repo, phase, gate and target hash
+//       answers `already_claimed` (ok, nothing written, a fresh yes is not spent: one request, one 3-spawn budget per target); (1) the recorded
+//       canonical yes for exactly this question hash is consumed once (`claimDecision`); (2) the `consent-request` audit line is appended;
+//       (3) a1-requested.json goes into a new `requested-*` run dir (xprov-request-store.cjs, `audit` = sha256 of that line); (4) the index row
+//       { accepted: 'owner_requested' } points at it. A failure after step 2 leaves the audit line without a marker (detectable, never the
+//       reverse; the yes is spent: ask again). No yes (none, No, another question): `request_not_confirmed`, nothing written.
+//       The audit line format has a fixed key set (verifyAudit): repo key, action and the tool_use_id / session_id of the yes identify the claim;
+//       phase, gate, target hash and question hash live in the marker the line is bound to by `audit`.
+//
 // The question is the ask only: it records and claims nothing and sends nothing. The yes is recorded by the plugin hook from the real tool
-// result; the claim (`xprov consent request`) follows in wave 3. Request-scoped: paths are parameters, no module state.
+// result; `request()` is the claim. Request-scoped: clock and paths are parameters, no module state.
 // Tier 0: the same OS user could write the marker by hand; the recorded owner answer is the audit trail, not a lock.
 // ---------------------------------------------------------------------------
 
+const fs = require('fs');
+const path = require('path');
+const { writeTextAtomic, nowIso } = require('./io.cjs');
 const X = require('./xprov.cjs');
 const C = require('./xprov-common.cjs');
+const AU = require('./xprov-audit.cjs');
+const OH = require('./xprov-owner-home.cjs');
+const RS = require('./xprov-request-store.cjs');
 const RI = require('./xprov-repo-identity.cjs');
 const DS = require('./xprov-design.cjs');
 const Q = require('./xprov-consent-question.cjs');
@@ -33,13 +49,15 @@ const GATE_PLAN = X.GATE_IDS.PLAN_REVIEW;
 const GATE_DESIGN = X.GATE_IDS.DESIGN_REVIEW;
 const SPEC_SIZES = Object.freeze(['S', 'M', 'L']);
 const UNKNOWN_SIZE = 'unbekannt';
+const ACCEPTED = RS.MARKER_KIND;
 const PATH_RE = /^Pfad: (.*)$/m;
 const PHASE_RE = /^Phase: (.*)$/m;
 const GATE_RE = /^Gate: (.*)$/m;
 const DOC_RE = /^Dokument: (.*)$/m;
 const SIZE_RE = /^Spec-Größe: (.*)$/m;
 
-const { refuse } = require('./xprov-consent-record.cjs');
+const R = require('./xprov-consent-record.cjs');
+const { refuse } = R;
 const exposure = () => require('./xprov-permit.cjs').EXPOSURE_SENTENCE;
 
 /** The recommendation line: `Empfehlung: ja (Signale: a, b)` / `Empfehlung: nein (keine Signale)`. */
@@ -113,9 +131,81 @@ function buildFor(o) {
   if (!target.ok) return target;
   const rec = REC.recommend({ root: o.root, phase: ctx.phase, doc: target.doc, specSize: o.specSize });
   if (rec.possible !== true) return refuse('request_not_possible', `Codex cannot run for this repository (${rec.blocked_reason}); no question is offered`);
-  const request = Object.freeze({ phase: ctx.phase, gate: target.gate, doc: target.doc, planSha: target.planSha, docSha: target.docSha, specSize: o.specSize, recommendation: rec });
-  const qctx = { ...Q.repoContext(o.root, RI.readOrigin(o.root)), request };
-  return Object.freeze({ ok: true, key, question: Q.buildQuestion(KIND, qctx), ...request, phaseCtx: ctx });
+  const asked = Object.freeze({ phase: ctx.phase, gate: target.gate, doc: target.doc, planSha: target.planSha, docSha: target.docSha, specSize: o.specSize, recommendation: rec });
+  const qctx = { ...Q.repoContext(o.root, RI.readOrigin(o.root)), request: asked };
+  return Object.freeze({ ok: true, key, question: Q.buildQuestion(KIND, qctx), ...asked, phaseCtx: ctx });
 }
 
-module.exports = { KIND, UNKNOWN_SIZE, buildText, scopeFromText, cwdMatches, buildFor };
+const headOf = (root) => {
+  const out = C.gitOut(['-C', root, 'rev-parse', '--verify', '--quiet', 'HEAD^{commit}']);
+  return out === null ? null : out.trim();
+};
+
+/** The earlier claimed request for exactly this repository, phase, gate and target hash, or null. A dir with an invalid marker never matches. */
+function firstClaim(root, b) {
+  const sha = b.gate === GATE_DESIGN ? b.docSha : b.planSha;
+  return RS.list(root).find((e) => e.marker !== null && e.marker.repo === b.key && e.marker.phase === b.phase
+    && RS.targetOf(e.marker).gate === b.gate && RS.targetOf(e.marker).sha === sha && RS.targetOf(e.marker).doc === b.doc) || null;
+}
+
+const claimedResult = (e, reason) => Object.freeze({ ok: true, reason, state: 'requested', gate: e.marker.gate, phase: e.marker.phase, marker_path: e.file, audit: e.marker.audit });
+
+/** The index row that points at the marker; a design request carries doc and doc_body_sha256 instead of plan_sha256. */
+function rowOf(m, file, ts) {
+  const target = m.gate === GATE_DESIGN ? { doc: m.doc, doc_body_sha256: m.doc_body_sha256 } : { plan_sha256: m.plan_sha256 };
+  return Object.freeze({ gate: m.gate, wave: null, lane: null, accepted: ACCEPTED, reason: ACCEPTED, ...target, result_path: file, ts });
+}
+
+/** The marker of a claimed yes: `m` the consumed owner marker, `line` the audit line written for it. */
+function markerOf(b, m, line, head, ts) {
+  const target = b.gate === GATE_DESIGN ? { doc: b.doc, doc_body_sha256: b.docSha } : { plan_sha256: b.planSha };
+  return Object.freeze({
+    version: 1, kind: ACCEPTED, question_hash: b.question.hash, tool_use_id: m.tool_use_id, session_id: m.session_id, answered_at: m.answer.at,
+    claimed_at: ts, gate: b.gate, phase: b.phase, ...target, head, repo: b.key, audit: AU.lineSha(line),
+  });
+}
+
+/** Steps 3 and 4 of the claim: marker dir, then the index row. Any failure removes the run dir again and is `request_unwritable`. */
+function writeRecords(b, marker, ts) {
+  let written = null;
+  try {
+    written = RS.write(b.root, marker);
+    const fresh = C.readIndex(b.phaseCtx.indexPath);
+    if (fresh === null) throw new Error('index.json changed underneath the command');
+    fs.mkdirSync(path.dirname(b.phaseCtx.indexPath), { recursive: true });
+    writeTextAtomic(b.phaseCtx.indexPath, `${JSON.stringify([...fresh, rowOf(marker, written.file, ts)], null, 2)}\n`);
+    return Object.freeze({ ok: true, reason: null, state: 'requested', gate: b.gate, phase: b.phase, marker_path: written.file, audit: marker.audit, index_path: b.phaseCtx.indexPath });
+  } catch (e) {
+    if (written !== null) fs.rmSync(written.dir, { recursive: true, force: true });
+    return refuse('request_unwritable', `not fully written: ${C.clip(e.message, 160)}; the audit line is in the chain, the yes is spent: answer the question again`);
+  }
+}
+
+/** Inside the owner-store lock only. `b` is the built question (outside the lock) with `root`. */
+function requestLocked(o, b) {
+  const earlier = firstClaim(o.root, b);
+  if (earlier !== null) return claimedResult(earlier, 'already_claimed');
+  const claim = R.claimDecision({ repo: b.key, kind: KIND, hash: b.question.hash, now: o.now }, { reason: 'request_not_confirmed', detail: 'the owner did not confirm the request' });
+  if (!claim.ok) return refuse('request_not_confirmed', `the owner's yes is not recorded for this question (${claim.reason}); nothing written`);
+  const m = claim.marker;
+  let line;
+  try { line = AU.appendAudit({ repo: b.key, action: AU.ACTION.CONSENT_REQUEST, now: o.now, tool_use_id: m.tool_use_id, session_id: m.session_id, permission_mode: m.answer.permission_mode }); } catch (e) {
+    return refuse(e.reason || 'audit_failed', `${R.errReason(e)}; nothing written (the marker is used: answer the question again)`);
+  }
+  const ts = o.now || nowIso();
+  return writeRecords(b, markerOf(b, m, line, b.head, ts), ts);
+}
+
+/** `o`: { root, phase, doc?, specSize?, now? }. See the header. Never throws for a refusal; a bad scope is a typed input error (exit 2). */
+function request(o) {
+  if (o.phase === undefined) throw C.inputError('give --phase <name>', 'scope_flags');
+  const why = OH.homeMismatch();
+  if (why !== null) { T.phaseOf(o.root, o.phase); return refuse('owner_home_mismatch', `${why}; nothing written`); }
+  const b = buildFor(o); // question text and git work outside the lock
+  if (!b.ok) return b;
+  const head = headOf(o.root);
+  if (head === null) return refuse('head_unusable', 'HEAD does not resolve in the repository; nothing written');
+  return R.locked(() => requestLocked(o, { ...b, root: o.root, head }));
+}
+
+module.exports = { KIND, ACCEPTED, UNKNOWN_SIZE, buildText, scopeFromText, cwdMatches, buildFor, request };
