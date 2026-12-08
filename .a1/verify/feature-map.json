@@ -925,6 +925,7 @@
       "title": "a1-tools verify",
       "kind": "cli",
       "paths": [
+        "_shared/lib/help-merge-check.cjs",
         "_shared/lib/help-verify.cjs",
         "_shared/lib/verify-affected.cjs",
         "_shared/lib/verify-base.cjs",
@@ -938,7 +939,8 @@
         "_shared/lib/verify-reporters.cjs",
         "_shared/lib/verify-reuse.cjs",
         "_shared/lib/verify-run.cjs",
-        "_shared/lib/verify-runner-path.cjs"
+        "_shared/lib/verify-runner-path.cjs",
+        "_shared/lib/verify-wrapper.cjs"
       ],
       "load_only": [
         "_shared/lib/verify-affected-map.cjs",
