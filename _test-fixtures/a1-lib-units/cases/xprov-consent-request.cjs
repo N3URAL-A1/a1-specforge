@@ -27,7 +27,7 @@ eq('Q11 a missing Pfad line is null', R.scopeFromText(plan().replace('Pfad: /srv
 
 const ctx = { name: 'repo', path: '/srv/repo', origin: 'https://github.com/N3URAL-A1/x.git', classification: 'org', request: {
   phase: 'p1', gate: 'plan-review-xprov', doc: undefined, planSha: 'a'.repeat(64), docSha: undefined, specSize: undefined, planTitle: 'Plan title', planWaves: 3, targetBytes: 812,
-  recommendation: { recommend: 'ja', signals: ['size_l', 'waves_ge_6'] } } };
+  recommendation: { recommend: 'yes', signals: ['size_l', 'waves_ge_6'] } } };
 const text = R.buildText(ctx);
 check('Q12 buildText prints the fixed lines in order, once each', ['\nPfad: /srv/repo', '\nPhase: p1', '\nGate: plan-review-xprov', '\nSpec-Größe: unbekannt'].every((s, i, a) => text.split(s).length === 2 && (i === 0 || text.indexOf(s) > text.indexOf(a[i - 1]))), text);
 check('Q13 buildText names the 12-character target sha256 prefix and the recommendation with its signals', text.includes('(sha256: ' + 'a'.repeat(12) + ')') && !text.includes('a'.repeat(13)) && text.includes('Empfehlung: ja (Signale: size_l, waves_ge_6)'), text);

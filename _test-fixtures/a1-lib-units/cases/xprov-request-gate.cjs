@@ -104,8 +104,9 @@ const A = require(path.join(lib, 'xprov-artifacts.cjs'));
 const X = require(path.join(lib, 'xprov.cjs'));
 check('B0 the wave 5 functions are exported', ['verifyRequestAudit', 'spawnRefusal'].every((n) => typeof G[n] === 'function') && typeof RR.writeRequestLink === 'function' && typeof RR.requestOf === 'function', Object.keys(G).join(','));
 if (typeof G.verifyRequestAudit !== 'function' || typeof G.spawnRefusal !== 'function') { done(); process.exit(1); }
-const claimLine = (repo, action, tu, se) => AU.appendAudit({ repo, action, tool_use_id: tu, session_id: se, permission_mode: 'default', now: '2026-12-08T10:00:04.000Z' });
-const line9 = claimLine(key, 'consent-request', 'toolu_9', 'sess_9');
+const scope9 = { phase: 'p1', gate: 'plan-review-xprov', target_sha256: planSha, question_hash: hex('a'), doc: null }; // the scope the marker `real` claims (spec 038 F3)
+const claimLine = (repo, action, tu, se, scope) => AU.appendAudit({ repo, action, tool_use_id: tu, session_id: se, permission_mode: 'default', now: '2026-12-08T10:00:04.000Z', ...(scope ? { scope } : {}) });
+const line9 = claimLine(key, 'consent-request', 'toolu_9', 'sess_9', scope9);
 const real = { ...planMarker, tool_use_id: 'toolu_9', session_id: 'sess_9', audit: AU.lineSha(line9) };
 const okAudit = G.verifyRequestAudit(real, key);
 eq('B1 a marker whose audit line is in the chain, of this repo and action, is ok', okAudit.ok, true);
@@ -115,6 +116,11 @@ eq('B3 another tool_use_id than the line: request_unverified', bad({ ...real, to
 eq('B4 another session_id than the line: request_unverified', bad({ ...real, session_id: 'sess_x' }), 'request_unverified');
 eq('B5 the same marker asked for another repository key: request_unverified', bad({ ...real, repo: C.commonDirOf(other) }, C.commonDirOf(other)), 'request_unverified');
 eq('B6 a marker that names a line of another action: request_unverified', bad({ ...real, audit: AU.lineSha(claimLine(key, 'consent-asked', 'toolu_9', 'sess_9')) }), 'request_unverified');
+eq('B7 a marker rewritten to another phase (same line): request_unverified', bad({ ...real, phase: 'p2' }), 'request_unverified');
+eq('B8 a marker rewritten to another gate (same line): request_unverified', bad({ ...real, gate: 'design-review-xprov', plan_sha256: undefined, doc: 'docs/adr/a.md', doc_body_sha256: planSha }), 'request_unverified');
+eq('B9 a marker rewritten to another target hash (same line): request_unverified', bad({ ...real, plan_sha256: hex('7') }), 'request_unverified');
+eq('B10 a marker with another question hash (same line): request_unverified', bad({ ...real, question_hash: hex('b') }), 'request_unverified');
+eq('B11 a consent-request line without a scope (the old form): request_unverified', bad({ ...real, audit: AU.lineSha(claimLine(key, 'consent-request', 'toolu_9', 'sess_9')) }), 'request_unverified');
 eq('B6b a marker whose repo is not the key asked for: request_unverified', bad({ ...real, repo: C.commonDirOf(other) }), 'request_unverified');
 
 S.write(root, real);
