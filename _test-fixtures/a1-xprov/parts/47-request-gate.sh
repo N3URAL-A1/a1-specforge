@@ -154,7 +154,7 @@ red47 "RG3 repo key" scenSameFolder47 "0" xprov-request-gate.cjs "e.marker !== n
 
 # ---------- RG4: second claim, deleted index row ----------
 caseRG4() {
-  prep47; grant47 "$PHASE_REPO" p47; local s; s="$(state47 "$PHASE_REPO")" n0
+  prep47; grant47 "$PHASE_REPO" p47; local n0
   n0="$(find "$HOME/.a1-xprov/artifacts" -maxdepth 2 -name 'requested-*' | wc -l | tr -d ' ')"
   local out rc; out="$(xp_grant_try "$PHASE_REPO" p47 2>&1)"; rc=$?
   assert_rc "RG4 a second claim for the same target exits 0 (already_claimed)" 0 "$rc" "$out"
