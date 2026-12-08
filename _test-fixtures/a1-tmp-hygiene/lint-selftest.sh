@@ -317,8 +317,8 @@ CASE_N=$((CASE_N + 1)); BAD_N=$((BAD_N + 1))
 # ---- 2z. the baseline size is capped by a fixed counter (BASELINE_MAX in lint-tests.sh): one entry more than the cap is red
 BL_MAX="$(sed -n 's/^BASELINE_MAX=\([0-9][0-9]*\).*/\1/p' "$HERE/../lib/lint-tests.sh" | head -n 1)"
 : > "$W/bl-max.txt"; : > "$W/bl-over.txt"
-for ((k = 1; k <= BL_MAX; k++)); do printf 'x/f%d.sh:rm-rf-var:1 rm -rf "$a%d"\n' "$k" "$k" >> "$W/bl-max.txt"; done
-cp "$W/bl-max.txt" "$W/bl-over.txt"; printf 'x/over.sh:rm-rf-var:1 rm -rf "$over"\n' >> "$W/bl-over.txt"
+for ((k = 1; k <= BL_MAX; k++)); do printf 'x/f%d.sh:rm-rf-var:1 entry %d\n' "$k" "$k" >> "$W/bl-max.txt"; done
+cp "$W/bl-max.txt" "$W/bl-over.txt"; printf 'x/over.sh:rm-rf-var:1 entry over\n' >> "$W/bl-over.txt"
 CASE_N=$((CASE_N + 2)); BAD_N=$((BAD_N + 1)); GOOD_N=$((GOOD_N + 1))
 run_lint --baseline "$W/bl-over.txt" --paths "$TREE/run-good.sh"
 if [[ "$LINT_RC" -eq 1 && "$LINT_OUT" == *"LINT-BASELINE-COUNT"* ]]; then :; else fail "a baseline with one entry more than BASELINE_MAX is red" "rc=$LINT_RC" "$LINT_OUT"; fi
