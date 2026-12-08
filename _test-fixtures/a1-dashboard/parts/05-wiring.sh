@@ -179,7 +179,7 @@ done
 # the documented promise holds: a roadmap-less repo passes --slug to both steps
 mk_fixture_repo W6P; mk_fixture_vault W6PV
 rm -f "$W6P/docs/product/ROADMAP.md"
-mkdir -p "$WORK/iso6" && rm -rf "$WORK/iso6/repo" && cp -R "$W6P" "$WORK/iso6/repo"
+mkdir -p "$WORK/iso6" && a1_fx_rm_tree "$WORK/iso6/repo" && cp -R "$W6P" "$WORK/iso6/repo"
 vault_run "$WORK/iso6/repo" "$W6PV" dashboard build --slug fixture-slug
 expect "05.47 roadmap-less: dashboard build --slug <slug> exits 0 (${ERR:0:120})" "0" "$RC"
 

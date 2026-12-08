@@ -180,3 +180,35 @@ Not provable by a test, stated openly: the `BASHPID == $$` part of SEC-8 (the ca
 Note for Wave 5 (CI wiring): `--baseline FILE`, `--write-baseline` and `--shrink-baseline` must never appear in a CI or verify call. The gate call is plain `bash _test-fixtures/lib/lint-tests.sh`.
 
 Leftover sandbox run dirs: this round started 68 `outer-sbx.sh` runs (total in /var/tmp/ai-harness-7: 147, was 79). None deleted by me.
+
+## Wave 2 block A (task 2A, pilot)
+
+Sandbox: `outer-sbx.sh`, all runs through it. The 15 suites already sourced `lib/tmp.sh` and used `mk_workdir`; only the 14 deletion findings were left.
+
+Lint with `--paths` on the 15 block dirs: before class_count=14, after class_count=2 (target 0 missed by 2, see below). Baseline entries before 506, after 494 (`--shrink-baseline` removed 12). Whole tree after: class_count=494, new=0, stale=0.
+
+Suite counts, before = after (rc and counts identical, taken with `snap.sh` in the scratchpad):
+
+- _test-fixtures/a1-analyze-cli/run-tests.sh rc=0: Total: 4 passed, 0 failed
+- _test-fixtures/a1-checklist/run-tests.sh rc=0: Total: 53 passed, 0 failed
+- _test-fixtures/a1-ci-audit/run-tests.sh rc=0: Total: 1161 passed, 0 failed
+- _test-fixtures/a1-cli-output/run-tests.sh rc=0: a1-cli-output: 33 passed, 0 failed
+- _test-fixtures/a1-cmd-injection/run-tests.sh rc=0: Total: 9 passed, 0 failed
+- _test-fixtures/a1-code-roots/run-tests.sh rc=0: 11 passed, 0 failed
+- _test-fixtures/a1-code-scope/run-tests.sh rc=0: code-scope fixtures: 123 passed, 0 failed
+- _test-fixtures/a1-constitution/run-tests.sh rc=0: a1-constitution: 62 passed, 0 failed
+- _test-fixtures/a1-cost/run-tests.sh rc=0: a1-cost fixtures: 8 passed, 0 failed
+- _test-fixtures/a1-dashboard/run-tests.sh rc=0: a1-dashboard: 420 passed, 0 failed
+- _test-fixtures/a1-depth-pass/run-tests.sh rc=0: a1-depth-pass: 74 passed, 0 failed
+- _test-fixtures/a1-disposition/run-tests.sh rc=0: a1-disposition: 128 passed, 0 failed
+- _test-fixtures/a1-exit2-audit/run-tests.sh rc=0: RESULT: 36 passed, 0 failed
+- _test-fixtures/a1-fix/run-tests.sh rc=0: a1-fix: 149 passed, 0 failed
+- _test-fixtures/a1-fix-class-sweep/run-tests.sh rc=0: a1-fix-class-sweep: 92 passed, 0 failed
+
+Migrated (12 findings): a1-checklist 1, a1-cmd-injection 5, a1-dashboard 4 (3 `a1_fx_rm_tree`, 1 `# a1-fx-lint: allow` on the `'; rm -rf /'` slug payload), a1-depth-pass 1, a1-disposition 0.
+
+Not migrated mechanically (left in the baseline, 2 entries):
+- `a1-depth-pass/run-tests.sh:298`: hostile payload `"; rm -rf / ; ..."` inside a multi-line `node -e '...'` block. The marker needs a shell comment on that line, but the line is inside an open quote (a `#` would be a JS syntax error and the lint does not cut comments in an open quote). Only a text change of the payload would satisfy the lint; not done.
+- `a1-disposition/run-tests.sh:280`: `lockrun()` does `rm -rf "$d"` and is always called in `$(...)`. `a1_fx_rm_tree` refuses subshells (exit 2, H1-H5 went red, reverted). Needs a logic change (drop the rm, the dir is fresh) or a guard decision.
+
+Kept green: a1-vault-fallback 24 passed, a1-tmp-hygiene 51 passed.

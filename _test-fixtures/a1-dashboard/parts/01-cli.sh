@@ -136,7 +136,7 @@ expect "01.59 gates lint exit code is unchanged (0 before the change)" "0" "$gl"
 
 # ---- hostile input (CONVENTIONS: traversal, injection, oversized) -----------------------------------------
 mk_fixture_vault V9
-for bad_slug in '../../etc/passwd' '/etc/passwd' '$(touch /tmp/a1-dash-pwn)' '; rm -rf /' '`id`' '<script>'; do
+for bad_slug in '../../etc/passwd' '/etc/passwd' '$(touch /tmp/a1-dash-pwn)' '; rm -rf /' '`id`' '<script>'; do # a1-fx-lint: allow hostile slug payload, passed as data to the CLI under test, never run as a command
   vault_run "$R1" "$V9" dashboard build "$bad_slug"
   expect "01.60 hostile slug '${bad_slug:0:20}' exits 2" "2" "$RC"
 done

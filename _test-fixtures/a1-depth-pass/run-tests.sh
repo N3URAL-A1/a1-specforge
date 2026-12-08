@@ -483,7 +483,7 @@ printf -- '---\ntype: pattern\ngates_fired:\n  - {id: depth-pass, verdict: pass,
 rc=0
 out="$(node "$TOOLS" retro validate "$RETRO_DIR/retro.md" 2>&1)" || rc=$?
 assert_rc "D26 retro validate accepts gates_fired id depth-pass" 0 "$rc" "$out"
-rm -rf "$RETRO_DIR"
+a1_fx_rm_tree "$RETRO_DIR"
 
 echo "a1-depth-pass: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]

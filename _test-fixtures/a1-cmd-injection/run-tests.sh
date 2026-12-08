@@ -100,7 +100,7 @@ EOF
     fail=$((fail + 1))
   fi
 
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 
 # ---------------------------------------------------------------------------
@@ -126,7 +126,7 @@ EOF
   assert_no_marker "[hostile-repo-path] no side effect from \$(...) payload" "$marker"
   assert_rc_nonzero "[hostile-repo-path] rejected at CLI boundary" "$rc" "$out"
 
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 
 # ---------------------------------------------------------------------------
@@ -154,7 +154,7 @@ test_hostile_since() {
   assert_no_marker "[hostile-since] no side effect from \$(...) payload" "$marker"
   assert_rc_nonzero "[hostile-since] rejected at CLI boundary" "$rc" "$out"
 
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 
 # ---------------------------------------------------------------------------
@@ -189,7 +189,7 @@ test_legit_since_still_works() {
     fail=$((fail + 1))
   fi
 
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 
 # spec set-size (M12): hostile size value must be rejected as a usage error
@@ -226,7 +226,7 @@ test_set_size() {
     fail=$((fail + 1))
   fi
 
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 
 test_hostile_anchor

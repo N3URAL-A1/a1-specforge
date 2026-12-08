@@ -80,7 +80,7 @@ expect "02.30 hostile title: still seven headings" "7" "$(grep -c '^## ' <<<"$HN
 
 # ---- FR-009: degradation ---------------------------------------------------------------------------------
 mk_fixture_repo DR; mk_sections_vault DV
-rm -rf "$DR/docs/product/index.json"
+a1_fx_rm_tree "$DR/docs/product/index.json"
 vault_run "$DR" "$DV" dashboard build --json
 expect "02.31 missing index.json exits 0" "0" "$RC"
 expect "02.32 degraded lists Now and Next" "true" "$(json_get "$OUT" 'j.degraded.includes("Now")&&j.degraded.includes("Next")')"

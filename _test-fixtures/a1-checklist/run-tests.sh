@@ -326,7 +326,7 @@ cl5_assert "CL5i no edge section: no warnings key" null "$(cl5_c9 'c.warnings')"
 cl2=$(grep -c -- '--only 9,10,11' "$REPO_ROOT/skills/a1-new-feature/workflows/04.5-consistency-gate.md")
 if [[ "$cl2" -ge 1 ]]; then results+=("PASS  CL2 04.5-consistency-gate.md reads --only 9,10,11 (${cl2}x)"); pass=$((pass + 1))
 else results+=("FAIL  CL2 04.5-consistency-gate.md does not contain --only 9,10,11"); fail=$((fail + 1)); fi
-rm -rf "$CL_WORK"
+a1_fx_rm_tree "$CL_WORK"
 
 printf '\n--- a1-checklist fixture results ---\n'
 for r in "${results[@]}"; do printf '%s\n' "$r"; done
