@@ -210,10 +210,10 @@ function tokenize(s, q0,   i, n, c, cur, qs, first) {
     if (c == " " || c == "\t") { if (cur != "") { tk[++nt] = cur; cur = "" } ; continue }
     if (c == ";" || c == "|" || c == "&" || c == "(" || c == ")" || (c == BT && qs != SQ)) {
       if (cur != "") { tk[++nt] = cur; cur = "" }
-      tk[++nt] = ";"; tq[nt] = 0
+      tk[++nt] = ";"; tq[nt] = 0; tqs[nt] = ""
       continue
     }
-    if (cur == "") tq[nt + 1] = ((qs == SQ || qs == DQ) || c == SQ || c == DQ) ? 1 : 0
+    if (cur == "") { tq[nt + 1] = ((qs == SQ || qs == DQ) || c == SQ || c == DQ) ? 1 : 0; tqs[nt + 1] = (qs != "" ? qs : ((c == SQ || c == DQ) ? c : "")) }
     if (c == "\\") { cur = cur c substr(s, i + 1, 1); i++; continue }
     if (qs == "") { if (c == SQ || c == DQ) qs = c }
     else if (c == qs) qs = ""
@@ -222,16 +222,32 @@ function tokenize(s, q0,   i, n, c, cur, qs, first) {
   if (cur != "") tk[++nt] = cur
 }
 # the line with the CONTENT of every string literal (single, double or backtick quote; q0 carried in) replaced by spaces; the quotes stay
-function blank_strings(s, q0,   i, n, c, qq, r) {
-  r = ""; qq = q0; n = length(s)
+function blank_strings(s, q0,   i, n, c, qq, r, depth) {
+  r = ""; qq = q0; n = length(s); depth = 0
   for (i = 1; i <= n; i++) {
     c = substr(s, i, 1)
+    if (depth > 0) {   # inside a template interpolation ${ ... }: code, copied as it is
+      r = r c
+      if (c == "{") depth++
+      else if (c == "}") { depth--; if (depth == 0) qq = BT }
+      continue
+    }
     if (c == "\\") { r = r (qq != "" ? "  " : c substr(s, i + 1, 1)); i++; continue }
-    if (qq != "") { if (c == qq) { qq = ""; r = r c } else r = r " "; continue }
+    if (qq != "") {
+      if (qq == BT && c == "$" && substr(s, i + 1, 1) == "{") { r = r "${"; i++; depth = 1; qq = ""; continue }
+      if (c == qq) { qq = ""; r = r c } else r = r " "
+      continue
+    }
     if (c == SQ || c == DQ || c == BT) { qq = c; r = r c; continue }
     r = r c
   }
   return r
+}
+# a call in js code (name( or ]( or )( ), keywords excluded: the marker is for data (assignment, array or object literal), not for calls
+function js_has_call(s,   t) {
+  t = s
+  gsub(/(^|[^A-Za-z0-9_$.])(if|for|while|switch|catch|function|return|typeof|await)[ \t]*[(]/, " (", t)
+  return (t ~ /[A-Za-z0-9_$\])\]][ \t]*[(]/)
 }
 function basename_of(t,   n, parts) { if (index(t, "/") > 0) { n = split(t, parts, "/"); return parts[n] } return t }
 function is_rec_flag(f,   rest) {
@@ -271,11 +287,15 @@ function in_data(i,   k, w) {
   return 1
 }
 # the file assigns HOME= / A1_VAULT_ROOT= itself (a fake of its own) and/or mentions the getent shim
-function scan_assign(fn,   pl) {
+function scan_assign(fn,   pl, cl) {
   while ((getline pl < fn) > 0) {
-    if (index(pl, "FAKE_PW_HOME") > 0 && fn == FILENAME) shim_file = 1
-    if (pl ~ /(^|[ \t;&(])(export[ \t]+)?HOME=/) home_set = 1
-    if (pl ~ /(^|[ \t;&(])(export[ \t]+)?A1_VAULT_ROOT=/) vault_set = 1
+    cl = pl; sub(/^[ \t]+/, "", cl)
+    if (cl ~ /^#/ || cl ~ /^\/\//) continue     # a comment is no evidence
+    sub(/[ \t]#.*$/, "", cl)
+    if (index(cl, "FAKE_PW_HOME") > 0 && fn == FILENAME) shim_file = 1
+    # the assignment stands alone at the start of the line (not a command prefix such as HOME=x git status)
+    if (pl ~ /^[ \t]*(export[ \t]+)?HOME=("[^"]*"|'"'"'[^'"'"']*'"'"'|[^ \t;&|"'"'"']*)[ \t]*(;|#|$)/) home_set = 1
+    if (pl ~ /^[ \t]*(export[ \t]+)?A1_VAULT_ROOT=("[^"]*"|'"'"'[^'"'"']*'"'"'|[^ \t;&|"'"'"']*)[ \t]*(;|#|$)/) vault_set = 1
   }
   close(fn)
 }
@@ -388,30 +408,31 @@ function handle(raw, ln,   txt, code, q0, need, allow_reason, p, tr, nc, keep, b
       keep = rm_imported; probe_n = 0; bl_code = blank_strings(code, q0); analyze(bl_code, q0, ln, txt, allow_reason); rm_imported = keep
       probe = 0
       # a string handed to a process or an evaluator is code in disguise: never data
-      if (probe_n == 0 && bl_code !~ /(exec|spawn|fork|eval|system|popen|Function)/) { nallow++; print "LINT-ALLOW " rel ":" ln " " datablk; return }
+      if (probe_n == 0 && bl_code !~ /(exec|spawn|fork|eval|system|popen|Function)/ && !js_has_call(bl_code)) { nallow++; print "LINT-ALLOW " rel ":" ln " " datablk; return }
     }
     probe = 0
   }
   analyze(code, q0, ln, txt, allow_reason)
 }
 # the detection for one logical line (code without its trailing comment); in probe mode it only counts findings (probe_n)
-function analyze(code, q0, ln, txt, allow_reason,   i, j, nm, f, dyn, ntg, rec, dd, lit_bad, lead, ok, hit, lead_bad) {
+function analyze(code, q0, ln, txt, allow_reason,   i, j, nm, f, dyn, ntg, rec, dd, lit_bad, lead, ok, hit, lead_bad, rp_hit) {
   tokenize(code, q0)
   for (i = 1; i <= nt; i++) {
     nm = basename_of(norm(tk[i]))
     if (nm == "rm" && !after_git(i)) {
-      dd = 0; rec = 0; ntg = 0; dyn = 0; lit_bad = 0; lead = 0; lead_bad = 0
+      dd = 0; rec = 0; ntg = 0; dyn = 0; lit_bad = 0; lead = 0; lead_bad = 0; rp_hit = 0
       for (j = i + 1; j <= nt && tk[j] != ";"; j++) {
         f = norm(tk[j])
         if (!dd && f == "--") { dd = 1; continue }
         if (!dd && length(f) > 1 && substr(f, 1, 1) == "-") { if (is_rec_flag(f)) rec = 1; continue }
         if (tk[j] == "+" || tk[j] == "\\" || tk[j] == "\\;") continue
         ntg++
-        if (rec && !shim_file && real_path_word(tk[j])) emit("real-path-target", ln, txt)
+        if (real_path_word(tk[j])) rp_hit = 1
         if (index(tk[j], "$") > 0 || index(tk[j], "{}") > 0) dyn = 1
         if (f ~ /^~/ || index(f, "*") > 0 || index(f, "?") > 0 || index(f, "..") > 0) lit_bad = 1
         if (substr(f, 1, 1) == "/") { lead = 1; if (f !~ /^\/tmp\/[A-Za-z0-9._-]+$/ || f ~ /^\/tmp\/\.+$/) lead_bad = 1 }
       }
+      if (rec && rp_hit && !shim_file) emit("real-path-target", ln, txt)   # all flags are known here: a flag after the target counts too
       if (rec) {
         if (ntg == 0) dyn = 1
         if (dyn) emit("rm-rf-var", ln, txt)
@@ -428,7 +449,7 @@ function analyze(code, q0, ln, txt, allow_reason,   i, j, nm, f, dyn, ntg, rec, 
       for (j = i + 1; j <= nt && tk[j] != ";"; j++) {
         f = norm(tk[j])
         if (f == "--directory" || (substr(f, 1, 1) == "-" && substr(f, 2, 1) != "-" && f ~ /^-[A-Za-z]+$/ && index(f, "d") > 0)) {
-          if (datablk != "" && !js && tq[i]) { nallow++; print "LINT-ALLOW " rel ":" ln " " datablk } else emit("mktemp-d", ln, txt)
+          if (datablk != "" && !js && tq[i] && tqs[i] == SQ && in_data(i)) { nallow++; print "LINT-ALLOW " rel ":" ln " " datablk } else emit("mktemp-d", ln, txt)
           break
         }
       }

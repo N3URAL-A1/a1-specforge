@@ -189,6 +189,32 @@ findings_of "$LINT_OUT" | grep -q 'rmsync' || fail "the same js line without the
 run_lint --no-baseline --paths "$TREE/jd-mixed.cjs"
 findings_of "$LINT_OUT" | grep -q 'rmsync' || fail "js allow-data on a line with string data AND code stays a finding" "$LINT_OUT"
 
+# 2l2 (Samuel SEC-B, SEC-C): a template interpolation is code; a js call (also an alias helper or a computed member) is never data;
+# a real command substitution in a double-quoted string is never data
+printf '// a1-fx-lint: allow-data payload text\nconst s = `${fs.%s(process.env.TARGET)}`;\n' "$RMS" > "$TREE/jd-tpl.cjs"
+printf '// a1-fx-lint: allow-data payload text\nrun(%srm -rf %s + dir);\n' "'" "'" > "$TREE/jd-call.cjs"
+printf '// a1-fx-lint: allow-data payload text\nfs[%s%s%s](dir, { recursive: true });\n' "'" "$RMS" "'" > "$TREE/jd-member.cjs"
+printf '// a1-fx-lint: allow-data payload\nconst o = { a: %s%s%s, b: [%srm -rf x%s] };\n' "'" "$RMS" "'" '"' '"' > "$TREE/jd-obj.cjs"
+printf '# a1-fx-lint: allow-data payload text\nW="$(%s -d)"\ncd "$(%s -d)" || exit 2\n' "$MKT" "$MKT" > "$TREE/dd-real.sh"
+printf '# a1-fx-lint: allow-data payload text\nbash -c %sx=$(%s -d)%s\n' "'" "$MKT" "'" > "$TREE/dd-bashc.sh"
+CASE_N=$((CASE_N + 7)); BAD_N=$((BAD_N + 5)); GOOD_N=$((GOOD_N + 1))
+run_lint --no-baseline --paths "$TREE/jd-tpl.cjs"
+findings_of "$LINT_OUT" | grep -q 'rmsync' || fail "js allow-data: code inside a template interpolation is a finding" "$LINT_OUT"
+run_lint --no-baseline --paths "$TREE/jd-call.cjs"
+findings_of "$LINT_OUT" | grep -q 'rm-rf-literal' || fail "js allow-data: a call with a string argument (alias helper) is a finding" "$LINT_OUT"
+run_lint --no-baseline --paths "$TREE/jd-member.cjs"
+findings_of "$LINT_OUT" | grep -q 'rmsync' || fail "js allow-data: a computed member call is a finding" "$LINT_OUT"
+run_lint --no-baseline --paths "$TREE/jd-obj.cjs"
+[[ -z "$(findings_of "$LINT_OUT")" ]] || fail "js allow-data: an object literal with array and strings is data" "$LINT_OUT"
+run_lint --no-baseline --paths "$TREE/dd-real.sh"
+[[ "$(findings_of "$LINT_OUT" | grep -c mktemp-d)" -eq 2 ]] || fail "sh allow-data: a command substitution in a double-quoted string is a finding (2 lines)" "$LINT_OUT"
+run_lint --no-baseline --paths "$TREE/dd-bashc.sh"
+findings_of "$LINT_OUT" | grep -q 'mktemp-d' || fail "sh allow-data: a single-quoted string given to bash -c is code" "$LINT_OUT"
+# the markers of 2l and 2j stay valid for the data they were made for
+CASE_N=$((CASE_N + 1)); BAD_N=$((BAD_N + 1))
+run_lint --no-baseline --paths "$TREE/jd-ok.cjs" "$TREE/dblock.sh"
+[[ "$(findings_of "$LINT_OUT" | tr '\n' ' ')" == "4 mktemp-d " ]] || fail "the data cases of 2j and 2l still pass beside the new refusals" "$LINT_OUT"
+
 # 2m hard rule (owner 2026-12-08): no real path as a deletion target. Real home, $HOME, ~, repo, worktree and vault variables as the
 # target of rm -r, a1_fx_rm_tree or rmTree are findings (real-path-target) unless the file works with the getent shim
 # (FAKE_PW_HOME); $HOME alone is also fine in a file (or its run-tests.sh) that assigns HOME= itself; repo and worktree never are.
@@ -207,7 +233,7 @@ run_lint --no-baseline --paths "$TREE/rp-bad.cjs"; CASE_N=$((CASE_N + 2)); BAD_N
 [[ "$(findings_of "$LINT_OUT" | tr '\n' ' ')" == "1 real-path-target 2 real-path-target " ]] || fail "js rmTree of the homedir / env HOME is flagged" "$LINT_OUT"
 # good: the scene's own paths, the shim, an own HOME= assignment
 printf '%s "$S/home"\n%s "$W/x"\n%s "$SCENE_HOME"\n' "$BS" "$RT" "$BS" > "$TREE/rp-scene.sh"
-printf '# FAKE_PW_HOME shim in use\n%s "$REAL_HOME_T/y"\n%s "$HOME/z"\n%s "$REPO_ROOT/w"\n' "$RT" "$BS" "$RT" > "$TREE/rp-shim.sh"
+printf 'export FAKE_PW_HOME="$S/rh"\n%s "$REAL_HOME_T/y"\n%s "$HOME/z"\n%s "$REPO_ROOT/w"\n' "$RT" "$BS" "$RT" > "$TREE/rp-shim.sh"
 printf 'export HOME="$S/home"\n%s "$HOME/.x"\n%s "${HOME}/.y"\n' "$BS" "$BS" > "$TREE/rp-homeset.sh"
 printf 'export HOME="$S/home"\n%s "$REPO_ROOT/x"\n%s ~/x\n' "$RT" "$BS" > "$TREE/rp-homeset-repo.sh"
 CASE_N=$((CASE_N + 4)); BAD_N=$((BAD_N + 1)); GOOD_N=$((GOOD_N + 3))
@@ -219,6 +245,21 @@ run_lint --no-baseline --paths "$TREE/rp-homeset.sh"
 findings_of "$LINT_OUT" | grep -q 'real-path-target' && fail "\$HOME is fine in a file that assigns HOME= itself" "$LINT_OUT"
 run_lint --no-baseline --paths "$TREE/rp-homeset-repo.sh"
 [[ "$(findings_of "$LINT_OUT" | grep -c real-path-target)" -eq 2 ]] || fail "an own HOME= assignment never legitimizes a repo variable or ~" "$LINT_OUT"
+
+# 2m2 (Samuel SEC-E): the exemptions need code, not a comment; HOME= must be a statement of its own; a flag after the target counts
+printf '# never use FAKE_PW_HOME here\n%s "$HOME/.cache"\n%s "$REPO_ROOT/x"\n' "$BS" "$RT" > "$TREE/rp-comment.sh"
+printf 'HOME="$X" git status\n%s "$HOME/.cache"\n' "$BS" > "$TREE/rp-prefix.sh"
+printf '%s "$HOME/x" -rf\n%s -r "$REAL_HOME/y" --force\n' "rm" "rm" > "$TREE/rp-flagafter.sh"
+printf 'FAKE_PW_HOME="$S/rh" bash -c %s:%s\n%s "$REAL_HOME/z"\n' "'" "'" "$RT" > "$TREE/rp-shimcode.sh"
+CASE_N=$((CASE_N + 4)); BAD_N=$((BAD_N + 3)); GOOD_N=$((GOOD_N + 1))
+run_lint --no-baseline --paths "$TREE/rp-comment.sh"
+[[ "$(findings_of "$LINT_OUT" | grep -c real-path-target)" -eq 2 ]] || fail "FAKE_PW_HOME in a comment is no evidence (2 findings)" "$LINT_OUT"
+run_lint --no-baseline --paths "$TREE/rp-prefix.sh"
+findings_of "$LINT_OUT" | grep -q 'real-path-target' || fail "HOME=... as a command prefix does not legitimize \$HOME" "$LINT_OUT"
+run_lint --no-baseline --paths "$TREE/rp-flagafter.sh"
+[[ "$(findings_of "$LINT_OUT" | grep -c real-path-target)" -eq 2 ]] || fail "a flag after the target still counts (2 findings)" "$LINT_OUT"
+run_lint --no-baseline --paths "$TREE/rp-shimcode.sh"
+findings_of "$LINT_OUT" | grep -q 'real-path-target' && fail "FAKE_PW_HOME on a code line is evidence" "$LINT_OUT"
 
 # 2k allowlist (owner decision 2026-12-08): exactly ALLOWLIST_COUNT entries (read from lint-tests.sh, so a reviewed change of the
 # counter needs no edit here), each with path, rule, text, own guard, reason (TAB separated); an allowed finding is not a
