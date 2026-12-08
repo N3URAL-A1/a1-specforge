@@ -94,7 +94,7 @@ W5B_NULL_TOOLS="$WORK/w5b-tools-null/_shared/a1-tools.cjs" # the pre-measurement
 # patch applied exactly once.
 w5b_tools() {
   local dest="$WORK/w5b-tools-$1"
-  rm -rf "$dest"
+  a1_fx_rm_tree "$dest"
   mkdir -p "$dest"
   cp -R "$REPO_ROOT/_shared" "$dest/_shared"
   node - "$dest/_shared/lib" "$2" <<'JS'

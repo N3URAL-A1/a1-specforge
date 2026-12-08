@@ -102,7 +102,7 @@ done
 # Measured red before the fix: one file was left in TMPDIR on each path.
 mkdir -p "$RST/tmpd"
 rs_tmp() { # $1 = RS_RC (stub exit code for --check-only) ; prints the count of files left in TMPDIR
-  rm -rf "$RST/tmpd"; mkdir -p "$RST/tmpd"
+  a1_fx_rm_tree "$RST/tmpd"; mkdir -p "$RST/tmpd"
   printf '%s' "$TB" | sed -e "s#<repo_root>#$RST/rr#g" -e "s#<repo>#$RST/repo#g" -e "s#<n>#7#g" -e "s#<caller_spec_id>#fx-spec#g" -e "s#<issue_tags>#none#g" > "$RST/blk-tmp.sh"
   (cd "$RST" && TMPDIR="$RST/tmpd" RS_LOG="$RST/log" RS_EXIT="$1" bash "$RST/blk-tmp.sh" > "$RST/out" 2>&1)
   find "$RST/tmpd" -type f | wc -l | tr -d ' '
