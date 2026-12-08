@@ -225,6 +225,6 @@ caseRG7() {
 }
 caseRG7
 scenAfterPass47() { prep47; grant47 "$PHASE_REPO" p47 >/dev/null; FAKE_RUNNER_CASE=approved plan47; printf '\n## edited after a pass\n' >> "$PHASE_REPO/.a1/phases/p47/PLAN.md"; rm -f "$COUNT47"; plan47; echo "$(calls47)"; }
-red47 "RG7 successor needs a REVISE" scenAfterPass47 "0" xprov-request-gate.cjs "reviseRecorded(ctx, ctx.round - 1, e.marker.audit) && " "" '[["xprov-request-gate.cjs","if (mine.length > 0 && !reopened(o, m.gate === X.GATE_IDS.DESIGN_REVIEW))","if (false)"]]'
+red47 "RG7 successor needs a REVISE" scenAfterPass47 "0" xprov-request-gate.cjs "reviseRecorded(ctx, ctx.round - 1, e.marker.audit) && " "" '[["xprov-request-gate.cjs","if (mine.length > 0 && !reopened(o, m.gate === X.GATE_IDS.DESIGN_REVIEW))","if (false)"],["xprov-request-gate.cjs","Number(o.round) > reviseRound && reviseRecorded(o, reviseRound, o.request) ?","Number(o.round) > reviseRound ?"]]'
 
 export HOME="$SAVED_HOME_47"

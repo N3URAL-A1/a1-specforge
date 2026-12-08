@@ -185,6 +185,24 @@ function lifeRefusal(o, m, lines) {
   return null;
 }
 
+/**
+ * The plan hash the NEXT spawn of the request may send (plan gate; SEC-2r). Judged by what the request completed, not by the round number (an outage row moves the
+ * gate's default round on): nothing completed yet = a retry of the claimed question, so the claimed target (also covers a delta copy). After its one REVISE: a spawn
+ * of the REVISE round was made already = a retry of it, so what that spawn sent (the input hash of its last egress line); none yet = the true successor, which reviews
+ * the current PLAN.md (round after the REVISE round, REVISE recorded for THIS request). Anything else: null, nothing matches. Without an index path (lines judged alone) as before.
+ */
+function expectedPlanSha(o, m, mine) {
+  const target = RS.targetOf(m).sha;
+  if (mine.length === 0) return target;
+  if (o.indexPath === undefined) return planShaNow(o.planPath);
+  const done = completedOf({ indexPath: o.indexPath, gate: o.gate, root: o.root, request: o.request });
+  if (done.length === 0) return target;
+  const reviseRound = Number(done[0].round);
+  const after = mine.filter((l) => Number(l.round) > reviseRound);
+  if (after.length > 0) return after[after.length - 1].input_sha256;
+  return Number(o.round) > reviseRound && reviseRecorded(o, reviseRound, o.request) ? planShaNow(o.planPath) : null;
+}
+
 /** See the header. Pure given the lines and the owner stores it reads. */
 function spawnRefusal(o, lines) {
   const key = C.commonDirOf(o.root);
@@ -197,7 +215,7 @@ function spawnRefusal(o, lines) {
   const gone = lifeRefusal(o, m, lines === null ? [] : lines);
   if (gone) return gone;
   const design = m.gate === X.GATE_IDS.DESIGN_REVIEW;
-  const expected = !design && mine.length > 0 ? planShaNow(o.planPath) : RS.targetOf(m).sha; // a successor of this request reviews the then-current PLAN.md
+  const expected = design ? RS.targetOf(m).sha : expectedPlanSha(o, m, mine);
   if (o.sent !== undefined && o.sent !== expected) return refuse('request_target_changed', 'the content to be sent differs from the target the owner asked for; PLAN.md or the document changed after the claim: a new question is needed');
   return null;
 }
