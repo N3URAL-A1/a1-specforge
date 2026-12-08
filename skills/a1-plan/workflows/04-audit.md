@@ -139,3 +139,8 @@ if [ $RC -ne 0 ]; then echo "gate log unreadable or broken (exit $RC) - fix it b
 node <repo>/_shared/a1-tools.cjs retro validate "$RETRO_FILE" --gate-log "$GATE_LOG" --phase retro-<phase_name>; RC=$?
 if [ $RC -ne 0 ]; then echo "fix the gates_fired block above before the entry counts"; exit $RC; fi
 ```
+
+**Codex not requested (spec 038).** When no owner request was claimed for the target, or the owner answered No, did not answer, or the
+consent marker expired (10-minute TTL), no runner call happened and the gate result is `codex_not_requested`. Write
+`{id: <gate>, verdict: not_applicable, caught: false}` (`<gate>` is `plan-review-xprov` or `design-review-xprov`, ids verbatim) with
+`xprov_not_applicable` in `issues` and reason `codex_not_requested`.
