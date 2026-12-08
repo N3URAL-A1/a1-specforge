@@ -289,9 +289,9 @@ caseOS8() {
     assert_rc "OS8a xprov ${sub%%:*} without its module fails closed (exit 2)" 2 "$rc"
     [[ "$out" == *"not implemented yet (planned wave $wave)"* ]] && ok "OS8a ${sub%%:*}: 'not implemented yet (planned wave $wave)'" || bad "OS8a ${sub%%:*}: $out"
   done
-  out="$(node -e 'const x = require(process.argv[1]); process.stdout.write(JSON.stringify({ s: x.SUBCOMMAND_NAMES.slice(-4), r: x.REASON_LIST.slice(-5) }));' "$XPROV_LIB")"
-  assert_json "OS8b dispatch entries consent, scope, dispose, design-targets" "$out" "j.s.join(',')" "consent,scope,dispose,design-targets"
-  assert_json "OS8b new reason codes (the last: codex_unavailable spec 025 W6, owner_declined spec 028 W6)" "$out" "j.r.join(',')" "pr_anchor_unavailable,pr_base_mismatch,pr_merge_blocked,codex_unavailable,owner_declined"
+  out="$(node -e 'const x = require(process.argv[1]); process.stdout.write(JSON.stringify({ s: x.SUBCOMMAND_NAMES.slice(-4), r: x.REASON_LIST.slice(-7) }));' "$XPROV_LIB")"
+  assert_json "OS8b last dispatch entries scope, dispose, design-targets, recommend (spec 038 W1)" "$out" "j.s.join(',')" "scope,dispose,design-targets,recommend"
+  assert_json "OS8b new reason codes (owner_declined spec 028 W6, then codex_not_requested to request_expired spec 038 W1)" "$out" "j.r.join(',')" "owner_declined,codex_not_requested,request_not_confirmed,request_unverified,request_target_changed,request_budget_spent,request_expired"
   local help; help="$(node "$TOOLS" xprov --help 2>&1; node "$TOOLS" --help 2>&1)"
   grep -qiE 'unforgeable|tamper[- ]?proof' <<<"$help" && bad "OS8c a help text claims unforgeable/tamper-proof" || ok "OS8c no help text claims unforgeable or tamper-proof"
   grep -q 'enforcement: unenforced' <<<"$help" && ok "OS8c help states enforcement: unenforced" || bad "OS8c help lacks the tier-0 statement"

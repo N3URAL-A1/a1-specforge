@@ -37,6 +37,7 @@ const DISPOSED_MARKER_FILE = 'a1-disposed.json';
 // is created by the gate itself (`claudex-unavailable-*`, so gc sweeps it) just to hold this marker; load-check accepts `codex_unavailable` only through it.
 const UNAVAILABLE_MARKER_FILE = 'a1-unavailable.json';
 const FINDINGS_FILE = 'a1-findings.json';
+const REQUEST_LINK_FILE = 'a1-request.json'; // spec 038: the consent-request line (64 hex) that released the spawn of this run dir; a run dir without it is a legacy run
 const EXCLUDED_FILE = 'a1-excluded.json'; // FR-029: unchanged files left out of the snapshot (path + rule id), next to the run record
 
 /** The run dir of `resultPath` lies in THIS repository's artifacts dir (realpath). */
@@ -189,6 +190,19 @@ function writeExcluded(resultPath, excluded, root) {
   } catch (e) { return e.code === 'EEXIST'; }
 }
 
+/** The gate's note of the request that released THIS run: { request, gate, phase, round }. true when it is there afterwards (own artifacts only, 0600, once). */
+function writeRequestLink(resultPath, link, root) {
+  if (!/^[0-9a-f]{64}$/.test(String(link && link.request))) return false;
+  return writeRunDirFile(resultPath, REQUEST_LINK_FILE, `${JSON.stringify({ version: 1, ...link, ts: new Date().toISOString() }, null, 2)}\n`, root);
+}
+
+/** The request lineSha a run dir was released by, or null (legacy run dir, missing or malformed link, a dir of another repository). */
+function requestOf(resultPath, root) {
+  if (!inOwnArtifacts(resultPath, root)) return null;
+  const m = readJsonNoFollow(path.join(path.dirname(path.resolve(resultPath)), REQUEST_LINK_FILE));
+  return m !== null && /^[0-9a-f]{64}$/.test(String(m.request)) ? m.request : null;
+}
+
 /**
  * FR-029: a1's `secret_declined` marker (xprov-decline.cjs) at `resultPath`, bound to the gate, scope and PLAN.md sha. → the marker or null.
  * Spec 028 FR-023: `want.kind: 'owner_declined'` asks for the marker of the owner decline (xprov-consent-decline.cjs) instead; a marker of the other kind never backs the row.
@@ -201,4 +215,4 @@ function declinedMarker(resultPath, want, root) {
   return m;
 }
 
-module.exports = { UNAVAILABLE_MARKER_FILE, writeUnavailableMarker, unavailableValid, DELTA_MARKER_FILE, PLAN_COPY_FILE, DOC_COPY_FILE, writeDocCopy, mapDelta, writeDeltaMarker, writePlanCopy, declinedMarker, EXCLUDED_FILE, writeExcluded, REVIEWED_FILE, PASS_MARKER_FILE, BLOCKED_MARKER_FILE, DISPOSED_MARKER_FILE, FINDINGS_FILE, verifiedFindings, disposedMarker, planDisposed, blockedFallbackValid, hasPassMarker, inOwnArtifacts, readJsonNoFollow, runRecord, planPassValid };
+module.exports = { REQUEST_LINK_FILE, writeRequestLink, requestOf, UNAVAILABLE_MARKER_FILE, writeUnavailableMarker, unavailableValid, DELTA_MARKER_FILE, PLAN_COPY_FILE, DOC_COPY_FILE, writeDocCopy, mapDelta, writeDeltaMarker, writePlanCopy, declinedMarker, EXCLUDED_FILE, writeExcluded, REVIEWED_FILE, PASS_MARKER_FILE, BLOCKED_MARKER_FILE, DISPOSED_MARKER_FILE, FINDINGS_FILE, verifiedFindings, disposedMarker, planDisposed, blockedFallbackValid, hasPassMarker, inOwnArtifacts, readJsonNoFollow, runRecord, planPassValid };

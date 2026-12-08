@@ -53,13 +53,15 @@ prep34() {
 gate34() {
   local phase="$1" gate="$2"; shift 2
   FAKE_RUNNER_CASE="${FAKE_RUNNER_CASE:-approved}" FAKE_RUNNER_BIND_PLAN="${FAKE_RUNNER_BIND_PLAN:-1}" FAKE_RUNNER_COUNT_FILE="$COUNT34" FAKE_RUNNER_SEQUENCE='[{}]' fake_runner_env
+  [[ "${NO_GRANT34:-0}" == 1 ]] || xp_grant_args "$PHASE_REPO" "$phase" "$@" # spec 038: request granted (the plan, or the document of --doc)
   G_OUT="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov gate --phase "$phase" --gate "$gate" --timeout 7 "$@" 2>"$TMP34/err.txt")"; G_RC=$?
   G_ERR="$(cat "$TMP34/err.txt")"
 }
 design34() { local doc="$1"; shift; gate34 p34 "$GATE_DESIGN" --doc "$doc" "$@"; }
 calls34() { if [[ -f "$COUNT34" ]]; then wc -l < "$COUNT34" | tr -d ' '; else echo 0; fi; }
 snaps34() { ls -d "$SNAPS34"/snap-* 2>/dev/null | wc -l | tr -d ' '; }
-index34() { cat "$PHASE_REPO/.a1/phases/${1:-p34}/xreview/index.json" 2>/dev/null || echo '[]'; }
+# index34 [phase] — the gate's own index rows; the `owner_requested` row of a claimed request (spec 038) is left out
+index34() { node -e 'const f=process.argv[1],fs=require("fs");process.stdout.write(JSON.stringify(fs.existsSync(f)?JSON.parse(fs.readFileSync(f,"utf8")).filter((e)=>e.accepted!=="owner_requested"):[]))' "$PHASE_REPO/.a1/phases/${1:-p34}/xreview/index.json"; }
 # nothing34 <phase> — the phase dir holds no log and no xreview/ (a refusal or no-permit result writes nothing)
 nothing34() { [[ ! -e "$PHASE_REPO/.a1/phases/$1/PLAN-REVIEW-LOG.md" && ! -e "$PHASE_REPO/.a1/phases/$1/xreview" ]]; }
 
@@ -193,7 +195,7 @@ caseD11() {
 # ---------- D12: --doc validation (exit 2, nothing written) ----------
 usage34() { # <name> <doc-or-empty-for-missing>
   local name="$1"; shift
-  gate34 p34 "$GATE_DESIGN" "$@"
+  NO_GRANT34=1 gate34 p34 "$GATE_DESIGN" "$@" # a usage error comes before any request lookup: no request is granted, so nothing may be written
   assert_rc "D12 $name is a usage error" 2 "$G_RC"
   [[ -z "$G_OUT" ]] && nothing34 p34 && [[ "$(calls34)" == "0" && "$(snaps34)" == "0" ]] && ok "D12 $name: no stdout, no write, no runner call, no snapshot" || bad "D12 $name left effects (out='$G_OUT' calls=$(calls34) snaps=$(snaps34))"
 }
@@ -270,7 +272,7 @@ caseD14() {
   node -e '
     const fs = require("fs"); const f = process.argv[1]; const a = JSON.parse(fs.readFileSync(f, "utf8"));
     const sha = require("crypto").createHash("sha256").update(fs.readFileSync(process.argv[2])).digest("hex");
-    a.push({ gate: "plan-review-xprov", verdict: "pass", result_path: a[0].result_path, plan_sha256: sha, round: 1, ts: "2099-01-01T00:00:00.000Z" });
+    a.push({ gate: "plan-review-xprov", verdict: "pass", result_path: a.find((r) => r.accepted !== "owner_requested").result_path, plan_sha256: sha, round: 1, ts: "2099-01-01T00:00:00.000Z" });
     fs.writeFileSync(f, JSON.stringify(a, null, 2) + "\n");
   ' "$PHASE_REPO/.a1/phases/p34/xreview/index.json" "$PHASE_REPO/.a1/phases/p34/PLAN.md"
   FAKE_RUNNER_BIND_PLAN=0 gate34 p34 "$GATE_PLAN"
@@ -362,6 +364,7 @@ caseD19() {
 # ---------- D20: the design gate needs gitleaks like every gate that sends to Codex (SEC-2) ----------
 gate_nogl34() { # <tools> — design gate with gitleaks off PATH; prints rc/step/reason/calls
   local before; before="$(calls34)"
+  xp_grant_try "$PHASE_REPO" p34 docs/adr/x.md >/dev/null # spec 038: request granted
   local out; out="$( export PATH="$NOGL34"; cd "$PHASE_REPO" && FAKE_RUNNER_CASE=approved FAKE_RUNNER_BIND_PLAN=1 FAKE_RUNNER_COUNT_FILE="$COUNT34" node "$1" xprov gate --phase p34 --gate "$GATE_DESIGN" --doc docs/adr/x.md --timeout 7 2>/dev/null )"; local rc=$?
   echo "$rc/$(json_get "$out" "[j.step, j.reason].join('/')")/$(( $(calls34) - before ))"
 }
@@ -379,6 +382,7 @@ caseD20() {
 
 # ---------- D21: where a reused REVISE's findings live (round must be a real round; the xreview copy must match the run-dir record) ----------
 fpbase34() { # <tools> — the basename of the findings_path the design gate answers y.md with, from the cwd repo
+  xp_grant_try "$PHASE_REPO" p34 docs/adr/y.md >/dev/null # spec 038: request granted
   local out; out="$(cd "$PHASE_REPO" && FAKE_RUNNER_CASE=revise FAKE_RUNNER_BIND_PLAN=1 FAKE_RUNNER_COUNT_FILE="$COUNT34" node "$1" xprov gate --phase p34 --gate "$GATE_DESIGN" --doc docs/adr/y.md --timeout 7 2>/dev/null)"
   json_get "$out" "require('path').basename(String(j.findings_path))"
 }
@@ -387,7 +391,7 @@ caseD21() {
   cp "$DESIGN_CASES/adr-body-change.md" "$PHASE_REPO/docs/adr/y.md"
   FAKE_RUNNER_CASE=revise design34 docs/adr/y.md
   local first idx rundir; first="$(json_get "$G_OUT" "j.findings_path")"; idx="$PHASE_REPO/.a1/phases/p34/xreview/index.json"
-  rundir="$(dirname "$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))[0].result_path' "$idx")")"
+  rundir="$(dirname "$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).find((r)=>r.accepted!=="owner_requested").result_path' "$idx")")"
   assert_eq "D21 setup: the first run's findings are the xreview copy of round 1" "$([[ "$first" == */xreview/*-r1.findings.json && -f "$first" ]] && echo yes || echo no)" "yes"
   assert_eq "D21 the reuse points at the intact xreview copy" "$(fpbase34 "$TREE_TOOLS")" "$(basename "$first")"
   # an xreview copy that no longer says what the run-dir record says (a finding added, summary kept) is not returned
@@ -397,7 +401,7 @@ caseD21() {
   m34_mutate "$M34" xprov-design.cjs "FINDING_BUCKETS.every((k) => same(copy[k], record[k]))" "true"
   assert_eq "D21 RED: without the finding comparison the tampered copy is returned" "$(fpbase34 "$M34/_shared/a1-tools.cjs")" "$(basename "$first")"
   # a row whose round is not an integer >= 1 never names an xreview file: even a matching file at that name is ignored
-  node -e 'const fs=require("fs");const [idx,rec,out]=process.argv.slice(1);const rows=JSON.parse(fs.readFileSync(idx,"utf8"));rows[0].round=0;fs.writeFileSync(idx,JSON.stringify(rows,null,2)+"\n");fs.copyFileSync(rec,out)' "$idx" "$rundir/a1-findings.json" "${first%-r1.findings.json}-r0.findings.json"
+  node -e 'const fs=require("fs");const [idx,rec,out]=process.argv.slice(1);const rows=JSON.parse(fs.readFileSync(idx,"utf8"));rows.find((r)=>r.accepted!=="owner_requested").round=0;fs.writeFileSync(idx,JSON.stringify(rows,null,2)+"\n");fs.copyFileSync(rec,out)' "$idx" "$rundir/a1-findings.json" "${first%-r1.findings.json}-r0.findings.json"
   assert_eq "D21 round 0 in the row: the findings are the run-dir record" "$(fpbase34 "$TREE_TOOLS")" "a1-findings.json"
   mk_workdir M34 mtree34; cp -R "$TREE/_shared" "$M34/_shared"
   m34_mutate "$M34" xprov-design.cjs "if (Number.isInteger(e.round) && e.round >= 1) {" "if (true) {"

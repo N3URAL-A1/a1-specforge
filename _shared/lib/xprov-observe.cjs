@@ -105,6 +105,18 @@ function runFieldsOf(o) {
     out.recovered = o.recovered;
   }
   if (o.recovery !== undefined) out.recovery = recoveryOf(o.recovery);
+  return { ...out, ...notRequestedFieldsOf(o) };
+}
+
+/** Spec 038 FR-029: the trace of a `codex_not_requested` acceptance — `reason` (a reason code) and three booleans, each only when given. */
+function notRequestedFieldsOf(o) {
+  const out = {};
+  if (o.reason !== undefined) out.reason = oneOf(o.reason, xprov.REASON_LIST, 'reason');
+  for (const [key, field] of [['priorRequest', 'prior_request'], ['priorEgress', 'prior_egress'], ['openFindingsElsewhere', 'open_findings_elsewhere_in_phase']]) {
+    if (o[key] === undefined) continue;
+    if (typeof o[key] !== 'boolean') throw inputError(`${field} must be true or false`);
+    out[field] = o[key];
+  }
   return out;
 }
 

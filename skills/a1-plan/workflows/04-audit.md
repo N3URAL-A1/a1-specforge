@@ -123,14 +123,7 @@ phase_that_produced_issues: [<from: research, map, plan>]
 Use the `finding_classes` tags consistently — they feed `patterns.md`
 clustering. A run with zero findings still gets an entry (`audit_findings: 0`).
 
-**`gates_fired` is required** — a1-plan runs registered gates (`plan-audit`,
-`plan-review-xprov`, `depth-pass` and `review-round-limit` on every plan, `plan-major-coverage` on PASS-WITH-MAJORS, and `lane-split` on plans with a `lanes:` block). One
-line per gate that ran, ids verbatim from `_shared/gates-registry.md`;
-Phase 4b Step 4 defines the `plan-review-xprov` line (on the denied branch: the row above). Add
-`xprov_waived` to `issues` (the base field of `_shared/retro-template.md`;
-a1-execute's retro uses its own `issue_classes` — a1-evolve reads both) when a
-waiver exists for this phase. Validate before appending — capture-then-check,
-never a pipe:
+**`gates_fired` is required** — a1-plan runs registered gates (`plan-audit`, `plan-review-xprov`, `depth-pass` and `review-round-limit` on every plan, `plan-major-coverage` on PASS-WITH-MAJORS, and `lane-split` on plans with a `lanes:` block). One line per gate that ran, ids verbatim from `_shared/gates-registry.md`; Phase 4b Step 4 defines the `plan-review-xprov` line (on the denied branch: the row above). Add `xprov_waived` to `issues` (the base field of `_shared/retro-template.md`; a1-execute's retro uses its own `issue_classes` — a1-evolve reads both) when a waiver exists for this phase. Validate before appending — capture-then-check, never a pipe:
 
 ```bash
 GATE_LOG=".a1/phases/<phase_name>/gate-log.jsonl"
@@ -139,3 +132,5 @@ if [ $RC -ne 0 ]; then echo "gate log unreadable or broken (exit $RC) - fix it b
 node <repo>/_shared/a1-tools.cjs retro validate "$RETRO_FILE" --gate-log "$GATE_LOG" --phase retro-<phase_name>; RC=$?
 if [ $RC -ne 0 ]; then echo "fix the gates_fired block above before the entry counts"; exit $RC; fi
 ```
+
+**Codex not requested (spec 038).** No request, a No, no answer or an expired consent marker (10-minute TTL) means 0 runner calls and the gate result `codex_not_requested`. Retro: `{id: <gate>, verdict: not_applicable, caught: false}` (`<gate>` is `plan-review-xprov` or `design-review-xprov`), issue tag `xprov_not_applicable`, reason `codex_not_requested`.

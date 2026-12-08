@@ -265,9 +265,9 @@ const XPROV_HELP = `  a1-tools xprov <sub> [flags]
                   patterns incl. env_assignment_unquoted (whole line NAME=value,
                   at least 12 characters of [A-Za-z0-9+/_.~=-] with a digit); all-letter
                   secrets pass this layer and rely on gitleaks (blocking rows).
-    run --mode review|inspect --snapshot <dir> --plan <abs PLAN.md> --phase <name>
+    run --mode review --snapshot <dir> --plan <abs PLAN.md> --phase <name>
         --gate <id> [--wave N] [--round N] [--lane <id>] [--base <sha>]
-        [--feedback <file>] [--timeout N] [--work-path <dir>] [--no-log]
+        [--feedback <file>] [--timeout N] [--work-path <dir>] --request <sha256> [--sent-sha <sha256>] [--no-log]
                   (xprov-run.cjs, wave 5) exact runner argv, allowlisted env with
                   CODEX_HOME set to the dedicated home, tripwire (git status
                   baseline of checkout, work path and snapshot, .git/ metadata,
@@ -287,7 +287,14 @@ const XPROV_HELP = `  a1-tools xprov <sub> [flags]
                   the run — a mismatch is a tripwire. GIT_CONFIG_NOSYSTEM=1.
                   --resume is refused (exit 2): no session is ever resumed, a
                   resumed one replays rollout files the tripwire does not
-                  cover; --feedback is review-only.
+                  cover. Spec 038 review 3: --mode inspect is refused (exit 2, nothing written; Codex never gets code); --feedback only from --round 2 and only a copy of a dispositions file of the phase (snapshot --feedback accepts .a1/phases/<phase>/xreview/*.dispositions.md only). Spec 038: --request <sha256> is REQUIRED, the
+                  consent-request audit line that released the spawn; the egress line
+                  carries it (the gate passes it, never type it by hand). Without it: exit 1,
+                  request_not_confirmed, nothing written, no spawn. Under the egress lock \`run\` checks the request:
+                  audit line in the chain, phase and gate, 3 spawns at most, and the hash of the
+                  scan-bound input copy (computed here, never taken from --sent-sha; a delta copy
+                  only when rebuilt from PLAN.md it is byte-equal) equal to the claimed target,
+                  else request_unverified / request_budget_spent / request_target_changed, no spawn.
                   Spec 014: --gate takes plan-review-xprov or design-review-xprov (else exit 2). After the permit check \`run\` binds the
                   snapshot to its scan record: a direct snap-* child of
                   ~/.a1-xprov/snapshots by realpath (the realpath is used from
@@ -490,6 +497,21 @@ ${CONSENT_HELP}
                   both of --plan/--base, --head without --base, a --base that is not
                   a commit sha or HEAD, an unreadable --plan. Callers run
                   xprov gate --gate design-review-xprov --doc <path> once per path.
+    recommend --phase <name> [--doc <path>] [--spec-size <S|M|L>]
+                  (spec 038 FR-012, xprov-recommend.cjs) Not a gate: no Codex call,
+                  no LLM, no network, nothing written. Prints
+                  {recommend: yes|no, signals, possible, blocked_reason} (plus
+                  size: unknown when --spec-size is missing), byte-identical on two
+                  runs over the same state. yes = at least one signal:
+                  architecture_doc (PLAN.md names a docs/adr/** or
+                  docs/architecture/** file; with --doc: names that file),
+                  size_l (--spec-size L), waves_ge_6 (6 or more waves),
+                  security_surface (the path tokens of PLAN.md plus --doc, run
+                  through the scope classifier). A denied repository or a customer
+                  repository without a stored a1-ludwig-legal record gets no and
+                  possible false; a repository without a permit gets the computed
+                  signals and possible false. The output is a hint for the
+                  owner question and never counts as a yes. Usage errors exit 2.
     dispose --phase <name> --gate plan-review-xprov
                   (spec 016 FR-025, xprov-dispose.cjs) Round 2 ended REVISE without a
                   BLOCKER (round_cap). The agent writes

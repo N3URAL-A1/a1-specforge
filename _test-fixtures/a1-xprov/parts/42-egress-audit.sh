@@ -70,6 +70,7 @@ prep42() {
 gate42() {
   local seq="$1"; shift
   FAKE_RUNNER_BIND_PLAN=1 FAKE_RUNNER_COUNT_FILE="$TMP42/count" FAKE_RUNNER_SEQUENCE="$seq" FAKE_RUNNER_CASE="${CASE42:-approved}" FAKE_RUNNER_PROMPT_FILE="${PROMPT42:-}" fake_runner_env
+  xp_grant_args "$PHASE_REPO" p42 "$@" # spec 038: request granted (plan, or the document of --doc)
   G_OUT="$(cd "$PHASE_REPO" && env -u A1_KEEP_REVIEW_LOGS node "$TREE_TOOLS" xprov gate --phase p42 --timeout 7 "$@" 2>"$TMP42/err.txt" </dev/null)"; G_RC=$?; G_ERR="$(cat "$TMP42/err.txt")"
 }
 lines42() { if [[ -f "$(EGRESS42)" ]]; then wc -l < "$(EGRESS42)" | tr -d ' '; else echo 0; fi; }
@@ -172,7 +173,8 @@ assert_eq "EA4 reuse adds no spawn and no line (1 and 1 after two runs)" "$(spaw
 prep42
 SOUT42="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov snapshot --repo "$PHASE_REPO" --commit HEAD --plan "$PHASE_PLAN" 2>/dev/null)"; SNAP42="$(json_get "$SOUT42" "j.snapshot || ''")"
 FAKE_RUNNER_COUNT_FILE="$TMP42/count" FAKE_RUNNER_CASE=approved fake_runner_env
-(cd "$PHASE_REPO" && env -u A1_KEEP_REVIEW_LOGS node "$TREE_TOOLS" xprov run --mode review --snapshot "$SNAP42" --plan "$SNAP42.inputs/PLAN.md" --phase p42 --gate "$GATE_PLAN" --timeout 7 --no-log >"$TMP42/run.out" 2>"$TMP42/run.err" </dev/null); rc42=$?
+XPR="$(xp_request "$PHASE_REPO" p42)" # spec 038: `xprov run` sends only for a claimed owner request (a granted one where Codex can run)
+(cd "$PHASE_REPO" && env -u A1_KEEP_REVIEW_LOGS node "$TREE_TOOLS" xprov run --mode review --snapshot "$SNAP42" --plan "$SNAP42.inputs/PLAN.md" --phase p42 --gate "$GATE_PLAN" --request "$XPR" --timeout 7 --no-log >"$TMP42/run.out" 2>"$TMP42/run.err" </dev/null); rc42=$?
 assert_rc "EA5 direct run passes" 0 "$rc42" "$(cat "$TMP42/run.err")"
 assert_eq "EA5 exactly one egress line, none from a log" "$(lines42)/$(ls "$PHASE_DIR" | grep -c '^PLAN-REVIEW-LOG.md$')" "1/0"
 assert_json "EA5 the line names the gate, phase and the sha of the sent copy" "$(line42 1)" "[j.gate, j.phase, j.input_sha256].join('/')" "$GATE_PLAN/p42/$(sha42 "$SNAP42.inputs/PLAN.md")"
@@ -182,7 +184,8 @@ prep42
 SOUT42="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov snapshot --repo "$PHASE_REPO" --commit HEAD --plan "$PHASE_PLAN" 2>/dev/null)"; SNAP42="$(json_get "$SOUT42" "j.snapshot || ''")"
 printf '\nTAMPERED after the scan\n' >> "$SNAP42.inputs/PLAN.md"
 FAKE_RUNNER_COUNT_FILE="$TMP42/count" FAKE_RUNNER_CASE=approved fake_runner_env
-RUN42="$(cd "$PHASE_REPO" && env -u A1_KEEP_REVIEW_LOGS node "$TREE_TOOLS" xprov run --mode review --snapshot "$SNAP42" --plan "$SNAP42.inputs/PLAN.md" --phase p42 --gate "$GATE_PLAN" --timeout 7 --no-log 2>/dev/null </dev/null)"; rc42=$?
+XPR="$(xp_request "$PHASE_REPO" p42)" # spec 038: `xprov run` sends only for a claimed owner request (a granted one where Codex can run)
+RUN42="$(cd "$PHASE_REPO" && env -u A1_KEEP_REVIEW_LOGS node "$TREE_TOOLS" xprov run --mode review --snapshot "$SNAP42" --plan "$SNAP42.inputs/PLAN.md" --phase p42 --gate "$GATE_PLAN" --request "$XPR" --timeout 7 --no-log 2>/dev/null </dev/null)"; rc42=$?
 assert_eq "EA5b changed input copy: refused (snapshot_failed), no spawn, no line" "$rc42/$(json_get "$RUN42" "j.reason")/$(spawns42)/$(lines42)" "1/snapshot_failed/0/0"
 
 # EA7: a symlinked or unwritable target refuses the spawn

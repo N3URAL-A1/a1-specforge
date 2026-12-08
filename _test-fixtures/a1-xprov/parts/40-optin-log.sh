@@ -40,6 +40,7 @@ gate40() {
   local envargs=(-u A1_KEEP_REVIEW_LOGS); [[ "$keep" != unset ]] && envargs=("A1_KEEP_REVIEW_LOGS=$keep")
   ARGV40_N=$((ARGV40_N + 1)); rm -f "$TMP40/count"
   FAKE_RUNNER_ARGV_FILE="$ARGV40_DIR/argv-$ARGV40_N.json" FAKE_RUNNER_COUNT_FILE="$TMP40/count" FAKE_RUNNER_SEQUENCE="$seq" FAKE_RUNNER_CASE=approved fake_runner_env
+  xp_grant_try "$PHASE_REPO" p40 >/dev/null # spec 038: request granted
   G_OUT="$(cd "$PHASE_REPO" && env "${envargs[@]}" node "$TREE_TOOLS" xprov gate --phase p40 --timeout 7 "$@" 2>"$TMP40/err.txt" </dev/null)"; G_RC=$?; G_ERR="$(cat "$TMP40/err.txt")"
 }
 logs40() { ls "$PHASE_DIR" | grep -c '^PLAN-REVIEW-LOG.md$'; }

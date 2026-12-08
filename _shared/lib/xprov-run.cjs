@@ -8,7 +8,7 @@
 // a1-reinhard-reviewer's W6 review; Wave 7 hardening 2026-10-02 after the
 // live smoke, see "Skill roots" below).
 //
-//   a1-tools xprov run --mode review|inspect --snapshot <dir> --plan <abs PLAN.md>
+//   a1-tools xprov run --mode review --snapshot <dir> --plan <abs PLAN.md>
 //     --phase <name> --gate <id> [--wave N] [--round N] [--lane <id>]
 //     [--base <sha>] [--feedback <file>]
 //     [--timeout N] [--work-path <dir>] [--no-log]
@@ -98,12 +98,14 @@ const { permitCheck } = require('./xprov-permit.cjs');
 const { homeSymlinks, skillsDirsProblem, resolveTool } = require('./xprov-preflight.cjs');
 const { SNAP_PREFIX, REPO_LOCAL_STRIP, gitMetaSha256, gitDirProblem, workTreeContentSha256, diffSha256, storedDiffSha, storedInputHashes, INPUTS_SUFFIX, INPUT_FILES, NONCE_FILE, statusSha256 } = require('./xprov-snapshot.cjs');
 const { readScanRecord } = require('./xprov-scan-records.cjs');
+const RUN_FEEDBACK = require('./xprov-run-feedback.cjs'); // spec 038 review round 3: which --mode and --feedback a run accepts
+const REQUEST_GATE = require('./xprov-request-gate.cjs'); // spec 038: spawn-time bindings of a claimed request
 const EGRESS = require('./xprov-egress-audit.cjs'); // audit F-001: the always-on egress line before every spawn
 
 const NO_LOG_FLAG = 'no-log';
 const FLAGS = Object.freeze({
   mode: 'str', snapshot: 'str', plan: 'str', phase: 'str', gate: 'str', wave: 'str', round: 'str', lane: 'str',
-  base: 'str', feedback: 'str', timeout: 'str', 'work-path': 'str', [NO_LOG_FLAG]: 'bool',
+  base: 'str', feedback: 'str', timeout: 'str', 'work-path': 'str', request: 'str', 'sent-sha': 'str', [NO_LOG_FLAG]: 'bool',
 });
 const DEFAULT_TIMEOUT_SECONDS = X.RUNNER_DEFAULT_TIMEOUT_SECONDS; // the runner's own default
 const SPAWN_GRACE_SECONDS = 60; // the runner kills its child at --timeout; a1 kills the runner a minute later
@@ -111,7 +113,6 @@ const RUNNER_MAX_BUFFER = 64 * 1024 * 1024;
 const LOG_FILE = 'PLAN-REVIEW-LOG.md';
 // Shared with xprov-gate.cjs (it imports this constant) — one header text, one owner.
 const LOG_HEADER = '# PLAN-REVIEW-LOG — cross-provider runner calls\n\nWritten by `a1-tools xprov run` and `a1-tools xprov gate`; one entry per call, newest last.\n';
-const RUNNER_MODES = new Set(X.RUNNER_MODES);
 const RUN_GATES = Object.freeze(Object.values(X.GATE_IDS));
 const RUN_DIR_PREFIX = 'claudex-';
 const RUN_HOME_PREFIX = 'run-home-';
@@ -171,8 +172,7 @@ function resolveArgs(args) {
   const stray = flags._.filter((a) => String(a).startsWith('--'));
   if (stray.length) usage(`unknown flag ${stray[0]}`);
   if (flags._.length) usage(`unexpected argument ${JSON.stringify(String(flags._[0]).slice(0, 80))}`);
-  if (!RUNNER_MODES.has(flags.mode)) usage(`--mode must be one of ${X.RUNNER_MODES.join('|')} (got ${JSON.stringify(String(flags.mode).slice(0, 40))}); build is never used`);
-  if (flags.mode === 'inspect' && !flags.base) usage('--mode inspect requires --base <sha>');
+  RUN_FEEDBACK.assertMode(flags.mode, usage); // spec 038 SEC-7: review only, an inspect run (code) is a usage error before any write
   if (flags.base && !/^[0-9a-fA-F]{7,40}$/.test(flags.base)) usage('--base must be a commit sha (7-40 hex chars)');
   if (!flags.plan) usage('--plan <abs PLAN.md> is required');
   if (!path.isAbsolute(flags.plan)) usage(`--plan must be an absolute path (got ${JSON.stringify(flags.plan.slice(0, 80))})`);
@@ -194,6 +194,9 @@ function resolveArgs(args) {
   if (!RUN_GATES.includes(flags.gate)) usage(`--gate must be ${RUN_GATES.join(' or ')} (got ${JSON.stringify(String(flags.gate).slice(0, 80))})`);
   if (flags.lane !== undefined && !LANE_RE.test(String(flags.lane))) usage(`--lane must match ${LANE_RE} (got ${JSON.stringify(String(flags.lane).slice(0, 80))})`);
   if (flags.feedback && !isFile(flags.feedback)) usage(`--feedback not found: ${flags.feedback}`);
+  if (flags.feedback) RUN_FEEDBACK.assertRun({ feedback: flags.feedback, round: flags.round === undefined ? 1 : parsePositive(flags.round, 'round'), phaseDir }, usage); // SEC-6
+  if (flags.request !== undefined && !/^[0-9a-f]{64}$/.test(String(flags.request))) usage('--request must be a lowercase sha256 (the consent-request audit line)');
+  if (flags['sent-sha'] !== undefined && !/^[0-9a-f]{64}$/.test(String(flags['sent-sha']))) usage('--sent-sha must be a lowercase sha256 (the content the gate sends)');
   const workPath = flags['work-path'] ? path.resolve(flags['work-path']) : root;
   if (!isDir(workPath)) usage(`--work-path is not a directory: ${workPath}`);
   return {
@@ -202,7 +205,7 @@ function resolveArgs(args) {
     round: flags.round === undefined ? 1 : parsePositive(flags.round, 'round'),
     lane: flags.lane === undefined ? null : flags.lane, base: flags.base || null,
     feedback: flags.feedback ? path.resolve(flags.feedback) : null,
-    timeout: flags.timeout === undefined ? DEFAULT_TIMEOUT_SECONDS : parsePositive(flags.timeout, 'timeout'),
+    timeout: flags.timeout === undefined ? DEFAULT_TIMEOUT_SECONDS : parsePositive(flags.timeout, 'timeout'), request: flags.request, sentSha: flags['sent-sha'],
     noLog: flags[NO_LOG_FLAG] === true, ts: nowIso(),
   };
 }
@@ -446,8 +449,8 @@ function writeRunHomeManifest(runDir, artifactsDir, manifest) {
  * since snapshot() hashed them (Codex R1, live inspect 2026-10-03): a foreign
  * path, a missing record, a symlink or a changed byte → the reason, else null. */
 function inputProblem(ctx) {
-  const record = storedInputHashes(ctx.snapshot);
-  if (!record) return `no input record next to the snapshot (${ctx.snapshot}${INPUTS_SUFFIX}/inputs.json) — build it with xprov snapshot --plan`;
+  const record = ctx.scan.inputs; // SEC-6b: the hashes of the scan record in the owner artifacts dir; inputs.json next to the snapshot must still say the same
+  if (!record || !RUN_FEEDBACK.sameHashes(record, storedInputHashes(ctx.snapshot))) return `the input record next to the snapshot (${ctx.snapshot}${INPUTS_SUFFIX}/inputs.json) is missing or differs from the scan record — build it with xprov snapshot --plan`;
   const given = [['plan', ctx.plan], ...(ctx.feedback ? [['feedback', ctx.feedback]] : [])];
   for (const [key, p] of given) {
     const expected = path.join(`${ctx.snapshot}${INPUTS_SUFFIX}`, INPUT_FILES[key]);
@@ -460,7 +463,7 @@ function inputProblem(ctx) {
     if (typeof record[key] !== 'string') return `the snapshot recorded no ${key} copy`;
     if (sha256(fs.readFileSync(p)) !== record[key]) return `--${key} copy changed after the snapshot scanned it`;
   }
-  return null;
+  return ctx.feedback ? RUN_FEEDBACK.feedbackProblem(ctx) : null; // SEC-6b, SEC-8
 }
 
 /** Right before the spawn (Samuel m7, measured 2026-10-03 on a home copy with
@@ -797,7 +800,7 @@ function recordEgress(ctx) {
   // The hashes come from the record inputProblem has just checked against the bytes on disk (a changed copy refuses the spawn).
   // A changed copy, or a re-check that throws, is snapshot_failed like the late check in runWithBaseline; only the append is preflight_failed.
   let stale; let inputs;
-  try { stale = inputProblem(ctx); inputs = stale ? null : storedInputHashes(ctx.snapshot); } catch (e) {
+  try { stale = inputProblem(ctx); inputs = stale ? null : ctx.scan.inputs; } catch (e) {
     return { reason: X.REASONS.snapshot_failed, detail: `the input copies could not be re-checked (${String((e && e.message) || e).slice(0, 300)})` };
   }
   if (stale) return { reason: X.REASONS.snapshot_failed, detail: stale };
@@ -807,9 +810,11 @@ function recordEgress(ctx) {
       commit: ctx.scan.commit || null, tree: ctx.scan.tree || null, content_sha256: ctx.scan.content_sha256 || null,
       input_sha256: inputs.plan, feedback_sha256: ctx.feedback ? inputs.feedback : null,
       diff_sha256: ctx.mode === 'inspect' ? ctx.diffSha || null : null, model_pinned: X.MODEL_PINNED,
+      request: ctx.request, guard: REQUEST_GATE.spawnGuard(ctx, inputs.plan), // spec 038 FR-023/024/026: checked under the egress lock; every run carries a request (cmdXprovRun refuses one without)
     });
     return null;
   } catch (e) {
+    if (e && e.refusal) return e.refusal; // the guard refused: nothing appended, no spawn
     return { reason: X.REASONS.preflight_failed, detail: `the egress audit line could not be written (${(e && e.reason) || 'error'}: ${String((e && e.message) || e).slice(0, 300)})` };
   }
 }
@@ -877,6 +882,7 @@ function cmdXprovRun(args) {
   const ctx0 = resolveArgs(args);
   // Order (Samuel W5 re-check): usage → permit → pin → notes. A repository without
   // permission receives NO a1 write, not even the repo-local XREVIEW note.
+  if (ctx0.request === undefined) return emit(ctx0, REQUEST_GATE.noRequestRefusal(), X.EXIT_FAIL); // spec 038 F1: no spawn, no write, without the audit line of an owner request
   const permit = permitCheck({ repoRoot: ctx0.root });
   if (!permit.ok) {
     process.stderr.write(`xprov run: ${permit.detail || permit.reason}\n`);
@@ -908,7 +914,7 @@ function cmdXprovRun(args) {
     appendLog(ctx, { roles: 'unknown', result_path: null, verdict: `fail/${X.REASONS.snapshot_failed}`, notes });
     return emit(ctx, { ok: false, reason: X.REASONS.snapshot_failed, reason_detail: detail, result_path: null, artifacts_run_dir: null, baseline_delta: [] }, X.EXIT_FAIL);
   }
-  const inputs = inputProblem(ctx);
+  const inputs = inputProblem({ ...ctx, scan: bound.record });
   if (inputs) {
     process.stderr.write(`xprov run: ${inputs}; refusing to spawn\n`);
     appendLog(ctx, { roles: 'unknown', result_path: null, verdict: `fail/${X.REASONS.snapshot_failed}`, notes });

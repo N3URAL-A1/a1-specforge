@@ -62,6 +62,7 @@ key26() { (cd "$PHASE_REPO" && cd "$(git rev-parse --git-common-dir)" && pwd -P)
 gate26() {
   ARGV26_N=$((ARGV26_N + 1)); ARGV26_FILE="$ARGV26_DIR/argv-$ARGV26_N.json"
   FAKE_RUNNER_ARGV_FILE="$ARGV26_FILE" FAKE_RUNNER_CASE="${FAKE_RUNNER_CASE:-approved}" fake_runner_env
+  xp_grant_try "$PHASE_REPO" p26 >/dev/null # spec 038: request granted (where no permit exists the claim is refused and the gate answers as before)
   G_OUT="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov gate --phase p26 --timeout 7 "$@" 2>"$TMP26/err.txt" </dev/null)"; G_RC=$?; G_ERR="$(cat "$TMP26/err.txt")"
 }
 sub26() { G_OUT="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov "$@" 2>"$TMP26/err.txt" </dev/null)"; G_RC=$?; G_ERR="$(cat "$TMP26/err.txt")"; }

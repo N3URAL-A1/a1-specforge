@@ -72,7 +72,8 @@ run32() {
   printf '%s\n%s\n' "$G_OUT" "$G_ERR" >> "$OUT32"
   [[ -n "${DEBUG32:-}" ]] && { echo "== $* (rc=$G_RC)"; echo "$G_OUT" | head -c 1800; echo "$G_ERR" | head -c 800; } >> "$DEBUG32"
 }
-plan32() { run32 "${1:-approved}" gate --gate plan-review-xprov --phase p32 --timeout 7; }
+# spec 038: request granted first (the gate runs only on a claimed owner request)
+plan32() { xp_grant_try "$PHASE_REPO" p32 >/dev/null; run32 "${1:-approved}" gate --gate plan-review-xprov --phase p32 --timeout 7; }
 f32() { json_get "$G_OUT" "$1"; }
 sim32() { node "$SIM32" "$1" 2>/dev/null; }
 # obs32 — all observation lines of the phase (the review-worktree file is still read: a leftover one must not count)

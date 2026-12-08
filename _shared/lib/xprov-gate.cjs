@@ -70,6 +70,8 @@ const DS = require('./xprov-design.cjs');
 const AC = require('./xprov-accept.cjs');
 const { guardRefusal, readTypedLine, writeGuardedStore } = require('./xprov-approve.cjs');
 const NZ = require('./xprov-normalize.cjs');
+const RG = require('./xprov-request-gate.cjs');
+const STK = require('./xprov-request-sticky.cjs');
 const { appendXreviewNote } = NZ;
 const { dispositionsPath, priorRound, writeFeedback } = require('./xprov-feedback.cjs');
 // Owned by run (one header text, one flag name): the `--no-log` flag keeps `run`
@@ -302,6 +304,8 @@ function stepRun(ctx, snap, inputs) {
   if (ctx.timeout !== null) argv.push('--timeout', String(ctx.timeout));
   if (NO_LOG_FLAG) argv.push(`--${NO_LOG_FLAG}`); // one log entry per gate call: the driver's
   if (inputs.feedback) argv.push('--feedback', inputs.feedback);
+  if (ctx.sentSha) argv.push('--sent-sha', ctx.sentSha);
+  if (ctx.request) argv.push('--request', ctx.request); // spec 038 FR-025: the egress line names the consent-request line that released the spawn
   const r = runSub(ctx, argv);
   if (r.status !== 0 || !r.json || typeof r.json.result_path !== 'string') {
     return { ok: false, reason: (r.json && r.json.reason) || X.REASONS.runner_failed, detail: (r.json && r.json.reason_detail) || r.stderr || `run exited ${r.status}`, porcelain: (r.json && r.json.porcelain) || null, outage: (r.json && typeof r.json.outage_cause === 'string') ? r.json.outage_cause : null };
@@ -395,6 +399,14 @@ function recordNotApplicable(ctx, base, permit) {
   return result;
 }
 
+/** spec 038 FR-029: no claimed request, no spawn. The outcome leaves one observation line with the sticky booleans; a trace that cannot be written fails the call. */
+function notRequestedResult(ctx, base) {
+  const out = RG.notRequested(base, ctx.root);
+  const o = { root: ctx.root, repoKey: C.commonDirOf(ctx.root), phase: ctx.phase, gate: ctx.gate, planSha: RG.targetShaOf(ctx), skill: obsSkill(ctx) };
+  const t = STK.trace({ ...o, state: STK.notRequestedState(o) });
+  return t.ok ? out : Object.freeze({ ...out, verdict: X.VERDICTS.FAIL, reason: X.REASONS.malformed, step: 'observe', reason_detail: `the observation line of ${X.REASONS.codex_not_requested} could not be written (${t.why})` });
+}
+
 /** Runs the chain; returns a frozen stdout report (never throws for a failing
  * step — only usage errors throw A1_INPUT before anything is created). */
 function gate(o) {
@@ -447,6 +459,11 @@ function driveGate(ctx, state) {
   const dl = ctx.isDesign ? null : DL.prepare(ctx); // FR-030: after a passed plan review only the changed sections go out; a cosmetic edit sends nothing
   if (dl && dl.kind === 'cosmetic') { const r = DL.passResult(base, dl); state.logged = true; appendLog(ctx, r, 'none', state); return r; }
   if (!ctx.isDesign && ctx.round > X.ROUND_CAP) { DL.cleanup(dl); const r = fail('round', X.REASONS.round_cap, `round ${ctx.round} > cap ${X.ROUND_CAP}`); state.logged = true; appendLog(ctx, r, 'none', state); return r; }
+  // spec 038 FR-001/FR-002/FR-010: no claimed owner request for this repo, phase, gate and target hash means no spawn and no a1 write
+  const asked = RG.requestRefusal(ctx.root) === null ? RG.findRequest(ctx) : null;
+  if (asked === null) { DL.cleanup(dl); return notRequestedResult(ctx, base); }
+  const early = RG.gateRefusal(ctx, asked); // spec 038 FR-023/FR-026: audit line, budget and round, before any snapshot
+  if (early) { DL.cleanup(dl); return fail('request-check', early.reason, early.detail); }
   const prior = ctx.isDesign ? null : priorRound(ctx); // usage errors surface before any side effect (exit 2 writes nothing)
   const dctx = dl ? Object.freeze({ ...ctx, deltaFile: dl.file }) : ctx;
   let snap = null;
@@ -463,12 +480,15 @@ function driveGate(ctx, state) {
     const sb = R.snapshotWithBase(ctx, (b) => stepSnapshot(b === ctx.base ? dctx : Object.freeze({ ...dctx, base: b }), feedback));
     state.recovery = addRecovery(state.recovery, sb.recovery);
     const snapped = sb.snapped;
-    const runCtx = sb.base === ctx.base ? ctx : Object.freeze({ ...ctx, base: sb.base });
+    const runCtx = Object.freeze({ ...ctx, request: asked.audit, ...(sb.base === ctx.base ? {} : { base: sb.base }) });
     const al = snapped.ok ? Object.freeze({ ...snapped.allowlist, gitleaks: snapped.gitleaks }) : snapped.allowlist;
     noteAllowlist(ctx, al);
     if (!snapped.ok) return (result = fail('snapshot', snapped.reason, snapped.detail, al));
     snap = snapped.snapshot;
-    const rv = R.reviewSteps(() => { state.runnerCalls += 1; const r1 = stepRun(runCtx, snap, snapped.inputs); return dl && r1.ok && !DL.stamp(r1.resultPath, dl, ctx.root) ? { ok: false, reason: X.REASONS.malformed, detail: 'the delta marker could not be written next to the run record' } : r1; }, // FR-030: the marker must exist before normalize reads the record
+    const sent = ctx.isDesign ? RG.designSent(snapped.inputs.plan) : sentPlanSha(dl, snap); // FR-024: what is about to be sent, not what the claim saw
+    const late = RG.gateRefusal(ctx, asked, sent === null ? '' : sent);
+    if (late) return (result = fail('request-check', late.reason, late.detail, al));
+    const rv = R.reviewSteps(() => { state.runnerCalls += 1; const r1 = stepRun(Object.freeze({ ...runCtx, sentSha: sent }), snap, snapped.inputs); return dl && r1.ok && !DL.stamp(r1.resultPath, dl, ctx.root) ? { ok: false, reason: X.REASONS.malformed, detail: 'the delta marker could not be written next to the run record' } : r1; }, // FR-030: the marker must exist before normalize reads the record
      (p) => stepNormalize(ctx, p, al));
     state.recovery = R.runnerRecovery(rv).reduce(addRecovery, state.recovery);
     const { ran, norm } = rv;
@@ -477,6 +497,7 @@ function driveGate(ctx, state) {
       if (ran.reason === X.REASONS.runner_failed && ran.outage) { const un = recordUnavailable(ctx, base, al, ran, sentPlanSha(dl, snap)); if (un) return (result = un); }
       return (result = fail('run', ran.reason, ran.detail, { ...al, run_porcelain: ran.porcelain || null }));
     }
+    if (!RR.writeRequestLink(ran.resultPath, { request: asked.audit, gate: ctx.gate, phase: ctx.phase, round: ctx.round }, ctx.root)) return (result = fail('run', X.REASONS.malformed, 'the request link could not be written next to the run record', { ...al, result_path: ran.resultPath })); // wave 6 reads the result of a spawn through it
     if (al.excluded.length && !RR.writeExcluded(ran.resultPath, al.excluded, ctx.root)) return (result = fail('run', X.REASONS.malformed, 'the excluded-files record could not be written next to the run record', { ...al, result_path: ran.resultPath }));
     if (al.approved_hits.length && !HC.writeApproved(ran.resultPath, al.approved_hits, ctx.root)) return (result = fail('run', X.REASONS.malformed, 'the approved-hits record could not be written next to the run record', { ...al, result_path: ran.resultPath }));
     if (!norm.ok) return (result = fail('normalize', norm.reason, norm.detail, { ...al, result_path: ran.resultPath }));
@@ -526,6 +547,7 @@ function sentPlanSha(dl, snap) {
 /** The stderr notice line of a not_applicable result. */
 function notApplicableNotice(r) {
   if (r.reason === X.REASONS.codex_blocked_fallback) return R.BLOCKED_NOTICE;
+  if (r.reason === X.REASONS.codex_not_requested) return RG.NOT_REQUESTED_NOTICE;
   return r.reason === X.REASONS.codex_unavailable ? AC.UNAVAILABLE_NOTICE : noticeOf(r.permit_state);
 }
 
@@ -600,14 +622,17 @@ function loadCheck(o) {
   const waiver = newest !== null && newest.plan_sha256 === planSha ? null : WV.planWaiver(store, { repo: C.commonDirOf(ctx.root), phase: ctx.phase, plan_sha256: planSha });
   // spec 016 FR-026 / FR-025: twice BLOCKED, or round_cap closed by dispositions; a1's marker in the run dir is the proof, the index row only points at it
   const side = newest === null && waiver === null ? AC.planSideRecord(index, gate, planSha, ctx.root, fs.readFileSync(ctx.planPath, 'utf8')) : null;
-  const accepted = newest !== null && newest.plan_sha256 === planSha ? 'pass' : (waiver ? 'waiver' : (side ? side.accepted : null));
+  const existing = newest !== null && newest.plan_sha256 === planSha ? 'pass' : (waiver ? 'waiver' : (side ? side.accepted : null));
+  // spec 038 FR-003/FR-005: after every existing accepted value was tried, and only in a permitted repository: nobody asked and nothing ran
+  const nr = existing === null && !moved && np.permit.ok === true ? STK.accept({ root: ctx.root, repoKey: C.commonDirOf(ctx.root), phase: ctx.phase, gate, planSha, indexPath: ctx.indexPath, skill: 'a1-execute' }) : null;
+  const accepted = existing !== null ? existing : (nr !== null && nr.accepted ? AC.NOT_REQUESTED : null);
   const ok = accepted !== null && !moved;
   return Object.freeze({
     ok, gate, enforcement, phase: ctx.phase, plan_sha256: planSha, accepted,
     matched_entry: accepted === 'pass' && newest ? newest : (side ? side.entry : null), carried_from: side && side.carried_from ? side.carried_from : null, matched_waiver: accepted === 'waiver' ? waiver : null,
     newest_pass: newest ? { ts: newest.ts, plan_sha256: newest.plan_sha256, round: newest.round } : null,
     reason: ok ? null : (moved ? X.REASONS.plan_changed : X.REASONS.plan_review_missing),
-    detail: ok ? null : (moved ? movedDetail : loadCheckDetail(newest, planSha, store)),
+    detail: ok ? null : (moved ? movedDetail : `${loadCheckDetail(newest, planSha, store)}${nr !== null && nr.why ? `; ${nr.why}` : ''}`),
   });
 }
 

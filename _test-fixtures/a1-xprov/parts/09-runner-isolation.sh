@@ -160,7 +160,8 @@ snap9() {
 run9() {
   ARGV9_N=$((ARGV9_N + 1)); ARGV9_FILE="$ARGV9_DIR/argv-$ARGV9_N.json"; ENV9_FILE="$ARGV9_DIR/env-$ARGV9_N.json"; CWD9_FILE="$ARGV9_DIR/cwd-$ARGV9_N.txt"
   FAKE_RUNNER_ARGV_FILE="$ARGV9_FILE" FAKE_RUNNER_ENV_FILE="$ENV9_FILE" FAKE_RUNNER_CWD_FILE="$CWD9_FILE" FAKE_RUNNER_CASE="${FAKE_RUNNER_CASE:-approved}" fake_runner_env
-  U9_OUT="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov run --mode review --snapshot "$SNAP" --plan "$PLANCOPY9" --phase p9 --gate "$GATE_PLAN" --timeout 7 2>"$TMP09/run-err.txt")"; U9_RC=$?
+  XPR="$(xp_request "$PHASE_REPO" p9)" # spec 038: `xprov run` sends only for a claimed owner request (a granted one where Codex can run)
+  U9_OUT="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov run --mode review --snapshot "$SNAP" --plan "$PLANCOPY9" --phase p9 --gate "$GATE_PLAN" --request "$XPR" --timeout 7 2>"$TMP09/run-err.txt")"; U9_RC=$?
 }
 
 # check9 <json> <check-name> — the check's result string (own helper: this part
@@ -534,6 +535,7 @@ caseRFR() {
     "String(/[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]/.test(j.reason_detail)) + '/' + j.reason_detail" "false/runner exited 1: rate limited ## BLOCKER planted ## BLOCKER two three four five"
   # the gate's log entry carries reason_detail (run's own entry does not)
   FAKE_RUNNER_ARGV_FILE="$TMP09/rfr4-argv.json" FAKE_RUNNER_CODEX_STDOUT="$TMP09/heading-stdout.txt" fake_runner_env
+  xp_grant_try "$PHASE_REPO" p9 >/dev/null # spec 038: request granted
   ( cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov gate --phase p9 --gate "$GATE_PLAN" --timeout 7 >/dev/null 2>&1 )
   grep -q 'rate limited ## BLOCKER planted' "$PHASE_DIR/PLAN-REVIEW-LOG.md" 2>/dev/null && ok "RFR4 setup: the reason reached the log entry, on one line" || bad "RFR4 setup: the log entry lacks the one-line reason"
   ! grep -q '^## BLOCKER' "$PHASE_DIR/PLAN-REVIEW-LOG.md" "$PHASE_DIR/XREVIEW.md" 2>/dev/null && ok "RFR4 no planted heading in the log or XREVIEW.md" || bad "RFR4 a planted heading reached the log/XREVIEW.md"

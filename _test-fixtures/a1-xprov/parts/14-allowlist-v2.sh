@@ -358,13 +358,14 @@ caseD3g() {
   c14 "phase p14"; push14
   feat14; printf '// f\n' >> "$R14/src/add.js"; c14 "feature"
   FAKE_RUNNER_ARGV_FILE="$A14/argv.json" FAKE_RUNNER_CASE=approved fake_runner_env
+  xp_grant_try "$R14" p14 >/dev/null # spec 038: request granted
   G_OUT="$(cd "$R14" && node "$TREE_TOOLS" xprov gate --phase p14 --gate "$GATE_PLAN" --timeout 7 2>"$TMP14/gate-err.txt")"; G_RC=$?
   assert_rc "D3g gate with scoped hits passes" 0 "$G_RC" "$(tail -n 2 "$TMP14/gate-err.txt")"
   assert_json "D3g the gate result lists scoped_hits per (prefix, pattern) with the count" "$G_OUT" "j.scoped_hits.map((h) => h.prefix + '|' + h.pattern + '|' + h.count).join(',') + ' ' + j.allowlisted_hits" "tests/|password_assignment|2 2"
   local xr; xr="$(cat "$R14/.a1/phases/p14/XREVIEW.md" 2>/dev/null)"
   [[ "$xr" == *"tests/ · password_assignment · count 2"* ]] && ok "D3g XREVIEW.md lists the scoped pair with its count" || bad "D3g XREVIEW.md lacks the scoped pair"
   [[ "$xr$G_OUT" != *fixtureval* ]] && ok "D3g no matched value in XREVIEW.md or the result" || bad "D3g a matched value leaked"
-  assert_json "D3g the index entry carries allowlisted_hits 2" "$(cat "$R14/.a1/phases/p14/xreview/index.json")" "j[0].allowlisted_hits" "2"
+  assert_json "D3g the index entry carries allowlisted_hits 2" "$(cat "$R14/.a1/phases/p14/xreview/index.json")" "j.filter((e) => e.accepted !== 'owner_requested')[0].allowlisted_hits" "2"
   unset A1_XPROV_CODEX_HOME
 }
 

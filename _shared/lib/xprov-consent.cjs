@@ -19,6 +19,8 @@
 //   waive --phase <name>    one waiver record per LISTED target (by owner-chat), against a matching owner yes
 //   question|ensure --kind decline --phase <name>   the xprov-Decline question for the unrun plan-review-xprov target of the phase (spec 028 FR-022)
 //   decline --phase <name>   marker + index row owner_declined against a matching owner yes; writes no xprov.json, permit or waiver (FR-023, FR-024)
+//   question|ensure --kind request --phase <name> [--doc <path>] [--spec-size <S|M|L>]   the xprov-Anfrage question: Codex for the plan (no --doc) or one architecture document (spec 038 FR-006)
+//   request --phase <name> [--doc <path>] [--spec-size <S|M|L>]   claim the recorded yes of the request question: audit line, requested-* marker, index row (spec 038 FR-008); once per target
 //   allowlist --scan <snap-basename>                    one hit approval per listed hit (hit-approvals.json, never the blob-approval store), against a matching owner yes
 // Exit contract: 0 ok · 1 refused (stdout JSON names `reason`) · 2 usage error.
 // The answer is NEVER an argument: it comes from the marker the plugin hook wrote from the real tool result.
@@ -36,16 +38,17 @@ const L = require('./xprov-consent-ludwig.cjs');
 const W = require('./xprov-consent-waive.cjs');
 const A = require('./xprov-consent-allowlist.cjs');
 const D = require('./xprov-consent-decline.cjs');
+const RQ = require('./xprov-consent-request.cjs');
 const AK = require('./xprov-consent-asked.cjs');
 
 const ECHO_MAX = 80;
-const SCOPED = Object.freeze({ waiver: W, allowlist: A, decline: D }); // kinds whose question is built from the phase / scan state (wave 3; decline: spec 028 FR-022)
-const KINDLESS = Object.freeze(['revoke', 'waive', 'allowlist', 'decline']); // subcommands whose kind is fixed by the subcommand itself
+const SCOPED = Object.freeze({ waiver: W, allowlist: A, decline: D, request: RQ }); // kinds whose question is built from the phase / scan state (wave 3; decline: spec 028 FR-022; request: spec 038 FR-006)
+const KINDLESS = Object.freeze(['revoke', 'waive', 'allowlist', 'decline', 'request']); // subcommands whose kind is fixed by the subcommand itself
 const RECORD_KINDS = Object.freeze(['consent', 'classification']);
 const usage = (msg) => C.usageExit('consent', msg);
 const shown = (v) => JSON.stringify(String(v).slice(0, ECHO_MAX));
 
-const SCOPE_FLAGS = { phase: 'string', scan: 'string' };
+const SCOPE_FLAGS = { phase: 'string', scan: 'string', doc: 'string', 'spec-size': 'string' };
 const FLAGS = Object.freeze({
   question: { kind: 'string', repo: 'string', 'ludwig-record': 'string', run: 'string', ...SCOPE_FLAGS },
   ensure: { kind: 'string', repo: 'string', 'ludwig-record': 'string', ...SCOPE_FLAGS },
@@ -54,18 +57,20 @@ const FLAGS = Object.freeze({
   waive: { repo: 'string', phase: 'string' },
   allowlist: { repo: 'string', scan: 'string' },
   decline: { repo: 'string', phase: 'string' },
+  request: { repo: 'string', phase: 'string', doc: 'string', 'spec-size': 'string' },
 });
 
-/** The text of a wrong phase / scan flag combination, or null. */
+/** The text of a wrong phase / scan / doc flag combination, or null. */
 function scopeFlagProblem(sub, flags) {
-  const kind = sub === 'waive' ? 'waiver' : (sub === 'allowlist' || sub === 'decline' ? sub : flags.kind);
+  const kind = sub === 'waive' ? 'waiver' : (sub === 'allowlist' || sub === 'decline' || sub === 'request' ? sub : flags.kind);
   const has = (n) => flags[n] !== undefined;
   const asksOnce = sub === 'question' && AK.ASK_KINDS.includes(kind); // spec 016 wave 5: --phase <name> | --run <id> scope the one ask
   if (has('run') && !asksOnce) return '--run belongs to `question --kind consent|classification`';
+  if ((has('doc') || has('spec-size')) && kind !== 'request') return '--doc and --spec-size belong to --kind request';
   if (asksOnce) return has('scan') ? '--scan belongs to --kind waiver|allowlist' : null;
   if (kind === 'waiver') return !has('phase') ? '--phase <name> is required' : (has('scan') ? '--scan belongs to --kind allowlist' : null);
   if (kind === 'allowlist') return !has('scan') ? '--scan <snap-basename> is required' : (has('phase') ? '--phase belongs to --kind waiver' : null);
-  if (kind === 'decline') return !has('phase') ? '--phase <name> is required' : (has('scan') ? '--scan belongs to --kind allowlist' : null);
+  if (kind === 'decline' || kind === 'request') return !has('phase') ? '--phase <name> is required' : (has('scan') ? '--scan belongs to --kind allowlist' : null);
   return has('phase') || has('scan') ? '--phase and --scan belong to --kind waiver|allowlist' : null;
 }
 
@@ -106,7 +111,7 @@ function facts(root, ludwigRecord) {
 /** The built question of a waiver / allowlist kind ({ ok: true, key, question, ... }), or null after a refusal printed as JSON (exit 1). Throws typed input errors (exit 2). */
 function scopedBuild(kind, a, sub) {
   const base = { root: a.root };
-  const r = SCOPED[kind].buildFor({ ...base, phase: a.flags.phase, scan: a.flags.scan });
+  const r = SCOPED[kind].buildFor({ ...base, phase: a.flags.phase, scan: a.flags.scan, doc: a.flags.doc, specSize: a.flags['spec-size'] });
   if (r.ok) return r;
   process.stderr.write(`consent ${sub}: ${r.detail}\n`);
   return C.emitJson({ ok: false, reason: r.reason, detail: r.detail }, xprov.EXIT_FAIL, false);
@@ -218,12 +223,14 @@ function cmdScopedWrite(sub, args) {
   let r;
   try {
     if (sub === 'decline') r = D.decline({ root: a.root, phase: a.flags.phase });
+    else if (sub === 'request') r = RQ.request({ root: a.root, phase: a.flags.phase, doc: a.flags.doc, specSize: a.flags['spec-size'] });
     else r = sub === 'waive' ? W.waive({ root: a.root, phase: a.flags.phase }) : A.approve({ root: a.root, scan: a.flags.scan });
   } catch (e) {
     if (e && e.code === 'A1_INPUT') return usage(`${sub}: ${e.message}`);
     throw e;
   }
-  return reportResult(r, (x) => (sub === 'decline' ? (x.reason === 'already_declined' ? `${x.gate} was already declined for this PLAN.md sha and head; nothing written` : `${x.gate} declined for phase ${x.phase}: nothing is sent to Codex; the owner typed nothing in a terminal; not a waiver, not a pass`)
+  return reportResult(r, (x) => (sub === 'request' ? (x.reason === 'already_claimed' ? `${x.gate} was already requested for this target; nothing written` : `${x.gate} requested for phase ${x.phase}: one review cycle of at most 3 spawns; the owner typed nothing in a terminal`)
+    : sub === 'decline' ? (x.reason === 'already_declined' ? `${x.gate} was already declined for this PLAN.md sha and head; nothing written` : `${x.gate} declined for phase ${x.phase}: nothing is sent to Codex; the owner typed nothing in a terminal; not a waiver, not a pass`)
     : sub === 'waive' ? `${x.waived.length} waiver record(s) written for phase ${x.phase}; the owner typed nothing in a terminal; a waiver is not a pass`
     : `${x.approved.length} hit approval(s) written to hit-approvals.json; the owner typed nothing in a terminal`));
 }
@@ -243,8 +250,8 @@ function cmdXprovConsent(args) {
   if (sub === 'ensure') return cmdEnsure(rest);
   if (sub === 'record') return cmdRecord(rest);
   if (sub === 'revoke') return cmdRevoke(rest);
-  if (sub === 'waive' || sub === 'allowlist' || sub === 'decline') return cmdScopedWrite(sub, rest);
-  return usage(sub === undefined ? '<question|ensure|record|revoke|waive|allowlist|decline> is required' : `unknown subcommand ${shown(sub)} (question, ensure, record, revoke, waive, allowlist, decline)`);
+  if (sub === 'waive' || sub === 'allowlist' || sub === 'decline' || sub === 'request') return cmdScopedWrite(sub, rest);
+  return usage(sub === undefined ? '<question|ensure|record|revoke|waive|allowlist|decline|request> is required' : `unknown subcommand ${shown(sub)} (question, ensure, record, revoke, waive, allowlist, decline, request)`);
 }
 
 module.exports = { cmdXprovConsent };

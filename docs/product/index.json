@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-08T03:21:42.238Z",
+  "generated": "2026-12-08T09:54:38.313Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -555,11 +555,11 @@
       "id": "044-codex-on-request",
       "milestone": "continuous",
       "title": "Codex review gates run only on request: per-case owner yes in chat (hook-verified request question), default Reinhard-only",
-      "status": "planned",
-      "stage": null,
+      "status": "done",
+      "stage": "done",
       "depends_on": [],
-      "started": null,
-      "finished": null,
+      "started": "2026-12-08",
+      "finished": "2026-12-08",
       "spec_path": "project/a1-specforge/spec/038-codex-on-request.md",
       "plan_path": null
     },

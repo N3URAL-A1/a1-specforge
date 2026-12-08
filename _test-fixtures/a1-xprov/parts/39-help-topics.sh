@@ -21,12 +21,12 @@ help39 edge-cases;   assert_rc "HT4 xprov --help edge-cases" 0 "$H_RC"
 [[ "$H_OUT" == *"plugins_cache_empty"* ]] && ok "HT4 edge-cases anchor" || bad "HT4 edge-cases anchor missing"
 EDGE39="$H_OUT"
 help39 nonsense;     assert_rc "HT5 unknown topic" 2 "$H_RC"
-[[ "$(cat "$TMP39/err.txt")" == *consent*waiver*routing*edge-cases* ]] && ok "HT5 the usage error names the four topics" || bad "HT5 usage error does not name the four topics"
+[[ "$(cat "$TMP39/err.txt")" == *consent*waiver*routing*edge-cases*request* ]] && ok "HT5 the usage error names the five topics" || bad "HT5 usage error does not name the five topics"
 help39;              assert_rc "HT6 xprov --help without a topic" 2 "$H_RC"
 help39 consent extra; assert_rc "HT6 xprov --help with two arguments" 2 "$H_RC"
 
 ALL39="$(cd "$TMP39" && node "$TOOLS" --help 2>/dev/null </dev/null)"
-for t in consent waiver routing edge-cases; do
+for t in consent waiver routing edge-cases request; do
   [[ "$ALL39" == *"a1-tools xprov --help $t"* ]] && ok "HT7 a1-tools --help carries the $t topic" || bad "HT7 a1-tools --help lacks the $t topic header"
 done
 
@@ -71,5 +71,11 @@ assert_eq "HT10 every command line is one of the five literal lines, at most 150
 assert_eq "HT10 all five command lines appear in the topics" "$MS39" "0"
 assert_eq "HT10 the five literal command lines are lines of 04b at c6b10a2" "$NO39" "0"
 echo "# HT10 longest prose line: ${LP39:-?}, longest command line: ${LC39:-?}"
+
+# HT11 (spec 038 FR-019, FR-020): the consent topic describes the request question per target and never offers decline or an automatic permit question
+help39 consent; H_OUT="$(printf '%s' "$H_OUT" | norm39)"
+[[ "$H_OUT" == *"--kind request"* && "$H_OUT" == *"consent request --phase"* ]] && ok "HT11 consent topic carries the request question and the claim" || bad "HT11 consent topic lacks the request path"
+[[ "$H_OUT" != *"--kind decline"* && "$H_OUT" != *"consent decline"* ]] && ok "HT11 consent topic never offers decline" || bad "HT11 consent topic still offers decline"
+[[ "$H_OUT" == *"only when the owner asks for Codex in chat"* && "$H_OUT" != *"Ask once"* ]] && ok "HT11 the permit question comes only when the owner asks for Codex" || bad "HT11 the permit question is still automatic"
 
 rm -rf "$TMP39"

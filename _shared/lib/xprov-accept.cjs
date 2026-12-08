@@ -7,6 +7,7 @@
 //   codex_blocked_fallback   twice BLOCKED          a1-blocked.json
 //   dispositions             round_cap, no BLOCKER  a1-disposed.json (xprov dispose)
 //   codex_unavailable        the Codex run failed   a1-unavailable.json (usage limit, transport error, timeout; spec 025 W6 FR-019)
+//   codex_not_requested      nobody asked for Codex  no row at all: computed by load-check, not a pointer (spec 038 FR-003)
 // ---------------------------------------------------------------------------
 
 const X = require('./xprov.cjs');
@@ -16,6 +17,8 @@ const DL = require('./xprov-delta.cjs');
 
 const DISPOSITIONS = 'dispositions';
 const OWNER_DECLINED = 'owner_declined'; // spec 028 FR-023: the owner declined the plan-review target in chat (xprov consent decline)
+const NOT_REQUESTED = X.REASONS.codex_not_requested; // spec 038 FR-003: computed by load-check from owner-home sources (xprov-request-sticky.cjs); never an index row
+const NOT_REQUESTED_NOTICE = 'PLAN.md accepted without Codex: nobody asked for an external review of this phase (codex_not_requested); the Claude review (Reinhard; Samuel on a security surface) is the review';
 const DECLINED = 'secret_declined'; // FR-029: the owner declined the allowlist question for a changed-line hit (xprov dispose --secret-declined)
 
 /** The plan-review side record for `planSha`: { accepted, entry } or null. */
@@ -41,6 +44,7 @@ function planSideRecord(index, gate, planSha, root, planText) {
 /** The stderr line of a side-record load-check acceptance, or null (pass | waiver). */
 const UNAVAILABLE_NOTICE = 'not_applicable — the Codex run failed (usage limit or runner error); the Claude-only review (Reinhard; Samuel on a security surface) is the review for this plan, no waiver is needed';
 const sideNotice = (accepted, blockedNotice) => {
+  if (accepted === NOT_REQUESTED) return NOT_REQUESTED_NOTICE;
   if (accepted === X.REASONS.codex_unavailable) return UNAVAILABLE_NOTICE;
   if (accepted === 'carried') return 'PLAN.md differs from the passed review only in whitespace or heading text; the earlier pass carries (delta review, nothing sent)';
   if (accepted === OWNER_DECLINED) return 'PLAN.md accepted without Codex: the owner declined the Codex review of this target (Reinhard-only review; xprov consent decline)';
@@ -49,4 +53,4 @@ const sideNotice = (accepted, blockedNotice) => {
   return accepted === X.REASONS.codex_blocked_fallback ? blockedNotice : null;
 };
 
-module.exports = { UNAVAILABLE_NOTICE, OWNER_DECLINED, DECLINED, DISPOSITIONS, planSideRecord, sideNotice };
+module.exports = { NOT_REQUESTED, NOT_REQUESTED_NOTICE, UNAVAILABLE_NOTICE, OWNER_DECLINED, DECLINED, DISPOSITIONS, planSideRecord, sideNotice };

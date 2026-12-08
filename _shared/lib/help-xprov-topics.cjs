@@ -5,11 +5,19 @@
 // Topic format: two-space indent, prose wrapped at 120, no prose line over 140; command lines are never wrapped.
 
 /**
- * @type {{ routing: string, 'edge-cases': string }} the two topics: `routing` (notice lines, warning/halt block, round cap and
- *   dispositions, the per-reason `not_applicable` detail) and `edge-cases` (the 04b Edge-cases section).
+ * @type {{ routing: string, 'edge-cases': string, request: string }} the three topics: `routing` (notice lines, warning/halt block, round cap and
+ *   dispositions, the per-reason `not_applicable` detail), `edge-cases` (the 04b Edge-cases section) and `request` (spec 038: the request command).
  */
 const XPROV_TOPICS_MAIN = Object.freeze({
   routing: `  Notice lines, one per case (print exactly one, then continue):
+  - \`codex_not_requested\` (spec 038: nobody asked for Codex for this target, the default): \`ℹ Cross-provider plan review not
+    applicable — Codex was not requested for this plan (gate plan-review-xprov); Claude-only review, continuing.\`
+  - No chat (headless, CI, subagent, intent run): \`ℹ Codex not requested (no chat): Claude-only review.\`
+  - No permit, asked nothing (print it after \`xprov recommend\`): \`ℹ Codex not requested: no Codex permit for this repository
+    (recommendation: <yes|no>); Claude-only review.\` When \`recommend\` is \`yes\`: \`ℹ Codex is recommended (<signals>) but this
+    repository has no permit: Claude-only review; ask for Codex in chat to start the permit question.\`
+  - Permit \`denied\` or a mismatch or broken permit state, nothing asked: \`ℹ Codex not requested: permit state <state>;
+    Claude-only review.\`
   - \`not_applicable\` / \`external_review_denied\`: \`ℹ Cross-provider plan review not applicable — the owner denied
     external review for this repository (gate plan-review-xprov); continuing.\`
   - \`codex_blocked_fallback\`: \`ℹ Cross-provider plan review not applicable — Codex answered BLOCKED twice (gate
@@ -21,6 +29,10 @@ const XPROV_TOPICS_MAIN = Object.freeze({
   - \`permit_state\` \`origin_changed\` or \`unbound_legacy\`: \`ℹ Codex review skipped: permit void (<permit_state>) — the
     owner should re-consent; Reinhard-only, continuing.\`
   Detail of each \`not_applicable\` reason (exit 1, any enforcement). Continue in every case, never halt:
+  - \`codex_not_requested\`: no claimed owner request for this repo, phase, gate and exact target hash. No Codex call happened.
+    Print the notice and treat the plan as ready with the Claude review only. The retro records \`verdict: not_applicable\`,
+    the reason \`codex_not_requested\` and the issue tag \`xprov_not_applicable\`. Older \`owner_declined\` rows (legacy) stay
+    accepted by \`xprov load-check\`; nothing offers them any more.
   - \`external_review_denied\`: the owner recorded that no external review applies to this repository (a chat No or \`xprov
     permit --deny\`, confirmed by the owner's store). Print the notice and treat the plan as ready; no Codex call
     happened. The retro records \`verdict: not_applicable\` and the issue tag \`xprov_not_applicable\`. A record the owner's
@@ -77,6 +89,9 @@ const XPROV_TOPICS_MAIN = Object.freeze({
   - **\`tripwire\`, \`secret_in_snapshot\`, \`secret_in_output\`, \`quarantined\`.** The result was discarded by design;
     XREVIEW.md carries a BLOCKER note. Treat as \`fail\` per the routing table — and read the note before re-running, the
     cause is in the checkout, not in the plan.
+  - **Request-only default (spec 038).** Without a claimed request the gate returns \`not_applicable\` / \`codex_not_requested\`
+    with no runner call. A plan that was requested, sent or run once stays unaccepted without a pass (owner-home sources, not the
+    index row): an edited PLAN.md or a deleted row ends as \`plan_review_missing\`, never as \`codex_not_requested\`.
   - **PLAN.md edited after a pass** (e.g. a manual touch-up). The pass entry's \`plan_sha256\` no longer matches;
     a1-execute's Load check reports \`plan_review_missing\`. Re-run Step 1 — do not hand-edit \`index.json\`.
   - **Delta review and exclusion (spec 016 FR-029, FR-030).** After a PASSED plan review a changed PLAN.md goes out as a
@@ -105,6 +120,24 @@ const XPROV_TOPICS_MAIN = Object.freeze({
     never \`~/.codex\` — then check \`codex features disable plugins\` and the \`remote_plugin\` feature flag so it does not
     come back. Alternative: pass \`--allow-plugins <name>\` on the gate call to allowlist a plugin you have read; the
     driver hands the flag through to \`preflight\`. Then re-run Step 1 — a failed attempt consumed no round.`,
+  request: `  Codex runs only on request (spec 038). One request is one owner yes for ONE target: the plan of a phase, or one architecture
+  document. Without it \`xprov gate\` returns \`not_applicable\` / \`codex_not_requested\` and makes no runner call.
+  Commands (flags: \`--phase <name>\`; \`--doc <path>\` for a docs/adr/** or docs/architecture/** file; \`--spec-size <S|M|L>\`):
+  - \`xprov recommend --phase <name> [--doc <path>] [--spec-size <S|M|L>]\`: a deterministic hint \`{recommend, signals, possible}\`
+    (architecture document, size L, 6 or more waves, security surface). It is a hint for the question text, never a yes.
+  - \`xprov consent question --kind request --phase <name> [--doc <path>]\`: prints the canonical question. Put exactly its \`header\`,
+    \`question\` and \`labels\` (No first) with AskUserQuestion; the plugin hook records the answer. Only in an interactive chat.
+  - \`xprov consent request --phase <name> [--doc <path>]\`: claims the recorded yes (audit line, then the \`requested-*\` marker,
+    then the index row). Exit 0 releases the gate for that target, 3 spawns at most; a second claim is \`already_claimed\`.
+  Routing, one case each:
+  - Exit 1 \`request_not_confirmed\` (No, no answer, a marker past its 10-minute TTL): print the not-requested notice, continue
+    Claude-only. Do not ask again in this phase.
+  - Exit 1 \`request_not_possible\`: no Codex permit, denied, or a customer repository without a legal record. Nothing was asked.
+  - Gate \`request_unverified\`, \`request_budget_spent\`, \`request_target_changed\`: the claim no longer fits the target (an
+    edited PLAN.md or document) or is used up. A new question is needed.
+  - \`xprov load-check\` accepts \`codex_not_requested\` only when the owner-home sources hold no request, egress or run record of
+    that phase and gate. \`xprov egress-verify --requests\` checks that every egress line of a request names a verifiable one.
+  Never write the marker, \`~/.a1-xprov/\` or \`.a1/xprov.json\` yourself; the owner's chat answer is the only way to a request.`,
 });
 
 module.exports = { XPROV_TOPICS_MAIN };

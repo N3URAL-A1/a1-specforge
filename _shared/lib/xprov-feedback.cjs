@@ -92,4 +92,4 @@ function writeFeedback(prior) {
   return file;
 }
 
-module.exports = { dispositionsPath, priorRound, writeFeedback };
+module.exports = { dispositionsPath, priorRound, writeFeedback, feedbackText };

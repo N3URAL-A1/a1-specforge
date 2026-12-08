@@ -68,7 +68,8 @@ pv_snap_run() {
   sout="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov snapshot --repo "$PHASE_REPO" --commit HEAD --plan "$PHASE_PLAN" 2>"$TMP21/snap-err.txt")"
   snap="$(json_get "$sout" "j.snapshot || ''")"
   FAKE_RUNNER_ARGV_FILE="$PV_ARGV" FAKE_RUNNER_CASE=approved fake_runner_env
-  PV_OUT="$( [[ -n "$1" ]] && export PATH="$1"; cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov run --mode review --snapshot "$snap" --plan "$snap.inputs/PLAN.md" --phase p21 --gate "$GATE_PLAN" --timeout 7 2>"$TMP21/run-err.txt")"; PV_RC=$?
+  XPR="$(xp_request "$PHASE_REPO" p21)" # spec 038: `xprov run` sends only for a claimed owner request (a granted one where Codex can run)
+  PV_OUT="$( [[ -n "$1" ]] && export PATH="$1"; cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov run --mode review --snapshot "$snap" --plan "$snap.inputs/PLAN.md" --phase p21 --gate "$GATE_PLAN" --request "$XPR" --timeout 7 2>"$TMP21/run-err.txt")"; PV_RC=$?
 }
 
 # ---------- PV1: the constant exists and holds the audited sha ----------

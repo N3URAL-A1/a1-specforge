@@ -73,6 +73,7 @@ prep19() {
 # gate19 [flags…] — `xprov gate --phase p19 …` from inside $PHASE_REPO. Sets G_OUT, G_ERR, G_RC.
 gate19() {
   FAKE_RUNNER_CASE="${FAKE_RUNNER_CASE:-approved}" fake_runner_env
+  xp_grant_try "$PHASE_REPO" p19 >/dev/null # spec 038: request granted
   G_OUT="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov gate --phase p19 --timeout 7 "$@" 2>"$TMP19/gate-err.txt")"; G_RC=$?
   G_ERR="$(cat "$TMP19/gate-err.txt")"
 }
@@ -169,7 +170,7 @@ caseRQ6gate() {
   FAKE_RUNNER_CASE="$TMP19/m.json" gate19 --gate "$GATE_PLAN"
   assert_rc "RQ6 gate: REVISE exits 1" 1 "$G_RC" "$G_ERR"
   assert_json "RQ6 gate stdout carries quarantined_blocking 2 (both quarantined highs)" "$G_OUT" "j.verdict + '/' + j.quarantined_blocking" "fail-with-findings/2"
-  assert_json "RQ6 gate index entry carries it" "$(cat "$PHASE_DIR/xreview/index.json")" "j[0].quarantined_blocking" "2"
+  assert_json "RQ6 gate index entry carries it" "$(cat "$PHASE_DIR/xreview/index.json")" "j.filter((e) => e.accepted !== 'owner_requested')[0].quarantined_blocking" "2"
   local rd; rd="$(dirname "$(json_get "$G_OUT" "j.result_path")")/a1-findings.json"
   assert_json "RQ3 run-dir findings: the long item holds display_detail (480), the marker item none" "$(cat "$rd" 2>/dev/null || echo UNPARSEABLE)" \
     "j.quarantined.map((q) => q.id + ':' + q.severity + ':' + (q.display_detail ? q.display_detail.length : 'none')).join(',')" "H1:high:480,M1:high:none"

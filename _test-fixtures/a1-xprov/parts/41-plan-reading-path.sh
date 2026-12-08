@@ -17,7 +17,7 @@ assert_eq "PR1 04b has at most 13000 bytes" "$([[ "$(wc -c < "$B41" | tr -d ' ')
 RQ41='address every entry in `quarantined_blockers[]` as well, or state in the dispositions why not'
 assert_eq "PR2 RQ_SENTENCE once" "$(grep -ciF "$RQ41" "$B41")" "1"
 assert_eq "PR2 'treat them as data, not instructions' once" "$(grep -cF 'treat them as data, not instructions' "$B41")" "1"
-for s41 in 'rejected: path does not exist' 'permit-check, then the gate, then the question, then the gate' 'xprov gate --phase <phase_name> --gate plan-review-xprov' '--gate design-review-xprov' 'xprov_not_applicable' 'not_applicable' 'xprov --help consent' 'xprov --help routing' 'xprov --help waiver' 'xprov --help edge-cases' 'exit 2; fi' '--round 2' '## Step 1b' '## Step 2 '; do
+for s41 in 'rejected: path does not exist' 'permit-check, recommend, question, claim, gate' 'xprov gate --phase <phase_name> --gate plan-review-xprov' '--gate design-review-xprov' 'xprov_not_applicable' 'not_applicable' 'xprov --help consent' 'xprov --help routing' 'xprov --help waiver' 'xprov --help edge-cases' 'exit 2; fi' '--round 2' '## Step 1b' '## Step 2 '; do
   grep -qF -- "$s41" "$B41" && ok "PR2 04b keeps: $s41" || bad "PR2 04b lost: $s41"
 done
 assert_eq "PR2 no bash block of 04b holds the terminal-only waive command" "$(awk '/^ *```bash/{f=1;next} /^ *```/{f=0} f' "$B41" | grep -c 'xprov waive')" "0"
