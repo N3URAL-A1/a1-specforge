@@ -212,5 +212,45 @@ g_run real "" 'A1_FX_ROOT_PID=1; a1_fx_require_guard; echo REACHED'; g13c=$G_RC
 if [[ $g13a -eq 2 && "$g13a_out" != *REACHED* && $g13b -eq 0 && $g13c -eq 2 ]]; then ok "G13 a1_fx_require_sandbox exits 2 without A1_OUTER_SANDBOX=1; a1_fx_require_guard exits 2 without an active guard; both pass when satisfied"
 else bad "G13 require_*" "sandbox-missing rc=$g13a, satisfied rc=$g13b, guard-missing rc=$g13c"; fi
 
+# ---------- C1..C7: lib/safe-tmp.cjs (spec 039 FR-008), same rules for node tests ----------
+if command -v node >/dev/null 2>&1; then
+  cat > "$PARENT/cjs-cases.js" <<'JS'
+const fs = require('fs'), path = require('path');
+const { mkWork, rmTree } = require(process.env.LIB);
+const g = process.env.G, c = process.argv[2];
+const throws = (p) => { try { rmTree(p); return false; } catch (e) { return /FAIL  harness \(safe-tmp\.cjs\)/.test(String(e.message)); } };
+if (c === 'basic') { const w = mkWork('lbl'); const ok = w.startsWith(fs.realpathSync(process.env.TMPDIR) + path.sep + 'a1-fx-root.'); rmTree(w); console.log(ok && !fs.existsSync(w) ? 'OK' : 'BAD'); }
+if (c === 'refuse') {
+  const w = mkWork('lbl'); const root = path.dirname(w);
+  const all = [g + '/home', g, g + '/outside', g + '/tmp', root, '', path.join(w, '..', '..', '..', 'outside')].map(throws);
+  console.log(all.every(Boolean) && fs.existsSync(w) ? 'OK' : 'BAD ' + JSON.stringify(all));
+}
+if (c === 'foreign') { const w = mkWork('lbl'); const root = path.dirname(w); fs.writeFileSync(path.join(root, '.a1-fx-root'), 'pid=1\nroot=' + root + '\n'); console.log(throws(w) && fs.existsSync(w) ? 'OK' : 'BAD'); }
+if (c === 'symlink') { const w = mkWork('lbl'); fs.symlinkSync(g + '/outside', path.join(w, 'lnk')); rmTree(path.join(w, 'lnk')); console.log(!fs.existsSync(path.join(w, 'lnk')) && fs.existsSync(g + '/outside/CANARY') ? 'OK' : 'BAD'); }
+if (c === 'locked') { const w = mkWork('lbl'); fs.mkdirSync(path.join(w, 'd/locked/inner'), { recursive: true }); fs.writeFileSync(path.join(w, 'd/locked/inner/f'), ''); fs.chmodSync(path.join(w, 'd/locked'), 0); rmTree(path.join(w, 'd')); console.log(!fs.existsSync(path.join(w, 'd')) && fs.existsSync(w) ? 'OK' : 'BAD'); }
+if (c === 'stale') { mkWork('lbl'); console.log('OK'); }
+if (c === 'badtmp') { try { mkWork('lbl'); console.log('BAD'); } catch (e) { console.log(/FAIL  harness \(safe-tmp\.cjs\)/.test(String(e.message)) ? 'OK' : 'BAD ' + e.message); } }
+JS
+  c_run() { # c_run <case>: node child with fake HOME and private TMPDIR (C_TMPDIR / C_HOME override)
+    C_OUT="$(env HOME="${C_HOME:-$GS/home}" TMPDIR="${C_TMPDIR:-$GS/tmp}" G="$GS" LIB="$FX_DIR/lib/safe-tmp.cjs" node "$PARENT/cjs-cases.js" "$1" 2>&1 </dev/null)"; C_RC=$?
+  }
+  g_scene c1; ln -s "$GS/tmp" "$GS/tmplink"; C_TMPDIR="$GS/tmplink" c_run basic; c1="$C_OUT"; C_TMPDIR=""
+  [[ "$c1" == OK && -z "$(ls "$GS/tmp" | grep -v '^CANARY$')" ]] && ok "C1 mkWork under a symlinked TMPDIR returns a dir below the realpath, rmTree removes it, the root is gone at exit" || bad "C1 safe-tmp.cjs basic" "out: [$c1] tmp: [$(ls "$GS/tmp" | tr '\n' ' ')]"
+  g_scene c2; c_run refuse
+  [[ "$C_OUT" == OK ]] && g_canaries_ok && ok "C2 rmTree throws for fake HOME, ancestor, outside dir, TMPDIR, the root itself, empty and a ../ escape; canaries kept" || bad "C2 rmTree refusals" "out: [$C_OUT]"
+  g_scene c3; c_run foreign; chmod -R u+rwx "$GS/tmp" 2>/dev/null
+  [[ "$C_OUT" == OK && $(ls "$GS/tmp" | grep -c '^a1-fx-root\.') -eq 1 ]] && ok "C3 foreign pid in the marker: rmTree throws, the exit handler leaves the root" || bad "C3 foreign marker pid" "out: [$C_OUT]"
+  g_scene c4; c_run symlink
+  [[ "$C_OUT" == OK ]] && ok "C4 rmTree on a symlink removes the link, not its target" || bad "C4 symlink" "out: [$C_OUT]"
+  g_scene c5; c_run locked
+  [[ "$C_OUT" == OK ]] && ok "C5 rmTree removes a tree with a mode-000 subdir" || bad "C5 mode-000" "out: [$C_OUT]"
+  g_scene c6; mkdir -p "$GS/tmp/a1-fx-root.stale"; : > "$GS/tmp/a1-fx-root.stale/precious"; c_run stale
+  [[ -e "$GS/tmp/a1-fx-root.stale/precious" ]] && ok "C6 a stale a1-fx-root.* dir without marker survives the exit handler" || bad "C6 stale root deleted"
+  g_scene c7; before="$(ls -A "$GS/home")"; C_TMPDIR="$GS/home" c_run badtmp; c7="$C_OUT"; C_TMPDIR=""
+  [[ "$c7" == OK && "$(ls -A "$GS/home")" == "$before" ]] && ok "C7 TMPDIR = HOME: mkWork throws and creates nothing" || bad "C7 TMPDIR = HOME accepted" "out: [$c7]"
+else
+  bad "C0 node is required for the safe-tmp.cjs cases"
+fi
+
 echo "a1-tmp-hygiene: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]
