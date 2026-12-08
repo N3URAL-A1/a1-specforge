@@ -12,7 +12,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync, spawn } = require('child_process');
-const { gitRaw, headSha, splitNul, diffNames } = require('./verify-check.cjs');
+const { headSha, splitNul, diffNames } = require('./verify-check.cjs');
 const rep = require('./verify-reporters.cjs');
 const vb = require('./verify-base.cjs');
 const { emitExit } = require('./emit-exit.cjs');
@@ -22,6 +22,7 @@ const hostLib = require('./verify-host.cjs');
 const affectedLib = require('./verify-affected.cjs');
 const lockLib = require('./verify-lock.cjs');
 const runnerLib = require('./verify-runner-path.cjs');
+const W = require('./verify-wrapper.cjs');
 
 const { VerifyError } = vb;
 
@@ -74,7 +75,7 @@ function checkEachPattern(pattern) {
 
 /** Regular files (modes 100644/100755) of a commit's tree, repo-relative, via `git ls-tree -r -z`; null when git cannot read it. */
 function treeFiles(project, ref) {
-  const out = gitRaw(project, ['ls-tree', '-r', '-z', ref]);
+  const out = vb.gitPinned(project, ['ls-tree', '-r', '-z', ref]);
   if (out === null) return null;
   return out.split('\0').filter(Boolean).map((l) => /^100(?:644|755) blob [0-9a-f]+\t(.+)$/s.exec(l)).filter(Boolean).map((m) => m[1]);
 }
@@ -126,7 +127,8 @@ function expandEach(project, pattern, ref = 'HEAD') {
 function eachCommands(cfg, files) {
   const prefix = cfg.argv_prefix === undefined ? [] : checkArgv(cfg.argv_prefix, 'argv_prefix');
   const timeoutMs = checkTimeout(cfg.timeout_ms, 'verify.json');
-  return files.map((rel) => ({ id: rel, file: rel, argv: [...prefix, rel], kind: 'none', viaScript: false, timeoutMs }));
+  const wrapper = W.topWrapper(cfg); // spec 037 FR-001: `each` suites have no per-command entry, they take the top-level wrapper
+  return files.map((rel) => ({ id: rel, file: rel, argv: [...prefix, rel], kind: 'none', viaScript: false, timeoutMs, wrapper }));
 }
 
 function fromConfig(project, cfg, ref) {
@@ -136,7 +138,8 @@ function fromConfig(project, cfg, ref) {
     const argv = checkArgv(c && c.argv, `commands[${i}]`);
     if (c.reporter !== undefined && !rep.REPORTER_KINDS.includes(c.reporter)) throw new VerifyError('bad_config', `commands[${i}]: unknown reporter`);
     const requiresHost = hostLib.validateRequiresHost(c, `commands[${i}]`);
-    out.push({ id: typeof c.id === 'string' && c.id ? c.id : argv.join(' '), argv, requiresHost, kind: c.reporter || rep.detectKind(argv), viaScript: false, timeoutMs: checkTimeout(c.timeout_ms === undefined ? defTimeout : c.timeout_ms, `commands[${i}]`) });
+    const wrapper = W.commandWrapper(c, `commands[${i}]`); // undefined = the top-level wrapper applies (resolveCommands)
+    out.push({ id: typeof c.id === 'string' && c.id ? c.id : argv.join(' '), argv, wrapper, requiresHost, kind: c.reporter || rep.detectKind(argv), viaScript: false, timeoutMs: checkTimeout(c.timeout_ms === undefined ? defTimeout : c.timeout_ms, `commands[${i}]`) });
   });
   if (typeof cfg.each === 'string') {
     out.push(...eachCommands(cfg, expandEach(project, cfg.each, ref)));
@@ -153,9 +156,9 @@ function fsSource(project) {
 function gitSource(project, sha) {
   return {
     ref: sha,
-    has: (n) => gitRaw(project, ['cat-file', '-e', `${sha}:${n}`]) !== null,
+    has: (n) => vb.gitPinned(project, ['cat-file', '-e', `${sha}:${n}`]) !== null,
     readJson: (n) => {
-      const text = gitRaw(project, ['show', `${sha}:${n}`]);
+      const text = vb.gitPinned(project, ['show', `${sha}:${n}`]);
       if (text === null) return null;
       if (Buffer.byteLength(text) > MAX_CONFIG_BYTES) throw new VerifyError('bad_config', `${n} at ${sha.slice(0, 12)} is larger than 1 MiB`);
       try { return JSON.parse(text); } catch (e) { throw new VerifyError('bad_config', `${n} at ${sha.slice(0, 12)} is not valid JSON: ${e.message}`); }
@@ -206,6 +209,7 @@ function resolveCommands(project, config, src = fsSource(project), hostCtx = nul
   const cfg = config === undefined ? readJsonFile(path.join(project, '.a1', 'verify.json'), '.a1/verify.json') : config;
   if (cfg !== null && (typeof cfg !== 'object' || Array.isArray(cfg))) throw new VerifyError('bad_config', '.a1/verify.json must be an object');
   const envRed = hostLib.validateEnvRed(cfg);
+  const topWrapper = W.topWrapper(cfg); // validated even when no verify.json command uses it (FR-001)
   const requiresEnv = cfg && Array.isArray(cfg.requires_env) ? cfg.requires_env.filter((n) => typeof n === 'string') : [];
   const flakyBase = cfg && Array.isArray(cfg.flaky_base) ? cfg.flaky_base.filter((n) => typeof n === 'string') : [];
   const reason = cfg && typeof cfg.no_tests_reason === 'string' && cfg.no_tests_reason !== '' ? cfg.no_tests_reason : null;
@@ -213,11 +217,13 @@ function resolveCommands(project, config, src = fsSource(project), hostCtx = nul
   for (const [source, get] of tries) {
     const found = get();
     if (found.length > 0) {
-      const split = source === 'verify.json' && hostCtx ? hostLib.hostFilter(found, hostCtx, hostCtx.memo) : { run: found, skipped: [] };
-      return { commands: split.run, skipped: split.skipped, envRed, source, noTestsReason: null, requiresEnv, flakyBase, eachCfg: source === 'verify.json' && typeof cfg.each === 'string' ? cfg : null };
+      const applied = W.applyTop(found, topWrapper);
+      W.assertClosed(W.wrapperPolicy(cfg), applied); // before the host filter: nothing may be started (probed) bare when a wrapper is declared (spec 037)
+      const split = source === 'verify.json' && hostCtx ? hostLib.hostFilter(applied, hostCtx, hostCtx.memo) : { run: applied, skipped: [] };
+      return { commands: split.run, skipped: split.skipped, envRed, source, noTestsReason: null, requiresEnv, flakyBase, wrapperPolicy: W.wrapperPolicy(cfg), eachCfg: source === 'verify.json' && typeof cfg.each === 'string' ? cfg : null };
     }
   }
-  if (reason) return { commands: [], skipped: [], envRed, source: 'no_tests_reason', noTestsReason: reason, requiresEnv, flakyBase, eachCfg: null };
+  if (reason) return { commands: [], skipped: [], envRed, source: 'no_tests_reason', noTestsReason: reason, requiresEnv, flakyBase, wrapperPolicy: W.wrapperPolicy(cfg), eachCfg: null };
   throw new VerifyError('no_test_command', 'no .a1/verify.json command, package.json typecheck/build/test script or pytest config found; declare no_tests_reason in .a1/verify.json if the project has no tests');
 }
 
@@ -278,13 +284,27 @@ function noteSpawn(label, id) {
   if (typeof file === 'string' && path.isAbsolute(file)) fs.appendFileSync(file, `${label}\t${id}\n`);
 }
 
+/**
+ * A wrapped command whose wrapper declares `dir` runs the wrapper from a fresh private export of that directory (taken from the
+ * commit in cmd.wrapper.source), created before and removed after every spawn: first run, retry and each following command get
+ * their own. The writable snapshot (cwd) never holds the code that confines the payload.
+ */
 function runCommand(cmd, cwd, tmp, label, env) {
   const reportFile = path.join(tmp, `report-${label}`);
   const stdoutFile = path.join(tmp, `stdout-${label}`);
-  const argv = rep.injectFlags(cmd.kind, cmd.argv, reportFile, cmd.viaScript);
+  const ex = W.exportFor(cmd, tmp, label);
   const t0 = process.hrtime.bigint();
-  noteSpawn(label, cmd.id);
-  const r = spawnGroup(argv, cwd, stdoutFile, cmd.timeoutMs, env);
+  let r;
+  let discardError = null;
+  try {
+    const argv = W.wrapArgv(cmd.wrapper || null, rep.injectFlags(cmd.kind, cmd.argv, reportFile, cmd.viaScript), ex ? ex.root : undefined); // spec 037 FR-003: the wrapper prefix is added last, after the reporter flags
+    noteSpawn(label, cmd.id);
+    r = spawnGroup(argv, cwd, stdoutFile, cmd.timeoutMs, env);
+  } finally {
+    if (ex) { try { ex.release(); } catch (e) { discardError = e; } } // a spawn failure keeps its own error; a failed discard alone is reported below
+  }
+  if (discardError) throw new VerifyError('wrapper_unavailable', `cannot remove the wrapper export of command ${JSON.stringify(String(cmd.id).slice(0, 120))} (${discardError.code || discardError.message}); stopping`);
+  W.assertWrapperRan(cmd, r); // spec 037 FR-006: before the generic spawn_failed, and never a retry or a bare run
   const durationMs = Math.round(Number(process.hrtime.bigint() - t0) / 1e6);
   // FR-041: a command that cannot start (unknown runner) is an error of the tool, never a verdict.
   if (r.spawnError === true) throw new VerifyError('spawn_failed', `cannot start ${JSON.stringify(cmd.argv.join(' ').slice(0, 200))} (unknown runner or not executable) in ${path.basename(cwd)}`);
@@ -322,8 +342,11 @@ function isSourcePath(p) {
   return !(/\.md$/i.test(p) || p.startsWith('docs/') || p.startsWith('.a1/'));
 }
 
+/** Working-tree changed paths. A failed `git status` (rc != 0, timeout, broken index, redirected .git) is NOT a clean tree: it throws tree_status_failed (exit 2), so no tree_clean true and no cache entry or reuse can follow. */
 function statusPaths(project) {
-  const parts = splitNul(gitRaw(project, ['status', '--porcelain=v1', '-z', '--untracked-files=all'])) || [];
+  const raw = vb.gitPinned(project, ['status', '--porcelain=v1', '-z', '--untracked-files=all'], { userExcludes: true });
+  if (raw === null) throw new VerifyError('tree_status_failed', 'git status failed in the project (broken index, unreadable or redirected .git, timeout); the cleanliness of the tree cannot be told, so nothing is reused or cached');
+  const parts = splitNul(raw);
   const out = [];
   for (let i = 0; i < parts.length; i++) {
     out.push(parts[i].slice(3));
@@ -335,9 +358,9 @@ function statusPaths(project) {
 function resolveBase(project, ref) {
   if (ref !== undefined) return vb.resolveMergeBase(project, ref);
   for (const c of BASE_CANDIDATES) {
-    const sha = gitRaw(project, ['rev-parse', '--verify', `${c}^{commit}`]);
+    const sha = vb.gitPinned(project, ['rev-parse', '--verify', `${c}^{commit}`]);
     if (sha === null) continue;
-    const mb = gitRaw(project, ['merge-base', sha.trim(), 'HEAD']);
+    const mb = vb.gitPinned(project, ['merge-base', sha.trim(), 'HEAD']);
     return (mb || sha).trim();
   }
   return null;
@@ -411,7 +434,7 @@ function lazyHeadSide(project, basePlan, headPlan, baseSha, ctx) {
     const done = vb.settle(finished[i], retry, base ? (base.ids.get(c.id) || new Set()) : new Set(), headPlan.flakyBase);
     return { ...done, duration_ms: typeof firsts[i].duration_ms === 'number' ? firsts[i].duration_ms : null, retry_duration_ms: retryRaw && typeof retryRaw.duration_ms === 'number' ? retryRaw.duration_ms : null };
   });
-  return { settled, cache: 'off', base, baseMs, baseRan: need.filter((c) => !c.file || gitRaw(project, ['cat-file', '-e', `${baseSha}:${c.file}`]) !== null).map((c) => c.id) };   // same present-at-base rule as the runner path (a file absent at base did not run)
+  return { settled, cache: 'off', base, baseMs, baseRan: need.filter((c) => !c.file || vb.gitPinned(project, ['cat-file', '-e', `${baseSha}:${c.file}`]) !== null).map((c) => c.id) };   // same present-at-base rule as the runner path (a file absent at base did not run)
 }
 
 const sideRecord = (ids, res) => ({ requested: ids.length, exit: res.exit, ms: res.ms, lock_wait_ms: res.lockWaitMs, checks_skipped: res.checksSkipped, summary_notes: res.summaryNotes });
@@ -424,6 +447,7 @@ const sideRecord = (ids, res) => ({ requested: ids.length, exit: res.exit, ms: r
  * @returns {{settled: object[], cache: string, base: object|null, baseMs: number|null, baseRan: string[], runnerWaitMs: number, runner: {fallback: null, why: null, contract: number, sides: object}}}
  */
 function runnerSides(project, basePlan, headPlan, baseSha, ctx, rp) {
+  if ([...basePlan.commands, ...headPlan.commands].some((c) => c.wrapper)) throw new VerifyError('wrapper_unavailable', 'the runner path cannot carry a wrapper'); // defence in depth: eligibility() already keeps it out
   let waited = 0;
   const timeoutMs = headPlan.commands[0].timeoutMs;
   const deps = { spawnGroup, noteSpawn };
@@ -438,7 +462,7 @@ function runnerSides(project, basePlan, headPlan, baseSha, ctx, rp) {
   const finished = headPlan.commands.map((c) => finishCommand(head.records.get(c.id), ctx.touches));
   const red = new Set(headPlan.commands.filter((c, i) => finished[i].reason !== null).map((c) => c.id));
   const need = basePlan.commands.filter((c) => red.has(c.id) || c.kind !== 'none');
-  const present = need.filter((c) => gitRaw(project, ['cat-file', '-e', `${baseSha}:${c.id}`]) !== null);
+  const present = need.filter((c) => vb.gitPinned(project, ['cat-file', '-e', `${baseSha}:${c.id}`]) !== null);
   const tBase = process.hrtime.bigint();
   const baseRes = present.length > 0 ? vb.withSnapshot(project, baseSha, (dir) => call('base', dir, present.map((c) => c.id)), 'base') : null;
   const base = need.length > 0 ? {
@@ -507,7 +531,7 @@ function readLockfile(project, name) {
 
 /** `.a1/verify.json` of a commit (null = none there); size-capped and parsed like the working-tree file. */
 function configAt(project, sha, which) {
-  const text = gitRaw(project, ['show', `${sha}:${vb.CONFIG_FILE}`]);
+  const text = vb.gitPinned(project, ['show', `${sha}:${vb.CONFIG_FILE}`]);
   if (text !== null && Buffer.byteLength(text) > MAX_CONFIG_BYTES) throw new VerifyError('bad_config', `the ${which} .a1/verify.json is larger than 1 MiB`);
   return vb.parseVerifyJson(text, which);
 }
@@ -531,7 +555,8 @@ function baseConfigGuard(project, baseSha, headSha_) {
  * Base resolves a set: that set, plus a forced `change` when the autodetected set (script bodies included) differs at HEAD (Q23).
  * Base resolves none (no verify.json, nothing autodetectable): the HEAD set runs, there is nothing to compare against,
  * and the change is forced because the PR itself supplies what judges it.
- * @returns {{plan: object, compareBase: boolean, change: {fields: string[], fingerprint: string}|null}}
+ * Spec 037: a base without any wrapper and a head that declares one is the bootstrap branch (`bootstrap: true`, base side skipped).
+ * @returns {{plan: object, compareBase: boolean, bootstrap?: boolean, change: {fields: string[], fingerprint: string}|null}}
  */
 function selectBasePlan(project, baseSha, headSha_, guard, hostCtx) {
   const baseSrc = gitSource(project, baseSha);
@@ -540,8 +565,18 @@ function selectBasePlan(project, baseSha, headSha_, guard, hostCtx) {
   try { basePlan = resolveCommands(project, guard.base, baseSrc, hostCtx); } catch (e) {
     if (!(e instanceof VerifyError) || e.reason !== 'no_test_command') throw e;
   }
+  const baseDeclares = W.wrapperPolicy(guard.base).declared;
   const forced = (commands) => ({ fields: ['commands'], fingerprint: fingerprintOf(vb.CONFIG_RULE, vb.CONFIG_FILE, detectSignature(commands)) });
+  if (!baseDeclares && W.wrapperPolicy(guard.head).declared) {
+    // spec 037 FR-012, the sole exception to base-only: the base declares no wrapper at all, so the PR supplies it. The base side is
+    // not run (it would run bare), the head set runs with the head's wrapper, and the change is forced like any first config.
+    const plan = resolveCommands(project, guard.head, headSrc, hostCtx);
+    const change = guard.change || forced(plan.commands);
+    // the disposition the bootstrap needs covers the content of the head's wrapper files as well (a later swap invalidates it)
+    return { plan, compareBase: false, bootstrap: true, change: { ...change, fingerprint: W.bootstrapFingerprint(project, headSha_, plan.wrapperPolicy, change.fingerprint) } };
+  }
   if (basePlan === null) {
+    if (baseDeclares) throw new VerifyError('wrapper_missing', 'the merge-base .a1/verify.json declares a wrapper but resolves no command set; the head commands have no base wrapper to run under');
     const plan = resolveCommands(project, guard.head, headSrc, hostCtx);
     return { plan, compareBase: false, change: guard.change || forced(plan.commands) };
   }
@@ -603,6 +638,36 @@ function headCommands(project, plan, headSha_) {
   };
 }
 
+/**
+ * FR-008: the `wrapper_files` record or null (no effective guard path differs between the merge-base and HEAD). The caller calls it
+ * only when the base declares a wrapper and the run compares against the base.
+ * @param {string} project
+ * @param {string} baseSha merge-base commit
+ * @param {string} headSha_ HEAD commit
+ * @param {{guardPaths: string[], dirs: string[]}} policy wrapperPolicy of the base config (declared guard_paths plus the wrapper dirs)
+ * @returns {{paths: string[], fingerprint: string, text: string, dispositioned: boolean}|null} dispositioned: an upheld, committed, not self-reviewed config_change disposition names this fingerprint
+ * @throws {VerifyError} wrapper_unavailable (a guarded symlink escapes the project), git_failed
+ */
+function wrapperFilesRecord(project, baseSha, headSha_, policy) {
+  const change = W.wrapperFilesChange(project, baseSha, headSha_, W.effectiveGuardPaths(project, policy, [baseSha, headSha_]));
+  return change === null ? null : { ...change, dispositioned: upheldConfigFingerprints(project, headSha_).has(change.fingerprint) };
+}
+
+/**
+ * The record of a run that stopped before the first spawn because a guarded wrapper file changed and no upheld disposition
+ * covers it (spec 037 FR-008): verdict fail, reason wrapper_files_changed, no command results, nothing was started.
+ */
+function abortedRecord(c) {
+  const { opts, plan, extra } = c;
+  return {
+    scope: opts.affected === true ? 'affected' : 'full', verdict: 'fail', reason: 'wrapper_files_changed', reasons: ['wrapper_files_changed', ...extra.filter((r) => r !== 'wrapper_files_changed')], no_tests_reason: plan.noTestsReason,
+    host: hostLib.hostRecord(opts.host), skipped_on_host: plan.skipped, source: plan.source, head_sha: c.head, config_digest: c.configDigest, base_sha: c.baseSha, tree_clean: null,
+    touches_source: false, changed_files: c.changed.length, flaky: [], pre_existing_red: [], cache: { head: 'none', base: 'none' },
+    ...(c.configChanged ? { config_changed: c.configChanged } : {}), ...(c.removed ? { suite_removed: c.removed } : {}), wrapper_files: c.wrapperFiles,
+    aborted: 'before_first_spawn', commands: [], lock: 'none', lock_wait_ms: 0, duration_ms: { head: 0, base: 0, total: c.ms },
+  };
+}
+
 const pairs = (commands, key) => commands.flatMap((c) => c[key].map((id) => ({ command: c.id, id })));
 
 /**
@@ -631,12 +696,27 @@ function runVerify(opts) {
   if (missing.length > 0) throw new VerifyError('env_missing', `required environment variable(s) not set: ${missing.join(', ')}`);
   const changed = head ? changeSet(project, baseSha) : [];
   const touches = changed.some(isSourcePath);
-  const withTimeout = (list) => list.map((c) => (opts.timeoutMs ? { ...c, timeoutMs: opts.timeoutMs } : c));
+  // Spec 037: the commit the wrapper `dir` is exported from: the merge-base (the HEAD commit in the bootstrap branch and without --base).
+  // Every command whose wrapper has a dir carries that source and the tree id of the dir there (cache key) before the command hash is computed.
+  const wrapperSha = opts.base !== undefined && !sel.bootstrap ? baseSha : head;
+  const bind = (c) => (c.wrapper && c.wrapper.dir ? { ...c, wrapper: W.bindSource(c.wrapper, project, wrapperSha) } : c);
+  const withTimeout = (list) => list.map((c) => bind(opts.timeoutMs ? { ...c, timeoutMs: opts.timeoutMs } : c));
   const timed = { ...runPlan, flakyBase, commands: withTimeout(plan.commands) };
   const headSet = headCommands(project, runPlan, sel.compareBase && head ? head : null);
   const headTimed = { ...timed, commands: withTimeout(headSet.commands) };
+  W.assertClosed(plan.wrapperPolicy, [...timed.commands, ...headTimed.commands]); // spec 037 FR-004, FR-011: before any spawn, before the lock
+  if (plan.wrapperPolicy.declared) W.assertSource(project, wrapperSha, plan.wrapperPolicy); // the dirs exist as trees at the export commit, no escaping link, no snapshot entry
+  // Spec 037 review fix: what the run is judged by is known before the first spawn (it needs only git). A wrapper script is
+  // executed from the snapshot of the side it runs on, so a changed one must never act before a disposition covers it.
+  const firstConfig = cfgGuard !== null && cfgGuard.base === null && cfgGuard.head !== null;
+  const configChanged = configChangeRecord(project, sel.change, head, firstConfig);
+  const removed = suiteRemovedRecord(project, headSet.removed, head);
+  const wrapperFiles = cfgGuard !== null && sel.compareBase && head ? wrapperFilesRecord(project, baseSha, head, plan.wrapperPolicy) : null;
+  const extra = [...(configChanged && !configChanged.dispositioned ? [firstConfig ? 'verify_config_first' : 'verify_config_changed'] : []), ...(removed && !removed.dispositioned ? ['suite_removed'] : []),
+    ...(wrapperFiles && !wrapperFiles.dispositioned ? ['wrapper_files_changed'] : [])];
+  if (wrapperFiles && !wrapperFiles.dispositioned) return abortedRecord({ opts, project, plan, head, baseSha, configDigest, changed, configChanged, removed, wrapperFiles, extra, ms: msSince(tTotal) });
   const hash = vb.commandHash(headTimed.commands, vb.envDigest((n) => readLockfile(project, n)));
-  const baseHash = baseSha ? vb.commandHash(timed.commands, vb.envDigest((n) => gitRaw(project, ['show', `${baseSha}:${n}`]))) : hash;
+  const baseHash = baseSha ? vb.commandHash(timed.commands, vb.envDigest((n) => vb.gitPinned(project, ['show', `${baseSha}:${n}`]))) : hash;
   let lock;
   try { lock = lockLib.acquireVerifyLock({ env: process.env }); } catch (e) {
     if (e instanceof lockLib.LockError) throw new VerifyError(e.reason, e.message);
@@ -661,27 +741,25 @@ function runVerify(opts) {
     const cleanAfter = head !== null && vb.dirtyPaths(statusPaths(project)).length === 0;
     const skipped = base ? vb.applySkipIncrease(side.settled, base.skipped, skipIncreaseDispositions(project)) : side.settled;
     const settled = skipped.map((c) => ({ ...c, base_duration_ms: base ? base.durations.get(c.id) ?? null : null }));
-    const firstConfig = cfgGuard !== null && cfgGuard.base === null && cfgGuard.head !== null;
-    const configChanged = configChangeRecord(project, sel.change, head, firstConfig);
     const env = hostLib.applyEnvRed(plan.envRed, hostLib.hostRecord(opts.host).platform, settled, [...new Set([...settled.map((c) => c.id), ...plan.commands.map((c) => c.id), ...plan.skipped.map((s) => s.id)])], sel.compareBase, opts.base !== undefined);
-    const removed = suiteRemovedRecord(project, headSet.removed, head);
-    const extra = [...(configChanged && !configChanged.dispositioned ? [firstConfig ? 'verify_config_first' : 'verify_config_changed'] : []), ...(removed && !removed.dispositioned ? ['suite_removed'] : []),
-      ...(plan.skipped.length > 0 && settled.length === 0 && plan.noTestsReason === null ? [hostLib.ALL_SKIPPED_REASON] : [])];
+    const allSkipped = plan.skipped.length > 0 && settled.length === 0 && plan.noTestsReason === null ? [hostLib.ALL_SKIPPED_REASON] : [];
+    const reasonsExtra = [...extra, ...allSkipped];
     const hints = hostLib.skipHints(plan.skipped, settled.length);
     const ranIds = new Set(runPlan.commands.map((c) => c.id));
     const affectedRec = aff ? { affected: { selection: aff.selection, reason: aff.reason, paths: aff.paths, changed: aff.changed ? aff.changed.length : 0, selected: runPlan.commands.length, total: plan.commands.length, not_run: plan.commands.map((c) => c.id).filter((id) => !ranIds.has(id)).sort() } } : {};
     return {
       scope: opts.affected === true ? 'affected' : 'full', ...affectedRec,
-      ...withReasons(overall(settled, plan.noTestsReason, env.excused), extra), host: hostLib.hostRecord(opts.host), skipped_on_host: plan.skipped, ...(hints.length > 0 ? { hints } : {}), ...(env.envRed.length > 0 ? { env_red: env.envRed } : {}), ...(env.warnings.length > 0 ? { warnings: env.warnings } : {}), source: plan.source, head_sha: head, config_digest: configDigest, base_sha: baseSha, tree_clean: head === null ? null : (cleanBefore && cleanAfter),
+      ...withReasons(overall(settled, plan.noTestsReason, env.excused), reasonsExtra), host: hostLib.hostRecord(opts.host), skipped_on_host: plan.skipped, ...(hints.length > 0 ? { hints } : {}), ...(env.envRed.length > 0 ? { env_red: env.envRed } : {}), ...(env.warnings.length > 0 ? { warnings: env.warnings } : {}), source: plan.source, head_sha: head, config_digest: configDigest, base_sha: baseSha, tree_clean: head === null ? null : (cleanBefore && cleanAfter),
       touches_source: touches, changed_files: changed.length, flaky: pairs(side.settled, 'flaky_ids'), pre_existing_red: pairs(side.settled, 'pre_existing_red_ids'),
-      cache: { head: side.cache, base: base ? base.cache : (lazy ? 'off' : 'none') }, ...(configChanged ? { config_changed: configChanged } : {}), ...(removed ? { suite_removed: removed } : {}), commands: settled,
+      cache: { head: side.cache, base: base ? base.cache : (lazy ? 'off' : 'none') }, ...(configChanged ? { config_changed: configChanged } : {}), ...(removed ? { suite_removed: removed } : {}), ...(wrapperFiles ? { wrapper_files: wrapperFiles } : {}),
+      ...(sel.bootstrap === true ? { base_side: W.BOOTSTRAP_SIDE, base_pass_count: 0 } : {}), commands: settled,
       ...(lazy ? { base_run: { mode: 'lazy', ran: sides.baseRan, of: timed.commands.length } } : {}),
       ...(sides.runner ? { runner_source: sides.runner.fallback === null ? 'base' : 'none', runner: sides.runner } : {}),
       lock: lock.mode, lock_wait_ms: lock.waitedMs + (sides.runnerWaitMs || 0),
       duration_ms: { head: headMs, base: baseMs, total: msSince(tTotal) },
     };
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    try { vb.rmTree(tmp); } catch (e) { process.stderr.write(`verify: could not remove the run's temp dir ${tmp}: ${e.code || e.message}\n`); } // never keeps release() and the lock from running
     release();
     lock.release();
   }

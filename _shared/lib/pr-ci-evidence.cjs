@@ -11,6 +11,7 @@
 const { spawnSync } = require('child_process');
 const { VerifyError } = require('./verify-run.cjs');
 const vb = require('./verify-base.cjs');
+const W = require('./verify-wrapper.cjs');
 
 const CONFIG_FILE = '.a1/verify.json';
 const ALLOWED_KEYS = Object.freeze(['workflow', 'checks', 'unchanged']);
@@ -53,7 +54,7 @@ function parseCiEvidence(cfg) {
 /** True when any of the paths differs between the commits; a git failure counts as changed. */
 function pathsChanged(project, baseSha, paths) {
   if (paths.length === 0) return false;
-  const r = spawnSync('git', ['-C', project, '--literal-pathspecs', 'diff', '--quiet', baseSha, 'HEAD', '--', ...paths], { shell: false, stdio: 'ignore', timeout: GIT_TIMEOUT_MS });
+  const r = spawnSync('git', ['-C', project, '--literal-pathspecs', 'diff', '--quiet', baseSha, 'HEAD', '--', ...paths], { shell: false, stdio: 'ignore', timeout: GIT_TIMEOUT_MS, env: vb.verifyGitEnv(project) });
   return r.error || r.status !== 0;
 }
 
@@ -87,7 +88,21 @@ function judge(evidence, counted) {
 }
 
 /**
- * @param {{project:string, baseSha:string, evidence:object|null, baseEvidence:object|null|undefined, baseUnreadable:boolean, disabled:boolean,
+ * True when a file the base wrapper executes (declared guard_paths with their symlink targets, every file below the wrapper dir) differs
+ * between the merge-base and HEAD. An unusable wrapper source (git failure, missing dir, escaping symlink) counts as changed: the local run
+ * then reports the real error. No wrapper at the base: false.
+ */
+function wrapperFilesDiffer(project, baseSha, baseCfg) {
+  const policy = W.wrapperPolicy(baseCfg);
+  if (!policy.declared) return false;
+  try {
+    W.assertSource(project, baseSha, policy); // a wrapper that cannot be exported (missing dir, escaping symlink) is for the local run to report
+    return W.wrapperFilesChange(project, baseSha, 'HEAD', W.effectiveGuardPaths(project, policy, [baseSha, 'HEAD'])) !== null;
+  } catch (_e) { return true; }
+}
+
+/**
+ * @param {{project:string, baseSha:string, baseCfg:(object|null|undefined), evidence:object|null, baseEvidence:object|null|undefined, baseUnreadable:boolean, disabled:boolean,
  *   override:boolean, hasCountingReporter:()=>boolean, listChecks:()=>(Array|null)}} a
  *   baseEvidence = raw ci_evidence of the base ref tip (undefined = none there); listChecks = all PR checks as gh reports them, or null when gh reports none.
  * @returns {{used:boolean, why:string, checks:object[], reasons:object[]}}
@@ -101,6 +116,7 @@ function decide(a) {
   if (vb.canon(a.baseEvidence) !== vb.canon(a.rawEvidence)) return no('base_config_differs');
   if (pathsChanged(a.project, a.baseSha, [CONFIG_FILE])) return no('verify_config_changed');
   if (pathsChanged(a.project, a.baseSha, a.evidence.unchanged)) return no('protected_path_changed');
+  if (wrapperFilesDiffer(a.project, a.baseSha, a.baseCfg)) return no('wrapper_files_changed'); // spec 037 FR-008: only `verify run` reports and gates a changed wrapper file
   if (a.hasCountingReporter()) return no('counting_reporter'); // skip_increase, zero_tests, implausible_crash, retry and --bug exist only in `verify run`
   const list = a.listChecks();
   if (!Array.isArray(list)) return no('check_missing');

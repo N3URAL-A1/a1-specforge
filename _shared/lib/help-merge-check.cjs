@@ -50,6 +50,16 @@ const MERGE_CHECK_HELP = `  a1-tools pr merge-check --pr <n> [--base <ref>] [--b
                   fingerprint of the fidelity_config_changed or probes_config_changed reason for those files), have a second reviewer run \`disposition review <fp> --verdict upheld --by <reviewer>\`,
                   commit and push .a1/dispositions.json, run the merge check again. The fingerprint covers the exact head content: change the
                   config again and the verdict no longer matches.
+                  Test-sandbox wrapper (spec 037): when the base .a1/verify.json declares a wrapper every command runs behind it on both sides (see verify run). Exit 2 errors wrapper_missing,
+                  wrapper_required, wrapper_unavailable and wrapper_refused stop the check before or at the first command; nothing runs bare. suite_red_on_head may carry the causes
+                  wrapper_files_changed (a wrapper file changed: a guard_paths file or a file below the wrapper dir; suites.wrapper_files {paths, fingerprint, dispositioned}; cleared only by a committed, upheld,
+                  not self-reviewed config_change disposition for that fingerprint) and verify_config_changed / verify_config_first. base_skipped_bootstrap: the base declares no wrapper and
+                  the head adds one, so the base side is not run: suites.base_side is "base_skipped_bootstrap" and suites.base_pass_count 0 (never counted as a passed base, no
+                  regression, skip-increase or flaky comparison against it); the check passes only with an upheld config_change disposition for suites.config_changed.fingerprint.
+                  A bootstrap merge-check runs the head's own wrapper (the code under review), exported from HEAD, UNISOLATED: the caller must provide the isolation; the shipped outer sandbox (feature 043b) is not part of this change.
+                  The wrapper runs from a private read-only export of its \`dir\` taken from the merge-base commit before every spawn (token {wrapper_dir}; see verify run), on both sides, also when the PR changed it; it must load nothing from outside dir, and data it reads by relative path from the cwd is not protected.
+                  ci_evidence is not used (why wrapper_files_changed) when a wrapper file differs between the merge-base and HEAD: the local run reports it.
+                  A1 protects against changes made through the cwd and the snapshot and against accidental damage; against malicious code with the same uid only the shipped hull (feature 043b) protects. Any same-uid finding without isolation belongs to 043b. KNOWN ISSUE (accepted 2026-12-08): a process that outlives its command (setsid, double fork) could find a later export of the same user and swap the wrapper in the race between creating it and the exec (narrow: a random path, milliseconds); the wrapper must bind its own files read-only or contain processes (PID namespace, cgroup kill). The shipped hull (feature 043b) is the remedy.
                   A special .a1 state (a symlinked .a1, an .a1 that is a submodule, or a non-ASCII or case-variant name under .a1) on either side
                   blocks every merge-check as fidelity_config_changed / probes_config_changed even when it is unchanged between base and head;
                   only a config_change disposition for the reported fingerprint clears it.`;
