@@ -448,11 +448,11 @@ features:
   - id: 044-codex-on-request
     milestone: continuous
     title: "Codex review gates run only on request: per-case owner yes in chat (hook-verified request question), default Reinhard-only"
-    status: in-flight
-    stage: verify
+    status: done
+    stage: done
     depends_on: []
     started: 2026-12-08
-    finished: null
+    finished: 2026-12-08
     spec_path: project/a1-specforge/spec/038-codex-on-request.md
     plan_path: null
   - id: 045-specforge-test-guard
@@ -585,9 +585,6 @@ None.
 
 ## Changelog
 
-- **2026-10-26** — 023-module-roadmap-views -> review — stage transition via `product stage`
-- **2026-10-26** — 023-module-roadmap-views -> verify — stage transition via `product stage`
-- **2026-10-27** — 021-dashboard -> done — stage transition via `product stage`
 - **2026-10-28** — 023-module-roadmap-views -> done — stage transition via `product stage`
 - **2026-10-28** — 006-specforge-kritis-profile -> started — stage transition via `product stage`
 - **2026-10-31** — feature '024-new-project-github-remote' added — a1-new-project Phase 1 asks once for the GitHub remote (owner/org, private) and creates it with gh after confirmation, instead of leaving the repo local-only until a later checkpoint
@@ -685,6 +682,9 @@ None.
 - **2026-12-08** — feature '048-product-edit-title' added — new feature via `product add-feature`
 - **2026-12-08** — 044-codex-on-request -> review — stage transition via `product stage`
 - **2026-12-08** — 044-codex-on-request -> verify — stage transition via `product stage`
+- **2026-12-08** — 044-codex-on-request -> merge — stage transition via `product stage`
+- **2026-12-08** — 044-codex-on-request -> origin-cleanup — stage transition via `product stage`
+- **2026-12-08** — 044-codex-on-request -> done — stage transition via `product stage`
 
 ## Appendix — migrated details
 

@@ -98,3 +98,6 @@ Rotated entries beyond the 100-entry ROADMAP.md Changelog window (append-only, o
 - **2026-10-26** — feature.md created for '023-module-roadmap-views' — formal spec/plan attached via `product feature-init`
 - **2026-10-26** — 023-module-roadmap-views -> started — stage transition via `product stage`
 - **2026-10-26** — 023-module-roadmap-views -> complete — stage transition via `product stage`
+- **2026-10-26** — 023-module-roadmap-views -> review — stage transition via `product stage`
+- **2026-10-26** — 023-module-roadmap-views -> verify — stage transition via `product stage`
+- **2026-10-27** — 021-dashboard -> done — stage transition via `product stage`
