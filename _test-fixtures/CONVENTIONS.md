@@ -134,7 +134,7 @@ root, a symlink is removed as a link and never followed, and a missing target be
   inside the outer sandbox and exit 2 as their first action without `A1_OUTER_SANDBOX=1`. They are not named `run*.sh`, so the
   runner and CI never pick them up. Their scene targets still follow the hard rule above.
 
-Lint (`lib/lint-tests.sh`) and self-test (`a1-tmp-hygiene/lint-selftest.sh`, 252 planted cases, run from `a1-tmp-hygiene`):
+Lint (`lib/lint-tests.sh`) and self-test (`a1-tmp-hygiene/lint-selftest.sh`, 254 planted cases, run from `a1-tmp-hygiene`):
 
 - Rules: `rm-rf-var`, `rm-rf-literal`, `find-delete`, `rmtree`, `rmsync`, `mktemp-d`, `entry-no-guard`, `real-path-target`. Every
   suite deletes through the guard; the lint is the gate, the baseline (`lint-baseline.txt`) only shrinks and holds the accepted
