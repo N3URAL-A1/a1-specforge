@@ -30,7 +30,7 @@
       "reporter": "none"
     }
   ],
-  "timeout_ms": 900000,
+  "timeout_ms": 427500,
   "flaky_base": [],
   "ci_evidence": {
     "workflow": "test",
