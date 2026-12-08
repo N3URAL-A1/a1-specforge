@@ -52,6 +52,7 @@
 //       /System/Volumes/Data/Users/<u>/.a1-xprov is no symlink). When the store directory does not exist yet, an ancestor named `.a1-xprov`
 //       (case-insensitive) whose parent is the home directory (inode) is guarded too.
 //       Also (spec 038 FR-011): every file named a1-requested.json and everything below a `requested-<ms>-<hex>` dir, any directory (with a `hint`).
+//       Also (spec 038 FR-031): everything under `.a1/phases/<phase>/xreview/` (any checkout), except a `*.dispositions.md` directly in it (the host-authored 04b file).
 //       Also (spec 024): every file named gate-record.json, and everything under <owner home>/.a1-ux-studio/ (the ux-studio gate store), same string and
 //       inode judgement; the gate-record.json deny is GLOBAL (any repo, any directory: a project file of that name is denied too); the result carries a `hint` for the deny text. Tier 0: a Bash write of either stays outside this hook.
 // settingsForgery(file, cwd, tool, input) -> { forged: true, why } | { forged: false }       the class rule above.
@@ -80,7 +81,25 @@ const REQUESTED_MARKER_NAME = 'a1-requested.json';
 const REQUESTED_DIR_RE = /^requested-\d+-[0-9a-f]{6,}$/;
 const REQUEST_HINT = 'only `xprov consent request` writes a request record, from the owner\'s recorded answer';
 
+// spec 038 FR-031: the phase review store `.a1/phases/<phase>/xreview/**` is written by a1-tools only (node, never the Edit/Write tools). The one file an agent writes
+// there with a tool is the host dispositions file `xreview/<gate>-<target>-rN.dispositions.md` of a1-plan 4b (host-authored), so exactly that name stays writable,
+// directly below xreview/. Judged on every form of the path (a symlink that points into xreview/ is judged by its target). Tier 0: a Bash write stays outside this hook.
+const XREVIEW_WHY = 'the phase review store .a1/phases/<phase>/xreview/ (written by a1-tools only)';
+const XREVIEW_HINT = 'only a1-tools writes xreview/**; the one file written with a tool is the host dispositions file xreview/<gate>-<target>-rN.dispositions.md';
+const DISPOSITIONS_SUFFIX = '.dispositions.md';
+
 const fold = (p) => String(p).normalize('NFC').toLowerCase();
+
+/** True when the folded absolute path `f` is `xreview` or lies below `.a1/phases/<phase>/xreview` (any checkout), except a dispositions file directly in it. */
+function xreviewGuarded(f) {
+  const segs = f.split('/');
+  for (let i = 0; i + 3 < segs.length; i++) {
+    if (segs[i] !== '.a1' || segs[i + 1] !== 'phases' || segs[i + 2] === '' || segs[i + 3] !== 'xreview') continue;
+    const direct = segs.length === i + 5 && segs[i + 4].length > DISPOSITIONS_SUFFIX.length && segs[i + 4].endsWith(DISPOSITIONS_SUFFIX);
+    if (!direct) return true;
+  }
+  return false;
+}
 
 /** `~`, `~/x`, `$HOME/x`, `${HOME}/x` expanded against `home`; anything else unchanged. */
 function expandHome(p, home) {
@@ -175,6 +194,7 @@ function guardedPath(file, cwd) {
     if (path.basename(f) === 'xprov.json' && path.basename(path.dirname(f)) === '.a1') return { guarded: true, why: '.a1/xprov.json (the repository permit file)' };
     if (path.basename(f) === REQUESTED_MARKER_NAME) return { guarded: true, why: 'an a1-requested.json (a Codex request record)', hint: REQUEST_HINT };
     if (f.split('/').some((seg) => REQUESTED_DIR_RE.test(seg))) return { guarded: true, why: 'a requested-* run dir (a Codex request record)', hint: REQUEST_HINT };
+    if (xreviewGuarded(f)) return { guarded: true, why: XREVIEW_WHY, hint: XREVIEW_HINT };
   }
   return uxGuardedPath(file, cwd);
 }
