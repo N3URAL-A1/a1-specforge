@@ -412,14 +412,26 @@ permit_lib() {
 # opens the request question and records the owner yes through fake/consent-sim.cjs (the real PostToolUse shape), then runs `xprov consent request`
 # of the current TREE copy from <repo>. A failure is a FAIL line and a non-zero return. Harmless before the gate asks for a request.
 xp_grant_request() {
+  local why; why="$(xp_grant_try "$@")" || { bad "xp_grant_request: $why"; return 1; }
+  return 0
+}
+
+# xp_grant_try <repo> <phase> [<doc>] — the same grant without a FAIL line: prints the reason and returns 1 when no request could be claimed
+# (no permit, denied, customer repo ...). Parts that migrated to the request path call it right before a gate call: where Codex can run, the
+# owner has asked; where it cannot, the gate refuses exactly as before (spec 038 W4).
+xp_grant_try() {
   local repo="$1" phase="$2" doc="${3:-}" extra="" tu="toolu_grant_$RANDOM$RANDOM" out
   [[ -n "$doc" ]] && extra=",\"doc\":\"$doc\""
+  # A fixture repo has no origin and would count as a customer repo (no Ludwig record): a permitted one gets the own-org origin, the permit is re-bound.
+  if [[ -f "$repo/.a1/xprov.json" ]] && ! git -C "$repo" config --local --get remote.origin.url >/dev/null 2>&1; then
+    git -C "$repo" remote add origin https://github.com/N3URAL-A1/fixture.git && rebind_permit "$repo"
+  fi
   local base="\"tree\":\"$TREE\",\"root\":\"$repo\",\"kind\":\"request\",\"phase\":\"$phase\"$extra"
-  node "$FAKE/consent-sim.cjs" "{\"cmd\":\"ask\",$base,\"tool_use\":\"$tu\",\"session\":\"sess_grant\"}" >/dev/null 2>&1 \
+  out="$(node "$FAKE/consent-sim.cjs" "{\"cmd\":\"ask\",$base,\"tool_use\":\"$tu\",\"session\":\"sess_grant\"}" 2>&1)" \
     && node "$FAKE/consent-sim.cjs" "{\"cmd\":\"answer\",$base,\"mode\":\"yes\",\"tool_use\":\"$tu\",\"session\":\"sess_grant\",\"template\":\"$CASES/consent/post-tool-use.answers.template.json\"}" >/dev/null 2>&1 \
-    || { bad "xp_grant_request: the simulated yes was not recorded for $phase"; return 1; }
+    || { echo "the simulated yes was not recorded for $phase: ${out:0:300}"; return 1; }
   out="$(cd "$repo" && node "$TREE_TOOLS" xprov consent request --phase "$phase" ${doc:+--doc "$doc"} 2>&1)" \
-    || { bad "xp_grant_request: xprov consent request failed for $phase: ${out:0:200}"; return 1; }
+    || { echo "xprov consent request failed for $phase: ${out:0:200}"; return 1; }
   return 0
 }
 
