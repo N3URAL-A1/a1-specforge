@@ -162,32 +162,36 @@ findings_of "$LINT_OUT" | grep -q 'rm-rf-var' || fail "allow-data never allows a
 run_lint --no-baseline --paths "$TREE/dblock-noreason.sh"
 findings_of "$LINT_OUT" | grep -q 'mktemp-d' || fail "allow-data without a reason is no marker" "$LINT_OUT"
 
-# 2k allowlist (owner decision 2026-12-08): exactly ALLOWLIST_COUNT entries (2), each with path, rule, text, own guard, reason (TAB
-# separated); an allowed finding is not a violation; a stale entry, a missing field, one entry too many or too few is red
-printf '%s "$ONE"\n' "$BS" > "$TREE/al-a.sh"
-printf '%s "$TWO"\n' "$BS" > "$TREE/al-b.sh"
+# 2k allowlist (owner decision 2026-12-08): exactly ALLOWLIST_COUNT entries (read from lint-tests.sh, so a reviewed change of the
+# counter needs no edit here), each with path, rule, text, own guard, reason (TAB separated); an allowed finding is not a
+# violation; a stale entry, a missing field, one entry too many or too few is red
+AL_N="$(sed -n 's/^ALLOWLIST_COUNT=\([0-9][0-9]*\).*/\1/p' "$HERE/../lib/lint-tests.sh" | head -n 1)"
 ALREL="${TREE#"$W"/}"
-e1="$ALREL/al-a.sh${TAB}rm-rf-var${TAB}$BS \"\$ONE\"${TAB}own guard A${TAB}reason A"
-e2="$ALREL/al-b.sh${TAB}rm-rf-var${TAB}$BS \"\$TWO\"${TAB}own guard B${TAB}reason B"
-e3="$ALREL/other.sh${TAB}rm-rf-var${TAB}$BS \"\$X\"${TAB}own guard C${TAB}reason C"
-printf '# c\n%s\n%s\n' "$e1" "$e2" > "$W/al-ok.txt"
-printf '%s\n%s\n%s\n' "$e1" "$e2" "$e3" > "$W/al-three.txt"
-printf '%s\n' "$e1" > "$W/al-one.txt"
-printf '%s\n%s\n' "$e1" "$ALREL/al-b.sh${TAB}rm-rf-var${TAB}$BS \"\$GONE\"${TAB}own guard B${TAB}reason B" > "$W/al-stale.txt"
-printf '%s\n%s\n' "$e1" "$ALREL/al-b.sh${TAB}rm-rf-var${TAB}$BS \"\$TWO\"${TAB}own guard B${TAB}" > "$W/al-noreason.txt"
+AL_FILES=(); AL_ENT=()
+for ((k = 1; k <= AL_N; k++)); do
+  printf '%s "$ONE%d"\n' "$BS" "$k" > "$TREE/al-$k.sh"
+  AL_FILES+=("$TREE/al-$k.sh")
+  AL_ENT+=("$ALREL/al-$k.sh${TAB}rm-rf-var${TAB}$BS \"\$ONE$k\"${TAB}own guard $k${TAB}reason $k")
+done
+e_extra="$ALREL/other.sh${TAB}rm-rf-var${TAB}$BS \"\$X\"${TAB}own guard C${TAB}reason C"
+{ printf '# c\n'; printf '%s\n' "${AL_ENT[@]}"; } > "$W/al-ok.txt"
+{ printf '%s\n' "${AL_ENT[@]}"; printf '%s\n' "$e_extra"; } > "$W/al-three.txt"
+printf '%s\n' "${AL_ENT[@]:1}" > "$W/al-one.txt"
+{ printf '%s\n' "${AL_ENT[@]:1}"; printf '%s\n' "$ALREL/al-1.sh${TAB}rm-rf-var${TAB}$BS \"\$GONE\"${TAB}own guard 1${TAB}reason 1"; } > "$W/al-stale.txt"
+{ printf '%s\n' "${AL_ENT[@]:1}"; printf '%s\n' "$ALREL/al-1.sh${TAB}rm-rf-var${TAB}$BS \"\$ONE1\"${TAB}own guard 1${TAB}"; } > "$W/al-noreason.txt"
 CASE_N=$((CASE_N + 6)); BAD_N=$((BAD_N + 5)); GOOD_N=$((GOOD_N + 1))
-run_lint --no-baseline --allowlist "$W/al-ok.txt" --paths "$TREE/al-a.sh" "$TREE/al-b.sh" --verbose
-if [[ "$LINT_RC" -eq 0 && "$LINT_OUT" == *"class_count=0"* && "$LINT_OUT" == *"allowlist_entries=2 allowlist_used=2"* ]]; then :; else fail "allowlist with exactly 2 matching entries: exit 0, class_count 0, both used" "rc=$LINT_RC" "$LINT_OUT"; fi
-run_lint --no-baseline --allowlist "$W/al-three.txt" --paths "$TREE/al-a.sh" "$TREE/al-b.sh"
+run_lint --no-baseline --allowlist "$W/al-ok.txt" --paths "${AL_FILES[@]}" --verbose
+if [[ "$LINT_RC" -eq 0 && "$LINT_OUT" == *"class_count=0"* && "$LINT_OUT" == *"allowlist_entries=$AL_N allowlist_used=$AL_N"* ]]; then :; else fail "allowlist with exactly $AL_N matching entries: exit 0, class_count 0, all used" "rc=$LINT_RC" "$LINT_OUT"; fi
+run_lint --no-baseline --allowlist "$W/al-three.txt" --paths "${AL_FILES[@]}"
 if [[ "$LINT_RC" -eq 1 && "$LINT_OUT" == *"LINT-ALLOWLIST-COUNT"* ]]; then :; else fail "one allowlist entry too many is red (fixed counter)" "rc=$LINT_RC" "$LINT_OUT"; fi
-run_lint --no-baseline --allowlist "$W/al-one.txt" --paths "$TREE/al-a.sh" "$TREE/al-b.sh"
+run_lint --no-baseline --allowlist "$W/al-one.txt" --paths "${AL_FILES[@]}"
 if [[ "$LINT_RC" -eq 1 && "$LINT_OUT" == *"LINT-ALLOWLIST-COUNT"* ]]; then :; else fail "one allowlist entry too few is red (fixed counter)" "rc=$LINT_RC" "$LINT_OUT"; fi
-run_lint --no-baseline --allowlist "$W/al-stale.txt" --paths "$TREE/al-a.sh" "$TREE/al-b.sh"
+run_lint --no-baseline --allowlist "$W/al-stale.txt" --paths "${AL_FILES[@]}"
 if [[ "$LINT_RC" -eq 1 && "$LINT_OUT" == *"STALE-ALLOWLIST"* ]]; then :; else fail "an allowlist entry that matches nothing is red" "rc=$LINT_RC" "$LINT_OUT"; fi
-run_lint --no-baseline --allowlist "$W/al-noreason.txt" --paths "$TREE/al-a.sh" "$TREE/al-b.sh"
+run_lint --no-baseline --allowlist "$W/al-noreason.txt" --paths "${AL_FILES[@]}"
 if [[ "$LINT_RC" -eq 1 && "$LINT_OUT" == *"LINT-ALLOWLIST-FORMAT"* ]]; then :; else fail "an allowlist entry without a reason is red" "rc=$LINT_RC" "$LINT_OUT"; fi
 printf '%s "$OTHER"\n' "$BS" > "$TREE/al-c.sh"
-run_lint --no-baseline --allowlist "$W/al-ok.txt" --paths "$TREE/al-a.sh" "$TREE/al-b.sh" "$TREE/al-c.sh"
+run_lint --no-baseline --allowlist "$W/al-ok.txt" --paths "${AL_FILES[@]}" "$TREE/al-c.sh"
 findings_of "$LINT_OUT" | grep -q 'rm-rf-var' || fail "a finding that is not on the allowlist stays a finding" "$LINT_OUT"
 CASE_N=$((CASE_N + 1)); BAD_N=$((BAD_N + 1))
 

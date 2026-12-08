@@ -48,7 +48,7 @@ BASELINE="$HERE/lint-baseline.txt"
 #   path <TAB> rule <TAB> text <TAB> own guard <TAB> reason      (path and text as in lint-baseline.txt)
 # The number of entries is FIXED here: the allowlist cannot grow (or shrink) without a change to this line, which needs review.
 ALLOWLIST="$HERE/lint-allowlist.txt"
-ALLOWLIST_COUNT=2
+ALLOWLIST_COUNT=4
 USE_BASELINE=1
 MODE=check
 VERBOSE=0

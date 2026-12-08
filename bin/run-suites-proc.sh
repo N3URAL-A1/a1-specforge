@@ -381,6 +381,39 @@ rs_lock_write() {
   rs_pid_publish "$1"
 }
 
+# rs_rm_below <root> <dir> — rm -rf of <dir>, only when it resolves (cd -P) strictly below <root>: not empty, not "/", not
+# a symlink, not the root itself, not the home (HOME or the account database) nor a directory above it; ".." is resolved
+# before the check. A refusal is reported on stderr and removes nothing. Bash 3.2 clean.
+rs_rm_below() {
+  local root="$1" p="$2" r t h
+  [ -n "$p" ] && [ -e "$p" ] || return 0
+  if [ -z "$root" ] || [ -L "$p" ] || [ ! -d "$p" ]; then echo "run-suites: refusing to remove $p" >&2; return 0; fi
+  r="$(cd "$root" 2>/dev/null && pwd -P)"; t="$(cd "$p" 2>/dev/null && pwd -P)"
+  if [ -z "$r" ] || [ -z "$t" ] || [ "$r" = "/" ] || [ "$t" = "/" ]; then echo "run-suites: refusing to remove $p" >&2; return 0; fi
+  case "$t/" in "$r"/?*) ;; *) echo "run-suites: refusing to remove $p (not below $r)" >&2; return 0 ;; esac
+  for h in "${HOME:-}" "$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6)"; do
+    [ -n "$h" ] || continue
+    h="$(cd "$h" 2>/dev/null && pwd -P)" || continue
+    case "$h/" in "$t"/*) echo "run-suites: refusing to remove $p (home or above)" >&2; return 0 ;; esac
+  done
+  find "$t" -type d -exec chmod u+rwx {} + 2>/dev/null || true   # read-only trees (a suite's own chmod) must still go
+  rm -rf "$t"
+}
+
+# rs_lock_dir_ok <dir> — a lock directory holds only lock files: never "/", the home (HOME or the account database) or a
+# directory above it, and nothing that holds other entries (so a decoy "pid" or "runner" in an ordinary directory is never removed).
+rs_lock_dir_ok() {
+  local t h
+  t="$(cd "$1" 2>/dev/null && pwd -P)" || return 1
+  [ -n "$t" ] && [ "$t" != "/" ] || return 1
+  for h in "${HOME:-}" "$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6)"; do
+    [ -n "$h" ] || continue
+    h="$(cd "$h" 2>/dev/null && pwd -P)" || continue
+    case "$h/" in "$t"/*) return 1 ;; esac
+  done
+  [ -z "$(find "$t" -mindepth 1 -maxdepth 1 ! -name pid ! -name 'pid.tmp' ! -name 'pid.tmp.*' ! -name run_id ! -name runner ! -name pgids ! -name 'pgids.tmp' ! -name 'pgids.tmp.*' 2>/dev/null)" ]
+}
+
 # rs_lock_drop_dir <dir> [expected-pid] — removes a lock directory this runner moved aside or created (flat files only).
 # With an expected pid the files go only while the pid file still holds it when they are about to be removed.
 # With "-" they go only while there is still no usable pid (missing, empty, link, not a regular file, not ours):
@@ -392,6 +425,7 @@ rs_lock_write() {
 rs_lock_drop_dir() {
   local d="$1" exp="${2:-}" parent real
   [ -n "$d" ] && [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] || return 0
+  rs_lock_dir_ok "$d" || return 0
   parent="${d%/*}"; [ -n "$parent" ] || parent="/"
   real="$(cd "$parent" 2>/dev/null && pwd -P)" || return 0
   [ "$real" = "/" ] && real=""

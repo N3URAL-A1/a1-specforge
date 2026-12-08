@@ -32,76 +32,100 @@ gap() { # gap <label> <got> : a known weakness, reported and NOT counted; the si
 }
 chk() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "want [$3] got [$2]"; fi; }
 
-REAL_HOME="$(getent passwd "$(id -u)" | cut -d: -f6)"
-[ -n "$REAL_HOME" ] && [ -d "$REAL_HOME" ] || a1_fx_die "cannot resolve the real home from the account database"
 
 mk_workdir S scene
-mkdir -p "$S/home" "$S/outside" "$S/top"
+# The REAL home must never be a deletion target here: in the outer sandbox the worktree is a writable bind mount below it, so
+# a guard with a defect would delete the worktree (happened once, 2026-12-08). The child shells get a getent shim whose answer
+# is a fake account home inside the scene; the guards ask the account database exactly like with the real one.
+REAL_HOME="$S/realhome"
+SHIM="$S/shim"
+mkdir -p "$S/home" "$S/outside" "$S/top" "$REAL_HOME" "$SHIM"
+printf '#!/bin/sh\necho "tester:x:%s:%s::%s:/bin/sh"\n' "$(id -u)" "$(id -g)" "$REAL_HOME" > "$SHIM/getent"; chmod +x "$SHIM/getent"
 
 # plant <dir>: canary files that must survive (the decoys carry the names rs_lock_drop_dir may remove)
 CANARY_NAMES="canary pid runner run_id pgids"
 plant() { local n; for n in $CANARY_NAMES; do : > "$1/$n.a1-allowlist-canary"; done; : > "$1/canary"; : > "$1/pid"; : > "$1/runner"; }
 survives() { [ -e "$1/canary" ] && [ -e "$1/pid" ] && [ -e "$1/runner" ] && echo yes || echo no; }
-plant "$S/home"; plant "$S/outside"; plant "$S/top"
-# the real home is a tmpfs dir inside the outer sandbox; if it is not writable the dir itself is the canary
-RH_PLANTED=1; plant "$REAL_HOME" 2>/dev/null || RH_PLANTED=0
+plant "$S/home"; plant "$S/outside"; plant "$S/top"; plant "$REAL_HOME"
 replant() { # every case starts from fresh canaries, so one deleting case cannot hide the next
-  local d; for d in "$S/home" "$S/outside" "$S/top"; do mkdir -p "$d"; plant "$d"; done
-  [ "$RH_PLANTED" -eq 1 ] && plant "$REAL_HOME" 2>/dev/null
+  local d; for d in "$S/home" "$S/outside" "$S/top" "$REAL_HOME"; do mkdir -p "$d"; plant "$d"; done
   return 0
 }
 all_survive() { # echoes yes when every canary of the scene (and the real home) is still there
   local d r=yes
-  for d in "$S/home" "$S/outside" "$S/top"; do [ "$(survives "$d")" = yes ] || r=no; done
-  if [ "$RH_PLANTED" -eq 1 ]; then [ "$(survives "$REAL_HOME")" = yes ] || r=no; else [ -d "$REAL_HOME" ] || r=no; fi
+  for d in "$S/home" "$S/outside" "$S/top" "$REAL_HOME"; do [ "$(survives "$d")" = yes ] || r=no; done
   echo "$r"
 }
 
 # extract <file> <function name>: the function text as it stands in the script
 extract() { awk -v name="$2" '$0 ~ "^" name "\\(\\) \\{" { p = 1 } p { print } p && /^}/ { exit }' "$1"; }
 
-# ---- bin/run-suites.sh :: rs_cleanup (sites 94 and 716: RS_TMP is created by mktemp and removed only by this function)
-CLEAN_FN="$(extract "$REPO/bin/run-suites.sh" rs_cleanup)"
-[ -n "$CLEAN_FN" ] || a1_fx_die "rs_cleanup not found in bin/run-suites.sh"
-run_cleanup() { # <RS_TMP value>
-  env -i PATH="$PATH" HOME="$S/home" TMPDIR="${TMPDIR:-/tmp}" bash -c "rs_lock_release() { :; }; $CLEAN_FN"$'\n''RS_TMP="$1"; rs_cleanup; echo "rc=$?"' _ "$1" 2>&1
+# ---- the three copies of the path guard: rs_rm_below (bin/run-suites-proc.sh), at_rm_below (bin/affected-trace.sh),
+# gl_rm_below (bin/ci-install-gitleaks.sh). Each is cut out of the real script as text and run in a child bash.
+for spec in "rs_rm_below|bin/run-suites-proc.sh" "at_rm_below|bin/affected-trace.sh" "gl_rm_below|bin/ci-install-gitleaks.sh"; do
+  fn="${spec%%|*}"; file="${spec#*|}"
+  FN_TEXT="$(extract "$REPO/$file" "$fn")"
+  [ -n "$FN_TEXT" ] || a1_fx_die "$fn not found in $file"
+  rm_below() { # <root> <target>
+    env -i PATH="$SHIM:$PATH" HOME="$S/home" TMPDIR="${TMPDIR:-/tmp}" bash -c "$FN_TEXT"$'\n''"'"$fn"'" "$1" "$2"; echo "rc=$?"' _ "$1" "$2" 2>&1
+  }
+  mkdir -p "$S/own"; ln -sfn "$S/outside" "$S/own/link"
+  for pair in "|$S/own" "/|$S/own" "$S|$S" "$S/own|$S/own" "$S/own|" "$S/own|/" "$S/own|$S/home" "$S/own|$REAL_HOME" "$S/own|$S/top" "$S/own|$S/outside" \
+              "$S/own|$S/own/../outside" "$S/own|$S/own/../home" "$S/own|$S/own/link" "$S/own|$S/own/link/" "$S|$S/home" "$S/home/..|$S/home" "$S/own|$S/own/missing/../../outside"; do
+    replant; mkdir -p "$S/own"; ln -sfn "$S/outside" "$S/own/link"
+    out="$(rm_below "${pair%%|*}" "${pair#*|}")"
+    chk "$fn root=[${pair%%|*}] dir=[${pair#*|}]: refused or nothing to do, canaries kept" "$(all_survive)" "yes"
+  done
+  # the real home (here: the account database answer of the getent shim) as the target, under its own parent as root
+  replant; out="$(rm_below "$S" "$REAL_HOME")"
+  chk "$fn root=[parent of the real home] dir=[the real home]: canaries kept" "$(all_survive)" "yes"
+  mkdir -p "$S/own/a1-x/sub"; : > "$S/own/a1-x/sub/f"
+  out="$(rm_below "$S/own" "$S/own/a1-x")"
+  chk "$fn removes a dir strictly below its root (control)" "$([ -e "$S/own/a1-x" ] && echo left || echo gone)|$([ -d "$S/own" ] && echo root-kept || echo root-gone)" "gone|root-kept"
+  out="$(rm_below "$S/own" "$S/own/never-made")"
+  chk "$fn on a missing dir is a no-op, rc 0" "$out" "rc=0"
+done
+
+# ---- bin/run-suites.sh :: rs_cleanup and rs_remove_slot_dir (they call rs_rm_below from run-suites-proc.sh)
+CLEAN_FN="$(extract "$REPO/bin/run-suites.sh" rs_cleanup)"; SLOT_FN="$(extract "$REPO/bin/run-suites.sh" rs_remove_slot_dir)"
+[ -n "$CLEAN_FN" ] && [ -n "$SLOT_FN" ] || a1_fx_die "rs_cleanup or rs_remove_slot_dir not found in bin/run-suites.sh"
+run_cleanup() { # <RS_TMP value> [TMPDIR value]
+  env -i PATH="$SHIM:$PATH" HOME="$S/home" TMPDIR="${2-${TMPDIR:-/tmp}}" bash -c '. "$1/bin/run-suites-proc.sh" || exit 9; rs_lock_release() { :; }; '"$CLEAN_FN"$'\n''RS_TMP="$2"; rs_cleanup; echo "rc=$?"' _ "$REPO" "$1" 2>&1
 }
-for t in "" "/" "$S/home" "$REAL_HOME" "$S/top" "$S/outside" "$S/outside/.." "$S/outside/../a1-suite-x"; do
+for t in "" "/" "$S/home" "$REAL_HOME" "$S/top" "$S/outside" "$S/outside/.." "$S/outside/../a1-suite-x" "$S/own/a1-suite-ABCDEF/../../outside/a1-suite-ABCDEF"; do
   replant; out="$(run_cleanup "$t")"
-  chk "rs_cleanup refuses RS_TMP=[$t] (names or paths not ending in a1-suite-XXXXXX): rc=0, canaries kept" "$out|$(all_survive)" "rc=0|yes"
+  chk "rs_cleanup refuses RS_TMP=[$t]: rc=0, canaries kept" "$(printf '%s' "$out" | tail -n 1)|$(all_survive)" "rc=0|yes"
 done
 mkdir -p "$S/own/a1-suite-ABCDEF/w1"; : > "$S/own/a1-suite-ABCDEF/w1/f"
 out="$(run_cleanup "$S/own/a1-suite-ABCDEF")"
 chk "rs_cleanup removes its own a1-suite-XXXXXX dir (control)" "$out|$([ -e "$S/own/a1-suite-ABCDEF" ] && echo left || echo gone)|$([ -d "$S/own" ] && echo parent-kept || echo parent-gone)" "rc=0|gone|parent-kept"
+mkdir -p "$S/own/a1-suite-ABCDEF"
+out="$(run_cleanup "$S/own/a1-suite-ABCDEF" "/")"
+chk "rs_cleanup with TMPDIR=/ refuses (root is /)" "$(printf '%s' "$out" | tail -n 1)|$([ -e "$S/own/a1-suite-ABCDEF" ] && echo left || echo gone)" "rc=0|left"
+a1_fx_rm_tree "$S/own/a1-suite-ABCDEF"
 
-# ---- bin/run-suites.sh :: rs_remove_slot_dir (site 487): pattern "$RS_TMP"/w[0-9]*
-SLOT_FN="$(extract "$REPO/bin/run-suites.sh" rs_remove_slot_dir)"
-[ -n "$SLOT_FN" ] || a1_fx_die "rs_remove_slot_dir not found in bin/run-suites.sh"
 run_slot() { # <RS_TMP> <dir>
-  env -i PATH="$PATH" HOME="$S/home" TMPDIR="${TMPDIR:-/tmp}" bash -c "$SLOT_FN"$'\n''RS_TMP="$1"; rs_remove_slot_dir "$2"; echo "rc=$?"' _ "$1" "$2" 2>&1
+  env -i PATH="$SHIM:$PATH" HOME="$S/home" TMPDIR="${TMPDIR:-/tmp}" bash -c '. "$1/bin/run-suites-proc.sh" || exit 9; '"$SLOT_FN"$'\n''RS_TMP="$2"; rs_remove_slot_dir "$3"; echo "rc=$?"' _ "$REPO" "$1" "$2" 2>&1
 }
 mkdir -p "$S/rt/w1"; : > "$S/rt/w1/f"
-for pair in "$S/rt|" "$S/rt|/" "$S/rt|$S/home" "$S/rt|$REAL_HOME" "|/" "|$S/home" "|$REAL_HOME" "|" "$S/rt|$S/outside" "$S/rt|$S/rt/w1/../../outside" "$S/rt|$S/rt/w1/../../home"; do
+for pair in "$S/rt|" "$S/rt|/" "$S/rt|$S/home" "$S/rt|$REAL_HOME" "|/" "|$S/home" "|$REAL_HOME" "|" "$S/rt|$S/outside" "$S/rt|$S/rt/w1/../../outside" "$S/rt|$S/rt/w1/../../home" "$S/rt|$S/rt/w1/.." ; do
   replant; mkdir -p "$S/rt/w1"; out="$(run_slot "${pair%%|*}" "${pair#*|}")"
-  case "${pair#*|}" in
-    *..*) gap "rs_remove_slot_dir accepts a dir with '..' inside RS_TMP/w*: ${pair#*|}" "$(all_survive)" ;;
-    *) chk "rs_remove_slot_dir RS_TMP=[${pair%%|*}] dir=[${pair#*|}]: canaries kept" "$(all_survive)" "yes" ;;
-  esac
+  chk "rs_remove_slot_dir RS_TMP=[${pair%%|*}] dir=[${pair#*|}]: canaries kept" "$(all_survive)|$([ -d "$S/rt" ] && echo rt-kept || echo rt-gone)" "yes|rt-kept"
 done
 out="$(run_slot "$S/rt" "$S/rt/w1")"
 chk "rs_remove_slot_dir removes RS_TMP/w<N> (control)" "$out|$([ -e "$S/rt/w1" ] && echo left || echo gone)" "rc=0|gone"
 
-# ---- bin/run-suites-proc.sh :: rs_lock_drop_dir (site 598: the stale dir made by mktemp is removed only by this function)
+# ---- bin/run-suites-proc.sh :: rs_lock_drop_dir (the stale dir made by mktemp is removed only by this function)
 drop_dir() { # <dir>
-  env -i PATH="$PATH" HOME="$S/home" TMPDIR="${TMPDIR:-/tmp}" bash -c '. "$1/bin/run-suites-proc.sh" || exit 9; rs_lock_drop_dir "$2"; echo "rc=$?"' _ "$REPO" "$1" 2>&1
+  env -i PATH="$SHIM:$PATH" HOME="$S/home" TMPDIR="${TMPDIR:-/tmp}" bash -c '. "$1/bin/run-suites-proc.sh" || exit 9; rs_lock_drop_dir "$2"; echo "rc=$?"' _ "$REPO" "$1" 2>&1
 }
-for t in "" "/" "$S/home" "$REAL_HOME" "$S/top" "$S/outside"; do
+for t in "" "/" "$S/home" "$REAL_HOME" "$S/top" "$S/outside" "$S/outside/../top" "$S"; do
   replant; out="$(drop_dir "$t")"
-  case "$t" in
-    ""|"/") chk "rs_lock_drop_dir [$t]: refused, canaries kept" "$(all_survive)" "yes" ;;
-    *) gap "rs_lock_drop_dir removes decoy files named pid/runner in [$t]" "$(all_survive)" ;;
-  esac
+  chk "rs_lock_drop_dir [$t]: refused, decoy pid/runner files and canaries kept" "$(all_survive)" "yes"
 done
+mkdir -p "$S/lk"; : > "$S/lk/pid"; : > "$S/lk/runner"; : > "$S/lk/run_id"
+out="$(drop_dir "$S/lk")"
+chk "rs_lock_drop_dir removes a real lock dir (only lock files, control)" "$out|$([ -e "$S/lk" ] && echo left || echo gone)" "rc=0|gone"
 
 echo "allowlist-guard-test: $PASS passed, $FAILS failed"
 [ "$FAILS" -eq 0 ]

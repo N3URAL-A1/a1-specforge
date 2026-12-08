@@ -164,10 +164,6 @@ _test-fixtures/a1-xprov/run-tests.sh:rm-rf-var:trap 'a1_fx_cleanup 2>/dev/null; 
 _test-fixtures/a1-xprov/run-tests.sh:mktemp-d:shadow="$(mktemp -d "$base/shadow.XXXXXX")"
 _test-fixtures/a1-xprov/run-tests.sh:rm-rf-var:echo "FAIL  harness: the copied vendor dir $vendor_real is not under $tree_real; refusing to swap the runner" >&2; rm -rf "$TREE"; exit 2
 bin/affected-trace.sh:mktemp-d:WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/a1-affected-trace.XXXXXX")" || exit 2
-bin/affected-trace.sh:rm-rf-var:cleanup() { local p; for p in ${PIDS[@]+"${PIDS[@]}"}; do kill "$p" 2>/dev/null; done; rm -rf "${WORKDIR:?}"; }
 bin/affected-trace.sh:mktemp-d:home="$(mktemp -d "${TMPDIR:-/tmp}/a1-affected-home.XXXXXX")" || return 1
-bin/affected-trace.sh:rm-rf-var:rm -rf "${home:?}"
 bin/ci-install-gitleaks.sh:mktemp-d:WORK="$(mktemp -d "${TMPDIR:-/tmp}/a1-gitleaks-install.XXXXXX")" || exit 2
-bin/ci-install-gitleaks.sh:rm-rf-var:trap 'rm -rf "$WORK"' EXIT
 bin/run-suites-proc.sh:mktemp-d:stale="$(mktemp -d "$lock.stale.XXXXXX" 2>/dev/null)"
-bin/run-suites.sh:rm-rf-var:rm -rf "$d" || true

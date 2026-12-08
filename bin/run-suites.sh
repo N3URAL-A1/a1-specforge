@@ -90,8 +90,7 @@ rs_cleanup() {
   if [ -n "${RS_TMP:-}" ] && [ -d "$RS_TMP" ]; then
     case "$RS_TMP" in
       */a1-suite-??????)
-        find "$RS_TMP" -type d -exec chmod u+rwx {} + 2>/dev/null || true
-        rm -rf "$RS_TMP" || true
+        rs_rm_below "${TMPDIR:-/tmp}" "$RS_TMP"
         ;;
     esac
   fi
@@ -483,8 +482,7 @@ rs_remove_slot_dir() {
   case "$d" in
     "$RS_TMP"/w[0-9]*)
       if [ -d "$d" ]; then
-        find "$d" -type d -exec chmod u+rwx {} + 2>/dev/null || true
-        rm -rf "$d" || true
+        rs_rm_below "$RS_TMP" "$d"
       fi
       ;;
   esac

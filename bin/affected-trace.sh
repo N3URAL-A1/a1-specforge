@@ -51,9 +51,26 @@ mkdir -p "$OUT" && OUT="$(cd "$OUT" && pwd -P)" || exit 2
 TOOLS="$SELF/_shared/a1-tools.cjs"
 PARSER="$SELF/_shared/lib/verify-affected-map.cjs"
 WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/a1-affected-trace.XXXXXX")" || exit 2
+# at_rm_below <root> <dir>: rm -rf of <dir>, only when it resolves (cd -P) strictly below <root>: not empty, not "/", not
+# a symlink, not the root itself, not the home (HOME or the account database) nor a directory above it; ".." is resolved
+# before the check. A refusal is reported on stderr and removes nothing. Bash 3.2 clean.
+at_rm_below() {
+  local root="$1" p="$2" r t h
+  [ -n "$p" ] && [ -e "$p" ] || return 0
+  if [ -z "$root" ] || [ -L "$p" ] || [ ! -d "$p" ]; then echo "affected-trace: refusing to remove $p" >&2; return 0; fi
+  r="$(cd "$root" 2>/dev/null && pwd -P)"; t="$(cd "$p" 2>/dev/null && pwd -P)"
+  if [ -z "$r" ] || [ -z "$t" ] || [ "$r" = "/" ] || [ "$t" = "/" ]; then echo "affected-trace: refusing to remove $p" >&2; return 0; fi
+  case "$t/" in "$r"/?*) ;; *) echo "affected-trace: refusing to remove $p (not below $r)" >&2; return 0 ;; esac
+  for h in "${HOME:-}" "$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6)"; do
+    [ -n "$h" ] || continue
+    h="$(cd "$h" 2>/dev/null && pwd -P)" || continue
+    case "$h/" in "$t"/*) echo "affected-trace: refusing to remove $p (home or above)" >&2; return 0 ;; esac
+  done
+  rm -rf "$t"
+}
 PIDS=()
 
-cleanup() { local p; for p in ${PIDS[@]+"${PIDS[@]}"}; do kill "$p" 2>/dev/null; done; rm -rf "${WORKDIR:?}"; }
+cleanup() { local p; for p in ${PIDS[@]+"${PIDS[@]}"}; do kill "$p" 2>/dev/null; done; at_rm_below "${TMPDIR:-/tmp}" "$WORKDIR"; }
 trap 'cleanup; exit 130' INT TERM
 trap 'cleanup' EXIT
 
@@ -100,7 +117,7 @@ trace_one() {
     for t in $leaked; do kill_tracee "$t"; done
   fi
   wait "$spid" 2>/dev/null
-  rm -rf "${home:?}"
+  at_rm_below "${TMPDIR:-/tmp}" "$home"
   printf '%s\t%s\n' "$id" "$rc" > "$WORKDIR/status.$name"
 }
 

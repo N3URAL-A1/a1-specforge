@@ -25,9 +25,27 @@ fi
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "ci-install-gitleaks: version must look like 8.30.1 (got: $VERSION)" >&2; exit 2; }
 [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]] || { echo "ci-install-gitleaks: sha256 must be 64 lowercase hex characters" >&2; exit 2; }
 
+# gl_rm_below <root> <dir>: rm -rf of <dir>, only when it resolves (cd -P) strictly below <root>: not empty, not "/", not
+# a symlink, not the root itself, not the home (HOME or the account database) nor a directory above it; ".." is resolved
+# before the check. A refusal is reported on stderr and removes nothing. Bash 3.2 clean.
+gl_rm_below() {
+  local root="$1" p="$2" r t h
+  [ -n "$p" ] && [ -e "$p" ] || return 0
+  if [ -z "$root" ] || [ -L "$p" ] || [ ! -d "$p" ]; then echo "ci-install-gitleaks: refusing to remove $p" >&2; return 0; fi
+  r="$(cd "$root" 2>/dev/null && pwd -P)"; t="$(cd "$p" 2>/dev/null && pwd -P)"
+  if [ -z "$r" ] || [ -z "$t" ] || [ "$r" = "/" ] || [ "$t" = "/" ]; then echo "ci-install-gitleaks: refusing to remove $p" >&2; return 0; fi
+  case "$t/" in "$r"/?*) ;; *) echo "ci-install-gitleaks: refusing to remove $p (not below $r)" >&2; return 0 ;; esac
+  for h in "${HOME:-}" "$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6)"; do
+    [ -n "$h" ] || continue
+    h="$(cd "$h" 2>/dev/null && pwd -P)" || continue
+    case "$h/" in "$t"/*) echo "ci-install-gitleaks: refusing to remove $p (home or above)" >&2; return 0 ;; esac
+  done
+  rm -rf "$t"
+}
+
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/a1-gitleaks-install.XXXXXX")" || exit 2
 [[ -n "$WORK" && -d "$WORK" ]] || exit 2
-trap 'rm -rf "$WORK"' EXIT
+trap 'gl_rm_below "${TMPDIR:-/tmp}" "$WORK"' EXIT
 
 if [[ -n "$ARCHIVE" ]]; then
   [[ -f "$ARCHIVE" ]] || { echo "ci-install-gitleaks: archive not found: $ARCHIVE" >&2; exit 2; }
