@@ -889,6 +889,27 @@
       "timeout_ms": 30000
     },
     {
+      "id": "test-guard-lint",
+      "title": "test deletion guard lint",
+      "kind": "cli",
+      "paths": [
+        "_test-fixtures/lib/lint-allowlist.txt",
+        "_test-fixtures/lib/lint-baseline.txt",
+        "_test-fixtures/lib/lint-tests.sh",
+        "_test-fixtures/lib/safe-tmp.cjs",
+        "_test-fixtures/lib/tmp.sh"
+      ],
+      "reach": [
+        "bash",
+        "_test-fixtures/lib/lint-tests.sh"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "LINT-RAN files=[0-9]+ rules=8"
+      },
+      "timeout_ms": 60000
+    },
+    {
       "id": "vault",
       "title": "a1-tools vault",
       "kind": "cli",

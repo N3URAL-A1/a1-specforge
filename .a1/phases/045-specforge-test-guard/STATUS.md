@@ -505,3 +505,12 @@ Classes 1, 3, 4 empty; trace.cjs, feature-close.cjs and git-safe.cjs are done.
 - 5C: docs in `_test-fixtures/CONVENTIONS.md` and `_test-fixtures/lib/README.md`.
 - Not done by order: 5A (baseline stays, xprov), 5B (waits for the claim PR).
 - Numbers: a1-tmp-hygiene 81/0, lint-selftest 241 cases, allowlist-guard-test 116/0, a1-suite-runner 696/3 (flaky X3, X4, WD5b as before), a1-ci-audit 1161/0, a1-lib-units 979/0; baseline 144 (all xprov), allowlist 8.
+
+## Wave 5 (task 5B: wiring)
+
+- Merged origin/main (#187 claim) into the branch; only `.a1/reservations.json` came in, no conflict.
+- Red first: a planted `rm -rf "$x"` in a scene copy of `_test-fixtures` + `bin` (scratchpad `scene5`, never the worktree) turns `bash _test-fixtures/lib/lint-tests.sh` red (exit 1, `FINDING ... rm-rf-var`); the argv taken from `.a1/verify.json` run in that scene gives the same exit 1. The unplanted scene copy: exit 0.
+- CI: new step "Test deletion guard lint" in job `checks` (no new job): `bash _test-fixtures/lib/lint-tests.sh`, no `A1_OUTER_SANDBOX`. grep proof: `grep -nE "lint-tests.sh[^#]*--(baseline|write-baseline|shrink-baseline|allowlist)" .github/workflows/test.yml .a1/verify.json bin/*.sh` finds nothing. `A1_OUTER_SANDBOX` appears in test.yml only in the comment that forbids it.
+- verify.json: `commands` entries for `lint-tests.sh` and `sandbox-counter-test.sh`; `affected["_test-fixtures/lib/"]` now also selects the lint id. The sandbox-counter command is a guard wrapper: with `A1_OUTER_SANDBOX=1` it execs the test, without it prints `SKIPPED ... no outer sandbox` and exits 0 (a bare `verify run` would otherwise be red for everyone; there is no sandbox wrapper in the repo until 043b/047). The skip is visible in the output but counts as a pass: the real proof of that test is the sandbox run named in the Gesamtnachweis.
+- feature-map.json: entry `test-guard-lint` (paths: lint, baseline, allowlist, tmp.sh, safe-tmp.cjs; reach: the lint command, exit 0). `verify map check` ok (stale [], missing []), `verify affected-map --check` ok, `verify feature test-guard-lint` pass, `bin/run-suites.sh --check-groups` ok (68 suites, 2 ci jobs; suite-groups.json untouched).
+- Risk R-c: `ci_evidence.unchanged` lists `.github/` and `bin/run-suites*.sh`/`ci-install-gitleaks.sh`; this feature changes test.yml and three bin scripts, so a CI-evidence reuse of an older green run is not valid for this PR; the PR needs its own full CI run.

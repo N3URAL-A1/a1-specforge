@@ -11,6 +11,23 @@
         "_test-fixtures/a1-schema-check/parser/run-parser.sh"
       ],
       "reporter": "none"
+    },
+    {
+      "id": "_test-fixtures/lib/lint-tests.sh",
+      "argv": [
+        "bash",
+        "_test-fixtures/lib/lint-tests.sh"
+      ],
+      "reporter": "none"
+    },
+    {
+      "id": "_test-fixtures/lib/sandbox-counter-test.sh",
+      "argv": [
+        "bash",
+        "-c",
+        "if [ \"${A1_OUTER_SANDBOX:-}\" = \"1\" ]; then exec bash _test-fixtures/lib/sandbox-counter-test.sh; fi; echo \"SKIPPED _test-fixtures/lib/sandbox-counter-test.sh: no outer sandbox (this test breaks mktemp on purpose); run it through the sandbox\"; exit 0"
+      ],
+      "reporter": "none"
     }
   ],
   "timeout_ms": 427500,
@@ -3804,6 +3821,7 @@
       "_test-fixtures/a1-workflow-lint/",
       "_test-fixtures/a1-worktree/",
       "_test-fixtures/a1-xprov/",
+      "_test-fixtures/lib/lint-tests.sh",
       "_test-fixtures/product-adopt/",
       "_test-fixtures/product-audit-mirror/",
       "_test-fixtures/product-docs/",
