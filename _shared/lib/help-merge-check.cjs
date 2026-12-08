@@ -56,7 +56,9 @@ const MERGE_CHECK_HELP = `  a1-tools pr merge-check --pr <n> [--base <ref>] [--b
                   not self-reviewed config_change disposition for that fingerprint) and verify_config_changed / verify_config_first. base_skipped_bootstrap: the base declares no wrapper and
                   the head adds one, so the base side is not run: suites.base_side is "base_skipped_bootstrap" and suites.base_pass_count 0 (never counted as a passed base, no
                   regression, skip-increase or flaky comparison against it); the check passes only with an upheld config_change disposition for suites.config_changed.fingerprint.
-                  A bootstrap merge-check runs the head's own wrapper (the code under review), so the caller must provide the isolation.
+                  A bootstrap merge-check runs the head's own wrapper (the code under review) UNISOLATED: the caller must provide the isolation; the shipped outer sandbox is not part of this change.
+                  Precondition: a wrapper cannot guarantee its own files read-only for the payload unless it binds them read-only itself. The guarded files are re-verified in the snapshot before every spawn (a changed file is exit 2 wrapper_unavailable), and the wrapper must load nothing from outside its own directory (see verify run).
+                  ci_evidence is not used (why wrapper_files_changed) when a guarded wrapper file differs between the merge-base and HEAD: the local run reports it.
                   A special .a1 state (a symlinked .a1, an .a1 that is a submodule, or a non-ASCII or case-variant name under .a1) on either side
                   blocks every merge-check as fidelity_config_changed / probes_config_changed even when it is unchanged between base and head;
                   only a config_change disposition for the reported fingerprint clears it.`;
