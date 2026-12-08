@@ -201,14 +201,20 @@ Reading the `verify run` record (spec 028): name every `skipped_on_host` id in t
 
 `--affected` runs the suites the `affected` map in `.a1/verify.json` selects for the branch's changed paths plus `smoke`; anything unmapped runs the full set. The record says `scope: "affected"` and is never Verify evidence: 03-verify.md runs the full set once. Name `affected.selection` and `affected.reason` in the wave report.
 
-### 2b-d. Design review (only waves that changed a design file)
+### 2b-d. Design review (only waves that changed a design file; Codex only on request)
 
-Spec 025 FR-013. Runs once per wave in the COMPLETE branch, after 2b-g has passed. Only
+Spec 025 FR-013, spec 038. Runs once per wave in the COMPLETE branch, after 2b-g has passed. Only
 design files are reviewed: ADRs under `docs/adr/` and documents under `docs/architecture/` that the wave
 changed. A code diff is never sent. `design-targets` reads the wave diff against `"$PRE_WAVE_HEAD"` and lists
 only those design files that have no pass on their current body; an empty list means skip this block.
 
-Run the block from the wave's own worktree: both commands resolve the repo from the current directory, so from
+Codex never runs by default. **No chat** (headless, CI, subagent, `claude -p`, intent run): ask nothing, call no runner and no `xprov` command, print
+`ℹ Codex not requested (no chat): Claude-only review.` once, skip this block. **In a chat** a file is asked about only when
+`xprov recommend --phase <phase_name> --doc <file>` returns `recommend: "yes"` and `possible: true` (no `--spec-size`: a1-execute has no spec
+input, so `size_l` is false); every other file prints `ℹ Codex not requested for <file>: Claude-only review.` and the block goes on. A repository
+without a permit is never asked (`possible: false`; the permit question only comes when the owner asks for Codex in chat).
+
+Run the block from the wave's own worktree: every command resolves the repo from the current directory, so from
 the primary checkout they would diff and read the wrong tree and the review would silently miss the wave's files.
 
 ```bash
@@ -222,20 +228,51 @@ echo "xprov design-targets exit=$RC"
 if [ $RC -ne 0 ]; then echo "STOP: design-targets usage error, fix the call"; exit "$RC"; fi
 node -e 'for (const t of JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).targets) console.log(t)' "$TARGETS_JSON" > "$TARGETS_LIST"
 while IFS= read -r f; do
-  OUT="$XREVIEW_DIR/design-review-$(printf '%s' "$f" | tr '/' '_').wave.last-run.json"
-  node <repo>/_shared/a1-tools.cjs xprov gate --gate design-review-xprov --phase <phase_name> --doc "$f" > "$OUT"; RC=$?
-  echo "xprov gate design-review-xprov $f exit=$RC"
-  if [ $RC -eq 2 ]; then echo "STOP: usage error for $f, fix the call (not a review result)"; exit 2; fi
+  REC="$XREVIEW_DIR/recommend-$(printf '%s' "$f" | tr '/' '_').wave.last-run.json"
+  node <repo>/_shared/a1-tools.cjs xprov recommend --phase <phase_name> --doc "$f" > "$REC"; RC=$?
+  echo "xprov recommend $f exit=$RC"
+  if [ $RC -eq 2 ]; then echo "STOP: usage error for $f, fix the call"; exit 2; fi
+  node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); const f=process.argv[2]; console.log(r.recommend==="yes"&&r.possible===true?"ASK "+f:"ℹ Codex not requested for "+f+": Claude-only review.")' "$REC" "$f"
 done < "$TARGETS_LIST"
 ); RC=$?
 echo "design review block exit=$RC"
 ```
 
-Only exit 2 stops the wave (a non-zero exit of the block means stop, fix the call). Routing per file (`verdict` in the stdout JSON): `pass` → continue; `fail` or `fail-with-findings` (also when the gate answers an unchanged file from its recorded result with no Codex call) → print
+For each `ASK <file>` line, in order: print the question, put exactly the printed `header`, `question` and `labels` (No label first, one question, no
+`answers` field) with AskUserQuestion (the plugin hook records the answer), then claim and, only after the claim exited 0, run the gate. Exit 1 of the
+question (`request_not_possible`, `already_asked_this_scope` …): ask nothing, print `ℹ Codex not requested for <file>: Claude-only review.`, next file.
+
+```bash
+( cd "$WORK_PATH" || { echo "STOP: cannot enter WORK_PATH=$WORK_PATH"; exit 2; }
+XREVIEW_DIR=".a1/phases/<phase_name>/xreview"
+mkdir -p "$XREVIEW_DIR"
+node <repo>/_shared/a1-tools.cjs xprov consent question --kind request --phase <phase_name> --doc "<file>" > "$XREVIEW_DIR/request-question.wave.json"; RC=$?
+echo "xprov consent question <file> exit=$RC"
+); RC=$?
+echo "request question block exit=$RC"
+```
+
+After the answer (claim, then the gate for that file only):
+
+```bash
+( cd "$WORK_PATH" || { echo "STOP: cannot enter WORK_PATH=$WORK_PATH"; exit 2; }
+XREVIEW_DIR=".a1/phases/<phase_name>/xreview"
+OUT="$XREVIEW_DIR/design-review-$(printf '%s' "<file>" | tr '/' '_').wave.last-run.json"
+node <repo>/_shared/a1-tools.cjs xprov consent request --phase <phase_name> --doc "<file>" > "$XREVIEW_DIR/request-claim.wave.last-run.json"; RC=$?
+echo "xprov consent request <file> exit=$RC"
+if [ $RC -eq 2 ]; then echo "STOP: usage error for <file>, fix the call"; exit 2; fi
+if [ $RC -ne 0 ]; then echo "ℹ Codex not requested for <file>: Claude-only review."; exit 0; fi
+node <repo>/_shared/a1-tools.cjs xprov gate --gate design-review-xprov --phase <phase_name> --doc "<file>" > "$OUT"; RC=$?
+echo "xprov gate design-review-xprov <file> exit=$RC"
+if [ $RC -eq 2 ]; then echo "STOP: usage error for <file>, fix the call (not a review result)"; exit 2; fi
+); RC=$?
+echo "design review gate block exit=$RC"
+```
+
+Only exit 2 stops the wave (a non-zero exit of a block means stop, fix the call). Routing per requested file (`verdict` in the stdout JSON): `pass` → continue; `fail` or `fail-with-findings` (also when the gate answers an unchanged file from its recorded result with no Codex call) → print
 `⚠ Design review did not pass (gate design-review-xprov, enforcement: warning) — <file>: <reason>, details <xreview_path>`
-and continue (the row is `warning`); `not_applicable` (no permit, `codex_unavailable`, any other reason) → print one line
-`ℹ Design review not applicable for <file> — <reason>; Reinhard-only, continuing.` and continue. No consent question is asked
-here. Record one `gates_fired` line per file in the retro: `{id: design-review-xprov, verdict: <pass|fail|not_applicable>, caught: false}`.
+and continue (the row is `warning`); `not_applicable` (`codex_not_requested`, no permit, `codex_unavailable`, any other reason) → print one line
+`ℹ Design review not applicable for <file> — <reason>; Reinhard-only, continuing.` and continue. Never ask the permit (`consent`) question here. Record one `gates_fired` line per file in the retro: `{id: design-review-xprov, verdict: <pass|fail|not_applicable>, caught: false}`.
 Multi-lane: run per lane with the lane's own `$PRE_WAVE_HEAD` and `$WORK_PATH`.
 
 ### 2c. Wave summary and next-check
