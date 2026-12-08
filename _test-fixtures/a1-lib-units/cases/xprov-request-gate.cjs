@@ -14,7 +14,20 @@ const lib = process.argv[2];
 const G = require(path.join(lib, 'xprov-request-gate.cjs'));
 const S = require(path.join(lib, 'xprov-request-store.cjs'));
 const C = require(path.join(lib, 'xprov-common.cjs'));
-if (!process.argv[3] || !os.homedir().startsWith(process.argv[3])) { check('G0 HOME is the suite temp home', false, os.homedir()); done(); process.exit(1); }
+if (!process.argv[3] || !os.homedir().startsWith(process.argv[3])) { check('G0 HOME is the suite temp home', false, os.homedir()); 
+// FR-032: the claim is live for 24 hours; the first spawn of a request only
+eq('E1 claimLive: exactly 24 h after the claim is live', G.claimLive({ claimed_at: '2026-12-08T10:00:05.000Z' }, CLAIM_MS + 24 * HOUR_MS), true);
+eq('E2 claimLive: 24 h and one millisecond is not', G.claimLive({ claimed_at: '2026-12-08T10:00:05.000Z' }, CLAIM_MS + 24 * HOUR_MS + 1), false);
+eq('E3 claimLive: a claimed_at that does not parse is not live (fail closed)', G.claimLive({ claimed_at: 'yesterday' }, CLAIM_MS), false);
+eq('E4 claimLive: a clock that is NaN is not live (fail closed)', G.claimLive({ claimed_at: '2026-12-08T10:00:05.000Z' }, NaN), false);
+eq('E5 the lifetime constant is 24 hours', G.REQUEST_TTL_MS, 24 * HOUR_MS);
+S.write(root, real); // the second marker of the audit line (C9 left a disagreeing copy): agree again
+fs.rmSync(path.dirname(S.list(root).find((e) => e.marker && e.marker.plan_sha256 === hex('8')).file), { recursive: true, force: true });
+eq('E6 a first spawn 25 h after the claim: request_expired', why({ ...o1, now: CLAIM_MS + 25 * HOUR_MS }, []), 'request_expired');
+eq('E7 a first spawn 23 h after the claim: no refusal', why({ ...o1, now: CLAIM_MS + 23 * HOUR_MS }, []), null);
+eq('E8 a spawn after an earlier spawn of the request is not expired (retry, round 2)', why({ ...o1, now: CLAIM_MS + 99 * HOUR_MS }, [el()]), null);
+eq('E9 an ISO string works as the test clock', why({ ...o1, now: '2026-12-09T11:00:00.000Z' }, []), 'request_expired');
+done(); process.exit(1); }
 check('G1 the module exports its functions', ['findRequest', 'requestRefusal', 'notRequested'].every((n) => typeof G[n] === 'function'), Object.keys(G).join(','));
 if (typeof G.findRequest !== 'function') { done(); process.exit(1); }
 
@@ -105,7 +118,9 @@ eq('B6 a marker that names a line of another action: request_unverified', bad({ 
 eq('B6b a marker whose repo is not the key asked for: request_unverified', bad({ ...real, repo: C.commonDirOf(other) }), 'request_unverified');
 
 S.write(root, real);
-const o1 = { root, request: real.audit, gate: 'plan-review-xprov', phase: 'p1', round: 1, planPath, sent: planSha };
+const CLAIM_MS = Date.parse('2026-12-08T10:00:05.000Z');
+const HOUR_MS = 3600 * 1000;
+const o1 = { root, request: real.audit, gate: 'plan-review-xprov', phase: 'p1', round: 1, planPath, sent: planSha, now: CLAIM_MS + HOUR_MS }; // a test clock: one hour after the claim (spec 038 FR-032)
 const el = (extra) => ({ request: real.audit, repo: root, gate: 'plan-review-xprov', phase: 'p1', round: 1, ...(extra || {}) });
 const why = (o, lines) => { const r = G.spawnRefusal(o, lines); return r === null ? null : r.reason; };
 eq('C1 a verified request at its own target, no spawn yet: no refusal', why(o1, []), null);

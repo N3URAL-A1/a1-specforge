@@ -15,10 +15,10 @@
 //       tool_use_id and session_id are the marker's. The line has a fixed key set (old chains stay valid), so phase, gate, target and question hash are bound
 //       through the marker the line is bound to: the marker is the only record of them, the line is its anchor.
 //   spawnRefusal(o, lines) -> null | { ok: false, reason, detail }   (FR-024, FR-026) the ONE rule set of the spawn, run inside the egress lock by `xprov run` (check and
-//       append are one critical section) and before the snapshot by the gate. o: { root, request, gate, phase, round, planPath?, indexPath?, sent?, auditFile? }, `lines` the
+//       append are one critical section) and before the snapshot by the gate. o: { root, request, gate, phase, round, planPath?, indexPath?, sent?, auditFile?, now? }, `lines` the
 //       verified egress chain (null: unreadable, judged by the append). request_unverified (no marker of this repository, audit does not verify, phase/gate differ, markers of one audit line disagree, an egress
 //       line of the request for another phase or gate), request_budget_spent (3 lines name the request; a further spawn of a request is only the one REVISE round 2 of THIS request
-//       or a retry after a spawn that completed nothing), request_target_changed (`sent` differs from the claimed target; a successor spawn: from the current PLAN.md).
+//       or a retry after a spawn that completed nothing), request_expired (FR-032: the FIRST spawn of a request, none of its egress lines yet, more than 24 h after the marker's `claimed_at`; `now` is a parameter), request_target_changed (`sent` differs from the claimed target; a successor spawn: from the current PLAN.md).
 //   gateRefusal(ctx, asked, sent?) -> the same, for the gate (reads the egress chain itself); without `sent` only the identity of the request (marker, audit line, phase, gate).   spawnGuard(ctx, sent) -> the guard `appendEgress` calls under its lock.
 //
 // Reads the owner-home artifacts dir directly (xprov-request-store.list), never index rows alone. Request-scoped: no cache, no module state.
@@ -94,6 +94,7 @@ function requestRefusal(root) {
 // ---------- spawn-time bindings (wave 5) ----------
 
 const SPAWN_BUDGET = 3; // FR-026: round 1, at most one REVISE round 2, retries after codex_unavailable
+const REQUEST_TTL_MS = 24 * 60 * 60 * 1000; // FR-032: the first spawn must start within 24 h of the claim
 const refuse = (reason, detail) => Object.freeze({ ok: false, reason: X.REASONS[reason], detail });
 const unverified = (detail) => refuse('request_unverified', detail);
 const VERIFIED = Object.freeze({ ok: true });
@@ -141,6 +142,15 @@ function reopened(o, design) {
   return !design && done.length === 1 && done[0].verdict === X.VERDICTS.FAIL_WITH_FINDINGS;
 }
 
+/** `o.now`: epoch ms or an ISO string (a test clock); absent: the real clock. NaN for an unusable value. */
+const nowMs = (o) => (o.now === undefined ? Date.now() : (typeof o.now === 'number' ? o.now : Date.parse(o.now)));
+
+/** FR-032: the claim is not older than 24 h at `now`. A claimed_at or clock that does not parse is not live (fail closed). */
+function claimLive(m, now) {
+  const claimed = Date.parse(m.claimed_at);
+  return Number.isFinite(claimed) && Number.isFinite(now) && now - claimed <= REQUEST_TTL_MS;
+}
+
 /** Who the request is: its marker (this repository), a verified audit line, the phase and gate it was claimed for. null when it holds, else the refusal. */
 function identityRefusal(o, key) {
   const found = markerOfRequest(o, key);
@@ -162,6 +172,7 @@ function spawnRefusal(o, lines) {
   const mine = lines === null ? [] : lines.filter((l) => l.request === o.request); // null: the chain could not be read, the append refuses that
   if (mine.some((l) => l.phase !== o.phase || l.gate !== o.gate)) return unverified('the request already released a spawn for another phase or gate');
   if (mine.length >= SPAWN_BUDGET) return refuse('request_budget_spent', `the request has paid for ${mine.length} spawn(s) (limit ${SPAWN_BUDGET}); a new question is needed`);
+  if (mine.length === 0 && !claimLive(m, nowMs(o))) return refuse('request_expired', `the request was claimed at ${C.clip(m.claimed_at, 40)}, more than 24 hours before its first spawn; a new question and claim are needed`);
   const design = m.gate === X.GATE_IDS.DESIGN_REVIEW;
   if (mine.length > 0 && !reopened(o, design)) return refuse('request_budget_spent', 'the request already has a completed result that is not a REVISE of this request (the one round 2); a new question is needed');
   const expected = !design && mine.length > 0 ? planShaNow(o.planPath) : RS.targetOf(m).sha; // a successor of this request reviews the then-current PLAN.md
@@ -175,7 +186,7 @@ function spawnRefusal(o, lines) {
  * Never throws for an unreadable egress chain (the append refuses that).
  */
 function gateRefusal(ctx, asked, sent) {
-  const o = { root: ctx.root, request: asked.audit, gate: ctx.gate, phase: ctx.phase, round: ctx.round, planPath: ctx.planPath, indexPath: ctx.indexPath, sent };
+  const o = { root: ctx.root, request: asked.audit, gate: ctx.gate, phase: ctx.phase, round: ctx.round, planPath: ctx.planPath, indexPath: ctx.indexPath, sent, now: ctx.now };
   if (sent === undefined) { const key = C.commonDirOf(ctx.root); return key === null ? unverified('not a git repository') : identityRefusal(o, key); }
   const chain = EG.verifyEgress();
   return spawnRefusal(o, chain.ok ? chain.lines : null);
@@ -191,7 +202,7 @@ function designSent(file) {
 function spawnGuard(ctx, planInputSha) {
   const design = ctx.gate === X.GATE_IDS.DESIGN_REVIEW;
   const sent = design ? designSent(ctx.plan) : (ctx.sentSha || planInputSha);
-  return (lines) => spawnRefusal({ root: ctx.root, request: ctx.request, gate: ctx.gate, phase: ctx.phase, round: ctx.round, planPath: path.join(ctx.phaseDir, 'PLAN.md'), indexPath: path.join(ctx.phaseDir, 'xreview', 'index.json'), sent: sent === null ? '' : sent }, lines);
+  return (lines) => spawnRefusal({ root: ctx.root, request: ctx.request, gate: ctx.gate, phase: ctx.phase, round: ctx.round, planPath: path.join(ctx.phaseDir, 'PLAN.md'), indexPath: path.join(ctx.phaseDir, 'xreview', 'index.json'), sent: sent === null ? '' : sent, now: ctx.now }, lines);
 }
 
 const NOT_REQUESTED_NOTICE = 'not_applicable — no owner request for Codex on this exact target (codex_not_requested); nothing was sent, the Claude review (Reinhard; Samuel on a security surface) is the review';
@@ -205,4 +216,4 @@ function notRequested(base, root) {
   });
 }
 
-module.exports = { NOT_REQUESTED_NOTICE, SPAWN_BUDGET, targetShaOf, findRequest, requestRefusal, notRequested, verifyRequestAudit, spawnRefusal, gateRefusal, designSent, spawnGuard };
+module.exports = { NOT_REQUESTED_NOTICE, SPAWN_BUDGET, REQUEST_TTL_MS, claimLive, targetShaOf, findRequest, requestRefusal, notRequested, verifyRequestAudit, spawnRefusal, gateRefusal, designSent, spawnGuard };
