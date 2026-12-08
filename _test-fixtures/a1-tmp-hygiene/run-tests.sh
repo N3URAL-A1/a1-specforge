@@ -133,7 +133,7 @@ g_scene() {
 g_canaries_ok() { [[ -e "$GS/home/CANARY" && -e "$GS/tmp/CANARY" && -e "$GS/outside/CANARY" && -e "$GS/CANARY-top" ]]; }
 # g_run <mode> <value> <snippet>: child sources tmp.sh with fake HOME and private TMPDIR (G_HOME / G_TMPDIR override).
 g_run() {
-  G_OUT="$(env -u A1_OUTER_SANDBOX PATH="$STUBBIN:$PATH" HOME="${G_HOME:-$GS/home}" TMPDIR="${G_TMPDIR:-$GS/tmp}" G="$GS" \
+  G_OUT="$(env -u A1_OUTER_SANDBOX PATH="$GSHIM:$STUBBIN:$PATH" FAKE_PW_HOME="$REAL_HOME_H" HOME="${G_HOME:-$GS/home}" TMPDIR="${G_TMPDIR:-$GS/tmp}" G="$GS" \
     MK_REAL="$REAL_MKTEMP" MK_MODE="$1" MK_VALUE="$2" bash -c '. "$1/lib/tmp.sh" || exit 2; '"$3" _ "$FX_DIR" 2>"$PARENT/g-err.txt" </dev/null)"
   G_RC=$?; G_ERR="$(cat "$PARENT/g-err.txt")"
 }
@@ -142,9 +142,12 @@ g_refused() { # g_refused <label> : last g_run must have exited 2 with the harne
   else bad "$1" "rc=$G_RC out=[$G_OUT] err=[$G_ERR] canaries_ok=$(g_canaries_ok && echo y || echo n)"; fi
 }
 
-# The REAL home from the account database (tilde expansion reads passwd), never from $HOME: cases fake HOME and aim at it.
-REAL_HOME_H="$(eval "printf '%s' ~$(id -un)")"
-[[ -n "$REAL_HOME_H" && -d "$REAL_HOME_H" && "$REAL_HOME_H" != "~"* ]] || { echo "FAIL  harness: cannot resolve the real home" >&2; exit 2; }
+# The "REAL home" of this suite is a FAKE one inside $PARENT (hard rule, owner 2026-12-08: no real path - real home, repo,
+# worktree, vault - is ever a deletion target here, not even with a broken guard). A getent shim answers the account database
+# query with it (node: a preload stubs os.userInfo, see c_run), so the guard's real-home protection is exercised unchanged.
+REAL_HOME_H="$PARENT/realhome"; mkdir -p "$REAL_HOME_H"; : > "$REAL_HOME_H/CANARY"
+GSHIM="$PARENT/getent-shim"; mkdir -p "$GSHIM"
+printf '#!/bin/sh\necho "tester:x:1000:1000::$FAKE_PW_HOME:/bin/sh"\n' > "$GSHIM/getent"; chmod +x "$GSHIM/getent"
 real_home_roots() { ls -d "$REAL_HOME_H"/a1-fx-root.* 2>/dev/null | wc -l | tr -d ' '; }
 
 g_scene g1
@@ -185,6 +188,62 @@ g_scene g7d
 g_run real "" 'mk_workdir W a; ln -s "$G/outside" "$W/lnk"; ( a1_fx_rm_tree "$W/lnk/CANARY" ); echo "sub=$?"; ( a1_fx_rm_tree "$W/lnk/" ); echo "sub2=$?"'
 if [[ "$G_OUT" == "sub=2"$'\n'"sub2=0" ]] && g_canaries_ok; then ok "G7d in a subshell: a path through a symlink that leads outside the root exits 2; the symlink itself is removed as a link; every canary kept"; else bad "G7d symlink path in a subshell" "out: [$G_OUT] err: [$G_ERR]"; fi
 
+# ---- child opt-in (owner decision 2026-12-08): a1_fx_child_env hands the owner's root to children; a child may delete below it only
+# when the marker names the owner AND the owner is a live ancestor of the child. Env variables alone never suffice.
+# EXPF exports every guard function so that a plain `bash -c` child can call them (the child does not source tmp.sh).
+EXPF='export -f $(declare -F | sed "s/^declare -f //")'
+g_scene g7e
+g_run real "" 'mk_workdir W a; mkdir -p "$W/d"; a1_fx_child_env; '"$EXPF"'; bash -c "a1_fx_rm_tree \"\$1\"; echo child=\$?" _ "$W/d"; echo "gone=$([[ -e "$W/d" ]] && echo no || echo yes)"'
+if [[ "$G_OUT" == "child=0"$'\n'"gone=yes" ]]; then ok "G7e child process WITH opt-in (a1_fx_child_env) deletes a tree below the owner's root"; else bad "G7e child with opt-in" "out: [$G_OUT] err: [$G_ERR]"; fi
+g_scene g7f
+g_run real "" 'mk_workdir W a; a1_fx_child_env; '"$EXPF"'; bash -c "a1_fx_rm_tree \"\$1\"; echo REACHED" _ "$G/outside"; echo "o=$?"; bash -c "a1_fx_rm_tree \"\$1\"; echo REACHED" _ "$G/home"; echo "h=$?"; bash -c "a1_fx_rm_tree \"\$1\"; echo REACHED" _ "$W/../../outside"; echo "d=$?"'
+if [[ "$G_OUT" == "o=2"$'\n'"h=2"$'\n'"d=2" ]] && g_canaries_ok; then ok "G7f child WITH opt-in: a target outside the root (also via ..) exits 2, canaries kept"; else bad "G7f opt-in child, target outside" "out: [$G_OUT] err: [$G_ERR]"; fi
+g_scene g7g
+g_run real "" 'mk_workdir W a; mkdir -p "$W/d"; '"$EXPF"'; bash -c "a1_fx_rm_tree \"\$1\"; echo REACHED" _ "$W/d"; echo "child=$? still=$([[ -d "$W/d" ]] && echo yes || echo no)"'
+if [[ "$G_OUT" == "child=2 still=yes" ]]; then ok "G7g child process WITHOUT opt-in exits 2, nothing deleted"; else bad "G7g child without opt-in" "out: [$G_OUT] err: [$G_ERR]"; fi
+g_scene g7h
+g_run real "" 'mk_workdir W a; mkdir -p "$W/d"; a1_fx_child_env; '"$EXPF"'
+ P="$G/other"; mkdir -p "$P"
+ # (1) a foreign owner: another live process with its own guard root, forged variables point at it (marker and pid are real, but it is no ancestor)
+ bash -c '"'"'. "$1/lib/tmp.sh"; mk_workdir O own; mkdir -p "$O/victim"; printf "%s\n%s\n" "$A1_FX_ROOT" "$$" > "$2/foreign"; sleep 30'"'"' _ "$1" "$P" &
+ FP=$!; i=0; while [[ ! -s "$P/foreign" && $i -lt 100 ]]; do sleep 0.1; i=$((i+1)); done
+ FR="$(sed -n 1p "$P/foreign")"; FPID="$(sed -n 2p "$P/foreign")"
+ A1_FX_PARENT_ROOT="$FR" A1_FX_PARENT_PID="$FPID" bash -c "a1_fx_rm_tree \"\$1\"; echo REACHED" _ "$FR/own"* 2>/dev/null; echo "foreign=$? victim=$(ls -d "$FR"/own.*/victim >/dev/null 2>&1 && echo kept || echo gone)"
+ # (2) the real owner pid and root, but the child is detached into another tree (setsid -f): the chain no longer leads to the owner
+ rm -f "$P/det"; A1_FX_PARENT_ROOT="$A1_FX_ROOT" A1_FX_PARENT_PID="$$" setsid -f bash -c '"'"'( a1_fx_rm_tree "$1" ) 2>/dev/null; echo "rc=$?" > "$2"'"'"' _ "$W/d" "$P/det" 2>/dev/null; i=0; while [[ ! -s "$P/det" && $i -lt 100 ]]; do sleep 0.1; i=$((i+1)); done
+ echo "detached=$(cat "$P/det" 2>/dev/null) d=$([[ -d "$W/d" ]] && echo kept || echo gone)"
+ kill $FP 2>/dev/null; wait $FP 2>/dev/null; true'
+if [[ "$G_OUT" == "foreign=2 victim=kept"$'\n'"detached=rc=2 d=kept" ]]; then ok "G7h forged opt-in variables without a parent link (a live foreign owner; the real owner seen from a setsid-detached process) exit 2, nothing deleted"; else bad "G7h forged environment" "out: [$G_OUT] err: [$G_ERR]"; fi
+g_scene g7i
+g_run real "" 'mk_workdir W a; mkdir -p "$W/d"; '"$EXPF"'
+ sleep 0 & DP=$!; wait $DP
+ D="$G/tmp/a1-fx-root.dead"; mkdir -p "$D/inner"; printf "pid=%s\nroot=%s\n" "$DP" "$D" > "$D/.a1-fx-root"
+ A1_FX_PARENT_ROOT="$D" A1_FX_PARENT_PID="$DP" bash -c "a1_fx_rm_tree \"\$1\"; echo REACHED" _ "$D/inner"; echo "dead=$? inner=$([[ -d "$D/inner" ]] && echo kept || echo gone)"
+ a1_fx_child_env; A1_FX_PARENT_ROOT="$G/outside" bash -c "a1_fx_rm_tree \"\$1\"; echo REACHED" _ "$G/outside/CANARY"; echo "noroot=$?"
+ A1_FX_PARENT_PID="99999999" bash -c "a1_fx_rm_tree \"\$1\"; echo REACHED" _ "$W/d"; echo "badpid=$? d=$([[ -d "$W/d" ]] && echo kept || echo gone)"
+ M="$G/tmp/a1-fx-root.liar"; mkdir -p "$M/inner"; printf "pid=4242\nroot=%s\n" "$M" > "$M/.a1-fx-root"
+ A1_FX_PARENT_ROOT="$M" bash -c "a1_fx_rm_tree \"\$1\"; echo REACHED" _ "$M/inner"; echo "liar=$? inner=$([[ -d "$M/inner" ]] && echo kept || echo gone)"'
+if [[ "$G_OUT" == "dead=2 inner=kept"$'\n'"noroot=2"$'\n'"badpid=2 d=kept"$'\n'"liar=2 inner=kept" ]] && g_canaries_ok; then ok "G7i marker pid dead, root without marker, wrong pid: exit 2, nothing deleted"; else bad "G7i dead pid / forged root" "out: [$G_OUT] err: [$G_ERR]"; fi
+g_scene g7j
+g_run real "" 'mk_workdir W a; mkdir -p "$W/d"; ( a1_fx_child_env ) ; bash -c "echo \"env=\${A1_FX_PARENT_ROOT:-none}\""; a1_fx_child_env; echo "set=$([[ "$A1_FX_PARENT_ROOT" == "$A1_FX_ROOT" && "$A1_FX_PARENT_PID" == "$$" ]] && echo yes || echo no)"; bash -c ". \"\$1/lib/tmp.sh\" && a1_fx_child_env; echo REACHED" _ "$1" ; echo "second=$?"'
+if [[ "$G_OUT" == "env=none"$'\n'"set=yes"$'\n'"REACHED"$'\n'"second=0" ]]; then ok "G7j a1_fx_child_env exports root and pid for the owner only (own guard in a child that sourced tmp.sh works too)"; else bad "G7j child_env export" "out: [$G_OUT] err: [$G_ERR]"; fi
+# node twin: a node child of the owner with opt-in deletes below the root; without opt-in, outside, forged, dead pid, detached it refuses
+if command -v node >/dev/null 2>&1; then
+  printf "const os = require('os'); const u = os.userInfo; os.userInfo = (...a) => ({ ...u.apply(os, a), homedir: process.env.FAKE_PW_HOME });\n" > "$PARENT/userinfo-stub.js"
+  printf "const {rmTree}=require(process.argv[2]); try{rmTree(process.argv[3]);console.log('deleted')}catch(e){console.log('refused')}\n" > "$PARENT/child-rm.js"
+  NODE_RM="node -r $PARENT/userinfo-stub.js $PARENT/child-rm.js $FX_DIR/lib/safe-tmp.cjs"
+  g_scene g7k
+  g_run real "" 'NODE_RM="'"$NODE_RM"'"; mk_workdir W a; mkdir -p "$W/d" "$W/e" "$W/e2"
+ echo "noopt=$($NODE_RM "$W/e") $([[ -d "$W/e" ]] && echo kept || echo gone)"
+ a1_fx_child_env
+ echo "opt=$($NODE_RM "$W/d") $([[ -d "$W/d" ]] && echo kept || echo gone)"
+ echo "outside=$($NODE_RM "$G/outside") $($NODE_RM "$W/../../home") $($NODE_RM "$G")"
+ sleep 0 & DP=$!; wait $DP; D="$G/tmp/a1-fx-root.dead"; mkdir -p "$D/inner"; printf "pid=%s\nroot=%s\n" "$DP" "$D" > "$D/.a1-fx-root"
+ echo "dead=$(A1_FX_PARENT_ROOT="$D" A1_FX_PARENT_PID="$DP" $NODE_RM "$D/inner") $([[ -d "$D/inner" ]] && echo kept || echo gone)"
+ rm -f "$G/det"; setsid -f bash -c "$NODE_RM \"$W/e2\" > \"$G/det\""; i=0; while [[ ! -s "$G/det" && $i -lt 100 ]]; do sleep 0.1; i=$((i+1)); done
+ echo "detached=$(cat "$G/det" 2>/dev/null) $([[ -d "$W/e2" ]] && echo kept || echo gone)"'
+  if [[ "$G_OUT" == "noopt=refused kept"$'\n'"opt=deleted gone"$'\n'"outside=refused refused refused"$'\n'"dead=refused kept"$'\n'"detached=refused kept" ]] && g_canaries_ok; then ok "G7k node child (safe-tmp.cjs rmTree): opt-in deletes below the owner's root; no opt-in, outside, dead marker pid and a detached process are refused"; else bad "G7k node child opt-in" "out: [$G_OUT] err: [$G_ERR]"; fi
+fi
 g_scene g8; mkdir -p "$GS/tmp/a1-fx-root.stale/inner"; : > "$GS/tmp/a1-fx-root.stale/inner/precious"
 g_run real "" 'mk_workdir W a'
 if [[ -e "$GS/tmp/a1-fx-root.stale/inner/precious" && $(ls "$GS/tmp" | grep -c '^a1-fx-root\.') -eq 1 ]]; then ok "G8 a stale a1-fx-root.* dir without marker survives a full cleanup; the own root is gone"
@@ -267,8 +326,9 @@ if (c === 'tmpisreal') { try { mkWork('lbl'); console.log('BAD'); } catch (e) { 
 if (c === 'adopt') { try { mkWork('lbl'); console.log('BAD adopted'); } catch (e) { console.log(/not empty/.test(String(e.message)) && fs.existsSync(g + '/tmp/a1-fx-root.pre/precious') ? 'OK' : 'BAD ' + e.message); } }
 if (c === 'badtmp') { try { mkWork('lbl'); console.log('BAD'); } catch (e) { console.log(/FAIL  harness \(safe-tmp\.cjs\)/.test(String(e.message)) ? 'OK' : 'BAD ' + e.message); } }
 JS
-  c_run() { # c_run <case>: node child with fake HOME and private TMPDIR (C_TMPDIR / C_HOME override)
-    C_OUT="$(env HOME="${C_HOME:-$GS/home}" TMPDIR="${C_TMPDIR:-$GS/tmp}" G="$GS" REALHOME="$REAL_HOME_H" LIB="$FX_DIR/lib/safe-tmp.cjs" node "$PARENT/cjs-cases.js" "$1" 2>&1 </dev/null)"; C_RC=$?
+  printf "const os = require('os'); const u = os.userInfo; os.userInfo = (...a) => ({ ...u.apply(os, a), homedir: process.env.FAKE_PW_HOME });\n" > "$PARENT/userinfo-stub.js"
+  c_run() { # c_run <case>: node child with fake HOME and private TMPDIR (C_TMPDIR / C_HOME override); os.userInfo stubbed (fake real home)
+    C_OUT="$(env FAKE_PW_HOME="$REAL_HOME_H" HOME="${C_HOME:-$GS/home}" TMPDIR="${C_TMPDIR:-$GS/tmp}" G="$GS" REALHOME="$REAL_HOME_H" LIB="$FX_DIR/lib/safe-tmp.cjs" node -r "$PARENT/userinfo-stub.js" "$PARENT/cjs-cases.js" "$1" 2>&1 </dev/null)"; C_RC=$?
   }
   g_scene c1; ln -s "$GS/tmp" "$GS/tmplink"; C_TMPDIR="$GS/tmplink" c_run basic; c1="$C_OUT"; C_TMPDIR=""
   [[ "$c1" == OK && -z "$(ls "$GS/tmp" | grep -v '^CANARY$')" ]] && ok "C1 mkWork under a symlinked TMPDIR returns a dir below the realpath, rmTree removes it, the root is gone at exit" || bad "C1 safe-tmp.cjs basic" "out: [$c1] tmp: [$(ls "$GS/tmp" | tr '\n' ' ')]"
@@ -294,7 +354,7 @@ JS
 const fs = require('fs'); const orig = fs.mkdtempSync;
 fs.mkdtempSync = (p, ...a) => (/a1-fx-root\.$/.test(String(p)) ? process.env.PRE : orig(p, ...a));
 JS
-  C10_OUT="$(env HOME="$GS/home" TMPDIR="$GS/tmp" G="$GS" PRE="$GS/tmp/a1-fx-root.pre" LIB="$FX_DIR/lib/safe-tmp.cjs" node -r "$PARENT/mkd-stub.js" "$PARENT/cjs-cases.js" adopt 2>&1 </dev/null)"
+  C10_OUT="$(env FAKE_PW_HOME="$REAL_HOME_H" HOME="$GS/home" TMPDIR="$GS/tmp" G="$GS" PRE="$GS/tmp/a1-fx-root.pre" LIB="$FX_DIR/lib/safe-tmp.cjs" node -r "$PARENT/userinfo-stub.js" -r "$PARENT/mkd-stub.js" "$PARENT/cjs-cases.js" adopt 2>&1 </dev/null)"
   [[ "$C10_OUT" == OK ]] && ok "C10 non-empty directory returned as the root: mkWork throws, content kept" || bad "C10 existing dir adopted by safe-tmp.cjs" "out: [$C10_OUT]"
 else
   bad "C0 node is required for the safe-tmp.cjs cases"

@@ -10,12 +10,14 @@
 // that fakes HOME cannot unprotect it; a fake HOME below TMPDIR is fine); the root holds a marker ".a1-fx-root" with `pid=<pid>` and `root=<realpath>`;
 // every deletion needs the marker with the own pid and a target whose realpath lies strictly below the root.
 // Anything else throws and deletes nothing. A symlink is removed as a link, never followed. Own root is removed
-// at process exit. Not a security boundary against hostile code in the same process: the threat model is mistakes
+// at process exit. A child process may delete below its owner's root only after the owner's childEnv() / a1_fx_child_env AND
+// when the owner is a live ancestor (parent chain checked, env variables alone never suffice). Not a security boundary against hostile code in the same process: the threat model is mistakes
 // (wrong path, empty variable), not an attacker.
 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { execFileSync } = require('child_process');
 
 const MARKER = '.a1-fx-root';
 const ROOT_PREFIX = 'a1-fx-root.';
@@ -91,6 +93,59 @@ function markerOk() {
   return !!m && m.pid === String(OWN_PID) && m.root === rootDir;
 }
 
+// ---- child opt-in (twin of a1_fx_child_env in tmp.sh): a process that is NOT the owner of a root may delete below the root of
+// a live ANCESTOR when the owner handed it over (A1_FX_PARENT_ROOT / A1_FX_PARENT_PID). The variables alone never suffice:
+// the marker must name exactly that pid and root, and the pid must be in this process' parent chain.
+const MAX_CHAIN = 64;
+
+// Parent pid: Linux /proc/<pid>/stat (the name field may hold spaces and parentheses: skip up to the LAST ") "), else ps.
+function parentOf(pid) {
+  try {
+    const t = fs.readFileSync('/proc/' + pid + '/stat', 'utf8');
+    const rest = t.slice(t.lastIndexOf(') ') + 2).split(' ');
+    return /^[0-9]+$/.test(rest[1] || '') ? Number(rest[1]) : null;
+  } catch (_) { /* no /proc: ask ps */ }
+  try {
+    const out = execFileSync('ps', ['-o', 'ppid=', '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return /^[0-9]+$/.test(out) ? Number(out) : null;
+  } catch (_) { return null; }
+}
+
+function isLiveAncestor(want) {
+  if (!Number.isInteger(want) || want <= 1) return false;
+  try { process.kill(want, 0); } catch (_) { return false; }
+  let p = process.pid;
+  for (let i = 0; i < MAX_CHAIN; i++) {
+    p = parentOf(p);
+    if (p === null || p <= 1) return false;
+    if (p === want) return true;
+  }
+  return false;
+}
+
+// -> the parent's root (physical path) when this process may use it, else null.
+function inheritedRoot() {
+  const r = process.env.A1_FX_PARENT_ROOT || '';
+  const pidText = process.env.A1_FX_PARENT_PID || '';
+  if (!r || !/^[0-9]+$/.test(pidText) || Number(pidText) === OWN_PID) return null;
+  let st;
+  try { st = fs.lstatSync(r); } catch (_) { return null; }
+  if (!st.isDirectory() || st.isSymbolicLink()) return null;
+  const m = readMarker(r);
+  if (!m || m.pid !== pidText || m.root !== r) return null;
+  if (!path.basename(r).startsWith(ROOT_PREFIX) || realDir(r) !== r) return null;
+  if (FORBIDDEN_BASIC.has(r) || isHomeOrAbove(r)) return null;
+  return isLiveAncestor(Number(pidText)) ? r : null;
+}
+
+// childEnv(): the owner hands its root to the child processes it starts after this call.
+function childEnv() {
+  ensureRoot();
+  if (!markerOk()) fail('childEnv: no active guard in this process');
+  process.env.A1_FX_PARENT_ROOT = rootDir;
+  process.env.A1_FX_PARENT_PID = String(OWN_PID);
+}
+
 function makeWritable(p) {
   let st;
   try { st = fs.lstatSync(p); } catch (_) { return; }
@@ -138,11 +193,15 @@ function mkWork(label) {
 
 // rmTree(p): delete a tree strictly below the own root; throws (deleting nothing) for anything else.
 function rmTree(p) {
-  if (!markerOk()) fail('rmTree: no active guard (no own root, or marker missing / foreign pid)');
+  const own = markerOk();
+  const inh = inheritedRoot();
+  if (!own && !inh) fail('rmTree: no active guard (no own root, or marker missing / foreign pid)');
   const c = canon(p);
   if (!c) fail("rmTree: cannot resolve '" + String(p) + "'");
   if (FORBIDDEN_BASIC.has(c) || isHomeOrAbove(c)) fail("rmTree: refusing protected path '" + c + "'");
-  if (!strictlyBelow(c, rootDir)) fail("rmTree: '" + p + "' (-> '" + c + "') is not strictly below the root '" + rootDir + "'");
+  const okOwn = own && strictlyBelow(c, rootDir);
+  const okInh = !!inh && strictlyBelow(c, inh);
+  if (!okOwn && !okInh) fail("rmTree: '" + p + "' (-> '" + c + "') is not strictly below the root '" + (rootDir || inh) + "'");
   let st = null;
   try { st = fs.lstatSync(c); } catch (_) { st = null; }
   if (!st) return;
@@ -163,4 +222,4 @@ function cleanupRoot() {
 }
 process.on('exit', cleanupRoot);
 
-module.exports = { mkWork, rmTree };
+module.exports = { mkWork, rmTree, childEnv };

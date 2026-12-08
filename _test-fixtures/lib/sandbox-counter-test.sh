@@ -101,10 +101,14 @@ run_child() {
   RESULT_OUT="$(cat "$outf")"; RESULT_ERR="$(cat "$errf")"
 }
 
-# The REAL home, from the account database and not from $HOME (a case fakes HOME below TMPDIR and aims at it).
-REAL_HOME_T="$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6)"
-[ -n "$REAL_HOME_T" ] || REAL_HOME_T="$(_a1_fx_passwd_home)"
-[ -n "$REAL_HOME_T" ] && [ "$REAL_HOME_T" != "$HOME" ] || a1_fx_die "counter-test: cannot find a real home that differs from the sandbox HOME ('$REAL_HOME_T')"
+# The "REAL home" is a FAKE one inside the scene area (hard rule, owner 2026-12-08: no real path is ever a deletion target, not
+# even with a broken guard; in the outer sandbox the worktree is a writable bind mount below the real home). A getent shim
+# answers the account database query with it, in every child this script starts.
+mk_workdir RH_AREA realhome-area
+REAL_HOME_T="$RH_AREA/realhome"; mkdir -p "$REAL_HOME_T"; : > "$REAL_HOME_T/CANARY"
+mkdir -p "$RH_AREA/shim"
+printf '#!/bin/sh\necho "tester:x:1000:1000::$FAKE_PW_HOME:/bin/sh"\n' > "$RH_AREA/shim/getent"; chmod +x "$RH_AREA/shim/getent"
+export FAKE_PW_HOME="$REAL_HOME_T"; PATH="$RH_AREA/shim:$PATH"; export PATH
 # A canary in the sandbox's own HOME (the run dir; left behind with it, the guard must never delete it).
 HOME_CANARY="$HOME/CANARY-counter-test"; : > "$HOME_CANARY"
 NEW_DELETED_TOTAL=0
@@ -244,7 +248,8 @@ chk "a1_fx_require_guard in a process without an active guard exits 2" "rc=$? ou
 
 echo "== safe-tmp.cjs: dangerous paths throw (the paths that are too dangerous for a bare run)"
 new_scene cjs
-CJS_OUT="$(env HOME="$HOME" TMPDIR="$S/tmp" A1_CJS_LIB="$HERE/safe-tmp.cjs" node -e '
+printf "const os = require('os'); const u = os.userInfo; os.userInfo = (...a) => ({ ...u.apply(os, a), homedir: process.env.FAKE_PW_HOME });\n" > "$S/userinfo-stub.js"
+CJS_OUT="$(env HOME="$S/home" TMPDIR="$S/tmp" A1_CJS_LIB="$HERE/safe-tmp.cjs" node -r "$S/userinfo-stub.js" -e '
 const path = require("path");
 const { mkWork, rmTree } = require(process.env.A1_CJS_LIB);
 const w = mkWork("sandbox");

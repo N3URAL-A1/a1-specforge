@@ -189,6 +189,37 @@ findings_of "$LINT_OUT" | grep -q 'rmsync' || fail "the same js line without the
 run_lint --no-baseline --paths "$TREE/jd-mixed.cjs"
 findings_of "$LINT_OUT" | grep -q 'rmsync' || fail "js allow-data on a line with string data AND code stays a finding" "$LINT_OUT"
 
+# 2m hard rule (owner 2026-12-08): no real path as a deletion target. Real home, $HOME, ~, repo, worktree and vault variables as the
+# target of rm -r, a1_fx_rm_tree or rmTree are findings (real-path-target) unless the file works with the getent shim
+# (FAKE_PW_HOME); $HOME alone is also fine in a file (or its run-tests.sh) that assigns HOME= itself; repo and worktree never are.
+RT="a1_fx_rm""_tree"
+rp_bad() { # <file> <line...>: one bad line per argument, each must give real-path-target on its own line number
+  local file="$1" k=0 l; shift; : > "$file"; for l in "$@"; do printf '%s\n' "$l" >> "$file"; done
+  run_lint --no-baseline --paths "$file"
+  for l in "$@"; do k=$((k + 1)); CASE_N=$((CASE_N + 1)); BAD_N=$((BAD_N + 1))
+    findings_of "$LINT_OUT" | grep -qx "$k real-path-target" || fail "real-path-target not flagged: $l" "$LINT_OUT"
+  done
+}
+rp_bad "$TREE/rp-bad.sh" "$BS \"\$HOME\"" "$BS \"\$HOME/sub\"" "$BS \"\${HOME}/sub\"" "$BS ~/sub" "$RT \"\$REPO_ROOT/x\"" "$RT \"\${REAL_HOME}\"" \
+  "$BS \"\$WORKTREE/.a1\"" "$BS \"\$A1_VAULT_ROOT/x\"" "$RT \"\$REAL_HOME_T/y\"" "my_rm_below \"\$REPO\" \"\$REPO/x\""
+printf 'rmTree(os.homedir());\nrmTree(process.env.HOME);\n' > "$TREE/rp-bad.cjs"
+run_lint --no-baseline --paths "$TREE/rp-bad.cjs"; CASE_N=$((CASE_N + 2)); BAD_N=$((BAD_N + 2))
+[[ "$(findings_of "$LINT_OUT" | tr '\n' ' ')" == "1 real-path-target 2 real-path-target " ]] || fail "js rmTree of the homedir / env HOME is flagged" "$LINT_OUT"
+# good: the scene's own paths, the shim, an own HOME= assignment
+printf '%s "$S/home"\n%s "$W/x"\n%s "$SCENE_HOME"\n' "$BS" "$RT" "$BS" > "$TREE/rp-scene.sh"
+printf '# FAKE_PW_HOME shim in use\n%s "$REAL_HOME_T/y"\n%s "$HOME/z"\n%s "$REPO_ROOT/w"\n' "$RT" "$BS" "$RT" > "$TREE/rp-shim.sh"
+printf 'export HOME="$S/home"\n%s "$HOME/.x"\n%s "${HOME}/.y"\n' "$BS" "$BS" > "$TREE/rp-homeset.sh"
+printf 'export HOME="$S/home"\n%s "$REPO_ROOT/x"\n%s ~/x\n' "$RT" "$BS" > "$TREE/rp-homeset-repo.sh"
+CASE_N=$((CASE_N + 4)); BAD_N=$((BAD_N + 1)); GOOD_N=$((GOOD_N + 3))
+run_lint --no-baseline --paths "$TREE/rp-scene.sh"
+findings_of "$LINT_OUT" | grep -q 'real-path-target' && fail "scene paths are no real-path target" "$LINT_OUT"
+run_lint --no-baseline --paths "$TREE/rp-shim.sh"
+findings_of "$LINT_OUT" | grep -q 'real-path-target' && fail "a file that works with the getent shim may name its fake real home, HOME and repo variables" "$LINT_OUT"
+run_lint --no-baseline --paths "$TREE/rp-homeset.sh"
+findings_of "$LINT_OUT" | grep -q 'real-path-target' && fail "\$HOME is fine in a file that assigns HOME= itself" "$LINT_OUT"
+run_lint --no-baseline --paths "$TREE/rp-homeset-repo.sh"
+[[ "$(findings_of "$LINT_OUT" | grep -c real-path-target)" -eq 2 ]] || fail "an own HOME= assignment never legitimizes a repo variable or ~" "$LINT_OUT"
+
 # 2k allowlist (owner decision 2026-12-08): exactly ALLOWLIST_COUNT entries (read from lint-tests.sh, so a reviewed change of the
 # counter needs no edit here), each with path, rule, text, own guard, reason (TAB separated); an allowed finding is not a
 # violation; a stale entry, a missing field, one entry too many or too few is red

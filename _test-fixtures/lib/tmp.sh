@@ -28,7 +28,7 @@
 # One private root per suite process ("a1-fx-root.XXXXXX"); registration survives $(...) subshells because
 # mk_workdir only creates inside it. Call mk_workdir directly when you need the variable. a1_fx_rm_tree works in the
 # owning process and in its subshells ( ... ) and $(...) (the target is still checked strictly below the root); in a child
-# process (bash -c, a script: other pid) it exits 2. a1_fx_cleanup (the EXIT trap) works only in the top-level shell.
+# process (bash -c, a script: other pid) it exits 2 unless the owner called a1_fx_child_env and is a live ancestor of the child. a1_fx_cleanup (the EXIT trap) works only in the top-level shell.
 #
 # EXIT trap: installed here only when the suite has none yet. A suite with its own EXIT trap must call
 # `a1_fx_cleanup` from it (or just drop its trap).
@@ -112,10 +112,70 @@ _a1_fx_marker_ok() {
 # BASHPID (bash 4+) must also equal $$; bash 3.2 has no BASHPID, there BASH_SUBSHELL alone decides.
 _a1_fx_top_level() { [[ "${BASH_SUBSHELL:-0}" -eq 0 && "${BASHPID:-$$}" == "$$" ]]; }
 
-# _a1_fx_below_root <canonical-path> — 0 when the path lies strictly below the own root.
+# _a1_fx_below_root <canonical-path> [root] — 0 when the path lies strictly below the root (default: the own root).
 _a1_fx_below_root() {
-  case "${1:-}" in "$A1_FX_ROOT"/?*) return 0 ;; esac
+  local r="${2:-${A1_FX_ROOT:-}}"
+  [[ -n "$r" ]] || return 1
+  case "${1:-}" in "$r"/?*) return 0 ;; esac
   return 1
+}
+
+# _a1_fx_ppid <pid> — the parent pid of a process, nothing when unknown. Linux: /proc/<pid>/stat (the name field may hold
+# spaces and parentheses: everything up to the LAST ") " is skipped, then state and ppid follow); elsewhere (macOS) ps.
+_a1_fx_ppid() {
+  local s _st pp
+  if [[ -r "/proc/$1/stat" ]]; then
+    s="$(cat "/proc/$1/stat" 2>/dev/null)" || return 1
+    s="${s##*) }"
+    read -r _st pp _ <<< "$s"
+    printf '%s' "$pp"
+  else
+    ps -o ppid= -p "$1" 2>/dev/null | tr -d ' '
+  fi
+}
+
+# _a1_fx_is_ancestor <pid> — 0 when <pid> is a live process in the parent chain of this shell (depth limit 64, stops at pid 1/0).
+_a1_fx_is_ancestor() {
+  local want="${1:-}" p="$$" n=0
+  [[ "$want" =~ ^[0-9]+$ && "$want" -gt 1 ]] || return 1
+  kill -0 "$want" 2>/dev/null || return 1
+  while [[ "$n" -lt 64 ]]; do
+    p="$(_a1_fx_ppid "$p")"
+    [[ "$p" =~ ^[0-9]+$ ]] || return 1
+    [[ "$p" -gt 1 ]] || return 1
+    [[ "$p" == "$want" ]] && return 0
+    n=$((n + 1))
+  done
+  return 1
+}
+
+# _a1_fx_inherit_ok — 0 when this process may delete below its PARENT's root (opt-in via a1_fx_child_env): the variables
+# are set, the root carries a marker with exactly that pid and root, the root has the guard's shape and is not protected,
+# and the marker pid is a LIVE ANCESTOR of this process. The variables alone never suffice.
+_a1_fx_inherit_ok() {
+  local r="${A1_FX_PARENT_ROOT:-}" pid="${A1_FX_PARENT_PID:-}" m l mp="" mr=""
+  [[ -n "$r" && "$pid" =~ ^[0-9]+$ && "$pid" != "$$" ]] || return 1
+  m="$r/.a1-fx-root"
+  [[ -d "$r" && ! -L "$r" && -f "$m" && ! -L "$m" ]] || return 1
+  while IFS= read -r l || [[ -n "$l" ]]; do
+    case "$l" in pid=*) mp="${l#pid=}" ;; root=*) mr="${l#root=}" ;; esac
+  done < "$m"
+  [[ "$mp" == "$pid" && "$mr" == "$r" ]] || return 1
+  case "$r" in */a1-fx-root.?*) ;; *) return 1 ;; esac
+  [[ "$(_a1_fx_real_dir "$r")" == "$r" ]] || return 1
+  if [[ -z "${A1_FX_REAL_HOME:-}" ]]; then   # a child that did not source this file: ask the account database itself
+    A1_FX_REAL_HOME="$(_a1_fx_passwd_home)"; A1_FX_REAL_HOME_PHYS="$(_a1_fx_real_dir "$A1_FX_REAL_HOME")" || A1_FX_REAL_HOME_PHYS=""
+  fi
+  _a1_fx_forbidden "$r" && return 1
+  _a1_fx_is_ancestor "$pid"
+}
+
+# a1_fx_child_env — opt-in for child processes: exports the own root and pid so that a child (bash -c, a script, node) may
+# delete below THIS root. Only the owning process may call it. The child still has to prove that the pid is a live ancestor.
+a1_fx_child_env() {
+  _a1_fx_marker_ok || a1_fx_die "a1_fx_child_env: no active guard in this process (only the owner may hand its root to children)"
+  A1_FX_PARENT_ROOT="$A1_FX_ROOT"; A1_FX_PARENT_PID="$$"
+  export A1_FX_PARENT_ROOT A1_FX_PARENT_PID
 }
 
 # ---- root creation (every failure aborts the caller with exit 2, nothing is deleted)
@@ -155,14 +215,19 @@ _a1_fx_make_writable() {
 # the root marker holds the own pid. Anything else: exit 2, nothing
 # deleted. A path that does not exist (below the root) is a no-op. A symlink is removed as a link, never followed.
 a1_fx_rm_tree() {
-  local p="${1:-}" c
+  local p="${1:-}" c own=0 inh=0
   # A subshell of the owning process ( ... ), $(...) is allowed: $$ is the pid of the top-level shell there, the same as the
-  # marker pid. A child process (bash -c, a script) has another $$, so _a1_fx_marker_ok refuses it (exit 2).
-  _a1_fx_marker_ok || a1_fx_die "a1_fx_rm_tree: no active guard (root marker missing or foreign pid)"
+  # marker pid. A child process (bash -c, a script) has another $$: it is refused (exit 2) unless the owner opted in with
+  # a1_fx_child_env AND the owner is a live ancestor of the child (_a1_fx_inherit_ok); then its root is accepted as well.
+  _a1_fx_marker_ok && own=1
+  _a1_fx_inherit_ok && inh=1
+  [[ "$own" -eq 1 || "$inh" -eq 1 ]] || a1_fx_die "a1_fx_rm_tree: no active guard (root marker missing or foreign pid)"
   [[ -n "$p" ]] || a1_fx_die "a1_fx_rm_tree: empty path"
   c="$(_a1_fx_canon "$p")" || a1_fx_die "a1_fx_rm_tree: cannot resolve '$p'"
   _a1_fx_forbidden "$c" && a1_fx_die "a1_fx_rm_tree: refusing protected path '$c' (empty, /, account dir, real home or an ancestor)"
-  _a1_fx_below_root "$c" || a1_fx_die "a1_fx_rm_tree: '$p' (-> '$c') is not strictly below the suite root '$A1_FX_ROOT'"
+  if [[ "$own" -eq 1 ]] && _a1_fx_below_root "$c"; then :
+  elif [[ "$inh" -eq 1 ]] && _a1_fx_below_root "$c" "$A1_FX_PARENT_ROOT"; then :
+  else a1_fx_die "a1_fx_rm_tree: '$p' (-> '$c') is not strictly below the suite root '${A1_FX_ROOT:-}'"; fi
   [[ -e "$c" || -L "$c" ]] || return 0
   _a1_fx_make_writable "$c"
   rm -rf -- "$c" || true

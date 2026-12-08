@@ -13,6 +13,10 @@
 #                    `# a1-fx-lint: allow <reason>` in the COMMENT part of the same line, only in .sh files, and
 #                    never for a target with `~`, a glob, `..`, or (outside a quoted payload) a leading `/`. A rm
 #                    in a quoted string is payload data; after `-c`, eval or trap it counts as a command.
+#   real-path-target a deletion (rm -r.., a1_fx_rm_tree, rmTree) whose target starts with the real home, $HOME, ~, a repo,
+#                    worktree or vault variable (owner rule 2026-12-08: no real path is ever a deletion target, not even
+#                    with a broken guard); allowed only in a file that works with the getent shim (mentions FAKE_PW_HOME);
+#                    $HOME alone is also fine in a file that assigns HOME= itself (a fake home of its own)
 #   find-delete      `find ... -delete`
 #   rmtree           rmtree( (python shutil.rmtree and friends)
 #   rmsync           rmSync / fs.rm( / fsp.rm( / promises.rm( / any `.rm(` call, a bare rm( call and a destructured
@@ -224,6 +228,24 @@ function in_data(i,   k, w) {
   for (k = 1; k < i; k++) { w = norm(tk[k]); if (w == "-c" || w == "eval" || w == "trap" || w == "bash" || w == "sh" || w == "zsh" || w == "ssh") return 0 }
   return 1
 }
+# the file assigns HOME= / A1_VAULT_ROOT= itself (a fake of its own) and/or mentions the getent shim
+function scan_assign(fn,   pl) {
+  while ((getline pl < fn) > 0) {
+    if (index(pl, "FAKE_PW_HOME") > 0 && fn == FILENAME) shim_file = 1
+    if (pl ~ /(^|[ \t;&(])(export[ \t]+)?HOME=/) home_set = 1
+    if (pl ~ /(^|[ \t;&(])(export[ \t]+)?A1_VAULT_ROOT=/) vault_set = 1
+  }
+  close(fn)
+}
+# a target word that is a real path: ~, $HOME, ${HOME}, the real-home / repo / worktree / vault variables (also with a suffix)
+function real_path_word(w,   t) {
+  t = norm(w)
+  if (t ~ /^~/) return 1
+  gsub(/[{}]/, "", t)
+  if (home_set && t ~ /^\$HOME(\/|$)/) return 0
+  if (vault_set && t ~ /^\$A1_VAULT_ROOT(\/|$)/) return 0
+  return (t ~ /^\$(HOME|REAL_HOME[A-Za-z0-9_]*|REPO|REPO_ROOT|WORKTREE|WORKTREE_PATH|A1_VAULT_ROOT|VAULT|VAULT_ROOT)(\/|$)/)
+}
 function emit(rule, ln, text,   key) {
   if (probe) { probe_n++; return }
   key = rel SUBSEP rule SUBSEP text
@@ -242,7 +264,7 @@ function finish_file() {
   flush_pending()
   if (is_entry && !guard_seen) emit("entry-no-guard", 1, "(no line sources lib/tmp.sh)")
 }
-function start_file(   n, parts, base) {
+function start_file(   n, parts, base, d1, d2) {
   finish_file()
   cur_file = FILENAME
   rel = FILENAME
@@ -252,6 +274,13 @@ function start_file(   n, parts, base) {
   exempt = (rel == "_test-fixtures/lib/tmp.sh" || rel == "_test-fixtures/lib/safe-tmp.cjs")
   n = split(rel, parts, "/"); base = parts[n]
   is_entry = (base ~ /^run.*\.sh$/ && index(rel, "_test-fixtures/") == 1)
+  shim_file = 0
+  home_set = 0; vault_set = 0
+  scan_assign(FILENAME)
+  d1 = FILENAME; sub(/\/[^\/]*$/, "", d1)          # the entry suite of a parts/ or cases/ file sets the fake HOME / vault for it
+  d2 = d1; sub(/\/[^\/]*$/, "", d2)
+  if (d2 != d1 && d2 != "") scan_assign(d2 "/run-tests.sh")
+  scan_assign(d1 "/run-tests.sh")
   guard_seen = 0; q = ""; datablk = ""; data_pending = ""; cont = 0; acc = ""; rm_imported = 0
 }
 function load_allowlist(   line, n, f) {
@@ -336,6 +365,7 @@ function analyze(code, q0, ln, txt, allow_reason,   i, j, nm, f, dyn, ntg, rec, 
         if (!dd && length(f) > 1 && substr(f, 1, 1) == "-") { if (is_rec_flag(f)) rec = 1; continue }
         if (tk[j] == "+" || tk[j] == "\\" || tk[j] == "\\;") continue
         ntg++
+        if (rec && !shim_file && real_path_word(tk[j])) emit("real-path-target", ln, txt)
         if (index(tk[j], "$") > 0 || index(tk[j], "{}") > 0) dyn = 1
         if (f ~ /^~/ || index(f, "*") > 0 || index(f, "?") > 0 || index(f, "..") > 0) lit_bad = 1
         if (substr(f, 1, 1) == "/") { lead = 1; if (f !~ /^\/tmp\/[A-Za-z0-9._-]+$/ || f ~ /^\/tmp\/\.+$/) lead_bad = 1 }
@@ -350,6 +380,8 @@ function analyze(code, q0, ln, txt, allow_reason,   i, j, nm, f, dyn, ntg, rec, 
           else emit("rm-rf-literal", ln, txt)
         }
       }
+    } else if ((nm == "a1_fx_rm_tree" || nm ~ /_rm_below$/) && !shim_file) {
+      for (j = i + 1; j <= nt && tk[j] != ";"; j++) if (real_path_word(tk[j])) { emit("real-path-target", ln, txt); break }
     } else if (nm == "mktemp") {
       for (j = i + 1; j <= nt && tk[j] != ";"; j++) {
         f = norm(tk[j])
@@ -369,6 +401,7 @@ function analyze(code, q0, ln, txt, allow_reason,   i, j, nm, f, dyn, ntg, rec, 
   if (!hit && js && rm_imported && code ~ RE_RMBARE) hit = 1
   if (hit) emit("rmsync", ln, txt)
   if (code ~ RE_RMTREE) emit("rm" "tree", ln, txt)
+  if (js && !shim_file && code ~ /rmTree[ \t]*\([ \t]*(os[.]homedir[(][)]|process[.]env[.]HOME|process[.]env[.]A1_VAULT_ROOT|REPO_ROOT|WORKTREE)/) emit("real-path-target", ln, txt)
 }
 BEGIN {
   SQ = sprintf("%c", 39); DQ = "\""; BT = "`"; NCH = "\\" SQ DQ BT ",[]"
@@ -430,7 +463,7 @@ END {
     close(outfile)
     print "LINT-WRITE entries=" nw
   }
-  print "LINT-RAN files=" nfiles " rules=7 class_count=" cls
+  print "LINT-RAN files=" nfiles " rules=8 class_count=" cls
   print "LINT-DETAIL excepted=" exc " new=" nw_new " stale=" stale " allow_markers=" nallow " baseline_entries=" nentries " allowlist_entries=" nal " allowlist_used=" alused
   exit ((nw_new > 0 || stale > 0 || stale_al > 0) ? 1 : 0)
 }' ${FILES[@]+"${FILES[@]}"}
