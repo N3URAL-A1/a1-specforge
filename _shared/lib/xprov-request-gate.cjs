@@ -203,6 +203,16 @@ function expectedPlanSha(o, m, mine) {
   return Number(o.round) > reviseRound && reviseRecorded(o, reviseRound, o.request) ? planShaNow(o.planPath) : null;
 }
 
+/**
+ * Whether `xprov run` may send --feedback for this request (SEC-8): a completed REVISE of THIS request is on record and the round is after it, i.e. the successor
+ * or the retry of the successor in `expectedPlanSha`. `--round` alone never suffices. `o`: { root, gate, request, round, indexPath }.
+ */
+function feedbackAllowed(o) {
+  const done = completedOf({ indexPath: o.indexPath, gate: o.gate, root: o.root, request: o.request });
+  const reviseRound = done.length === 1 ? Number(done[0].round) : null;
+  return reviseRound !== null && done[0].verdict === X.VERDICTS.FAIL_WITH_FINDINGS && Number(o.round) > reviseRound && reviseRecorded(o, reviseRound, o.request);
+}
+
 /** See the header. Pure given the lines and the owner stores it reads. */
 function spawnRefusal(o, lines) {
   const key = C.commonDirOf(o.root);
@@ -270,4 +280,4 @@ function notRequested(base, root) {
   });
 }
 
-module.exports = { noRequestRefusal, lifeRefusal, NOT_REQUESTED_NOTICE, SPAWN_BUDGET, REQUEST_TTL_MS, claimLive, targetShaOf, findRequest, requestRefusal, notRequested, verifyRequestAudit, spawnRefusal, gateRefusal, designSent, spawnGuard };
+module.exports = { feedbackAllowed, noRequestRefusal, lifeRefusal, NOT_REQUESTED_NOTICE, SPAWN_BUDGET, REQUEST_TTL_MS, claimLive, targetShaOf, findRequest, requestRefusal, notRequested, verifyRequestAudit, spawnRefusal, gateRefusal, designSent, spawnGuard };

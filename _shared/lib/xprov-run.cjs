@@ -449,8 +449,8 @@ function writeRunHomeManifest(runDir, artifactsDir, manifest) {
  * since snapshot() hashed them (Codex R1, live inspect 2026-10-03): a foreign
  * path, a missing record, a symlink or a changed byte → the reason, else null. */
 function inputProblem(ctx) {
-  const record = storedInputHashes(ctx.snapshot);
-  if (!record) return `no input record next to the snapshot (${ctx.snapshot}${INPUTS_SUFFIX}/inputs.json) — build it with xprov snapshot --plan`;
+  const record = ctx.scan.inputs; // SEC-6b: the hashes of the scan record in the owner artifacts dir; inputs.json next to the snapshot must still say the same
+  if (!record || !RUN_FEEDBACK.sameHashes(record, storedInputHashes(ctx.snapshot))) return `the input record next to the snapshot (${ctx.snapshot}${INPUTS_SUFFIX}/inputs.json) is missing or differs from the scan record — build it with xprov snapshot --plan`;
   const given = [['plan', ctx.plan], ...(ctx.feedback ? [['feedback', ctx.feedback]] : [])];
   for (const [key, p] of given) {
     const expected = path.join(`${ctx.snapshot}${INPUTS_SUFFIX}`, INPUT_FILES[key]);
@@ -463,7 +463,7 @@ function inputProblem(ctx) {
     if (typeof record[key] !== 'string') return `the snapshot recorded no ${key} copy`;
     if (sha256(fs.readFileSync(p)) !== record[key]) return `--${key} copy changed after the snapshot scanned it`;
   }
-  return null;
+  return ctx.feedback ? RUN_FEEDBACK.feedbackProblem(ctx) : null; // SEC-6b, SEC-8
 }
 
 /** Right before the spawn (Samuel m7, measured 2026-10-03 on a home copy with
@@ -800,7 +800,7 @@ function recordEgress(ctx) {
   // The hashes come from the record inputProblem has just checked against the bytes on disk (a changed copy refuses the spawn).
   // A changed copy, or a re-check that throws, is snapshot_failed like the late check in runWithBaseline; only the append is preflight_failed.
   let stale; let inputs;
-  try { stale = inputProblem(ctx); inputs = stale ? null : storedInputHashes(ctx.snapshot); } catch (e) {
+  try { stale = inputProblem(ctx); inputs = stale ? null : ctx.scan.inputs; } catch (e) {
     return { reason: X.REASONS.snapshot_failed, detail: `the input copies could not be re-checked (${String((e && e.message) || e).slice(0, 300)})` };
   }
   if (stale) return { reason: X.REASONS.snapshot_failed, detail: stale };
@@ -914,7 +914,7 @@ function cmdXprovRun(args) {
     appendLog(ctx, { roles: 'unknown', result_path: null, verdict: `fail/${X.REASONS.snapshot_failed}`, notes });
     return emit(ctx, { ok: false, reason: X.REASONS.snapshot_failed, reason_detail: detail, result_path: null, artifacts_run_dir: null, baseline_delta: [] }, X.EXIT_FAIL);
   }
-  const inputs = inputProblem(ctx);
+  const inputs = inputProblem({ ...ctx, scan: bound.record });
   if (inputs) {
     process.stderr.write(`xprov run: ${inputs}; refusing to spawn\n`);
     appendLog(ctx, { roles: 'unknown', result_path: null, verdict: `fail/${X.REASONS.snapshot_failed}`, notes });
