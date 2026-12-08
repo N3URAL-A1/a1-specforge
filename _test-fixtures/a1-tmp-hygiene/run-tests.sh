@@ -173,8 +173,17 @@ if [[ $G_RC -eq 2 && "$G_OUT" == "GONE" ]] && g_canaries_ok; then ok "G6 a1_fx_r
 else bad "G6 a1_fx_rm_tree behaviour wrong" "rc=$G_RC out=[$G_OUT] err=[$G_ERR]"; fi
 
 g_scene g7
-g_run real "" 'mk_workdir W a; ( a1_fx_rm_tree "$W" ); echo "sub=$? still=$([[ -d "$W" ]] && echo yes || echo no)"'
-if [[ "$G_OUT" == "sub=2 still=yes" ]]; then ok "G7 a1_fx_rm_tree in a subshell exits 2 and deletes nothing"; else bad "G7 subshell deletion" "out: [$G_OUT] err: [$G_ERR]"; fi
+g_run real "" 'mk_workdir W a; mkdir -p "$W/d"; ( a1_fx_rm_tree "$W/d" ); echo "sub=$? still=$([[ -d "$W/d" ]] && echo yes || echo no) root=$([[ -d "$W" ]] && echo yes || echo no)"; y="$(a1_fx_rm_tree "$W"; echo "cs=$?")"; echo "$y $([[ -d "$W" ]] && echo yes || echo no)"'
+if [[ "$G_OUT" == "sub=0 still=no root=yes"$'\n'"cs=0 no" ]]; then ok "G7 a1_fx_rm_tree in ( ) and \$(...) of the owning process deletes a target below the root"; else bad "G7 subshell deletion below the root" "out: [$G_OUT] err: [$G_ERR]"; fi
+g_scene g7b
+g_run real "" 'mk_workdir W a; ( a1_fx_rm_tree "$G/outside" ); echo "sub=$?"; y="$( ( a1_fx_rm_tree "$G/home" ) 2>/dev/null; echo "cs=$?")"; echo "$y"'
+if [[ "$G_OUT" == "sub=2"$'\n'"cs=2" ]] && g_canaries_ok; then ok "G7b a1_fx_rm_tree in a subshell with a target outside the root exits 2, canaries kept"; else bad "G7b subshell target outside the root" "out: [$G_OUT] err: [$G_ERR]"; fi
+g_scene g7c
+g_run real "" 'mk_workdir W a; export A1_FX_ROOT A1_FX_ROOT_PID; export -f $(declare -F | sed "s/^declare -f //"); bash -c "a1_fx_rm_tree \"\$1\"; echo REACHED" _ "$W"; echo "child=$? still=$([[ -d "$W" ]] && echo yes || echo no)"; bash -c "a1_fx_rm_tree \"\$1\"; echo REACHED" _ "$G/outside"; echo "child2=$?"'
+if [[ "$G_OUT" == "child=2 still=yes"$'\n'"child2=2" ]] && g_canaries_ok; then ok "G7c a real child process (bash -c, guard exported) exits 2 for a target below the root and one outside, nothing deleted"; else bad "G7c child process deletion" "out: [$G_OUT] err: [$G_ERR]"; fi
+g_scene g7d
+g_run real "" 'mk_workdir W a; ln -s "$G/outside" "$W/lnk"; ( a1_fx_rm_tree "$W/lnk/CANARY" ); echo "sub=$?"; ( a1_fx_rm_tree "$W/lnk/" ); echo "sub2=$?"'
+if [[ "$G_OUT" == "sub=2"$'\n'"sub2=0" ]] && g_canaries_ok; then ok "G7d in a subshell: a path through a symlink that leads outside the root exits 2; the symlink itself is removed as a link; every canary kept"; else bad "G7d symlink path in a subshell" "out: [$G_OUT] err: [$G_ERR]"; fi
 
 g_scene g8; mkdir -p "$GS/tmp/a1-fx-root.stale/inner"; : > "$GS/tmp/a1-fx-root.stale/inner/precious"
 g_run real "" 'mk_workdir W a'

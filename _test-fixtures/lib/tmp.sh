@@ -16,7 +16,7 @@
 #     fake HOME below TMPDIR (what the suite runner and the outer sandbox do) is fine and stays deletable;
 #   - every mk_workdir/mk_tmpfile result must resolve (realpath) strictly below the root, else exit 2;
 #   - the root holds a marker file ".a1-fx-root" ("pid=<PID>", "root=<realpath>"); every deletion
-#     (a1_fx_rm_tree, a1_fx_cleanup) needs the marker with the OWN pid, checked in the top-level shell.
+#     (a1_fx_rm_tree, a1_fx_cleanup) needs the marker with the OWN pid, checked in the owning process (a1_fx_cleanup also only in its top-level shell).
 #
 # Older detail: macOS (BSD) `mktemp -d` WITHOUT a path template ignores $TMPDIR and writes to the per-user
 # temp dir, where suites leaked ~15k dirs a day (fix suite-tmpdir-leak, 2026-10-20). Every site here passes
@@ -26,8 +26,9 @@
 # hostile test that edits this file or its variables. The lint and review cover the second case only partly.
 #
 # One private root per suite process ("a1-fx-root.XXXXXX"); registration survives $(...) subshells because
-# mk_workdir only creates inside it. Call mk_workdir directly when you need the variable; a1_fx_rm_tree and
-# a1_fx_cleanup work only in the top-level shell (not in ( ... ), $(...) or child processes: exit 2 / no-op).
+# mk_workdir only creates inside it. Call mk_workdir directly when you need the variable. a1_fx_rm_tree works in the
+# owning process and in its subshells ( ... ) and $(...) (the target is still checked strictly below the root); in a child
+# process (bash -c, a script: other pid) it exits 2. a1_fx_cleanup (the EXIT trap) works only in the top-level shell.
 #
 # EXIT trap: installed here only when the suite has none yet. A suite with its own EXIT trap must call
 # `a1_fx_cleanup` from it (or just drop its trap).
@@ -151,11 +152,12 @@ _a1_fx_make_writable() {
 }
 
 # a1_fx_rm_tree <path> — delete a tree. Allowed only when the physical path lies strictly below the own root,
-# the root marker holds the own pid, and the call comes from the top-level shell. Anything else: exit 2, nothing
+# the root marker holds the own pid. Anything else: exit 2, nothing
 # deleted. A path that does not exist (below the root) is a no-op. A symlink is removed as a link, never followed.
 a1_fx_rm_tree() {
   local p="${1:-}" c
-  _a1_fx_top_level || a1_fx_die "a1_fx_rm_tree: called in a subshell or child process (root pid $$ is only valid in the top-level shell)"
+  # A subshell of the owning process ( ... ), $(...) is allowed: $$ is the pid of the top-level shell there, the same as the
+  # marker pid. A child process (bash -c, a script) has another $$, so _a1_fx_marker_ok refuses it (exit 2).
   _a1_fx_marker_ok || a1_fx_die "a1_fx_rm_tree: no active guard (root marker missing or foreign pid)"
   [[ -n "$p" ]] || a1_fx_die "a1_fx_rm_tree: empty path"
   c="$(_a1_fx_canon "$p")" || a1_fx_die "a1_fx_rm_tree: cannot resolve '$p'"

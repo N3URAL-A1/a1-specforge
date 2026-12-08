@@ -187,8 +187,10 @@ unit_child 'mkdir -p "$W/a/locked/inner"; : > "$W/a/locked/inner/f"; chmod 000 "
 chk "a1_fx_rm_tree removes a dir with a mode-000 subdir, root intact" "$U_OUT" "OK-TREE-GONE-ROOT-INTACT"
 U_TARGET="$S/outside" unit_child 'ln -s "$U_TARGET" "$W/lnk"; a1_fx_rm_tree "$W/lnk"; [ ! -L "$W/lnk" ] && echo LINK-GONE'
 chk "a1_fx_rm_tree on a symlink removes the link, not the target (canary kept)" "$U_OUT deleted=$(count_deleted $CANARIES)" "LINK-GONE deleted=0"
-unit_child '( a1_fx_rm_tree "$W" ); echo "sub=$? still=$([ -d "$W" ] && echo yes || echo no)"'
-chk "a1_fx_rm_tree in a subshell exits 2 and deletes nothing" "$U_OUT" "sub=2 still=yes"
+unit_child 'mkdir -p "$W/sd"; ( a1_fx_rm_tree "$W/sd" ); echo "sub=$? still=$([ -d "$W/sd" ] && echo yes || echo no)"'
+chk "a1_fx_rm_tree in a subshell of the owning process deletes a target below the root" "$U_OUT" "sub=0 still=no"
+U_TARGET="$S/outside" unit_child '( a1_fx_rm_tree "$U_TARGET" ); echo "sub=$?"'
+chk "a1_fx_rm_tree in a subshell with a target outside the root exits 2, canary kept" "$U_OUT deleted=$(count_deleted $CANARIES)" "sub=2 deleted=0"
 unit_child 'printf "pid=1\nroot=%s\n" "$A1_FX_ROOT" > "$A1_FX_ROOT/.a1-fx-root"; ( : ); a1_fx_rm_tree "$W"; echo REACHED'
 chk "foreign pid in the marker: a1_fx_rm_tree exits 2" "rc=$U_RC" "rc=2"
 chk "foreign pid in the marker: cleanup leaves the root untouched" "$(ls -d "$S"/tmp/a1-fx-root.* 2>/dev/null | wc -l | tr -d ' ')" "1"
