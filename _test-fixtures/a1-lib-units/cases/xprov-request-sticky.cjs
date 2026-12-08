@@ -140,6 +140,18 @@ eq('K7h asked for exactly that target the REVISE is HERE; the design finding is 
 fs.rmSync(wd.dir, { recursive: true, force: true });
 check('K7i results are read from run dirs linked to a request, never from index rows (no index exists here)', !fs.existsSync(path.join(r8, '.a1', 'phases', 'p1', 'xreview')));
 eq('K7j with the design request dir deleted, its finding no longer counts as elsewhere', flags(state(r8, 'p1', { planSha: hex('f') })), '010110');
+// ---------- K9: the owner waiver store ----------
+const r9 = mkRepo('waiv', ['p1', 'p2']);
+const storeDir = path.join(os.homedir(), '.a1-xprov'); fs.mkdirSync(storeDir, { recursive: true, mode: 0o700 });
+const writeStore = (waivers) => fs.writeFileSync(path.join(storeDir, 'waivers.json'), `${JSON.stringify({ version: 1, waivers })}\n`, { mode: 0o600 });
+const waiver = (p, g) => ({ repo: C.commonDirOf(r9), phase: p, gate: g, plan_sha256: hex('3'), wave: null, lane: null, head: null, base: null, reason: 'fixture', by: 'fixture', ts: '2026-10-03T00:00:00.000Z' });
+writeStore([waiver('p1', PLAN)]);
+eq('K9 a store waiver for this repo, phase and gate (any sha) is prior evidence', flags(state(r9, 'p1')), '000100');
+eq('K9b a waiver of another phase is not', flags(state(r9, 'p2')), '100000');
+fs.writeFileSync(path.join(storeDir, 'waivers.json'), '{ not json', { mode: 0o600 });
+eq('K9c an unusable waiver store cannot be judged: held (fail closed)', flags(state(r9, 'p2')), '000100');
+fs.rmSync(path.join(storeDir, 'waivers.json'));
+eq('K9d no waiver store at all: nothing held', flags(state(r9, 'p1')), '100000');
 const bad = K.notRequestedState({ root: r8, repoKey: null, phase: 'p1', gate: PLAN, planSha: hex('1') });
 eq('K8 no repository key: not ok (fail closed)', bad.ok, false);
 done();

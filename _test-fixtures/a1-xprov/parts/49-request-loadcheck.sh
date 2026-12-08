@@ -88,6 +88,45 @@ obsn49() { obs49 | grep -c . || true; }
 obsline49() { obs49 | grep -F xprov_not_applicable | tail -n 1; }
 plan_edit49() { printf '\n## A new section after the review\n\nNew words.\n' >> "$PHASE_REPO/.a1/phases/p49/PLAN.md"; }
 
+# seed49 <kind> — the state the OLD code left, written by hand in its format (never through the new request path). Prints nothing.
+seed49() {
+  node -e '
+    const path = require("path"), fs = require("fs"), crypto = require("crypto"); const L = path.join(process.argv[1], "_shared", "lib");
+    const X = require(path.join(L, "xprov.cjs")), A = require(path.join(L, "xprov-artifacts.cjs")), C = require(path.join(L, "xprov-common.cjs")), RR = require(path.join(L, "xprov-runrecord.cjs"));
+    const [kind, root] = process.argv.slice(2); const GATE = "plan-review-xprov";
+    const sha = crypto.createHash("sha256").update(fs.readFileSync(root + "/.a1/phases/p49/PLAN.md")).digest("hex");
+    const arts = X.artifactsDir(A.repoSlug(root)); fs.mkdirSync(arts, { recursive: true, mode: 0o700 });
+    const put = (dir, files) => { const d = path.join(arts, dir); fs.mkdirSync(d, { recursive: true, mode: 0o700 }); for (const [f, b] of Object.entries(files)) fs.writeFileSync(path.join(d, f), JSON.stringify(b) + "\n"); return path.join(d, "result.json"); };
+    const rec = (verdict) => ({ status: "completed", mode: "review", plan_sha256: sha, response: { verdict } });
+    const idx = path.join(root, ".a1/phases/p49/xreview/index.json"); fs.mkdirSync(path.dirname(idx), { recursive: true });
+    const base = { gate: GATE, wave: null, lane: null, round: 1, ts: "2026-11-01T10:00:00.000Z", plan_sha256: sha };
+    let row = null;
+    if (kind === "pass") row = { ...base, verdict: "pass", result_path: put("claudex-leg-pass", { "result.json": rec("APPROVED"), "a1-pass.json": { plan_sha256: sha, gate: GATE } }) };
+    if (kind === "blocked") row = { ...base, verdict: "fail", reason: "blocked", result_path: put("claudex-leg-blocked", { "result.json": rec("BLOCKED"), "a1-blocked.json": { gate: GATE, plan_sha256: sha, blocked_twice: true } }) };
+    if (kind === "unavailable") row = { ...base, verdict: "not_applicable", reason: "codex_unavailable", result_path: RR.writeUnavailableMarker(root, { gate: GATE, plan_sha256: sha }) };
+    if (kind === "dispositions") {
+      const findings = JSON.stringify({ gate: GATE, round: X.ROUND_CAP, blocker: [] }) + "\n"; const fsha = crypto.createHash("sha256").update(findings).digest("hex");
+      const rp = put("claudex-leg-disp", { "result.json": rec("REVISE"), "a1-disposed.json": { gate: GATE, wave: null, lane: null, plan_sha256: sha, round: X.ROUND_CAP, reviewed_plan_sha256: sha, findings_sha256: fsha } });
+      fs.writeFileSync(path.join(path.dirname(rp), "a1-findings.json"), findings);
+      row = { ...base, verdict: "fail-with-findings", accepted: "dispositions", round: X.ROUND_CAP, result_path: rp };
+    }
+    if (kind === "secret_declined" || kind === "owner_declined") {
+      const rp = put("declined-leg-" + kind, { "result.json": { kind, gate: GATE, plan_sha256: sha, wave: null, lane: null } });
+      row = { ...base, accepted: kind, verdict: "not_applicable", result_path: rp };
+    }
+    if (row !== null) fs.writeFileSync(idx, JSON.stringify([row], null, 2) + "\n");
+    if (kind === "waiver") {
+      const dir = process.env.HOME + "/.a1-xprov"; fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(dir + "/waivers.json", JSON.stringify({ version: 1, waivers: [{ repo: C.commonDirOf(root), phase: "p49", gate: GATE, plan_sha256: sha, wave: null, lane: null, head: null, base: null, reason: "fixture", by: "fixture", ts: "2026-10-03T00:00:00.000Z" }] }) + "\n", { mode: 0o600 });
+    }
+    if (kind === "denied") {
+      fs.writeFileSync(root + "/.a1/xprov.json", JSON.stringify({ external_review: "denied", decided_by: "robert", decided_on: "2026-10-05" }) + "\n");
+      const dir = process.env.HOME + "/.a1-xprov"; fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(dir + "/permit-denials.json", JSON.stringify({ version: 1, denials: { [C.commonDirOf(root)]: { decided_by: "robert", decided_on: "2026-10-05", ts: "2026-10-05T00:00:00.000Z" } } }) + "\n", { mode: 0o600 });
+    }
+    if (kind === "mismatch") fs.writeFileSync(root + "/.a1/xprov.json", JSON.stringify({ external_review: "denied", decided_by: "robert", decided_on: "2026-10-05" }) + "\n");
+  ' "$TREE" "$1" "$PHASE_REPO"
+}
 # ---------- LC1 (SC-001): nobody asked ----------
 scenDefault49() {
   prep49
@@ -140,6 +179,7 @@ scenSource49() {
   prep49
   case "$src" in
     request) xp_grant_request "$PHASE_REPO" p49 || return 0 ;;
+    waiver) seed49 waiver; plan_edit49 ;;
     requestedit) xp_grant_request "$PHASE_REPO" p49 || return 0; plan_edit49 ;;
     egress) lib49 "E.appendEgress({ repo: ROOT, gate: GATE, mode: 'review', phase: 'p49', round: 1, input_sha256: 'a'.repeat(64), model_pinned: 'm' }) && undefined" ;;
     run) lib49 "(() => { const d = ARTS + '/claudex-legacy-1'; fs.mkdirSync(d, { recursive: true, mode: 0o700 }); fs.writeFileSync(d + '/result.json', JSON.stringify({ status: 'completed', mode: 'review', plan_sha256: PLAN_SHA(), response: { verdict: 'APPROVED' } })); })() || undefined" ;;
@@ -152,6 +192,7 @@ scenSource49() {
 caseLC3() {
   assert_eq "LC3 a claimed request dir alone (no spawn yet): the plan stays unaccepted" "$(scenSource49 request)" "1/null/plan_review_missing"
   assert_eq "LC3 a claimed request dir alone, PLAN.md edited to another sha: the request still binds the phase (identity first, not the target hash)" "$(scenSource49 requestedit)" "1/null/plan_review_missing"
+  assert_eq "LC3 a store waiver of this phase alone, PLAN.md edited afterwards: the plan stays unaccepted" "$(scenSource49 waiver)" "1/null/plan_review_missing"
   assert_eq "LC3 an egress line alone (no request field, a legacy run): the plan stays unaccepted" "$(scenSource49 egress)" "1/null/plan_review_missing"
   assert_eq "LC3 a legacy run record of this sha alone: the plan stays unaccepted" "$(scenSource49 run)" "1/null/plan_review_missing"
   assert_eq "LC3 an index row of a review of this gate alone: the plan stays unaccepted" "$(scenSource49 index)" "1/null/plan_review_missing"
@@ -186,45 +227,6 @@ caseLC5() {
 caseLC5
 
 # ---------- LV: the legacy accepted values ----------
-# seed49 <kind> — the state the OLD code left, written by hand in its format (never through the new request path). Prints nothing.
-seed49() {
-  node -e '
-    const path = require("path"), fs = require("fs"), crypto = require("crypto"); const L = path.join(process.argv[1], "_shared", "lib");
-    const X = require(path.join(L, "xprov.cjs")), A = require(path.join(L, "xprov-artifacts.cjs")), C = require(path.join(L, "xprov-common.cjs")), RR = require(path.join(L, "xprov-runrecord.cjs"));
-    const [kind, root] = process.argv.slice(2); const GATE = "plan-review-xprov";
-    const sha = crypto.createHash("sha256").update(fs.readFileSync(root + "/.a1/phases/p49/PLAN.md")).digest("hex");
-    const arts = X.artifactsDir(A.repoSlug(root)); fs.mkdirSync(arts, { recursive: true, mode: 0o700 });
-    const put = (dir, files) => { const d = path.join(arts, dir); fs.mkdirSync(d, { recursive: true, mode: 0o700 }); for (const [f, b] of Object.entries(files)) fs.writeFileSync(path.join(d, f), JSON.stringify(b) + "\n"); return path.join(d, "result.json"); };
-    const rec = (verdict) => ({ status: "completed", mode: "review", plan_sha256: sha, response: { verdict } });
-    const idx = path.join(root, ".a1/phases/p49/xreview/index.json"); fs.mkdirSync(path.dirname(idx), { recursive: true });
-    const base = { gate: GATE, wave: null, lane: null, round: 1, ts: "2026-11-01T10:00:00.000Z", plan_sha256: sha };
-    let row = null;
-    if (kind === "pass") row = { ...base, verdict: "pass", result_path: put("claudex-leg-pass", { "result.json": rec("APPROVED"), "a1-pass.json": { plan_sha256: sha, gate: GATE } }) };
-    if (kind === "blocked") row = { ...base, verdict: "fail", reason: "blocked", result_path: put("claudex-leg-blocked", { "result.json": rec("BLOCKED"), "a1-blocked.json": { gate: GATE, plan_sha256: sha, blocked_twice: true } }) };
-    if (kind === "unavailable") row = { ...base, verdict: "not_applicable", reason: "codex_unavailable", result_path: RR.writeUnavailableMarker(root, { gate: GATE, plan_sha256: sha }) };
-    if (kind === "dispositions") {
-      const findings = JSON.stringify({ gate: GATE, round: X.ROUND_CAP, blocker: [] }) + "\n"; const fsha = crypto.createHash("sha256").update(findings).digest("hex");
-      const rp = put("claudex-leg-disp", { "result.json": rec("REVISE"), "a1-disposed.json": { gate: GATE, wave: null, lane: null, plan_sha256: sha, round: X.ROUND_CAP, reviewed_plan_sha256: sha, findings_sha256: fsha } });
-      fs.writeFileSync(path.join(path.dirname(rp), "a1-findings.json"), findings);
-      row = { ...base, verdict: "fail-with-findings", accepted: "dispositions", round: X.ROUND_CAP, result_path: rp };
-    }
-    if (kind === "secret_declined" || kind === "owner_declined") {
-      const rp = put("declined-leg-" + kind, { "result.json": { kind, gate: GATE, plan_sha256: sha, wave: null, lane: null } });
-      row = { ...base, accepted: kind, verdict: "not_applicable", result_path: rp };
-    }
-    if (row !== null) fs.writeFileSync(idx, JSON.stringify([row], null, 2) + "\n");
-    if (kind === "waiver") {
-      const dir = process.env.HOME + "/.a1-xprov"; fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-      fs.writeFileSync(dir + "/waivers.json", JSON.stringify({ version: 1, waivers: [{ repo: C.commonDirOf(root), phase: "p49", gate: GATE, plan_sha256: sha, wave: null, lane: null, head: null, base: null, reason: "fixture", by: "fixture", ts: "2026-10-03T00:00:00.000Z" }] }) + "\n", { mode: 0o600 });
-    }
-    if (kind === "denied") {
-      fs.writeFileSync(root + "/.a1/xprov.json", JSON.stringify({ external_review: "denied", decided_by: "robert", decided_on: "2026-10-05" }) + "\n");
-      const dir = process.env.HOME + "/.a1-xprov"; fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-      fs.writeFileSync(dir + "/permit-denials.json", JSON.stringify({ version: 1, denials: { [C.commonDirOf(root)]: { decided_by: "robert", decided_on: "2026-10-05", ts: "2026-10-05T00:00:00.000Z" } } }) + "\n", { mode: 0o600 });
-    }
-    if (kind === "mismatch") fs.writeFileSync(root + "/.a1/xprov.json", JSON.stringify({ external_review: "denied", decided_by: "robert", decided_on: "2026-10-05" }) + "\n");
-  ' "$TREE" "$1" "$PHASE_REPO"
-}
 scenLegacy49() {
   local kind="$1"
   if [[ "$kind" == nopermit ]]; then prep49 nopermit; else prep49; fi
@@ -303,9 +305,10 @@ caseMUT() {
   red49 "LC3b [M request bound to the target hash] a request alone, PLAN.md edited" "scenSource49 requestedit" "1/null/plan_review_missing" '[["'$S49'","e.marker.gate === o.gate)","e.marker.gate === o.gate && RS.targetOf(e.marker).sha === o.planSha)"]]'
   red49 "LC3c [M egress source dropped] an egress line alone" "scenSource49 egress" "1/null/plan_review_missing" '[["'$S49'","const prior_egress = priorEgress(o);","const prior_egress = false;"]]'
   red49 "LC5 [M egress source dropped] legacy automatic run, then an edit" "scenLegacyAuto49" "1/null/plan_review_missing" '[["'$S49'","const prior_egress = priorEgress(o);","const prior_egress = false;"]]'
+  red49 "LC3g [M waiver source dropped] a store waiver alone, then an edit" "scenSource49 waiver" "1/null/plan_review_missing" '[["'$S49'","|| priorWaiver(o);","|| false;"]]'
   red49 "LC3d [M run source dropped] a legacy run record alone" "scenSource49 run" "1/null/plan_review_missing" '[["'$S49'","scan.runs.some((r) => belongs(r, o, shas))","false"]]'
-  red49 "LC3e [M index evidence dropped] an index row alone" "scenSource49 index" "1/null/plan_review_missing" '[["'$S49'","|| rows.some((r) => runRow(r, o.gate));","|| false;"]]'
-  red49 "LC3f [M condition d dropped] an open fail-with-findings row alone" "scenSource49 findings" "1/null/plan_review_missing" '[["'$S49'","|| rows.some((r) => runRow(r, o.gate));","|| false;"],["'$S49'","const open_findings_here = openHere(scan.runs, rows, o);","const open_findings_here = false;"]]'
+  red49 "LC3e [M index evidence dropped] an index row alone" "scenSource49 index" "1/null/plan_review_missing" '[["'$S49'","|| rows.some((r) => runRow(r, o.gate)) ||","|| false ||"]]'
+  red49 "LC3f [M condition d dropped] an open fail-with-findings row alone" "scenSource49 findings" "1/null/plan_review_missing" '[["'$S49'","|| rows.some((r) => runRow(r, o.gate)) ||","|| false ||"],["'$S49'","const open_findings_here = openHere(scan.runs, rows, o);","const open_findings_here = false;"]]'
   # legacy values: a sticky state that overrides an accepted value would break every phase that holds a run record next to its accepted value
   local over='["'$G49'","const accepted = existing !== null ? existing : (","const accepted = nr !== null && !nr.accepted ? null : existing !== null ? existing : ("],["'$G49'","existing === null && !moved && np.permit.ok === true ? STK.accept(","!moved && np.permit.ok === true ? STK.accept("]'
   red49 "LV1 [M sticky overrides accepted values] pass" "scenLegacy49 pass" "0/pass/null" "[$over]"

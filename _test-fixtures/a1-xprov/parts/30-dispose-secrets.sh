@@ -350,16 +350,16 @@ scen_dc5() { # a forged row without a1's marker, and a row whose marker is bound
 }
 caseDC() {
   fresh30
-  assert_eq "DC1 before: load-check fails; the decline writes marker + row (exit 0); load-check accepts secret_declined" "$(scen_dc1)" "false//plan_review_missing|0/ok/rows1/true/secret_declined/"
-  assert_eq "DC2 no hits record for that scan name: refused, nothing written" "$(scen_dc2)" "1/scan_unusable/rows0/false//plan_review_missing"
+  assert_eq "DC1 before: load-check has nothing to accept but the not-requested default (spec 038; was plan_review_missing); the decline writes marker + row (exit 0); load-check accepts secret_declined" "$(scen_dc1)" "true/codex_not_requested/|0/ok/rows1/true/secret_declined/"
+  assert_eq "DC2 no hits record for that scan name: refused, nothing written" "$(scen_dc2)" "1/scan_unusable/rows0/true/codex_not_requested/"
   assert_eq "DC3 the HEAD moved after the stop: refused as stale" "$(scen_dc3)" "1/scan_stale/rows0"
-  assert_eq "DC4 a PLAN.md edit after the decline: no longer accepted" "$(scen_dc4)" "false//plan_review_missing"
-  assert_eq "DC5 a row without a1's marker is not accepted" "$(scen_dc5)" "false//plan_review_missing"
+  assert_eq "DC4 a PLAN.md edit after the decline: no longer accepted" "$(scen_dc4)" "true/codex_not_requested/"
+  assert_eq "DC5 a row without a1's marker is not accepted" "$(scen_dc5)" "true/codex_not_requested/"
   local DCN=xprov-decline.cjs
   redproof30 "DC3a" scen_dc3 "1/scan_stale/rows0" $DCN "if (read.value.commit !== target.head)" "if (false)"
-  redproof30 "DC2a" scen_dc2 "1/scan_unusable/rows0/false//plan_review_missing" $DCN "if (!read.ok) return" "if (false) return"
-  redproof30 "DC4a" scen_dc4 "false//plan_review_missing" xprov-runrecord.cjs "m.gate !== want.gate || m.plan_sha256 !== want.planSha) return null;" "m.gate !== want.gate) return null;" xprov-accept.cjs "e.accepted === DECLINED && e.plan_sha256 === planSha &&" "e.accepted === DECLINED &&"
-  redproof30 "DC5a" scen_dc5 "false//plan_review_missing" xprov-runrecord.cjs "if (!inOwnArtifacts(resultPath, root)) return null;
+  redproof30 "DC2a" scen_dc2 "1/scan_unusable/rows0/true/codex_not_requested/" $DCN "if (!read.ok) return" "if (false) return"
+  redproof30 "DC4a" scen_dc4 "true/codex_not_requested/" xprov-runrecord.cjs "m.gate !== want.gate || m.plan_sha256 !== want.planSha) return null;" "m.gate !== want.gate) return null;" xprov-accept.cjs "e.accepted === DECLINED && e.plan_sha256 === planSha &&" "e.accepted === DECLINED &&"
+  redproof30 "DC5a" scen_dc5 "true/codex_not_requested/" xprov-runrecord.cjs "if (!inOwnArtifacts(resultPath, root)) return null;
   const m = readJsonNoFollow(path.resolve(resultPath));
   if (m === null || m.kind" "const m = { kind: 'secret_declined', gate: want.gate, wave: want.wave, lane: want.lane, plan_sha256: want.planSha, head: 'a'.repeat(40), base: 'b'.repeat(40) };
   if (m === null || m.kind"

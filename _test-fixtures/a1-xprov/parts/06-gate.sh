@@ -173,8 +173,9 @@ caseR2() {
 caseR3() {
   prep6
   sub6 load-check --phase p6
-  assert_rc "R3a load-check exits 1 without any review" 1 "$G_RC"
-  assert_json "R3a reason plan_review_missing, enforcement echoed" "$G_OUT" "[j.reason, j.enforcement].join('/')" "plan_review_missing/warning"
+  # spec 038 FR-003: nobody asked and nothing ran in this phase, so the plan is accepted as codex_not_requested (was: plan_review_missing, automatic review era)
+  assert_rc "R3a load-check without any review, request, egress line or run: exit 0 (codex_not_requested)" 0 "$G_RC" "$G_ERR"
+  assert_json "R3a accepted codex_not_requested, enforcement echoed" "$G_OUT" "[j.accepted, j.enforcement].join('/')" "codex_not_requested/warning"
   gate6 --gate "$GATE_PLAN"
   assert_rc "R3b a passing review first" 0 "$G_RC" "$G_ERR"
   sub6 load-check --phase p6
@@ -292,8 +293,9 @@ caseR7() {
   # R7d — an index-only waiver has no authority (SC-011)
   printf '[{"gate":"%s","wave":null,"lane":null,"waived":true,"reason":"hand-written","by":"human","ts":"2026-10-03T00:00:00.000Z"}]\n' "$GATE_PLAN" > "$PHASE_DIR/xreview/index.json"
   sub6 load-check --phase p6
-  assert_rc "R7d a hand-written waived:true row in index.json → load-check exit 1" 1 "$G_RC"
-  assert_json "R7d reason plan_review_missing" "$G_OUT" "j.reason + '/' + j.accepted" "plan_review_missing/null"
+  # spec 038: the row still confers nothing (never accepted as a waiver) and is no trace of a run either, so the default of FR-003 applies (was: plan_review_missing)
+  assert_rc "R7d a hand-written waived:true row in index.json → load-check exit 0 (no authority, codex_not_requested)" 0 "$G_RC" "$G_ERR"
+  assert_json "R7d accepted is codex_not_requested, never waiver" "$G_OUT" "j.reason + '/' + j.accepted" "null/codex_not_requested"
   # R7h — bound to the plan sha (SC-012)
   waiver6 "$GATE_PLAN"
   sub6 load-check --phase p6
@@ -305,13 +307,14 @@ caseR7() {
   assert_rc "R7h PLAN.md edited after the waiver → load-check exit 1" 1 "$G_RC"
   # R7i — other phase / other gate
   rm -f "$HOME/.a1-xprov/waivers.json"; waiver6 "$GATE_PLAN" "" "" "" "" "other-phase"
-  sub6 load-check --phase p6; assert_rc "R7i a waiver of another phase → exit 1" 1 "$G_RC"
+  sub6 load-check --phase p6; assert_rc "R7i a waiver of another phase covers nothing here: exit 0, accepted codex_not_requested (spec 038; was exit 1)" 0 "$G_RC" "$G_ERR"
+  assert_json "R7i accepted is codex_not_requested, never waiver" "$G_OUT" "j.accepted" "codex_not_requested"
   # R7k (spec 025 W3) — a stored row of the retired PR diff gate is inert: it covers nothing and must not invalidate the store beside a real record
   rm -f "$HOME/.a1-xprov/waivers.json"; waiver6 "pr-diff-xprov" 0 "pr0123456789ab" "$PHASE_HEAD" "$PHASE_HEAD"
-  sub6 load-check --phase p6; assert_rc "R7k a retired-gate row alone covers nothing → exit 1 (no throw)" 1 "$G_RC"
+  sub6 load-check --phase p6; assert_rc "R7k a retired-gate row alone covers nothing → exit 0 codex_not_requested, no throw (spec 038; was exit 1)" 0 "$G_RC" "$G_ERR"
   # spec 025 W4 (Samuel SEC-4): a stored spec-016-shaped row of the removed wave gate (wave/head/base set) is inert too
   waiver6 "wave-inspect-xprov" 3 "" "$PHASE_HEAD" "$PHASE_HEAD"
-  sub6 load-check --phase p6; assert_rc "R7k a stored wave-inspect-xprov row (wave 3, head, base) covers nothing → exit 1 (no throw)" 1 "$G_RC"
+  sub6 load-check --phase p6; assert_rc "R7k a stored wave-inspect-xprov row (wave 3, head, base) covers nothing → exit 0 codex_not_requested, no throw (spec 038; was exit 1)" 0 "$G_RC" "$G_ERR"
   assert_eq "R7k the wave-gate row is still in the store (a read never rewrites it)" "$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).waivers.filter((w) => w.gate === "wave-inspect-xprov" && w.wave === 3).length' "$HOME/.a1-xprov/waivers.json")" "1"
   waiver6 "$GATE_PLAN"
   sub6 load-check --phase p6; assert_rc "R7k a plan record beside a retired-gate row still covers → exit 0" 0 "$G_RC" "$G_ERR"
