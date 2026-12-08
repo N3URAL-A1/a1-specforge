@@ -86,6 +86,74 @@ suite are green, exit 1 means at least one case failed.
 - JSON assertions go through `node -e '...'` rather than shell string matching/quoting,
   to avoid brittle quoting and to actually parse the structure being asserted on.
 
+## Deleting in tests: the guard (specs 039 and 045)
+
+Origin: on 2026-12-06 a broken `mktemp` printed `/home`, a test library set `T=/home` and its EXIT trap ran a recursive `rm`
+on it. A second incident on 2026-12-08 (STATUS of 045, "Round 3") wiped the writable worktree bind mount of the outer sandbox
+while a defect proof aimed at the real home. Both are why the rules below exist.
+
+**HARD RULE: no real path is ever a deletion target, not even with a broken guard.** Real home, repository, worktree and
+vault are never the target of `rm -r`, `a1_fx_rm_tree`, `rmTree` or a `*_rm_below` helper, not in a test and not in a defect
+proof. A defect proof (re-inserting a defect to see the test go red) deletes only paths inside its own scene, and the
+"real home" of such a test is a fake one: a `getent` shim on `PATH` (bash; the shim reads `FAKE_PW_HOME`) or a preload that
+stubs `os.userInfo` (node). Before and after a defect run note `git rev-parse --short HEAD` and a hash of `git status --short`.
+The lint rule `real-path-target` flags the textual cases (see Lint below).
+
+API (`lib/tmp.sh`, `lib/safe-tmp.cjs`; details in `lib/README.md`):
+
+| Call | Meaning |
+|---|---|
+| `mk_workdir VAR label`, `mk_tmpfile VAR label` | a fresh dir / file below the suite's private root; call directly, not in `$(...)` |
+| `a1_fx_rm_tree path` | the only way a suite deletes a tree: strictly below the own root after realpath, else exit 2 |
+| `a1_fx_cleanup` | the EXIT trap (top-level shell only) |
+| `a1_fx_child_env` | opt-in for child processes (see below) |
+| `a1_fx_require_guard`, `a1_fx_require_sandbox` | destructive helpers and tests exit 2 without a guard / without `A1_OUTER_SANDBOX=1` |
+| `mkWork(label)`, `rmTree(path)` (node) | the twins for `.cjs` tests; own root per process, deleted at exit |
+
+Rules of the guard: the root is `a1-fx-root.XXXXXX` directly below the realpath of `TMPDIR`; `TMPDIR` itself must not be `/`,
+`/home`, `/Users`, `/root`, the real home (account database via `getent`/`dscl`, never `$HOME`) or an ancestor of it. A fake
+`HOME` below `TMPDIR` is fine. The root holds a marker `.a1-fx-root` (`pid=`, `root=`); every deletion needs the own marker.
+The marker itself is never a target. `a1_fx_rm_tree` refuses (exit 2 and a `FAIL  harness (tmp.sh)` line) anything outside the
+root, a symlink is removed as a link and never followed, and a missing target below the root is a no-op.
+
+- **Subshells.** `( ... )` and `$(...)` of the owning process may call `a1_fx_rm_tree` (the marker pid is `$$` there). A
+  real child process (`bash -c`, a script, `node`) has another pid and is refused.
+- **Child opt-in.** The owner calls `a1_fx_child_env` (node: `childEnv()`); it exports `A1_FX_PARENT_ROOT` and
+  `A1_FX_PARENT_PID`. A child then may delete below the owner's root, only when the marker names exactly that pid and root, the
+  root has the guard's shape, and the marker pid is a LIVE ANCESTOR in the parent chain of the child (Linux
+  `/proc/<pid>/stat`, otherwise `ps -o ppid=`; depth 64, stops at pid 1). The variables alone never suffice: forged variables, a
+  dead pid, a detached (`setsid`) process or an owner reparented to pid 1 are refused. Without the opt-in every child stays
+  refused. Guard functions are exported to a plain `bash -c` child with `export -f`.
+- **Sandbox duty.** Tests that break the guard on purpose (`lib/sandbox-counter-test.sh`, `lib/allowlist-guard-test.sh`) run only
+  inside the outer sandbox and exit 2 as their first action without `A1_OUTER_SANDBOX=1`. They are not named `run*.sh`, so the
+  runner and CI never pick them up. Their scene targets still follow the hard rule above.
+
+Lint (`lib/lint-tests.sh`) and self-test (`a1-tmp-hygiene/lint-selftest.sh`, 241 planted cases, run from `a1-tmp-hygiene`):
+
+- Rules: `rm-rf-var`, `rm-rf-literal`, `find-delete`, `rmtree`, `rmsync`, `mktemp-d`, `entry-no-guard`, `real-path-target`. Every
+  suite deletes through the guard; the lint is the gate, the baseline (`lint-baseline.txt`) only shrinks and holds the accepted
+  findings (xprov until Wave 4). The gate call is plain `bash _test-fixtures/lib/lint-tests.sh`; never `--baseline`,
+  `--write-baseline`, `--shrink-baseline` or `--allowlist` in a CI call (`--allowlist` is refused without `--root`).
+- Marker `# a1-fx-lint: allow <reason>` on a line allows a recursive delete of a literal target (never `~`, a glob, `..`,
+  or a leading `/` outside a quoted payload; `/tmp/<one fixed name>` is the one exception), only in shell, never when the same
+  command has a variable target.
+- Marker `# a1-fx-lint: allow-data <reason>` on the line before a statement marks planted TEST DATA: shell, a `mktemp -d` text
+  inside the single-quoted string that statement opens (never `bash -c`/`eval`, never a real command substitution); js
+  (`// a1-fx-lint: allow-data ...`), a finding that vanishes when every string literal is blanked, only in an assignment or an
+  array/object literal: no call, no `exec`/`spawn`/`eval`, template interpolation `${...}` counts as code. Put the payload in its
+  own assignment, then use the variable.
+- Allowlist (`lib/lint-allowlist.txt`, fixed counter `ALLOWLIST_COUNT` in `lint-tests.sh`): only paths under `bin/`, for tooling
+  whose OWN guard is proven by `lib/allowlist-guard-test.sh` and by the slim cases B1..B3 of `a1-tmp-hygiene` (which run bare,
+  also in CI). An entry names the guard helper functions and the sha256 of their text; changing a helper makes the entry invalid
+  and the lint red until the evidence is re-reviewed (`lint-tests.sh --helper-hash file:fn,...` prints the new hash). The counter
+  changes only with review.
+
+Threat model: the guard protects against MISTAKES (a broken `mktemp`, an empty variable, a wrong path, a stale trap), not
+against an attacker or a hostile test that edits `tmp.sh`, its variables or the lint. Known limits: a time-of-check to
+time-of-use window between the realpath check and the delete (a path swapped for a symlink in between); the checks read the
+marker and the opt-in variables from the environment of the same user; the node and bash guards are separate implementations
+that must be kept in step by their counter tests.
+
 ## Hostile inputs (mandatory)
 
 **Every new CLI subcommand must ship at least one rejection test** covering, where
