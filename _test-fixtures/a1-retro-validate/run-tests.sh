@@ -663,7 +663,7 @@ caseI2() {
   node "$TOOLS" retro validate "$work/retro.md" --registry "$INVOKE_REG" >/dev/null 2>&1; rc1=$?
   sed 's/id: beta-gate/id: beta-gate-unknown/' "$CORPUS/retro-fixture-ids.md" > "$work/retro2.md"
   node "$TOOLS" retro validate "$work/retro2.md" --registry "$INVOKE_REG" >/dev/null 2>&1; rc2=$?
-  rm -rf "${work:?}"
+  a1_fx_rm_tree "${work:?}"
   if [[ $rc1 -eq 0 && $rc2 -eq 1 ]]; then ok "I2 retro validate on the invoke registry: clean 0, planted unknown id 1"
   else bad "I2 retro validate on the invoke registry (clean=$rc1 planted=$rc2)"; fi
 }

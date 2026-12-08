@@ -105,11 +105,11 @@ rvc_sym_tracked() { mkdir -p "$1/docs/r"; echo '{}' > "$1/docs/r/findings.json";
 rvc_sym_untracked() { mkdir -p "$1/elsewhere"; ln -s elsewhere "$1/.a1-review"; rvc_fj "$1" > "$1/elsewhere/findings.json"; }
 rvc_icase() { mkdir -p "$1/.a1-review"; echo '{}' > "$1/.a1-review/FINDINGS.json"; rvc_commit "$1"; rvc_git "$1" config core.ignorecase true; mv "$1/.a1-review/FINDINGS.json" "$1/.a1-review/findings.json"; rvc_fj "$1" > "$1/.a1-review/findings.json"; }
 rvc_submodule() {
-  local s="$RVB/sub-$$"; rm -rf "$s"; mkdir -p "$s"; git -C "$s" init -q -b main 2>/dev/null; echo '{}' > "$s/findings.json"; rvc_git "$s" add -A; rvc_git "$s" commit -q -m s
+  local s="$RVB/sub-$$"; a1_fx_rm_tree "$s"; mkdir -p "$s"; git -C "$s" init -q -b main 2>/dev/null; echo '{}' > "$s/findings.json"; rvc_git "$s" add -A; rvc_git "$s" commit -q -m s
   rvc_git "$1" submodule add -q "$s" .a1-review 2>/dev/null; rvc_commit "$1"; rvc_fj "$1" > "$1/.a1-review/findings.json"
 }
 rvc_case() { # $1 = case id, $2 = description, $3 = setup function name (arg: the work tree)
-  local wt="$RVB/wt-$1"; rm -rf "$wt"; mkdir -p "$wt"
+  local wt="$RVB/wt-$1"; a1_fx_rm_tree "$wt"; mkdir -p "$wt"
   git -C "$wt" init -q -b main 2>/dev/null
   rvc_git "$wt" commit -q --allow-empty -m base
   "$3" "$wt"
