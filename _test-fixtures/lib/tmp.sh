@@ -1,76 +1,212 @@
 #!/usr/bin/env bash
-# Shared temp-dir helper for the fixture suites. Source it; do not execute it.
+# Shared temp-dir helper and DELETION GUARD for the fixture suites. Source it; do not execute it.
 #
 #   . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/tmp.sh" || exit 2
-#   mk_workdir WORK my-label      # sets $WORK to a fresh, real, empty directory
-#   mk_tmpfile LIST my-label      # sets $LIST to a fresh empty file
+#   mk_workdir WORK my-label      # sets $WORK to a fresh, real, empty directory below the suite root
+#   mk_tmpfile LIST my-label      # sets $LIST to a fresh empty file below the suite root
+#   a1_fx_rm_tree "$WORK/sub"     # the ONLY way a suite deletes a tree (below its own root, else exit 2)
+#   a1_fx_require_guard           # destructive helpers: exit 2 unless this process owns an active guard
+#   a1_fx_require_sandbox         # destructive tests: exit 2 unless A1_OUTER_SANDBOX=1
 #
-# Why: macOS (BSD) `mktemp -d` WITHOUT a path template ignores $TMPDIR and
-# writes to the per-user temp dir, where suites leaked ~15k dirs a day
-# (fix suite-tmpdir-leak, 2026-10-20). Every site here passes an explicit
-# "${TMPDIR:-/tmp}/..." template, which both BSD and GNU honour.
+# Why (incident 2026-12-06): a broken `mktemp` printed /home, a test lib set T=/home and its EXIT trap ran
+# `rm -rf "$T"`. This file never trusts what mktemp prints and never deletes by name pattern:
+#   - the suite root is created only below the realpath of ${TMPDIR:-/tmp}; TMPDIR itself must not be
+#     "/", empty, /home, /Users, /root or HOME (a proper ancestor of HOME is allowed: see _a1_fx_forbidden);
+#   - every mk_workdir/mk_tmpfile result must resolve (realpath) strictly below the root, else exit 2;
+#   - the root holds a marker file ".a1-fx-root" ("pid=<PID>", "root=<realpath>"); every deletion
+#     (a1_fx_rm_tree, a1_fx_cleanup) needs the marker with the OWN pid, checked in the top-level shell.
 #
-# Design: one private root per suite process ("a1-fx-<pid-label>.XXXXXX");
-# every mk_workdir/mk_tmpfile creates inside it. The root is the only thing
-# the EXIT trap has to remove, so registration survives $(...) subshells.
+# Older detail: macOS (BSD) `mktemp -d` WITHOUT a path template ignores $TMPDIR and writes to the per-user
+# temp dir, where suites leaked ~15k dirs a day (fix suite-tmpdir-leak, 2026-10-20). Every site here passes
+# an explicit "<base>/..." template, which both BSD and GNU honour.
 #
-# Guards (postmortem 2026-10-13): mktemp failure, empty result, not-a-dir and
-# a failed realpath all abort the CALLER with exit 2 before any trap can
-# `rm -rf` an empty path. Call mk_workdir directly, never inside $(...).
+# One private root per suite process ("a1-fx-root.XXXXXX"); registration survives $(...) subshells because
+# mk_workdir only creates inside it. Call mk_workdir directly when you need the variable; a1_fx_rm_tree and
+# a1_fx_cleanup work only in the top-level shell (not in ( ... ), $(...) or child processes: exit 2 / no-op).
 #
-# EXIT trap: installed here only when the suite has none yet. A suite with its
-# own EXIT trap must call `a1_fx_cleanup` from it (or just drop its trap).
-# Bash 3.2 (macOS) and GNU compatible: no namerefs, no mapfile, no ${var,,}.
+# EXIT trap: installed here only when the suite has none yet. A suite with its own EXIT trap must call
+# `a1_fx_cleanup` from it (or just drop its trap).
+# Bash 3.2 (macOS) and GNU compatible: no namerefs, no mapfile, no ${var,,}, no GNU-only flags.
 
-if [[ -n "${A1_FX_ROOT:-}" && "${A1_FX_ROOT_PID:-}" == "$$" && -d "$A1_FX_ROOT" ]]; then
+if [[ -n "${A1_FX_ROOT:-}" && "${A1_FX_ROOT_PID:-}" == "$$" && -d "$A1_FX_ROOT" && -f "$A1_FX_ROOT/.a1-fx-root" ]]; then
   return 0 2>/dev/null || true   # already sourced in this process
 fi
 
-# a1_fx_die <message> — harness failure; exits the calling suite.
+# a1_fx_die <message> — harness failure; exits the calling suite with 2.
 a1_fx_die() { echo "FAIL  harness (tmp.sh): $*" >&2; exit 2; }
 
-A1_FX_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/a1-fx-root.XXXXXX")" || a1_fx_die "mktemp for the suite root failed"
-[[ -n "$A1_FX_ROOT" && -d "$A1_FX_ROOT" ]] || a1_fx_die "suite root is empty or not a directory"
-A1_FX_ROOT="$(cd "$A1_FX_ROOT" && pwd -P)" || a1_fx_die "realpath of the suite root failed"
-[[ -n "$A1_FX_ROOT" && -d "$A1_FX_ROOT" ]] || a1_fx_die "suite root vanished after realpath"
-A1_FX_ROOT_PID="$$"
+# _a1_fx_real_dir <dir> — prints the physical (symlink-free) absolute path of an existing directory.
+_a1_fx_real_dir() { [[ -n "${1:-}" && -d "$1" ]] || return 1; (cd "$1" 2>/dev/null && pwd -P); }
 
-# a1_fx_cleanup — remove the suite root. Suites plant read-only and mode-000 dirs, so restore
-# directory permissions first (find, not chmod -R: a mode-000 dir blocks the recursion). Every
-# step is `|| true`: a failing chmod must never stop the rm (suites may run under `set -e`).
-a1_fx_cleanup() {
-  # Only the top-level shell that created the root removes it: $$ is the same inside a
-  # ( subshell ), so BASH_SUBSHELL must be 0 too. Child bash processes inherit nothing (not exported).
-  [[ -n "${A1_FX_ROOT:-}" && "${A1_FX_ROOT_PID:-}" == "$$" && "${BASH_SUBSHELL:-0}" -eq 0 && -d "$A1_FX_ROOT" ]] || return 0
-  case "$A1_FX_ROOT" in */a1-fx-root.*) ;; *) return 0 ;; esac
-  find "$A1_FX_ROOT" -type d -exec chmod u+rwx {} + 2>/dev/null || true
-  find "$A1_FX_ROOT" -type f -exec chmod u+w {} + 2>/dev/null || true
-  rm -rf "$A1_FX_ROOT" || true
+# _a1_fx_canon <path> — physical absolute path of an existing or not-yet-existing path.
+# A symlink as last component is NOT followed (deleting it removes only the link). Prints nothing, returns 1
+# when the parent chain does not exist or the path has ".." in a part that does not exist yet.
+_a1_fx_canon() {
+  local p="${1:-}" d b
+  [[ -n "$p" ]] || return 1
+  case "$p" in /*) ;; *) p="$PWD/$p" ;; esac
+  while [[ "$p" == */ && "$p" != "/" ]]; do p="${p%/}"; done
+  if [[ -d "$p" && ! -L "$p" ]]; then _a1_fx_real_dir "$p"; return; fi
+  d="${p%/*}"; b="${p##*/}"
+  [[ -n "$d" ]] || d="/"
+  [[ "$b" != "." && "$b" != ".." && -n "$b" ]] || return 1
+  d="$(_a1_fx_real_dir "$d")" || return 1
+  if [[ "$d" == "/" ]]; then printf '/%s\n' "$b"; else printf '%s/%s\n' "$d" "$b"; fi
+}
+
+# _a1_fx_is_home <canonical-path> — 0 when the path is HOME (as set, as set at load time, or its physical form).
+_a1_fx_is_home() {
+  local p="${1:-}" h hr
+  [[ -n "$p" ]] || return 1
+  for h in "${HOME:-}" "${A1_FX_HOME0:-}"; do
+    [[ -n "$h" ]] || continue
+    while [[ "$h" == */ && "$h" != "/" ]]; do h="${h%/}"; done
+    hr="$(_a1_fx_real_dir "$h")" || hr=""
+    [[ "$h" == "$p" || "$hr" == "$p" ]] && return 0
+  done
+  return 1
+}
+
+# _a1_fx_forbidden_basic <canonical-path> — 0 for empty, "/" and the account parent dirs.
+_a1_fx_forbidden_basic() {
+  case "${1:-}" in ""|/|/home|/Users|/root) return 0 ;; esac
+  return 1
+}
+
+# _a1_fx_forbidden <canonical-path> — 0 when this path may not be the scratch BASE: basic list or HOME itself.
+# A proper ancestor of HOME is allowed as a base on purpose: the suite runner and the outer sandbox put HOME below TMPDIR,
+# and nothing is ever deleted except strictly below the own root, so an ancestor base cannot reach HOME.
+_a1_fx_forbidden() {
+  _a1_fx_forbidden_basic "${1:-}" && return 0
+  _a1_fx_is_home "$1"
+}
+
+# _a1_fx_marker_ok — 0 when the own root carries a marker with the own pid and root path.
+_a1_fx_marker_ok() {
+  local m="${A1_FX_ROOT:-}/.a1-fx-root" l mp="" mr=""
+  [[ -n "${A1_FX_ROOT:-}" && "${A1_FX_ROOT_PID:-}" == "$$" && -f "$m" && ! -L "$m" ]] || return 1
+  while IFS= read -r l || [[ -n "$l" ]]; do
+    case "$l" in pid=*) mp="${l#pid=}" ;; root=*) mr="${l#root=}" ;; esac
+  done < "$m"
+  [[ "$mp" == "$$" && "$mr" == "$A1_FX_ROOT" ]]
+}
+
+# _a1_fx_top_level — 0 only in the top-level shell (the marker pid is the same inside a ( subshell )).
+_a1_fx_top_level() { [[ "${BASH_SUBSHELL:-0}" -eq 0 ]]; }
+
+# _a1_fx_below_root <canonical-path> — 0 when the path lies strictly below the own root.
+_a1_fx_below_root() {
+  case "${1:-}" in "$A1_FX_ROOT"/?*) return 0 ;; esac
+  return 1
+}
+
+# ---- root creation (every failure aborts the caller with exit 2, nothing is deleted)
+A1_FX_HOME0="${HOME:-}"
+a1_fx_base="${TMPDIR:-/tmp}"
+case "$a1_fx_base" in /*) ;; *) a1_fx_die "TMPDIR is not an absolute path: '$a1_fx_base'" ;; esac
+[[ -d "$a1_fx_base" && -w "$a1_fx_base" ]] || a1_fx_die "TMPDIR is not a writable directory: '$a1_fx_base'"
+a1_fx_base="$(_a1_fx_real_dir "$a1_fx_base")" || a1_fx_die "realpath of TMPDIR failed"
+_a1_fx_forbidden "$a1_fx_base" && a1_fx_die "TMPDIR resolves to '$a1_fx_base' (empty, /, an account dir or HOME): refusing"
+
+A1_FX_ROOT="$(mktemp -d "$a1_fx_base/a1-fx-root.XXXXXX")" || a1_fx_die "mktemp for the suite root failed"
+[[ -n "$A1_FX_ROOT" && -d "$A1_FX_ROOT" && ! -L "$A1_FX_ROOT" ]] || a1_fx_die "suite root is empty, not a directory or a symlink: '$A1_FX_ROOT'"
+a1_fx_raw_root="$A1_FX_ROOT"
+A1_FX_ROOT="$(_a1_fx_real_dir "$A1_FX_ROOT")" || a1_fx_die "realpath of the suite root failed"
+case "$A1_FX_ROOT" in
+  "$a1_fx_base"/a1-fx-root.?*) ;;
+  *) a1_fx_die "suite root '$a1_fx_raw_root' does not resolve directly below '$a1_fx_base'" ;;
+esac
+case "${A1_FX_ROOT#"$a1_fx_base"/}" in */*) a1_fx_die "suite root '$A1_FX_ROOT' is not a direct child of '$a1_fx_base'" ;; esac
+_a1_fx_forbidden "$A1_FX_ROOT" && a1_fx_die "suite root '$A1_FX_ROOT' is protected (HOME or an account dir)"
+A1_FX_ROOT_PID="$$"
+printf 'pid=%s\nroot=%s\n' "$$" "$A1_FX_ROOT" > "$A1_FX_ROOT/.a1-fx-root" || a1_fx_die "cannot write the root marker in '$A1_FX_ROOT'"
+unset a1_fx_base a1_fx_raw_root
+
+# _a1_fx_make_writable <path> — suites plant read-only and mode-000 dirs: restore permissions with find (chmod -R
+# cannot enter a mode-000 dir). Every step is `|| true`: a failing chmod must never stop the rm under `set -e`.
+_a1_fx_make_writable() {
+  find "$1" -type d -exec chmod u+rwx {} + 2>/dev/null || true
+  find "$1" -type f -exec chmod u+w {} + 2>/dev/null || true
+}
+
+# a1_fx_rm_tree <path> — delete a tree. Allowed only when the physical path lies strictly below the own root,
+# the root marker holds the own pid, and the call comes from the top-level shell. Anything else: exit 2, nothing
+# deleted. A path that does not exist (below the root) is a no-op. A symlink is removed as a link, never followed.
+a1_fx_rm_tree() {
+  local p="${1:-}" c
+  _a1_fx_top_level || a1_fx_die "a1_fx_rm_tree: called in a subshell or child process (root pid $$ is only valid in the top-level shell)"
+  _a1_fx_marker_ok || a1_fx_die "a1_fx_rm_tree: no active guard (root marker missing or foreign pid)"
+  [[ -n "$p" ]] || a1_fx_die "a1_fx_rm_tree: empty path"
+  c="$(_a1_fx_canon "$p")" || a1_fx_die "a1_fx_rm_tree: cannot resolve '$p'"
+  _a1_fx_forbidden_basic "$c" && a1_fx_die "a1_fx_rm_tree: refusing protected path '$c'"
+  _a1_fx_below_root "$c" || a1_fx_die "a1_fx_rm_tree: '$p' (-> '$c') is not strictly below the suite root '$A1_FX_ROOT'"
+  [[ -e "$c" || -L "$c" ]] || return 0
+  _a1_fx_make_writable "$c"
+  rm -rf -- "$c" || true
+  [[ ! -e "$c" && ! -L "$c" ]] || a1_fx_die "a1_fx_rm_tree: '$c' could not be removed"
   return 0
 }
 
-# mk_workdir <VAR> <label> — sets VAR (printf -v, no subshell) to a fresh real dir.
+# a1_fx_cleanup — remove the suite root (EXIT trap). Same checks as a1_fx_rm_tree, but silent: a root without
+# marker, with a foreign pid, or called from a subshell is left untouched (return 0, never fails the trap).
+a1_fx_cleanup() {
+  [[ -n "${A1_FX_ROOT:-}" && "${A1_FX_ROOT_PID:-}" == "$$" ]] || return 0
+  _a1_fx_top_level || return 0
+  [[ -d "$A1_FX_ROOT" && ! -L "$A1_FX_ROOT" ]] || return 0
+  _a1_fx_marker_ok || return 0
+  case "$A1_FX_ROOT" in */a1-fx-root.?*) ;; *) return 0 ;; esac
+  [[ "$(_a1_fx_real_dir "$A1_FX_ROOT")" == "$A1_FX_ROOT" ]] || return 0
+  _a1_fx_forbidden_basic "$A1_FX_ROOT" && return 0
+  _a1_fx_make_writable "$A1_FX_ROOT"
+  rm -rf -- "$A1_FX_ROOT" || true
+  return 0
+}
+
+# a1_fx_require_guard — exit 2 unless this process owns an active guard (sourced, marker with the own pid).
+a1_fx_require_guard() {
+  _a1_fx_marker_ok || a1_fx_die "a1_fx_require_guard: no active guard in this process"
+  [[ -d "$A1_FX_ROOT" ]] || a1_fx_die "a1_fx_require_guard: suite root is gone"
+}
+
+# a1_fx_require_sandbox — destructive tests call it first: exit 2 unless the outer sandbox set A1_OUTER_SANDBOX=1.
+a1_fx_require_sandbox() {
+  [[ "${A1_OUTER_SANDBOX:-}" == "1" ]] || a1_fx_die "a1_fx_require_sandbox: A1_OUTER_SANDBOX is not 1; refusing to run a destructive test outside the outer sandbox"
+}
+
+# _a1_fx_mk_result <kind> <label> <raw> — validate what mktemp printed; prints the physical result path.
+# The result must resolve strictly below the own root (never trust mktemp): else exit 2.
+_a1_fx_mk_result() {
+  local kind="$1" label="$2" raw="$3" c
+  [[ -n "$raw" ]] || a1_fx_die "$kind $label: mktemp printed nothing"
+  [[ ! -L "$raw" ]] || a1_fx_die "$kind $label: mktemp result '$raw' is a symlink"
+  c="$(_a1_fx_canon "$raw")" || a1_fx_die "$kind $label: cannot resolve '$raw'"
+  _a1_fx_forbidden_basic "$c" && a1_fx_die "$kind $label: mktemp result '$c' is protected (empty, / or an account dir)"
+  _a1_fx_below_root "$c" || a1_fx_die "$kind $label: mktemp result '$raw' (-> '$c') is not strictly below the suite root '$A1_FX_ROOT'"
+  printf '%s\n' "$c"
+}
+
+# mk_workdir <VAR> <label> — sets VAR (printf -v, no subshell) to a fresh real dir below the suite root.
 mk_workdir() {
-  local __var="$1" __label="${2:-w}" __d
+  local __var="$1" __label="${2:-w}" __d __c
   [[ -n "$__var" ]] || a1_fx_die "mk_workdir: variable name missing"
   [[ -n "${A1_FX_ROOT:-}" && -d "$A1_FX_ROOT" ]] || a1_fx_die "mk_workdir: suite root is gone"
   __label="${__label//[^A-Za-z0-9._-]/_}"
   __d="$(mktemp -d "$A1_FX_ROOT/${__label}.XXXXXX")" || a1_fx_die "mk_workdir $__label: mktemp failed"
-  [[ -n "$__d" && -d "$__d" ]] || a1_fx_die "mk_workdir $__label: no directory"
-  __d="$(cd "$__d" && pwd -P)" || a1_fx_die "mk_workdir $__label: realpath failed"
-  [[ -n "$__d" && -d "$__d" ]] || a1_fx_die "mk_workdir $__label: realpath gave no directory"
-  printf -v "$__var" '%s' "$__d"
+  __c="$(_a1_fx_mk_result mk_workdir "$__label" "$__d")" || exit 2
+  [[ -d "$__c" ]] || a1_fx_die "mk_workdir $__label: no directory"
+  printf -v "$__var" '%s' "$__c"
 }
 
 # mk_tmpfile <VAR> <label> — like mk_workdir, for an empty file.
 mk_tmpfile() {
-  local __var="$1" __label="${2:-f}" __f
+  local __var="$1" __label="${2:-f}" __f __c
   [[ -n "$__var" ]] || a1_fx_die "mk_tmpfile: variable name missing"
   [[ -n "${A1_FX_ROOT:-}" && -d "$A1_FX_ROOT" ]] || a1_fx_die "mk_tmpfile: suite root is gone"
   __label="${__label//[^A-Za-z0-9._-]/_}"
   __f="$(mktemp "$A1_FX_ROOT/${__label}.XXXXXX")" || a1_fx_die "mk_tmpfile $__label: mktemp failed"
-  [[ -n "$__f" && -f "$__f" ]] || a1_fx_die "mk_tmpfile $__label: no file"
-  printf -v "$__var" '%s' "$__f"
+  __c="$(_a1_fx_mk_result mk_tmpfile "$__label" "$__f")" || exit 2
+  [[ -f "$__c" ]] || a1_fx_die "mk_tmpfile $__label: no file"
+  printf -v "$__var" '%s' "$__c"
 }
 
 # Keep this checkout's gate log clean: gate CLI calls made from the repo cwd would otherwise append

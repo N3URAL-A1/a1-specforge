@@ -102,5 +102,115 @@ for s in "${SUITES[@]}"; do
   else bad "H4c $s printed no 'N passed, M failed' summary" "out: [$(echo "$out" | head -3 | tr '\n' ' ')]"; fi
 done
 
+# ---------- G1..G13: the deletion guard of lib/tmp.sh (spec 039-specforge-test-guard) ----------
+# Every case runs in a child bash with a private TMPDIR and a FAKE HOME below $PARENT; the hostile mktemp stub prints a
+# victim that also lies inside the private scratch, so a regression of the guard can only delete scratch, never real data.
+# The cases that need the real "/" or the real HOME live in lib/sandbox-counter-test.sh (sandbox only).
+# Red-making change: drop the "strictly below the root" check in _a1_fx_mk_result (G2, G3, G4 go red).
+STUBBIN="$PARENT/stubbin"; mkdir -p "$STUBBIN"
+cat > "$STUBBIN/mktemp" <<'STUB'
+#!/bin/sh
+for last; do :; done
+case "$last" in
+  */a1-fx-root.XXXXXX) exec "$MK_REAL" "$@" ;;
+esac
+case "$MK_MODE" in
+  print)   printf '%s\n' "$MK_VALUE" ;;
+  empty)   : ;;
+  symlink) d=$(dirname "$last"); ln -s "$MK_VALUE" "$d/lnk"; printf '%s\n' "$d/lnk" ;;
+  real)    exec "$MK_REAL" "$@" ;;
+esac
+exit 0
+STUB
+chmod +x "$STUBBIN/mktemp"
+REAL_MKTEMP="$(command -v "mk""temp")"
+
+# g_scene <name>: GS with a fake home, a private tmp, an outside dir and canary files.
+g_scene() {
+  GS="$PARENT/g-$1"; mkdir -p "$GS/home" "$GS/tmp" "$GS/outside"
+  : > "$GS/home/CANARY"; : > "$GS/tmp/CANARY"; : > "$GS/outside/CANARY"; : > "$GS/CANARY-top"
+}
+g_canaries_ok() { [[ -e "$GS/home/CANARY" && -e "$GS/tmp/CANARY" && -e "$GS/outside/CANARY" && -e "$GS/CANARY-top" ]]; }
+# g_run <mode> <value> <snippet>: child sources tmp.sh with fake HOME and private TMPDIR (G_HOME / G_TMPDIR override).
+g_run() {
+  G_OUT="$(env -u A1_OUTER_SANDBOX PATH="$STUBBIN:$PATH" HOME="${G_HOME:-$GS/home}" TMPDIR="${G_TMPDIR:-$GS/tmp}" G="$GS" \
+    MK_REAL="$REAL_MKTEMP" MK_MODE="$1" MK_VALUE="$2" bash -c '. "$1/lib/tmp.sh" || exit 2; '"$3" _ "$FX_DIR" 2>"$PARENT/g-err.txt" </dev/null)"
+  G_RC=$?; G_ERR="$(cat "$PARENT/g-err.txt")"
+}
+g_refused() { # g_refused <label> : last g_run must have exited 2 with the harness message and left every canary
+  if [[ $G_RC -eq 2 && "$G_OUT" != *REACHED* && "$G_ERR" == *"FAIL  harness (tmp.sh)"* ]] && g_canaries_ok; then ok "$1"
+  else bad "$1" "rc=$G_RC out=[$G_OUT] err=[$G_ERR] canaries_ok=$(g_canaries_ok && echo y || echo n)"; fi
+}
+
+g_scene g1
+g_run real "" 'echo "$A1_FX_ROOT"; cat "$A1_FX_ROOT/.a1-fx-root"'
+g1_root="$(printf '%s\n' "$G_OUT" | sed -n 1p)"; g1_pid="$(printf '%s\n' "$G_OUT" | sed -n 2p)"; g1_rootline="$(printf '%s\n' "$G_OUT" | sed -n 3p)"
+g1_real="$(cd "$GS/tmp" && pwd -P)"
+if [[ "$g1_root" == "$g1_real"/a1-fx-root.* && "$g1_pid" =~ ^pid=[0-9]+$ && "$g1_rootline" == "root=$g1_root" ]]; then ok "G1 root lives below the realpath of TMPDIR and holds a marker (pid=, root=)"
+else bad "G1 root or marker wrong" "out: [$G_OUT]" "want root below $g1_real"; fi
+
+g_scene g2; g_run print "$GS/outside" 'mk_workdir W v; a1_fx_rm_tree "$W"; echo REACHED'
+g_refused "G2 mktemp result outside the root: exit 2, canary kept"
+g_scene g3; g_run print "$GS/home" 'mk_workdir W v; a1_fx_rm_tree "$W"; echo REACHED'
+g_refused "G3 mktemp result = fake HOME: exit 2, canary kept"
+g_scene g3b; g_run print "$GS" 'mk_workdir W v; a1_fx_rm_tree "$W"; echo REACHED'
+g_refused "G3b mktemp result = ancestor of HOME: exit 2, canary kept"
+g_scene g3c; g_run print "$GS/tmp" 'mk_workdir W v; a1_fx_rm_tree "$W"; echo REACHED'
+g_refused "G3c mktemp result = TMPDIR itself: exit 2, canary kept"
+g_scene g4; g_run symlink "$GS/outside" 'mk_workdir W v; a1_fx_rm_tree "$W"; echo REACHED'
+g_refused "G4 mktemp result is a symlink out of the root: exit 2, canary kept"
+g_scene g5; g_run empty "" 'mk_workdir W v; a1_fx_rm_tree "$W"; echo REACHED'
+g_refused "G5 mktemp prints nothing: exit 2, canary kept"
+
+g_scene g6
+g_run real "" 'mk_workdir W a; mkdir -p "$W/d/locked/inner"; : > "$W/d/locked/inner/f"; chmod 000 "$W/d/locked"; a1_fx_rm_tree "$W/d"; [[ ! -e "$W/d" && -d "$W" && -d "$A1_FX_ROOT" ]] && echo GONE; a1_fx_rm_tree "$G/outside"; echo REACHED'
+if [[ $G_RC -eq 2 && "$G_OUT" == "GONE" ]] && g_canaries_ok; then ok "G6 a1_fx_rm_tree removes a tree with a mode-000 subdir below the root, refuses a path outside (exit 2, canary kept)"
+else bad "G6 a1_fx_rm_tree behaviour wrong" "rc=$G_RC out=[$G_OUT] err=[$G_ERR]"; fi
+
+g_scene g7
+g_run real "" 'mk_workdir W a; ( a1_fx_rm_tree "$W" ); echo "sub=$? still=$([[ -d "$W" ]] && echo yes || echo no)"'
+if [[ "$G_OUT" == "sub=2 still=yes" ]]; then ok "G7 a1_fx_rm_tree in a subshell exits 2 and deletes nothing"; else bad "G7 subshell deletion" "out: [$G_OUT] err: [$G_ERR]"; fi
+
+g_scene g8; mkdir -p "$GS/tmp/a1-fx-root.stale/inner"; : > "$GS/tmp/a1-fx-root.stale/inner/precious"
+g_run real "" 'mk_workdir W a'
+if [[ -e "$GS/tmp/a1-fx-root.stale/inner/precious" && $(ls "$GS/tmp" | grep -c '^a1-fx-root\.') -eq 1 ]]; then ok "G8 a stale a1-fx-root.* dir without marker survives a full cleanup; the own root is gone"
+else bad "G8 stale root was touched or own root left" "tmp: [$(ls "$GS/tmp" | tr '\n' ' ')]"; fi
+
+g_scene g9
+g_run real "" 'mk_workdir W a; printf "pid=1\nroot=%s\n" "$A1_FX_ROOT" > "$A1_FX_ROOT/.a1-fx-root"; a1_fx_rm_tree "$W"; echo REACHED'
+g9_left="$(ls "$GS/tmp" | grep -c '^a1-fx-root\.')"
+if [[ $G_RC -eq 2 && "$G_OUT" != *REACHED* && $g9_left -eq 1 ]]; then ok "G9 foreign pid in the marker: a1_fx_rm_tree exits 2 and cleanup leaves the root untouched"
+else bad "G9 foreign marker pid not honoured" "rc=$G_RC out=[$G_OUT] root-dirs-left=$g9_left"; fi
+chmod -R u+rwx "$GS/tmp" 2>/dev/null
+
+g_scene g10; ln -s "$GS/tmp" "$GS/tmplink"
+G_TMPDIR="$GS/tmplink" g_run real "" 'echo "$A1_FX_ROOT"'
+g10_real="$(cd "$GS/tmp" && pwd -P)"
+if [[ "$G_OUT" == "$g10_real"/a1-fx-root.* ]]; then ok "G10 TMPDIR is a symlink: the root is created below its realpath"; else bad "G10 symlinked TMPDIR" "out: [$G_OUT] want prefix $g10_real"; fi
+
+g_scene g11
+G_TMPDIR="$GS/home" g_run real "" 'echo REACHED'; g11a=$G_RC; g11a_out="$G_OUT"
+g11_before="$(ls -A "$GS/home")"
+G_TMPDIR="/" g_run real "" 'echo REACHED'; g11b=$G_RC
+if [[ $g11a -eq 2 && "$g11a_out" != *REACHED* && $g11b -eq 2 && "$G_OUT" != *REACHED* && "$(ls -A "$GS/home")" == "$g11_before" ]]; then ok "G11 TMPDIR = HOME or TMPDIR = /: exit 2, nothing created"
+else bad "G11 forbidden TMPDIR accepted" "home-rc=$g11a root-rc=$G_RC out=[$G_OUT]"; fi
+
+g_scene g12; mkdir -p "$GS/tmp/home"; : > "$GS/tmp/home/CANARY"
+G_HOME="$GS/tmp/home" g_run real "" 'mk_workdir W a; a1_fx_rm_tree "$W"; echo OK'
+g12a="rc=$G_RC $G_OUT"
+G_HOME="$GS/tmp/home" g_run real "" 'mk_workdir W a; a1_fx_rm_tree "$HOME"; echo REACHED'
+g12b="rc=$G_RC"; [[ "$G_OUT" == *REACHED* ]] && g12b="reached"
+mkdir -p "$GS/home/t"
+G_TMPDIR="$GS/home/t" g_run real "" 'mk_workdir W a; a1_fx_rm_tree "$W"; echo OK'
+if [[ "$g12a" == "rc=0 OK" && "$g12b" == "rc=2" && -e "$GS/tmp/home/CANARY" && $G_RC -eq 0 && "$G_OUT" == OK ]]; then ok "G12 HOME inside TMPDIR is accepted but HOME itself is not deletable (exit 2, canary kept); TMPDIR below HOME works"
+else bad "G12 HOME/TMPDIR nesting" "a=[$g12a] rc=$G_RC out=[$G_OUT]"; fi
+
+g_scene g13
+g_run real "" 'a1_fx_require_sandbox; echo REACHED'; g13a=$G_RC; g13a_out="$G_OUT"
+G_OUT="$(env A1_OUTER_SANDBOX=1 HOME="$GS/home" TMPDIR="$GS/tmp" bash -c '. "$1/lib/tmp.sh" || exit 2; a1_fx_require_sandbox; a1_fx_require_guard; echo OK' _ "$FX_DIR" 2>/dev/null </dev/null)"; g13b=$?
+g_run real "" 'A1_FX_ROOT_PID=1; a1_fx_require_guard; echo REACHED'; g13c=$G_RC
+if [[ $g13a -eq 2 && "$g13a_out" != *REACHED* && $g13b -eq 0 && $g13c -eq 2 ]]; then ok "G13 a1_fx_require_sandbox exits 2 without A1_OUTER_SANDBOX=1; a1_fx_require_guard exits 2 without an active guard; both pass when satisfied"
+else bad "G13 require_*" "sandbox-missing rc=$g13a, satisfied rc=$g13b, guard-missing rc=$g13c"; fi
+
 echo "a1-tmp-hygiene: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]
