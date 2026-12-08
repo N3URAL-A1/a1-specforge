@@ -65,7 +65,7 @@ pty12() {
 repokey12() { (cd "$PHASE_REPO" && cd "$(git rev-parse --git-common-dir)" && pwd -P); }
 sum12() { if [[ -e "$1" ]]; then (shasum -a 256 "$1" 2>/dev/null || sha256sum "$1") | cut -d' ' -f1; else echo absent; fi; }
 mode12() { node -e 'process.stdout.write((require("fs").statSync(process.argv[1]).mode & 0o777).toString(8))' "$1"; }
-prep12() { make_tree; make_phase p12; rm -rf "$HOME/.a1-xprov"; }
+prep12() { make_tree; make_phase p12; a1_fx_rm_tree "$HOME/.a1-xprov"; }
 
 # store12 <by> <on> — one denial for THIS repo in the documented format (spec 012
 # FR-007), key = realpath of the git-common-dir computed here, never by the code
@@ -414,4 +414,4 @@ caseP13() {
 
 caseP1; caseP2; caseP3; caseP4; caseP5; caseP6; caseP7; caseP8; caseP9; caseP10; caseP11; caseP12; caseR21x; caseR21y; caseP13
 export HOME="$SAVED_HOME_12"
-rm -rf "$TMP12"
+a1_fx_rm_tree "$TMP12"

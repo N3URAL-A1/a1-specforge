@@ -9,6 +9,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const { check, eq, done } = require('../lib.cjs');
+const { rmTree, rmTreeMust } = require(path.join(__dirname, '..', '..', 'lib', 'safe-tmp.cjs')); // child of the suite (a1_fx_child_env opt-in)
 
 const lib = process.argv[2];
 const G = require(path.join(lib, 'xprov-request-gate.cjs'));
@@ -22,7 +23,7 @@ eq('E3 claimLive: a claimed_at that does not parse is not live (fail closed)', G
 eq('E4 claimLive: a clock that is NaN is not live (fail closed)', G.claimLive({ claimed_at: '2026-12-08T10:00:05.000Z' }, NaN), false);
 eq('E5 the lifetime constant is 24 hours', G.REQUEST_TTL_MS, 24 * HOUR_MS);
 S.write(root, real); // the second marker of the audit line (C9 left a disagreeing copy): agree again
-fs.rmSync(path.dirname(S.list(root).find((e) => e.marker && e.marker.plan_sha256 === hex('8')).file), { recursive: true, force: true });
+rmTree(path.dirname(S.list(root).find((e) => e.marker && e.marker.plan_sha256 === hex('8')).file));
 eq('E6 a first spawn 25 h after the claim: request_expired', why({ ...o1, now: CLAIM_MS + 25 * HOUR_MS }, []), 'request_expired');
 eq('E7 a first spawn 23 h after the claim: no refusal', why({ ...o1, now: CLAIM_MS + 23 * HOUR_MS }, []), null);
 eq('E8 a spawn after an earlier spawn of the request is not expired (retry, round 2)', why({ ...o1, now: CLAIM_MS + 99 * HOUR_MS }, [el()]), null);
@@ -66,7 +67,7 @@ eq('G6 another gate: null', G.findRequest({ ...planCtx, gate: 'design-review-xpr
 const other = path.join(os.homedir(), 'elsewhere', 'proj');
 fs.mkdirSync(other, { recursive: true });
 fs.cpSync(root, other, { recursive: true });
-fs.rmSync(path.join(other, '.git'), { recursive: true, force: true });
+rmTree(path.join(other, '.git'));
 execFileSync('git', ['-C', other, 'init', '-q']);
 eq('G7 same folder name, other repository: null', G.findRequest({ ...planCtx, root: other, planPath: path.join(other, '.a1', 'phases', 'p1', 'PLAN.md') }), null);
 eq('G7b the other repository key differs', C.commonDirOf(other) !== key, true);
@@ -86,7 +87,7 @@ const forged = path.join(path.dirname(dir), 'requested-1-aaaaaaaaaaaa');
 fs.mkdirSync(forged, { mode: 0o700 });
 fs.writeFileSync(path.join(forged, 'a1-requested.json'), JSON.stringify({ ...planMarker, audit: 'short' }));
 check('G11 an invalid marker does not hide or replace the valid one', G.findRequest(planCtx).audit === hex('d'));
-fs.rmSync(dir, { recursive: true, force: true });
+rmTree(dir);
 eq('G12 with the request dir deleted nothing is found', G.findRequest(planCtx), null);
 
 // refusals: a repository without permit

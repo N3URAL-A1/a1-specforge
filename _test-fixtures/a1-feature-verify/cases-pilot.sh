@@ -14,7 +14,7 @@
 #   a group added to the dispatcher without a map entry                                           : P-current (`verify map check` exit 1)
 
 PWORK="$WORK/pilot"
-rm -rf "${PWORK:?}"; mkdir -p "$PWORK/tree" "$PWORK/sentinel"
+a1_fx_rm_tree "${PWORK:?}"; mkdir -p "$PWORK/tree" "$PWORK/sentinel"
 (cd "$REPO_ROOT" && tar --exclude=./.git --exclude=./node_modules --exclude=./.a1/phases --exclude=./.a1/verify-cache --exclude=./.a1/learnings -cf - .) | tar -xf - -C "$PWORK/tree"
 git -C "$PWORK/tree" init -q -b main
 g "$PWORK/tree" add -A

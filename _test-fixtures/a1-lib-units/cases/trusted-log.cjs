@@ -11,7 +11,8 @@ const { spawnSync } = require('child_process');
 const { check, eq, done } = require('../lib.cjs');
 
 const LIB = process.argv[2];
-const WORK = fs.mkdtempSync(path.join(process.argv[3], 'tl-'));
+const { mkWork, rmTree } = require(require('path').join(__dirname, '../../lib', 'safe-tmp.cjs'));
+const WORK = mkWork('tl');
 const TOOLS = path.join(LIB, '..', 'a1-tools.cjs');
 const gateLog = require(path.join(LIB, 'gate-log.cjs'));
 const ENV = { PATH: process.env.PATH, HOME: path.join(WORK, 'home'), TMPDIR: os.tmpdir(), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0' };
@@ -145,7 +146,7 @@ const nc = (repo) => cli(repo, ['wave', 'next-check', 'ph', '1', '--since', SINC
   check('TL8a an absolute GIT_DIR without GIT_WORK_TREE: a legit untracked log is still reused', wasReused(a), `rc=${a.rc} ${a.err}`);
   const tracked = forged(true);
   const emptyIdx = path.join(WORK, 'empty-index');
-  fs.rmSync(emptyIdx, { force: true });
+  rmTree(emptyIdx);
   const b = cli(tracked, ['lane-split', 'check', '--plan', 'PLAN.md', '--phase', 'rp'], { GIT_INDEX_FILE: emptyIdx });
   check('TL8b GIT_INDEX_FILE at an empty index: a tracked log is still refused (the gate runs, exit 1)', !wasReused(b) && b.rc === 1, `rc=${b.rc} ${b.err}${b.out.slice(0, 200)}`);
   const other = repoWith({ 'x.txt': 'x\n' });

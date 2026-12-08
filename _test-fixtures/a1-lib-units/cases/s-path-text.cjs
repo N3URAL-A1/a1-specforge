@@ -13,7 +13,8 @@ const { check, done } = require('../lib.cjs');
 
 const ROOT = path.resolve(__dirname, '../../..');
 const WF = path.join(ROOT, 'skills/a1-new-feature/workflows');
-const WORK = fs.mkdtempSync(path.join(process.argv[3] || os.tmpdir(), 'sp-'));
+const { mkWork, rmTree } = require(require('path').join(__dirname, '../../lib', 'safe-tmp.cjs'));
+const WORK = mkWork('sp');
 const TOOLS = path.join(ROOT, '_shared/a1-tools.cjs');
 const read = (f) => fs.readFileSync(path.join(WF, f), 'utf8');
 const lines = (f) => read(f).split('\n');
@@ -72,5 +73,5 @@ check('SP5 its resume list is gate-c-ac-dryrun, wave-plan', rene.length === 1 &&
 check('SP5 no Vincente step on size S', !steps.some((s) => s.agent === 'a1-vincente-vibe-optimizer'));
 check('SP5 the wave-plan resume target holds in 04-plan.md (SP1) and the Gate C target in 03-clarify.md (SP3)',
   fast.includes('SendMessage') && !fast.includes('a1-vincente-vibe-optimizer') && skipAt.length === 1 && clar[skipAt[0]].includes('3.5-1'));
-fs.rmSync(WORK, { recursive: true, force: true });
+rmTree(WORK);
 done();

@@ -87,7 +87,7 @@ amcase "AM3g a runner list that is a whole directory prefix is compressed, a par
 
 # ampproj <label>: git project with 2 suites (s1 reads docs/a.md), docs/a.md, README.md; committed on main
 ampproj() {
-  newproj "$1"; rm -rf "$P/src"
+  newproj "$1"; a1_fx_rm_tree "$P/src"
   mkdir -p "$P/_test-fixtures/s1" "$P/_test-fixtures/s2" "$P/docs"
   printf 'cat docs/a.md >/dev/null\nexit 0\n' > "$P/_test-fixtures/s1/run-tests.sh"; printf 'exit 0\n' > "$P/_test-fixtures/s2/run-tests.sh"
   printf 'a\n' > "$P/docs/a.md"
@@ -96,7 +96,7 @@ ampproj() {
 AMS1="_test-fixtures/s1/run-tests.sh"; AMS2="_test-fixtures/s2/run-tests.sh"
 # amtraces <dir> <s1 paths> <s2 paths>: planted trace dir; rc of s1 / s2 from AMRC1 / AMRC2
 amtraces() {
-  local d="$1"; rm -rf "${d:?}"; mkdir -p "$d"
+  local d="$1"; a1_fx_rm_tree "${d:?}"; mkdir -p "$d"
   printf '%b' "$2" > "$d/_test-fixtures__s1__run-tests.sh.paths"; printf '%b' "$3" > "$d/_test-fixtures__s2__run-tests.sh.paths"
   printf '%s\t%s\n%s\t%s\n' "$AMS1" "${AMRC1:-0}" "$AMS2" "${AMRC2:-0}" > "$d/_status.tsv"
 }
@@ -128,7 +128,7 @@ cfg "$AMGOOD"
 amrun "$P" --check
 check "AM5a the clean config: exit 0, no findings" 0 'j.ok+"/"+j.findings.length+"/"+j.tracked_source' "true/0/git"
 ampproj am5b; cfg "$AMBAD"; g "$P" add -A; g "$P" commit -q -m cfg
-AMCOPY="$WORK/am5b-copy"; rm -rf "${AMCOPY:?}"; mkdir -p "$AMCOPY"; git -C "$P" archive HEAD | tar -x -C "$AMCOPY"
+AMCOPY="$WORK/am5b-copy"; a1_fx_rm_tree "${AMCOPY:?}"; mkdir -p "$AMCOPY"; git -C "$P" archive HEAD | tar -x -C "$AMCOPY"
 mkdir -p "$AMCOPY/.git/hooks"; printf 'x\n' > "$AMCOPY/.git/hooks/zz"
 node -e 'const fs=require("fs"); const f=process.argv[1]+"/.a1/verify.json"; const c=JSON.parse(fs.readFileSync(f,"utf8")); c.affected[".git/hooks/"]=["_test-fixtures/s2/"]; fs.writeFileSync(f, JSON.stringify(c));' "$AMCOPY"
 amrun "$AMCOPY" --check
@@ -153,7 +153,7 @@ if [[ "$(uname -s)" != "Linux" ]]; then ok "AM7 skipped: host is not Linux"
 elif ! command -v strace >/dev/null 2>&1; then ok "AM7 skipped: no strace on PATH"
 elif [[ "$(sed -n 's/^TracerPid:[[:space:]]*//p' /proc/self/status)" != "0" ]]; then ok "AM7 skipped: this suite is itself traced (strace cannot nest)"
 else
-  ampproj am7; AM7OUT="$WORK/am7-out"; rm -rf "${AM7OUT:?}"
+  ampproj am7; AM7OUT="$WORK/am7-out"; a1_fx_rm_tree "${AM7OUT:?}"
   AM7MSG="$(bash "$REPO_ROOT/bin/affected-trace.sh" --root "$P" --out "$AM7OUT" --jobs 2 2>&1)"; AM7RC=$?
   N7="$(ls "$AM7OUT"/*.paths 2>/dev/null | wc -l | tr -d ' ')"
   [[ "$AM7RC" -eq 0 && "$N7" -eq 2 && -s "$AM7OUT/_status.tsv" && "$AM7MSG" == "traced 2 suites, red: none" ]] && ok "AM7 2 .paths files, _status.tsv, summary line" || bad "AM7 (rc=$AM7RC n=$N7 msg=$AM7MSG)"
@@ -173,7 +173,7 @@ ambounded() {
 if [[ "$(uname -s)" != "Linux" ]] || ! command -v strace >/dev/null 2>&1; then ok "AM9 skipped: needs Linux and strace"
 elif [[ "$(sed -n 's/^TracerPid:[[:space:]]*//p' /proc/self/status)" != "0" ]]; then ok "AM9 skipped: this suite is itself traced (strace cannot nest)"
 else
-  ampproj am9; AM9OUT="$WORK/am9-out"; AM9PID="$WORK/am9.pid"; rm -rf "${AM9OUT:?}" "$AM9PID"
+  ampproj am9; AM9OUT="$WORK/am9-out"; AM9PID="$WORK/am9.pid"; a1_fx_rm_tree "${AM9OUT:?}"; a1_fx_rm_tree "$AM9PID"
   printf 'sleep 300 &\necho $! > %q\nexit 0\n' "$AM9PID" > "$P/_test-fixtures/s2/run-tests.sh"
   AM9T0=$SECONDS
   AM9MSG="$(ambounded 120 bash "$REPO_ROOT/bin/affected-trace.sh" --root "$P" --out "$AM9OUT" --jobs 2 2>&1)"; AM9RC=$?
@@ -181,7 +181,7 @@ else
   [[ "$AM9RC" -eq 0 && "$AM9DT" -lt 60 && "$AM9MSG" == "traced 2 suites, red: none" && -s "$AM9OUT/_test-fixtures__s2__run-tests.sh.paths" ]] && ok "AM9 a suite that leaves a background sleep behind still finishes the trace in bounded time" || bad "AM9 (rc=$AM9RC dt=${AM9DT}s msg=$AM9MSG)"
   AM9LP="$(cat "$AM9PID" 2>/dev/null)"
   if [[ -n "$AM9LP" ]] && kill -0 "$AM9LP" 2>/dev/null; then kill "$AM9LP" 2>/dev/null; bad "AM9b the leaked sleep $AM9LP outlived the tracer"; else ok "AM9b the leaked tracee does not outlive the tracer"; fi
-  printf 'sleep 300\n' > "$P/_test-fixtures/s2/run-tests.sh"; rm -rf "${AM9OUT:?}"
+  printf 'sleep 300\n' > "$P/_test-fixtures/s2/run-tests.sh"; a1_fx_rm_tree "${AM9OUT:?}"
   AM9T0=$SECONDS
   AM9MSG="$(ambounded 120 bash "$REPO_ROOT/bin/affected-trace.sh" --root "$P" --out "$AM9OUT" --jobs 2 --suite-timeout 3 2>&1)"; AM9RC=$?
   AM9DT=$((SECONDS - AM9T0))
@@ -190,7 +190,7 @@ else
   check "AM9d the generator refuses the timed-out suite (trace_red)" 1 'j.error' "trace_red"
 fi
 if [[ "$(uname -s)" == "Linux" ]] && command -v strace >/dev/null 2>&1 && [[ "$(sed -n 's/^TracerPid:[[:space:]]*//p' /proc/self/status)" == "0" ]]; then
-  ampproj am7o; AM7O="$WORK/am7o-out"; rm -rf "${AM7O:?}"
+  ampproj am7o; AM7O="$WORK/am7o-out"; a1_fx_rm_tree "${AM7O:?}"
   AM7OMSG="$(bash "$REPO_ROOT/bin/affected-trace.sh" --root "$P" --out "$AM7O" --jobs 2 --only "$AMS2" 2>&1)"; AM7ORC=$?
   [[ "$AM7ORC" -eq 0 && -s "$AM7O/_test-fixtures__s2__run-tests.sh.paths" && ! -e "$AM7O/_test-fixtures__s1__run-tests.sh.paths" && "$AM7OMSG" == "traced 1 suites, red: none" ]] && ok "AM7d --only traces just the named suite" || bad "AM7d (rc=$AM7ORC msg=$AM7OMSG)"
   bash "$REPO_ROOT/bin/affected-trace.sh" --root "$P" --out "$AM7O" --only nope/x >/dev/null 2>&1; RC=$?; OUT=""; ERR=""; check_rc "AM7e --only with an unknown id: exit 2" 2
@@ -199,7 +199,7 @@ fi
 # (exit 130, no work dir left) and the traced suite must not survive.
 if [[ "$(uname -s)" == "Linux" ]] && command -v strace >/dev/null 2>&1 && [[ "$(sed -n 's/^TracerPid:[[:space:]]*//p' /proc/self/status)" == "0" ]]; then
   ampproj am10; AM10OUT="$WORK/am10-out"; AM10TMP="$WORK/am10-tmp"; AM10M="$WORK/am10.marker"; AM10F="$WORK/am10.flag"; AM10P="$WORK/am10.pid"
-  rm -rf "${AM10OUT:?}" "${AM10TMP:?}" "$AM10M" "$AM10F" "$AM10P"; mkdir -p "$AM10TMP"
+  a1_fx_rm_tree "${AM10OUT:?}"; a1_fx_rm_tree "${AM10TMP:?}"; a1_fx_rm_tree "$AM10M"; a1_fx_rm_tree "$AM10F"; a1_fx_rm_tree "$AM10P"; mkdir -p "$AM10TMP"
   printf 'if [ -e %q ]; then sleep 300 & echo $! > %q; touch %q; wait; fi\ntouch %q; exit 1\n' "$AM10M" "$AM10P" "$AM10F" "$AM10M" > "$P/_test-fixtures/s2/run-tests.sh"
   TMPDIR="$AM10TMP" bash "$REPO_ROOT/bin/affected-trace.sh" --root "$P" --out "$AM10OUT" --jobs 2 >/dev/null 2>&1 &
   AM10PID=$!; AM10I=0

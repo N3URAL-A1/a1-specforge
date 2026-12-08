@@ -164,7 +164,7 @@ if [[ "$PARSE_A" == "PARSEABLE" ]]; then
 else
   bad "a-parseable-and-gate-passes (got: $PARSE_A)"
 fi
-rm -rf "$WORK_A"
+a1_fx_rm_tree "$WORK_A"
 
 # --- (b) only .a1/roadmap.md present -> gate passes via fallback ---
 mk_workdir WORK_B work_b
@@ -186,7 +186,7 @@ if [[ "$PARSE_B" == "PARSEABLE" ]]; then
 else
   bad "b-parseable-and-gate-passes-via-fallback (got: $PARSE_B)"
 fi
-rm -rf "$WORK_B"
+a1_fx_rm_tree "$WORK_B"
 
 # --- (b2) both present -> docs/product/ still wins (preference, not just fallback) ---
 mk_workdir WORK_B2 work_b2
@@ -202,7 +202,7 @@ if [[ "$EXIST_B2" == "EXISTS: docs/product/ROADMAP.md (preferred)" ]]; then
 else
   bad "b2-both-present-docs-product-still-preferred (got: $EXIST_B2)"
 fi
-rm -rf "$WORK_B2"
+a1_fx_rm_tree "$WORK_B2"
 
 # --- (c) neither present -> gate reports MISSING/HALT ---
 mk_workdir WORK_C work_c
@@ -216,7 +216,7 @@ if [[ "$EXIST_C" == "MISSING" ]]; then
 else
   bad "c-neither-present-reports-missing (got: $EXIST_C)"
 fi
-rm -rf "$WORK_C"
+a1_fx_rm_tree "$WORK_C"
 
 # --- (d) unparseable docs/product/ROADMAP.md -> treated as missing (HALT), never silently overwritten ---
 mk_workdir WORK_D work_d
@@ -232,7 +232,7 @@ if [[ "$EXIST_D" == "EXISTS: docs/product/ROADMAP.md (preferred)" && "$PARSE_D" 
 else
   bad "d-unparseable-docs-product-treated-as-missing (got: $EXIST_D | $PARSE_D)"
 fi
-rm -rf "$WORK_D"
+a1_fx_rm_tree "$WORK_D"
 
 # --- (e) product-init roadmap: schema_version, NO entry marker -> PARSEABLE ---
 # Regression for the 2026-09-20 false alarm. Body copied 2026-09-20 from
@@ -274,7 +274,7 @@ if [[ "$PARSE_E" == "PARSEABLE" ]]; then
 else
   bad "e-product-init-roadmap-without-entry-marker-is-parseable (got: $PARSE_E)"
 fi
-rm -rf "$WORK_E"
+a1_fx_rm_tree "$WORK_E"
 
 # --- (f) membership accepts BOTH encodings: comment and frontmatter id ---
 # §3 regression, same root cause as (e) one level down. Measured 2026-09-20
@@ -339,7 +339,7 @@ if [[ "$M_REGEX" == "MISMATCH" ]]; then
 else
   bad "f-membership-treats-the-slug-literally-not-as-a-pattern (got: $M_REGEX)"
 fi
-rm -rf "$WORK_F"
+a1_fx_rm_tree "$WORK_F"
 
 # --- (g) legacy .a1/roadmap.md WITHOUT an entry marker -> PARSEABLE ---
 # Covers the else-branch of check_parseable, which no other case exercises:
@@ -369,7 +369,7 @@ if [[ "$PARSE_G" == "PARSEABLE" ]]; then
 else
   bad "g-legacy-roadmap-without-entry-marker-is-parseable (got: $PARSE_G)"
 fi
-rm -rf "$WORK_G"
+a1_fx_rm_tree "$WORK_G"
 
 printf '\n--- roadmap-gate fixture results ---\n'
 for r in "${results[@]}"; do printf '%s\n' "$r"; done

@@ -78,4 +78,4 @@ help39 consent; H_OUT="$(printf '%s' "$H_OUT" | norm39)"
 [[ "$H_OUT" != *"--kind decline"* && "$H_OUT" != *"consent decline"* ]] && ok "HT11 consent topic never offers decline" || bad "HT11 consent topic still offers decline"
 [[ "$H_OUT" == *"only when the owner asks for Codex in chat"* && "$H_OUT" != *"Ask once"* ]] && ok "HT11 the permit question comes only when the owner asks for Codex" || bad "HT11 the permit question is still automatic"
 
-rm -rf "$TMP39"
+a1_fx_rm_tree "$TMP39"

@@ -208,7 +208,7 @@ caseC9() {
   make_sync_repo "$r"; make_sync_vault "$v"
   long="$(printf 'a%.0s' $(seq 1 10000))"
   touch "$C_WORK/marker.c9"; sleep 1
-  for s in '../../etc' 'x; rm -rf /'; do
+  for s in '../../etc' 'x; rm -rf /'; do # a1-fx-lint: allow hostile slug payload
     c_run "$r" "$v" sync "$s"
     assert_rc "C9 sync '$s' exits 1" 1 "$C_RC"
     grep -q 'plain identifier without path separators' "$C_ERR" && ok "C9 '$s' refused by the path-segment guard" || bad "C9 '$s' stderr: $(head -c 200 "$C_ERR")"
@@ -430,4 +430,4 @@ caseC17() {
 
 caseC1; caseC2C7; caseC3; caseC4; caseC5; caseC6; caseC8; caseC9; caseC10; caseC11
 caseC12; caseC13; caseC14; caseC15; caseC16; caseC16b; caseC17; caseC18
-rm -rf "$C_WORK"
+a1_fx_rm_tree "$C_WORK"

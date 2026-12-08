@@ -235,7 +235,7 @@ w7_record "$b34_id" "$b34_grp"
 b19_bad=""
 w7_exlock "$(w7_ctxlock "$b34_dead" "$W5B_HOST" "$b34_id")"; b19_try "dead holder, malformed intent id" runs
 b34="$(w7_alive "$b34_grp") ${b19_bad:-ok}"
-kill -9 "$b34_grp" 2>/dev/null; rm -rf "$FHOME/.a1-intents/runs/$b34_id"
+kill -9 "$b34_grp" 2>/dev/null; a1_fx_rm_tree "$FHOME/.a1-intents/runs/$b34_id"
 if [[ "$b34" == "alive ok" ]]; then ok "B34 a dead holder whose lock names a malformed intent id (36 hex/dash characters, not INTENT_ID_RE) -> reclaimed without touching the group its run dir names [FR-025, Reinhard NIT]"
 else bad "B34 a dead holder whose lock names a malformed intent id (36 hex/dash characters, not INTENT_ID_RE) -> reclaimed without touching the group its run dir names [FR-025, Reinhard NIT]" "$b34"; fi
 

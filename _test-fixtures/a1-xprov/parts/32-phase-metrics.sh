@@ -48,10 +48,10 @@ redproof32() { # <name> <scenario fn> <expected> <lib-file> <from> <to>
 # prep32 [permit|none] — a repo with a phase p32, a local bare origin on main, a review home; the feature branch `feat` is checked out
 prep32() {
   make_phase p32
-  ORIGIN32="$(mktemp -d "$TMP32/origin.XXXXXX")"; git init -q --bare "$ORIGIN32"; git_in "$ORIGIN32" symbolic-ref HEAD refs/heads/main
+  mk_workdir ORIGIN32 origin32; git init -q --bare "$ORIGIN32"; git_in "$ORIGIN32" symbolic-ref HEAD refs/heads/main
   git -C "$PHASE_REPO" remote add origin "$ORIGIN32"; git -C "$PHASE_REPO" branch -M main
   printf '## Wave 1 — one\n' > "$PHASE_DIR/STATUS.md"
-  rm -rf "$STORE32"
+  a1_fx_rm_tree "$STORE32"
   [[ "${1:-permit}" == permit ]] && write_permit "$PHASE_REPO" fixture record/2026-09-24-fixture.md
   git -C "$PHASE_REPO" add -A && git -C "$PHASE_REPO" commit -qm "fixture: permit and status" && git -C "$PHASE_REPO" push -q origin main 2>/dev/null
   PHASE_HEAD="$(git -C "$PHASE_REPO" rev-parse HEAD)"

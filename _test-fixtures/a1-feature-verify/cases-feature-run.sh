@@ -132,7 +132,7 @@ check "F-meta printf argv from the brief prints the literal string" "$RC+'|'+$ST
 
 # F-iso: an entry that writes into $A1_VAULT_ROOT and its TMPDIR; a sentinel vault set in the parent stays empty
 frepo fi
-SENT="$WORK/sentinel-vault"; rm -rf "$SENT"; mkdir -p "$SENT"
+SENT="$WORK/sentinel-vault"; a1_fx_rm_tree "$SENT"; mkdir -p "$SENT"
 fmap <<'JSON'
 [{"id":"leaky","paths":["src/a.txt"],"script":"echo \"[$A1_VAULT_ROOT]\" > $0.vaultenv; echo $TMPDIR > $0.tmpdir; echo x > \"$A1_VAULT_ROOT/leak\"; echo y > $TMPDIR/inside; echo z > $TMPDIR/sub.txt; exit 0"}]
 JSON

@@ -7,7 +7,7 @@ MAP_HELPERS_LOADED=1
 
 # mk_fx <label> -> $P: fresh fixture repo with the dispatcher, the lib files, one real executable and no map
 mk_fx() {
-  P="$WORK/$1"; rm -rf "${P:?}"; mkdir -p "$P/_shared/lib" "$P/bin" "$P/.a1"
+  P="$WORK/$1"; a1_fx_rm_tree "${P:?}"; mkdir -p "$P/_shared/lib" "$P/bin" "$P/.a1"
   cp "$CORPUS/map-a1-tools.cjs.txt" "$P/_shared/a1-tools.cjs"
   while IFS= read -r f; do : > "$P/_shared/lib/$f"; done < "$CORPUS/map-lib-files.txt"
   printf '#!/bin/sh\nexit 0\n' > "$P/bin/real-exe"; chmod +x "$P/bin/real-exe"

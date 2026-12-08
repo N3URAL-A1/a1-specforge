@@ -54,7 +54,7 @@ p15_json() { node -e 'try { const o = JSON.parse(process.argv[1]); const v = eva
 p15_unsealed() {
   a13_sandbox "$1"
   chmod -R u+w "$FHOME/.a1-intents-seal"
-  rm -rf "$FHOME/.a1-intents-seal"
+  a1_fx_rm_tree "$FHOME/.a1-intents-seal"
   a13_reset
 }
 
@@ -158,7 +158,8 @@ p15_unsealed p15-hostile
 P12_CANARY="$SB/canary"
 P12_BIG="$(head -c 10000 /dev/zero | tr '\0' 'A')"
 P12_BAD=""
-for p12_arg in ';rm -rf /' "\$(touch $P12_CANARY)" "\`touch $P12_CANARY\`" '../../etc/passwd' '/etc/passwd' '--yes' '--force' '--' 'seal' 'install-agent' "$P12_BIG"; do
+P12_HOSTILE=';rm -rf /' # a1-fx-lint: allow hostile slug payload
+for p12_arg in "$P12_HOSTILE" "\$(touch $P12_CANARY)" "\`touch $P12_CANARY\`" '../../etc/passwd' '/etc/passwd' '--yes' '--force' '--' 'seal' 'install-agent' "$P12_BIG"; do
   p15_run "$(node -e 'process.stdout.write(JSON.stringify([process.argv[1]]))' -- "$p12_arg")"
   if [[ "$RC" -ne 2 || -n "$OUT" || "$ERR" != "usage error: intent post-update takes no arguments"* || -e "$P12_CANARY" || -e "$A13_PLIST" || -n "$(a13_calls)" ]] || ! w5b_nothing_sealed || (( ${#ERR} > 600 )); then
     P12_BAD="$P12_BAD [${p12_arg:0:20}: rc $RC err ${ERR:0:80}]"

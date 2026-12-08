@@ -329,4 +329,4 @@ caseL11() {
 }
 
 caseL1; caseL2; caseL3; caseL4; caseL5; caseL5bcd; caseL6; caseL7; caseL8; caseL9; caseL10; caseL11
-rm -rf "$L_WORK"
+a1_fx_rm_tree "$L_WORK"

@@ -111,7 +111,7 @@ for p in "${parts[@]}"; do
   source "$p"
 done
 
-rm -rf "$JSON_TMP"
+a1_fx_rm_tree "$JSON_TMP"
 printf '%s\n' "${results[@]}"
 echo "----"
 echo "a1-vault-cockpit: $pass passed, $fail failed"

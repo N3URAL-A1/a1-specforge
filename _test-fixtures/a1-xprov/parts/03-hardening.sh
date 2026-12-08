@@ -10,6 +10,7 @@
 # Unlike part 02, this part runs the REAL filter: make_tree copies whatever
 # `_shared/lib/xprov-filter.cjs` the tree has, and nothing here overwrites it.
 
+RMX='rm -rf /'  # a1-fx-lint: allow hostile payload text, passed as data to the code under test, never run as a command
 mk_workdir TMP03 tmp03
 # The real home is out of reach for every case in this part (Samuel W3): a
 # production path that resolved ~/.a1-xprov from the developer's real HOME
@@ -331,9 +332,9 @@ caseR28() {
   [[ $N_RC -ne 0 && -z "$N_OUT" && "$N_ERR" == *"../../etc"* ]] && ok "R28a --phase ../../etc → non-zero, stderr names the segment, no stdout JSON" \
                                                                  || bad "R28a traversal (rc=$N_RC err=$N_ERR)"
   local canary="$TMP03/canary-$$"
-  CANARY="$canary" synth3 approved "r.response.findings = [{id:'X1', severity:'low', path: '; touch ' + process.env.CANARY + ' ; rm -rf /', evidence:'inert?', fix:'none'}];" "$TMP03/r28-inj.result.json"
+  CANARY="$canary" synth3 approved "r.response.findings = [{id:'X1', severity:'low', path: '; touch ' + process.env.CANARY + ' ; ${RMX}', evidence:'inert?', fix:'none'}];" "$TMP03/r28-inj.result.json"
   run_n3 "$TMP03/r28-inj.result.json" p28
-  assert_json "R28b '; rm -rf /' path → quarantined path_not_in_repo, verdict fail/quarantined, path (instruction-shaped, spec 014 SEC-1) listed as the fixed placeholder, never as text" "$N_OUT" \
+  assert_json "R28b an instruction-shaped path (shell metacharacters, touch and a delete command) → quarantined path_not_in_repo, verdict fail/quarantined, path (instruction-shaped, spec 014 SEC-1) listed as the fixed placeholder, never as text" "$N_OUT" \
     "j.reason + '/' + j.quarantined[0].reason + '/' + j.quarantined[0].file + '/' + j.quarantined[0].marker" \
     "quarantined/path_not_in_repo/[redacted: instruction-shaped]/rm "
   [[ ! -e "$canary" ]] && ok "R28c the canary was never touched — the path was compared as a string, no shell ran" || bad "R28c canary exists: a shell evaluated the finding path"

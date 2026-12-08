@@ -46,7 +46,7 @@ red53() {   # red53 <name> <scenario fn> <want> <json [[lib file, from, to], …
 }
 # prep53 — fresh tree, phase repo p53 (own-org origin, permit, one ADR file and one plain file), compliant home, empty owner store
 prep53() {
-  rm -rf "$HOME/.a1-xprov"; rm -f "$COUNT53"; SEQ53=""
+  a1_fx_rm_tree "$HOME/.a1-xprov"; rm -f "$COUNT53"; SEQ53=""
   mktree53; make_phase p53
   mkdir -p "$PHASE_REPO/docs/adr"; printf '# ADR\n\nBody of the decision.\n' > "$PHASE_REPO/docs/adr/d53.md"; printf 'const x = 1;\n' > "$PHASE_REPO/src/x53.js"
   ( cd "$PHASE_REPO" && git add -A && git commit -qm "fixture: adr" && git remote add origin "$ORG53" )
@@ -233,10 +233,10 @@ scenKeys53() {
     const chainOf = (extraFor) => { const lines = []; let prev = null; const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), "a1x53k-"));
       for (const a of Object.values(AU.ACTION)) { const e = extraFor(a); const o = { ts: "2026-12-08T00:00:00.000Z", repo: "/k", action: a, tool_use_id: null, session_id: null, permission_mode: null, ...e.extra, prev };
         const t = JSON.stringify(o); lines.push(t); prev = sha(t); }
-      const f = path.join(dir, "audit.jsonl"); fs.writeFileSync(f, lines.join("\n") + "\n"); const st = AU.readChain(f).state; fs.rmSync(dir, { recursive: true, force: true }); return st; };
+      const f = path.join(dir, "audit.jsonl"); fs.writeFileSync(f, lines.join("\n") + "\n"); const st = AU.readChain(f).state; require(process.env.FXLIB_CJS).rmTree(dir); return st; };
     const one = (action, extra) => { const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), "a1x53k-")); const f = path.join(dir, "a.jsonl");
       fs.writeFileSync(f, JSON.stringify({ ts: "2026-12-08T00:00:00.000Z", repo: "/k", action, tool_use_id: null, session_id: null, permission_mode: null, ...extra, prev: null }) + "\n");
-      const st = AU.readChain(f).state; fs.rmSync(dir, { recursive: true, force: true }); return st; };
+      const st = AU.readChain(f).state; require(process.env.FXLIB_CJS).rmTree(dir); return st; };
     const others = Object.values(AU.ACTION).filter((a) => a !== AU.ACTION.CONSENT_REQUEST);
     const { doc, ...four } = SCOPE;
     return [

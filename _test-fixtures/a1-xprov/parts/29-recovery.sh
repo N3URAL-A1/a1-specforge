@@ -48,7 +48,7 @@ fresh29() { make_tree; pin29; T29="$TREE"; T29_TOOLS="$TREE_TOOLS"; }
 prep29() {
   make_phase p29 "${1:-$CASES/approved.PLAN.md}"
   [[ -n "${2:-}" ]] && git -C "$PHASE_REPO" remote add origin "$2"
-  rm -rf "$STORE29"; write_permit "$PHASE_REPO" fixture record/2026-09-24-fixture.md
+  a1_fx_rm_tree "$STORE29"; write_permit "$PHASE_REPO" fixture record/2026-09-24-fixture.md
   make_home; export A1_XPROV_CODEX_HOME="$XHOME"
   node "$TREE_TOOLS" xprov init-home >/dev/null 2>&1 </dev/null # the owner command writes the owner marker (W8-3); the gate's repair never does
   ln -s "$HOME/.codex/auth.json" "$XHOME/auth.json"
@@ -174,7 +174,7 @@ scen_bl4() { # the loaders accept the fallback; nobody was asked
 }
 scen_bl5() { # the marker is the proof: without it the index row alone proves nothing
   prep29; blockedseq29; SEQ29="[$BL_CASE29]"; gate29 --gate "$GATE_PLAN"
-  find "$STORE29/artifacts" -name a1-blocked.json -delete 2>/dev/null
+  while IFS= read -r _a1d; do a1_fx_rm_tree "$_a1d"; done < <(find "$STORE29/artifacts" -name a1-blocked.json 2>/dev/null)
   sub29 load-check --phase p29; echo "$G_RC/$(json_get "$G_OUT" "j.reason")"
 }
 scen_bl6() { # PLAN.md changed after the fallback: it covers the old plan only
@@ -210,7 +210,7 @@ argv_base29() { json_get "$(cat "$ARGV29_FILE" 2>/dev/null || echo '[]')" "j[j.i
 recsb29() { WP="$PHASE_REPO" WANT="$1" mod29 "(() => { let n = 0; const out = R.snapshotWithBase({ base: '$BOGUS_BASE', isPlan: false, workPath: process.env.WP }, (b) => { n += 1; return b === process.env.WANT ? { ok: true } : { ok: false, reason: 'snapshot_failed', detail: 'base ' + b.slice(0, 7) + ' does not resolve in /x' }; }); return [n, out.snapped.ok, out.recovery ? out.recovery.fetched : 'none', out.base === process.env.WANT ? 'base-is-merge-base' : 'base=' + out.base].join('/'); })()"; }
 scen_sb1() { base29; recsb29 "$PHASE_HEAD"; }
 scen_sb2() {
-  local bare="$TMP29/bare.git"; rm -rf "$bare"; git init -q --bare "$bare"
+  local bare="$TMP29/bare.git"; a1_fx_rm_tree "$bare"; git init -q --bare "$bare"
   base29 "$bare"
   git -C "$PHASE_REPO" push -q origin "HEAD~1:refs/heads/main" 2>/dev/null
   git -C "$PHASE_REPO" update-ref -d refs/remotes/origin/main 2>/dev/null
@@ -222,7 +222,7 @@ scen_sb4() { base29; recsb29 "$BOGUS_BASE"; }
 SB1="2/true/false/base-is-merge-base"
 scen_sb8() { # the base fetch runs with git's ssh in batch mode and the terminal prompt off, even when the caller's environment names another ssh command
   base29 "ssh://git@example.invalid/repo.git"; git -C "$PHASE_REPO" branch -q -D "$DEFB29"
-  local dir="$TMP29/sshstub"; rm -rf "$dir"; mkdir -p "$dir"; rm -f "$TMP29/ssh-log"
+  local dir="$TMP29/sshstub"; a1_fx_rm_tree "$dir"; mkdir -p "$dir"; rm -f "$TMP29/ssh-log"
   printf '#!/bin/sh\nprintf "%%s|prompt=%%s\\n" "$*" "$GIT_TERMINAL_PROMPT" >> "%s/ssh-log"\nexit 255\n' "$TMP29" > "$dir/ssh"; chmod +x "$dir/ssh"
   printf '#!/bin/sh\nprintf "caller-ssh\\n" >> "%s/ssh-log"\nexit 255\n' "$TMP29" > "$dir/caller-ssh"; chmod +x "$dir/caller-ssh"
   local keep="$PATH"; PATH="$dir:$PATH"; GIT_SSH_COMMAND="$dir/caller-ssh" recsb29 "$PHASE_HEAD" >/dev/null; PATH="$keep"
@@ -276,13 +276,13 @@ scen_pf6() { # the home is the global ~/.codex: refused whatever the report says
   prep29; mkdir -p "$HOME/.codex/plugins/cache/x/1.0"
   WP_HOME="$HOME/.codex" mod29 "(() => { const out = R.preflightWithRepair({ homedir: process.env.HOME, codexHome: process.env.WP_HOME, env: { ...process.env, A1_XPROV_CODEX_HOME: process.env.WP_HOME } }, { ok: false, reason: 'preflight_failed', failed: ['plugins_cache_empty'], codex_home: process.env.WP_HOME }); return (out.recovery ? out.recovery.refused : 'none'); })()"
   echo "/plugins-dir=$([[ -e "$HOME/.codex/plugins" ]] && echo present || echo gone)"
-  rm -rf "$HOME/.codex/plugins"
+  a1_fx_rm_tree "$HOME/.codex/plugins"
 }
 scen_pf7() { # a report for another home than the one checked, and a home INSIDE the global one: refused
   prep29; mkdir -p "$HOME/.codex/sub/plugins/cache/x/1.0"
   node -e "const M = require('$TREE/_shared/lib/xprov-homemark.cjs'); M.writeOwnerMarker('$HOME/.codex/sub'); M.writeOwnerMarker('$TMP29');" # both homes are the owner's: only the two guards under test can refuse
   WP_HOME="$HOME/.codex/sub" mod29 "[R.reviewHomeProblem(process.env.WP_HOME, process.env.WP_HOME, process.env.HOME), R.reviewHomeProblem('$TMP29', '$TMP29/other', process.env.HOME)].map((p) => p === null ? 'ok' : 'refused').join(',')"
-  rm -rf "$HOME/.codex/sub"
+  a1_fx_rm_tree "$HOME/.codex/sub"
 }
 scen_pf8() { # only a real directory is removed: a link named plugins is left alone
   prep29; mkdir -p "$TMP29/elsewhere/cache/x/1.0"; ln -s "$TMP29/elsewhere" "$XHOME/plugins"
@@ -308,13 +308,13 @@ scen_pf12() { # the report is for a marked home, the gate expects another one (e
 }
 scen_pf13() { # the default home ~/.codex-a1-review is the canonical name: repaired without a marker (the env override is unset)
   prep29; local keep="$A1_XPROV_CODEX_HOME"; unset A1_XPROV_CODEX_HOME
-  XHOME="$HOME/.codex-a1-review"; rm -rf "$XHOME"; make_home_at29 "$XHOME"; ln -s "$HOME/.codex/auth.json" "$XHOME/auth.json"; mkdir -p "$XHOME/plugins/cache/x/1.0"
+  XHOME="$HOME/.codex-a1-review"; a1_fx_rm_tree "$XHOME"; make_home_at29 "$XHOME"; ln -s "$HOME/.codex/auth.json" "$XHOME/auth.json"; mkdir -p "$XHOME/plugins/cache/x/1.0"
   gate29 --gate "$GATE_PLAN"; export A1_XPROV_CODEX_HOME="$keep"
-  echo "$(sum29)/plugins-dir=$([[ -e "$XHOME/plugins" ]] && echo present || echo gone)/marker=$([[ -e "$XHOME/.a1-review-home" ]] && echo written || echo none)"; rm -rf "$HOME/.codex-a1-review"
+  echo "$(sum29)/plugins-dir=$([[ -e "$XHOME/plugins" ]] && echo present || echo gone)/marker=$([[ -e "$XHOME/.a1-review-home" ]] && echo written || echo none)"; a1_fx_rm_tree "$HOME/.codex-a1-review"
 }
 make_home_at29() { mkdir -p "$1"; chmod 700 "$1"; printf '%s\n' "$COMPLIANT_CONFIG" > "$1/config.toml"; chmod 600 "$1/config.toml"; }
 scen_pf14() { # a marker is a regular file with the marker text: a link to it, wrong text and a directory are not owner markers
-  prep29; local good="$XHOME/.a1-review-home" h2="$TMP29/h2" h3="$TMP29/h3" h4="$TMP29/h4"; rm -rf "$h2" "$h3" "$h4"; mkdir -p "$h2" "$h3" "$h4"
+  prep29; local good="$XHOME/.a1-review-home" h2="$TMP29/h2" h3="$TMP29/h3" h4="$TMP29/h4"; a1_fx_rm_tree "$h2"; a1_fx_rm_tree "$h3"; a1_fx_rm_tree "$h4"; mkdir -p "$h2" "$h3" "$h4"
   ln -s "$good" "$h2/.a1-review-home"; printf 'owner\n' > "$h3/.a1-review-home"; mkdir "$h4/.a1-review-home"
   node -e "const M = require('$TREE/_shared/lib/xprov-homemark.cjs'); console.log([process.argv[1], process.argv[2], process.argv[3], process.argv[4]].map((h) => M.hasOwnerMarker(h)).join(','))" "$XHOME" "$h2" "$h3" "$h4"
 }
@@ -324,7 +324,7 @@ scen_pf15() { # `xprov init-home` (the owner command) writes the marker once, mo
   local a="$(ls -a "$XHOME" | grep -c '^\.a1-review-home$')/$(node -e 'console.log((require("fs").statSync(process.argv[1]).mode & 0o777).toString(8))' "$XHOME/.a1-review-home" 2>/dev/null)"
   local gh; mk_workdir gh gh; mkdir -p "$gh/.codex"; printf '{}\n' > "$gh/.codex/auth.json"
   HOME="$gh" A1_XPROV_CODEX_HOME="$gh/.codex" node "$TREE_TOOLS" xprov init-home >/dev/null 2>&1 </dev/null
-  echo "$a/global-marker=$([[ -e "$gh/.codex/.a1-review-home" ]] && echo written || echo none)"; rm -rf "$gh"
+  echo "$a/global-marker=$([[ -e "$gh/.codex/.a1-review-home" ]] && echo written || echo none)"; a1_fx_rm_tree "$gh"
 }
 casePF() {
   assert_eq "PF1 plugins_cache_empty: the plugins dir is removed in the review home, preflight runs again and the gate goes on" "$(scen_pf1)" "$PF_OK/plugins-dir=gone/remove_plugins"
@@ -475,7 +475,7 @@ scen_obx2() { # every off-format value is refused and nothing is appended
   done
   echo "$out/$(lines29)"
 }
-mkwt29() { WT29="$TMP29/wt"; rm -rf "$WT29"; mkdir -p "$WT29"; }
+mkwt29() { WT29="$TMP29/wt"; a1_fx_rm_tree "$WT29"; mkdir -p "$WT29"; }
 scen_obx3() { # spec 025: the review-worktree target (.a1-review/xreview) went with the PR diff gate; the flag is refused, nothing is created in the worktree, and the reserved phase pr-review is refused too
   prep29; mkwt29; local out=""
   obsx29 --review-worktree "$WT29" --gate plan-review-xprov 2>/dev/null; out="$G_RC"
@@ -508,5 +508,5 @@ caseHS
 caseOB
 caseOBX
 
-rm -rf "$TMP29"
+a1_fx_rm_tree "$TMP29"
 export HOME="$SAVED_HOME_29"

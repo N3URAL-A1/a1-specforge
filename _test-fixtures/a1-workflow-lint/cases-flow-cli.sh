@@ -8,7 +8,7 @@ caseFC1() {
   n="$(node -e 'process.stdout.write(String(JSON.parse(process.argv[1]).flow_checked))' "$out" 2>&1)"
   if [[ $rc -eq 0 && "$n" == "5" ]]; then ok "FC1 workflow lint on a real copy: exit 0, flow_checked 5"
   else bad "FC1 real copy (rc=$rc flow_checked='$n')"; fi
-  rm -rf "${work:?}"
+  a1_fx_rm_tree "${work:?}"
 }
 
 caseFC2() {
@@ -18,7 +18,7 @@ caseFC2() {
   err="$(node "$TOOLS" workflow lint --root "$work" 2>&1 >/dev/null)"; rc=$?
   if [[ $rc -eq 1 && "$err" == *wave-checkpoint* ]]; then ok "FC2 planted 'Continue? [y': exit 1, wave-checkpoint in stderr"
   else bad "FC2 planted prompt (rc=$rc err='$err')"; fi
-  rm -rf "${work:?}"
+  a1_fx_rm_tree "${work:?}"
 }
 
 caseFC3() {
@@ -28,7 +28,7 @@ caseFC3() {
   keys="$(node -e 'const j=JSON.parse(process.argv[1]);process.stdout.write(["vault_sync_checked","verify_scope_checked","reuse_ban_checked","quiet_host_checked"].every(k=>typeof j[k]==="number")?"yes":"no")' "$out" 2>&1)"
   if [[ "$keys" == "yes" ]]; then ok "FC3 JSON still carries the four earlier *_checked counters"
   else bad "FC3 counters ($keys)"; fi
-  rm -rf "${work:?}"
+  a1_fx_rm_tree "${work:?}"
 }
 
 # FC4-FC6 (review fix round 2, m8): generic prompt patterns for the two wave files, and a size limit for stop blocks.
@@ -38,7 +38,7 @@ fcPlant() { # <relative file> <text to append>: echoes "<rc>|<stderr>" of workfl
   printf '%s' "$2" >> "$work/$1"
   err="$(node "$TOOLS" workflow lint --root "$work" 2>&1 >/dev/null)"; rc=$?
   printf '%s|%s' "$rc" "$err"
-  rm -rf "${work:?}"
+  a1_fx_rm_tree "${work:?}"
 }
 caseFC4() {
   local r f bad_f=""

@@ -55,7 +55,7 @@ else
 
   # R2 RED: drop the vault project folder existence check in vaultProject() (mkdir -p would invent the project).
   fresh_env
-  rm -rf "$R_VAULT/project/demo"
+  a1_fx_rm_tree "$R_VAULT/project/demo"
   sig_v="$(tree_sig "$R_VAULT")"; sig_t="$(tree_sig "$R_TARGET")"
   run_init "$R_VAULT" --project demo --spec s1 --screen pricing --brief "$R_TARGET/brief.json" --date "$RUN_DATE"
   if [[ $RC -eq 1 && "$ERR" == *"project/demo"* && "$ERR" == *A1_VAULT_ROOT* && "$(tree_sig "$R_VAULT")" == "$sig_v" && "$(tree_sig "$R_TARGET")" == "$sig_t" ]]; then
@@ -240,7 +240,7 @@ else
   if [[ $RC -eq 1 && "$ERR" == *"outside A1_VAULT_ROOT"* && "$(tree_sig "$R_OUT")" == "$sig_o" ]]; then ok "S8a ux symlinked outside the vault: exit 1, outside dir untouched"; else bad "S8a symlink escape (rc=$RC err='$ERR')"; fi
   rm "$R_VAULT/project/demo/ux"
   mk_workdir R_OUT2 ux-run-outside2
-  rm -rf "$R_VAULT/project/demo"; ln -s "$R_OUT2" "$R_VAULT/project/demo"
+  a1_fx_rm_tree "$R_VAULT/project/demo"; ln -s "$R_OUT2" "$R_VAULT/project/demo"
   sig_o="$(tree_sig "$R_OUT2")"
   run_init "$R_VAULT" --project demo --spec s8 --screen esc --brief "$R_TARGET/brief.json" --date "$RUN_DATE"
   if [[ $RC -eq 1 && "$(tree_sig "$R_OUT2")" == "$sig_o" ]]; then ok "S8b project folder symlinked outside: exit 1, outside dir untouched"; else bad "S8b project symlink (rc=$RC err='$ERR')"; fi

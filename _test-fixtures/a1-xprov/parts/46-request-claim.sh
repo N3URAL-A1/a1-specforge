@@ -25,7 +25,7 @@ KEY46="$(node -e 'const p=require("path"),fs=require("fs"),{execFileSync}=requir
 ART46() { echo "$HOME/.a1-xprov/artifacts/$(basename "$REPO46")"; }
 AUDIT46() { echo "$HOME/.a1-xprov/consent-audit.jsonl"; }
 
-prep46() { rm -rf "$HOME/.a1-xprov" "$PHASE_DIR46/xreview"; cp "$PLAN46_ORIG" "$PLAN46"; write_permit "$REPO46" fixture record/2026-09-24-fixture.md; }
+prep46() { a1_fx_rm_tree "$HOME/.a1-xprov"; a1_fx_rm_tree "$PHASE_DIR46/xreview"; cp "$PLAN46_ORIG" "$PLAN46"; write_permit "$REPO46" fixture record/2026-09-24-fixture.md; }
 cli46() { C_OUT="$(cd "$REPO46" && env -u A1_VAULT_ROOT node "${TOOLS46:-$T46_TOOLS}" xprov consent "$@" 2>"$TMP46/err.txt" </dev/null)"; C_RC=$?; C_ERR="$(cat "$TMP46/err.txt")"; }
 sim46() { SIM_OUT="$(node "$SIM46" "$1" 2>"$TMP46/sim.err")"; SIM_RC=$?; }
 # ask46 <extra json fields> [tool_use] — the hook's PreToolUse (opens the marker); ans46 <extra> <mode> [tool_use] — its PostToolUse

@@ -449,7 +449,7 @@ CI="$REPO_ROOT/_test-fixtures/a1-test-fidelity/ci"
 
 # ci_base [workflow-file]: replace the default CI of new_repo; re-tag base.
 ci_base() {
-  rm -rf "${R:?}/.github"; mkdir -p "$R/.github/workflows"
+  a1_fx_rm_tree "${R:?}/.github"; mkdir -p "$R/.github/workflows"
   [[ -n "${1:-}" ]] && cp "$1" "$R/.github/workflows/ci.yml"
   G add -A; G commit -q -m ci >/dev/null; G tag -f base >/dev/null
 }

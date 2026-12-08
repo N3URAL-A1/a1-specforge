@@ -60,6 +60,9 @@ CORPUS="$REPO_ROOT/_test-fixtures/a1-verify/corpus"
 
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/tmp.sh" || exit 2
 mk_workdir WORK a1-verify
+# node snippets delete through safe-tmp.cjs (rmTree) as children of this suite: opt in once, the guard checks the parent chain
+FXLIB_CJS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/safe-tmp.cjs"; export FXLIB_CJS
+a1_fx_child_env
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/vlock.sh"
 vlock_private "$WORK"   # review fix (Reinhard 2): a direct run never waits on the real per-uid lock
 
@@ -93,7 +96,7 @@ check_rc() { if [[ "$RC" -eq "$2" ]]; then ok "$1"; else bad "$1 (rc=$RC want=$2
 
 # newproj <label> -> $P: git repo on main with one source file and a README (not yet committed)
 newproj() {
-  P="$WORK/$1"; rm -rf "${P:?}"; mkdir -p "$P/src" "$P/bin" "$P/.a1"
+  P="$WORK/$1"; a1_fx_rm_tree "${P:?}"; mkdir -p "$P/src" "$P/bin" "$P/.a1"
   git -C "$P" init -q -b main
   printf 'module.exports = 1;\n' > "$P/src/app.js"; printf '# demo\n' > "$P/README.md"
 }
@@ -300,7 +303,8 @@ newproj h7; printf '{not json' > "$P/.a1/verify.json"; seal
 vrun "$P"
 check "H7 malformed .a1/verify.json: exit 2 bad_config" 2 'j.error' "bad_config"
 vrun "$P" --timeout-ms 0; check_rc "H8 --timeout-ms 0: exit 2" 2
-newproj h9; stub meta 'exit 0'; cfg '{"commands":[{"id":"x;rm -rf /","argv":["./bin/meta","$(touch /tmp/a1-fx-pwned)","a b;c"]}]}'; seal
+H9_ID='x;rm -rf /' # a1-fx-lint: allow hostile payload
+newproj h9; stub meta 'exit 0'; cfg '{"commands":[{"id":"'"$H9_ID"'","argv":["./bin/meta","$(touch /tmp/a1-fx-pwned)","a b;c"]}]}'; seal
 vrun "$P"
 check "H9 shell metacharacters in id and argv stay literal: exit 0, no file created" 0 'j.verdict' "pass"
 [[ ! -e /tmp/a1-fx-pwned ]] && ok "H9b no shell interpretation of argv" || { bad "H9b /tmp/a1-fx-pwned exists"; rm -f /tmp/a1-fx-pwned; }
@@ -613,7 +617,7 @@ NMS="$(cd "$P" && node -e '
   vb.withSnapshot(process.argv[2], sha, (d) => { const t=path.join(d,"node_modules");
     process.stdout.write([fs.lstatSync(t).isSymbolicLink(), fs.readFileSync(path.join(t,"pkg","index.js"),"utf8").trim()].join()); });' "$REPO_ROOT/_shared/lib/verify-base.cjs" "$P" 2>&1)"
 [[ "$NMS" == "false,x" ]] && ok "R4c snapshot node_modules is a real copy, not a symlink" || bad "R4c $NMS"
-rm -rf "$P/node_modules"
+a1_fx_rm_tree "$P/node_modules"
 
 # m7: an intent child writes neither info/exclude nor cache files
 newproj r5; stub ok 'exit 0'; cfg '{"commands":[{"id":"unit","argv":["./bin/ok"]}]}'; seal

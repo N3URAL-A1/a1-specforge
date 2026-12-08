@@ -127,7 +127,7 @@ if ! declare -F new8 >/dev/null; then
 else
 
 mk_workdir TMP10 tmp10
-[[ -n "$TMP10" && -d "$TMP10" ]] || { echo "FAIL  part 10: mktemp -d failed" >&2; exit 1; }
+[[ -n "$TMP10" && -d "$TMP10" ]] || { echo "FAIL  part 10: mk_workdir failed" >&2; exit 1; }
 SAVED_HOME_10="$HOME"
 
 # feat10 — R8 on a feature branch off the pushed main tip; sets BASE10.
@@ -313,7 +313,7 @@ caseFR() {
   local osha; osha="$( (shasum -a 256 "$other/a1-findings.json" 2>/dev/null || sha256sum "$other/a1-findings.json") | cut -d' ' -f1)"
   node -e 'const fs=require("fs");const [f,r,s]=process.argv.slice(1);const j=JSON.parse(fs.readFileSync(f,"utf8"));for(const e of j)if(e.round===1){e.result_path=r;e.findings_sha256=s;}fs.writeFileSync(f,JSON.stringify(j,null,2)+"\n");' "$P8DIR/xreview/index.json" "$other/result.json" "$osha"
   FAKE_RUNNER_CASE=revise gate8 --gate "$GATE_PLAN" --round 2; usage10 "FR7 index entry re-pointed at another gate's findings (sha matching)"
-  rm -rf "$other"
+  a1_fx_rm_tree "$other"
 
   fr10; printf -- '- R1: rejected — key %s\n' "AKIA$(head -c 16 /dev/zero | tr '\0' 'Q')" >> "$P8DIR/xreview/plan-review-xprov-plan-r1.dispositions.md"
   FAKE_RUNNER_CASE=revise gate8 --gate "$GATE_PLAN" --round 2
@@ -606,5 +606,5 @@ caseS() {
 caseO1; caseO2; caseO3; caseO4; caseO5; caseO6; caseO7; caseO8; caseO9; caseO10O11; caseO12; caseFR; caseRI; caseP; casePB; caseCB; caseS
 unset A1_XPROV_CODEX_HOME
 export HOME="$SAVED_HOME_10"
-rm -rf "$TMP10"
+a1_fx_rm_tree "$TMP10"
 fi

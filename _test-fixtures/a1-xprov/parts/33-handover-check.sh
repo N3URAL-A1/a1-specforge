@@ -45,7 +45,7 @@
 STORE33=""
 TMP33=""
 
-prep33() { make_tree; make_phase p33; rm -rf "$HOME/.a1-xprov"; mk_workdir TMP33 h33; STORE33="$HOME/.a1-xprov/permit-denials.json"; }
+prep33() { make_tree; make_phase p33; a1_fx_rm_tree "$HOME/.a1-xprov"; mk_workdir TMP33 h33; STORE33="$HOME/.a1-xprov/permit-denials.json"; }
 
 # file33 <state> <by> <on> [record] — the committed working-tree record.
 file33() {
@@ -160,7 +160,7 @@ caseH8() {
   # (review 2026-10-29): with both validators stubbed out, the earlier payload — which carried a
   # newline in `record` — still passed H8a because the backstop caught it, so the arm proved the
   # backstop, not the validators it names. This payload fails only when a validator runs.
-  file33 denied 'robert; rm -rf /tmp/pwned' 2026-10-19 'record/x.md && echo INJECTED'
+  file33 denied 'robert; rm -rf /tmp/pwned' 2026-10-19 'record/x.md && echo INJECTED'  # a1-fx-lint: allow hostile payload text, passed as data to the code under test, never run as a command
   hc33
   assert_json "H8a a crafted decided_by/record yields NO command (null), not a pasteable line" "$G_OUT" "JSON.stringify(j.owner_command)" "null"
   assert_json "H8a the state is still reported truthfully" "$G_OUT" "j.target_state" "denial_mismatch"

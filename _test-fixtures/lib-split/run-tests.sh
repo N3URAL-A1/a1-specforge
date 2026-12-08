@@ -4,6 +4,7 @@
 # every submodule must load on its own (no require cycle), no submodule may
 # require its own facade, and no submodule may grow past the 800-line cap.
 set -u
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/tmp.sh" || exit 2
 
 pass=0
 fail=0

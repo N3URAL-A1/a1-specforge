@@ -347,7 +347,7 @@ pinned34() { # <tree> <mode: real|swap> — prints readPinned's result for a fil
     const io = process.argv[2] === "swap" ? { ...fs, openSync: (_p, flags) => fs.openSync(b, flags), fstatSync: fs.fstatSync, readFileSync: fs.readFileSync, closeSync: fs.closeSync } : fs;
     const got = D.readPinned(a, before, 1024, io);
     process.stdout.write(got === null ? "null" : got.toString().trim());
-    fs.rmSync(dir, { recursive: true, force: true });
+    require(process.env.FXLIB_CJS).rmTree(dir);
   ' "$1" "$2"
 }
 caseD19() {

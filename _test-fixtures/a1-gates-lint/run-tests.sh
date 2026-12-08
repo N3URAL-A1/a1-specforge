@@ -64,7 +64,7 @@ check_rc() {
 
 # tree <name> — a fresh copy of the real skill tree under $WORK/<name>, with a registry path var
 tree() {
-  rm -rf "${WORK:?}/$1"; mkdir -p "$WORK/$1"
+  a1_fx_rm_tree "${WORK:?}/$1"; mkdir -p "$WORK/$1"
   cp -R "$CORPUS/skills" "$WORK/$1/skills"
 }
 
@@ -201,7 +201,7 @@ check "R5j shell metacharacters in the subcommand are inert text: exit 1 unwired
 
 # ---------- R6: what counts as a call (FR-003) ----------
 one() { # one <call-text> -> exit 0 only when a fenced call of `check reservations` is found
-  rm -rf "${WORK:?}/t6"; mkdir -p "$WORK/t6/skills/a1-new-feature/workflows"
+  a1_fx_rm_tree "${WORK:?}/t6"; mkdir -p "$WORK/t6/skills/a1-new-feature/workflows"
   printf '# SKILL\n' > "$WORK/t6/skills/a1-new-feature/SKILL.md"
   printf '```bash\n%s\n```\n' "$1" > "$WORK/t6/skills/a1-new-feature/workflows/x.md"
   run_lint --root "$WORK/t6" --registry "$WORK/wired.md"
@@ -315,7 +315,7 @@ AFTER="$(find "$GLR/.a1" -name 'gate-log.jsonl' -exec cat {} + | wc -l | tr -d '
 
 # F6 hostile --phase values: exit 2, command not run, nothing written
 for bad_scope in '../x' 'a/b' $'a\nb' '' '-x' 'a..b'; do
-  rm -rf "$GLR/.a1/phases/x" "$WORK/res.json"
+  a1_fx_rm_tree "$GLR/.a1/phases/x"; a1_fx_rm_tree "$WORK/res.json"
   (cd "$GLR" && node "$TOOLS" check reservations --claim m:1 --by s --file "$WORK/res.json" --phase "$bad_scope" >/dev/null 2>"$WORK/err"); RC=$?
   if [[ $RC -eq 2 && ! -e "$WORK/res.json" && ! -e "$GLR/.a1/phases/x" && ! -e "$GLR/x" ]]; then ok "F6 --phase $(printf %q "$bad_scope"): exit 2, command not run"
   else bad "F6 --phase $(printf %q "$bad_scope") (rc=$RC, res exists: $([[ -e $WORK/res.json ]] && echo yes || echo no))"; fi
@@ -433,7 +433,7 @@ mkdir "$LKR/.git/a1-gate-log.lock.d"; printf 'held:1' > "$LKR/.git/a1-gate-log.l
   g.appendGateLine({root:c.root, commonDir:c.commonDir, scope:"s16", gateId:"x", verdict:"pass", exitCode:0});' "$REPO_ROOT/_shared/lib/gate-log.cjs" >/dev/null 2>&1) & BG=$!
 sleep 1
 HELD_EXCL="$(grep -c 'gate-log' "$LKR/.git/info/exclude" || true)"
-rm -rf "$LKR/.git/a1-gate-log.lock.d"
+a1_fx_rm_tree "$LKR/.git/a1-gate-log.lock.d"
 wait "$BG"
 [[ "${HELD_EXCL:-0}" == "0" && "$(grep -c 'gate-log' "$LKR/.git/info/exclude" || true)" == "1" && -s "$LKR/.a1/phases/s16/gate-log.jsonl" ]] && ok "F16 while another writer holds the lock info/exclude stays untouched; after release the line and the exclude entry appear" || bad "F16 (held excl=$HELD_EXCL, after=$(cat "$LKR/.git/info/exclude"))"
 
@@ -484,7 +484,7 @@ W11FILES="skills/a1-execute/workflows/02-execute.md skills/a1-execute/workflows/
 OUT="$(node "$W11CHK" "$REPO_ROOT" 2>&1)"; RC=$?
 [[ $RC -eq 0 && "$OUT" == "calls=15" ]] && ok "W11a real call sites: 15 calls, known flags, --phase scope, exit code captured" || bad "W11a ($OUT)"
 w11_mutate() { # w11_mutate <file> <python-ish js edit on s>
-  rm -rf "${WORK:?}/w11"; mkdir -p "$WORK/w11"
+  a1_fx_rm_tree "${WORK:?}/w11"; mkdir -p "$WORK/w11"
   for f in $W11FILES; do mkdir -p "$WORK/w11/$(dirname "$f")"; cp "$REPO_ROOT/$f" "$WORK/w11/$f"; done
   plant "$WORK/w11/$1" "$WORK/w11/$1" "$2"
   W11OUT="$(node "$W11CHK" "$WORK/w11" 2>&1)"; W11RC=$?

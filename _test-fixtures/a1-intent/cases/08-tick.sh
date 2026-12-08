@@ -15,11 +15,11 @@ w8_count() { find "$VAULT/inbox/intents/$1" -maxdepth 1 -type f -name '*.md' | w
 w8_spawns() { [[ -f "$W6_STUB/invocations.log" ]] && grep -c . "$W6_STUB/invocations.log" || echo 0; }
 w8_stat() { node -e 'const fs = require("fs"); const crypto = require("crypto"); const f = process.argv[1]; const s = fs.statSync(f);
   process.stdout.write([s.ino, s.mtimeMs, crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex")].join(":"))' "$1"; }
-w8_empty_queue() { rm -f "$VAULT"/inbox/intents/{queued,claimed}/*.md; rm -rf "$W6_STUB"; w6_age_runs; }
-w8_tick() { rm -rf "$W6_STUB"; w6_age_runs; run_intent tick; }
+w8_empty_queue() { rm -f "$VAULT"/inbox/intents/{queued,claimed}/*.md; a1_fx_rm_tree "$W6_STUB"; w6_age_runs; }
+w8_tick() { a1_fx_rm_tree "$W6_STUB"; w6_age_runs; run_intent tick; }
 # w8_tick_lib <mode> — stub/tick-lib.cjs; TL = its JSON, spy in $SB/.spy
 w8_tick_lib() {
-  : >"$SB/.spy"; rm -rf "$W6_STUB"; w6_age_runs
+  : >"$SB/.spy"; a1_fx_rm_tree "$W6_STUB"; w6_age_runs
   TL="$(HOME="$FHOME" A1_VAULT_ROOT="$VAULT" PATH="$STUB_DIR:$PATH" node "$STUB_DIR/tick-lib.cjs" "$INTENT_LIB" "$FHOME" "$1" "$SB/.spy" 2>"$SB/.tl-err")"
 }
 # w8_mk <mk_intent args...> — mk_intent, W8_F = path, W8_ID = id
@@ -132,7 +132,7 @@ printf 'edited too\n' >>"$VAULT/inbox/intents/claimed/$t6_c.md"
 run_intent list --state tampered
 t7="$t7_before $(w6_js 'o.map((r) => r.id).sort().join(",")' "$OUT")"
 t7_want="0 $(printf '%s\n' "$t6_c" "$t6_d" | sort | paste -sd, -)"
-rm -rf "$W6_STUB"
+a1_fx_rm_tree "$W6_STUB"
 w6_run "$VAULT/inbox/intents/claimed/$t6_c.md"
 t7_run="$RC $(w6_where "$t6_c") $(w8_fm "$VAULT/inbox/intents/rejected/$t6_c.md" rejected_reason) $(w8_spawns)"
 if [[ "$t7" == "$t7_want" && "$t7_run" == "1 rejected tampered 0" ]]; then

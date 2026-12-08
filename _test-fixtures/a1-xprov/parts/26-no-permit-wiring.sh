@@ -22,6 +22,7 @@
 #   AQ4  re-show only while the marker is open   Red if the re-show exception ignores the marker state                    [mutant M8]
 # Mutants run on tree copies only (rule 4b); the real owner store stays untouched (the harness compares it at the end).
 
+RMX='rm -rf /'  # a1-fx-lint: allow hostile payload text, passed as data to the code under test, never run as a command
 mk_workdir TMP26 "a1x26"
 [[ -n "$TMP26" && -d "$TMP26" ]] || { echo "FAIL  part 26: mktemp failed" >&2; fail=$((fail + 1)); return 0 2>/dev/null || exit 1; }
 SAVED_HOME_26="$HOME"
@@ -55,7 +56,7 @@ prep26() {
   [[ -n "$o" ]] && git -C "$PHASE_REPO" remote add origin "$o"
   PHASE_HEAD="$(cd "$PHASE_REPO" && git rev-parse HEAD)"
   printf '## Wave 1 — one\n' > "$PHASE_DIR/STATUS.md"
-  rm -rf "$STORE26"
+  a1_fx_rm_tree "$STORE26"
   make_home; ln -s "$HOME/.codex/auth.json" "$XHOME/auth.json"; export A1_XPROV_CODEX_HOME="$XHOME"
 }
 key26() { (cd "$PHASE_REPO" && cd "$(git rev-parse --git-common-dir)" && pwd -P); }
@@ -201,7 +202,7 @@ caseNP3() {
 caseNP4() {
   prep26
   local big; big="$(printf 'p%.0s' $(seq 1 10100))"
-  for ph in '../../etc' '$(touch '"$TMP26"'/pwned26)' '; rm -rf /' '`id`' "$big" '' 'a/b'; do
+  for ph in '../../etc' '$(touch '"$TMP26"'/pwned26)' '; '"$RMX"'' '`id`' "$big" '' 'a/b'; do
     sub26 gate --phase "$ph" --gate "$GATE_PLAN"; assert_rc "NP4 gate --phase '${ph:0:24}' is a usage error" 2 "$G_RC"
     [[ -z "$G_OUT" ]] && ok "NP4 …no stdout JSON" || bad "NP4 stdout for hostile phase: ${G_OUT:0:80}"
     sub26 load-check --phase "$ph"; assert_rc "NP4 load-check --phase '${ph:0:24}' is a usage error" 2 "$G_RC"
@@ -344,7 +345,7 @@ caseAQ5() {
   cli26 question --kind consent --phase p26 --run pr-1; assert_rc "AQ5 --phase and --run together: usage error" 2 "$G_RC"
   cli26 question --kind classification --ludwig-record "$LUD26"; assert_rc "AQ5 classification needs a scope too" 2 "$G_RC"
   cli26 question --kind consent --phase nope; assert_rc "AQ5 a phase that has no .a1/phases dir: usage error" 2 "$G_RC"
-  for ph in '../../etc' '$(touch '"$TMP26"'/pwned26b)' '; rm -rf /' '`id`' "$big" 'a/b'; do
+  for ph in '../../etc' '$(touch '"$TMP26"'/pwned26b)' '; '"$RMX"'' '`id`' "$big" 'a/b'; do
     cli26 question --kind consent --phase "$ph"; assert_rc "AQ5 --phase '${ph:0:24}' is a usage error" 2 "$G_RC"
     cli26 question --kind consent --run "$ph"; assert_rc "AQ5 --run '${ph:0:24}' is a usage error" 2 "$G_RC"
   done
@@ -390,4 +391,4 @@ caseAQ9() {
 caseAQ1; caseAQ2; caseAQ3; caseAQ4; caseAQ5; caseAQ6; caseAQ7; caseAQ8; caseAQ9
 export HOME="$SAVED_HOME_26"
 if [[ "$SAVED_VAULT_26" == "__unset__" ]]; then unset A1_VAULT_ROOT; else export A1_VAULT_ROOT="$SAVED_VAULT_26"; fi
-rm -rf "$TMP26"
+a1_fx_rm_tree "$TMP26"

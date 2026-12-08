@@ -13,6 +13,7 @@
 # The driver reads `enforcement` from the TREE copy's gates-registry.md — one
 # arm flips a cell there to prove the value is read, not hardcoded.
 
+RMF='rm -rf'  # a1-fx-lint: allow hostile payload text, passed as data to the code under test, never run as a command
 mk_workdir TMP06 tmp06
 SAVED_HOME_06="$HOME"
 export HOME="$TMP06/home"; mkdir -p "$HOME/.codex"; printf '{"fixture":true}\n' > "$HOME/.codex/auth.json"; chmod 600 "$HOME/.codex/auth.json"
@@ -411,7 +412,7 @@ caseR8() {
   assert_json "R8d normalize's pass entry stays in index.json (reviewed, but unattributed → fail)" "$(idx6)" "j[0].verdict" "pass"
   # (e) hostile observed_models[0] never costs the observation
   prep6
-  case_with_sha approved "$approved_sha" "$TMP06/hostile-model.result.json" 'evil<model>|;rm -rf'
+  case_with_sha approved "$approved_sha" "$TMP06/hostile-model.result.json" 'evil<model>|;'"$RMF"
   FAKE_RUNNER_CASE="$TMP06/hostile-model.result.json" gate6 --gate "$GATE_PLAN"
   assert_rc "R8e gate exits 0 with a hostile observed model string" 0 "$G_RC" "$G_ERR"
   assert_json "R8e observation written with model_observed unknown (hostile string dropped)" "$(tail -n 1 "$PHASE_DIR/observations.jsonl")" "j.agent + '/' + j.model_observed" "xprov-codex/unknown"

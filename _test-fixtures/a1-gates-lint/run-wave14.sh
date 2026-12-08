@@ -28,7 +28,7 @@ fail=0
 ok()  { echo "PASS  $1"; pass=$((pass + 1)); }
 bad() { echo "FAIL  $1"; fail=$((fail + 1)); }
 
-copy_tree() { rm -rf "${WORK:?}/$1"; mkdir -p "$WORK/$1"; cp -R "$REPO_ROOT/skills" "$REPO_ROOT/agents" "$WORK/$1/"; }
+copy_tree() { a1_fx_rm_tree "${WORK:?}/$1"; mkdir -p "$WORK/$1"; cp -R "$REPO_ROOT/skills" "$REPO_ROOT/agents" "$WORK/$1/"; }
 edit() {
   node -e '
     const fs=require("fs"); const f=process.argv[1]; let s=fs.readFileSync(f,"utf8"); const before=s;
@@ -74,14 +74,14 @@ REC="$(node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"u
   || bad "W14c (rc=$RC surf=$SURFOK n=$N rec=$REC primary=$(ls "$PRIMARY/.a1" 2>&1))"
 
 # W14c-red: without the cd the log lands in the primary checkout (proves W14c discriminates)
-rm -rf "$WT/.a1" "$PRIMARY/.a1"
+a1_fx_rm_tree "$WT/.a1"; a1_fx_rm_tree "$PRIMARY/.a1"
 LINE_NOCD="${LINE//cd \"<worktree_path>\" && /}"
 [[ "$LINE_NOCD" != "$LINE" ]] || bad "W14c-red plant did not change the line"
 run_line "$LINE_NOCD" "$PRIMARY"
 [[ -e "$PRIMARY/.a1/phases/pr-9/gate-log.jsonl" ]] && ok "W14c-red cd removed: the log lands in the primary checkout" || bad "W14c-red (no log in primary)"
 
 # W14d: a security-surface path still exits 0 with security_surface:true; unknown base exits 2 with verdict error
-rm -rf "$WT/.a1" "$PRIMARY/.a1"
+a1_fx_rm_tree "$WT/.a1"; a1_fx_rm_tree "$PRIMARY/.a1"
 SECPATH="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const p=j.categories.payment.find(x=>x==="**/checkout/**");process.stdout.write(p?"checkout/x.txt":"")' "$REPO_ROOT/_shared/lib/xprov-scope-globs.json")"
 if [[ -z "$SECPATH" ]]; then bad "W14d no checkout glob in xprov-scope-globs.json"; else
   mkdir -p "$WT/checkout"; echo s > "$WT/$SECPATH"; g "$WT" add -A; g "$WT" commit -qm sec
@@ -90,7 +90,7 @@ if [[ -z "$SECPATH" ]]; then bad "W14d no checkout glob in xprov-scope-globs.jso
   VERD="$(node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n").pop());process.stdout.write(r.verdict)' "$WT/.a1/phases/pr-9/gate-log.jsonl" 2>/dev/null)"
   [[ $RC -eq 0 && "$SV" == "true" && "$VERD" == "pass" ]] && ok "W14d security-surface path: exit 0, security_surface:true, log verdict pass" || bad "W14d (rc=$RC sv=$SV verdict=$VERD)"
 fi
-rm -rf "$WT/.a1"
+a1_fx_rm_tree "$WT/.a1"
 BASE_SHA="deadbeefdeadbeef"; run_line "$LINE" "$PRIMARY"; RC=$?
 VERD="$(node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n").pop());process.stdout.write(r.verdict)' "$WT/.a1/phases/pr-9/gate-log.jsonl" 2>/dev/null)"
 [[ $RC -eq 2 && "$VERD" == "error" ]] && ok "W14d2 unknown base sha: exit 2, log verdict error" || bad "W14d2 (rc=$RC verdict=$VERD)"
@@ -152,7 +152,7 @@ if (op === 'rmrow') {
 } else { console.error('unknown op'); process.exit(2); }
 JS
 copy_inv() { # <name>
-  rm -rf "${WORK:?}/$1"; mkdir -p "$WORK/$1/_shared" "$WORK/$1/.github/workflows"
+  a1_fx_rm_tree "${WORK:?}/$1"; mkdir -p "$WORK/$1/_shared" "$WORK/$1/.github/workflows"
   cp -R "$REPO_ROOT/skills" "$REPO_ROOT/agents" "$WORK/$1/"
   cp "$REPO_ROOT/_shared/gates-registry.md" "$REPO_ROOT/_shared/quality-invariants.json" "$WORK/$1/_shared/"
   cp "$REPO_ROOT/.github/workflows/test.yml" "$WORK/$1/.github/workflows/"
@@ -218,7 +218,7 @@ copy_inv k3; plant k3 quote 0; lint_inv k3
 copy_inv l; plant l dropjson; lint_inv l
 ST="$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).invariants.status)' "$OUT" 2>/dev/null)"
 [[ $RC -eq 0 && "$ST" == "absent" ]] && ok "W14l explicit --root without JSON: exit 0, status absent" || bad "W14l-a (rc=$RC st=$ST)"
-LR="$WORK/lrepo"; rm -rf "$LR"; mkdir -p "$LR"; cp -R "$WORK/l/." "$LR/"
+LR="$WORK/lrepo"; a1_fx_rm_tree "$LR"; mkdir -p "$LR"; cp -R "$WORK/l/." "$LR/"
 git -C "$LR" init -q; g "$LR" add -A; g "$LR" commit -qm snap
 OUT="$(cd "$LR" && node "$TOOLS" gates lint 2>"$WORK/err")"; RC=$?
 [[ $RC -eq 1 && "$(has_find invariant_file_missing -)" -ge 1 ]] && ok "W14l default root (git repo) without JSON: exit 1, invariant_file_missing" || bad "W14l-b (rc=$RC)"
@@ -244,7 +244,7 @@ for r in "$CP" "$CONS" "$NOTMP"; do
 done
 o_call() { # <repo> <tools-cli> <skip-root or ""> -> xprov scope in the repo, 2>&1 into $WORK/o.out
   local repo="$1" cli="$2" sk="$3" base; base="$(git -C "$repo" rev-parse HEAD)"
-  rm -rf "$repo/.a1"
+  a1_fx_rm_tree "$repo/.a1"
   (cd "$repo" && env -u A1_GATE_LOG_SKIP_ROOT ${sk:+A1_GATE_LOG_SKIP_ROOT="$sk"} node "$cli" xprov scope --repo "$repo" --base "$base" --head HEAD --phase pr-9 >"$WORK/o.out" 2>&1); RC=$?
 }
 o_lines() { wc -l < "$1/.a1/phases/pr-9/gate-log.jsonl" 2>/dev/null | tr -d ' '; }

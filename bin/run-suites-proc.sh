@@ -381,6 +381,46 @@ rs_lock_write() {
   rs_pid_publish "$1"
 }
 
+# rs_rm_below <root> <dir> <name-pattern>: rm -rf of <dir>, only when ALL hold: <dir> resolves (cd -P) strictly below <root>; its
+# name matches <name-pattern> (a case pattern, e.g. a1-affected-*); it is no symlink; neither <root> nor <dir> is empty, "/",
+# /home, /Users, /root, the account home (getent, macOS dscl; HOME only when both give nothing) or a directory above it; ".." is resolved
+# before the check. A refusal prints one line on stderr and removes nothing. Bash 3.2 clean.
+rs_rm_below() {
+  local root="$1" p="$2" pat="$3" r t h h1 h2
+  [ -n "$p" ] && [ -e "$p" ] || return 0
+  if [ -z "$root" ] || [ -z "$pat" ] || [ -L "$p" ] || [ ! -d "$p" ]; then echo "run-suites: refusing to remove $p" >&2; return 0; fi
+  r="$(cd "$root" 2>/dev/null && pwd -P)"; t="$(cd "$p" 2>/dev/null && pwd -P)"
+  if [ -z "$r" ] || [ -z "$t" ]; then echo "run-suites: refusing to remove $p" >&2; return 0; fi
+  case "$r" in /|/home|/Users|/root) echo "run-suites: refusing to remove $p (root $r is protected)" >&2; return 0 ;; esac
+  case "$t" in /|/home|/Users|/root) echo "run-suites: refusing to remove $p (protected path)" >&2; return 0 ;; esac
+  case "${t##*/}" in $pat) ;; *) echo "run-suites: refusing to remove $p (name does not match $pat)" >&2; return 0 ;; esac
+  case "$t/" in "$r"/?*) ;; *) echo "run-suites: refusing to remove $p (not below $r)" >&2; return 0 ;; esac
+  h1="$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6)"
+  h2="$(dscl . -read "/Users/$(id -un)" NFSHomeDirectory 2>/dev/null | sed -n 's/^NFSHomeDirectory:[[:space:]]*//p' | head -n 1)"
+  [ -n "$h1$h2" ] || h1="${HOME:-}"   # only when the account database gives nothing; a fake HOME below a temp dir is fine
+  for h in "$h1" "$h2"; do
+    [ -n "$h" ] || continue
+    h="$(cd "$h" 2>/dev/null && pwd -P)" || continue
+    case "$h/" in "$t"/*|"$r"/*) echo "run-suites: refusing to remove $p (home or above, or under a protected root)" >&2; return 0 ;; esac
+  done
+  find -P "$t" -xdev -type d -exec chmod u+rwx -- {} + 2>/dev/null || true   # read-only trees (a suite's own chmod) must still go; no link is followed, no mount point is crossed
+  rm -rf "$t"
+}
+
+# rs_lock_dir_ok <dir> — a lock directory holds only lock files: never "/", the home (HOME or the account database) or a
+# directory above it, and nothing that holds other entries (so a decoy "pid" or "runner" in an ordinary directory is never removed).
+rs_lock_dir_ok() {
+  local t h
+  t="$(cd "$1" 2>/dev/null && pwd -P)" || return 1
+  [ -n "$t" ] && [ "$t" != "/" ] || return 1
+  for h in "${HOME:-}" "$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6)"; do
+    [ -n "$h" ] || continue
+    h="$(cd "$h" 2>/dev/null && pwd -P)" || continue
+    case "$h/" in "$t"/*) return 1 ;; esac
+  done
+  [ -z "$(find "$t" -mindepth 1 -maxdepth 1 ! -name pid ! -name 'pid.tmp' ! -name 'pid.tmp.*' ! -name run_id ! -name runner ! -name pgids ! -name 'pgids.tmp' ! -name 'pgids.tmp.*' 2>/dev/null)" ]
+}
+
 # rs_lock_drop_dir <dir> [expected-pid] — removes a lock directory this runner moved aside or created (flat files only).
 # With an expected pid the files go only while the pid file still holds it when they are about to be removed.
 # With "-" they go only while there is still no usable pid (missing, empty, link, not a regular file, not ours):
@@ -392,6 +432,7 @@ rs_lock_write() {
 rs_lock_drop_dir() {
   local d="$1" exp="${2:-}" parent real
   [ -n "$d" ] && [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] || return 0
+  rs_lock_dir_ok "$d" || return 0
   parent="${d%/*}"; [ -n "$parent" ] || parent="/"
   real="$(cd "$parent" 2>/dev/null && pwd -P)" || return 0
   [ "$real" = "/" ] && real=""

@@ -794,4 +794,4 @@ caseSA() {
 
 for c in ${XPROV14_CASES:-caseD1 caseD1b caseD1c caseD2u caseD3 caseD3b caseD3g casePropose caseApproveListing caseApproveTty caseS2 caseS8 caseR11 caseS1 caseS1u caseS4 caseS6 caseS7 caseR14 caseSA}; do "$c"; done
 export HOME="$SAVED_HOME_14"
-rm -rf "$TMP14"
+a1_fx_rm_tree "$TMP14"

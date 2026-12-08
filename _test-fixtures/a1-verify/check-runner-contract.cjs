@@ -5,7 +5,9 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const [repo, work] = process.argv.slice(2);
+const [repo] = process.argv.slice(2);
+const { mkWork, rmTree } = require(require('path').join(__dirname, '../lib', 'safe-tmp.cjs'));
+const work = mkWork('rc-work');
 const rp = require(path.join(repo, '_shared/lib/verify-runner-path.cjs'));
 const vb = require(path.join(repo, '_shared/lib/verify-base.cjs'));
 const { VerifyError } = require(path.join(repo, '_shared/lib/verify-run.cjs'));
@@ -35,7 +37,7 @@ rec('RC1h non-verify.json source / skipped commands not eligible', rp.eligibilit
 const g = (d, ...a) => spawnSync('git', ['-C', d, '-c', 'commit.gpgsign=false', '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' });
 function baseRepo(name, files) {
   const d = path.join(work, name);
-  fs.rmSync(d, { recursive: true, force: true });
+  rmTree(d);
   fs.mkdirSync(path.join(d, 'bin'), { recursive: true });
   fs.mkdirSync(path.join(d, '_test-fixtures'), { recursive: true });
   g(d, 'init', '-q', '-b', 'main');
@@ -91,7 +93,7 @@ rec('RC5i every error is the VerifyError that verify-run exports', [m1, m2, read
 const pad = (size) => { const s = JSON.stringify(doc()); return s + ' '.repeat(size - s.length); };
 rec('RC5j file of exactly 1 MiB is read, 1 MiB + 1 is invalid', read(pad(rp.MAX_RESULT_BYTES)).v !== undefined && reasonOf(read(pad(rp.MAX_RESULT_BYTES + 1))) === 'runner_result_invalid');
 const target = plant(base); const link = path.join(work, 'rr-link.json');
-fs.rmSync(link, { force: true }); fs.symlinkSync(target, link);
+rmTree(link); fs.symlinkSync(target, link);
 rec('RC5k symlink to a valid file: invalid', reasonOf(tryRun(() => rp.readRunnerResult(link, ['a/run-tests.sh'], 0))) === 'runner_result_invalid');
 rec('RC5l unknown check state: invalid', reasonOf(read(doc({ checks: { reconcile: 'maybe', learnings: 'ok', phases: 'ok' } }))) === 'runner_result_invalid');
 rec('RC5m missing file: invalid', reasonOf(tryRun(() => rp.readRunnerResult(path.join(work, 'nope.json'), ['x'], 0))) === 'runner_result_invalid');
@@ -122,7 +124,7 @@ rec('RC9a (1000, [2000]) is 63000', rp.runnerCeilingMs(1000, [2000]) === 63000, 
 rec('RC9b (0, 25 x 86400000) is capped at 2147483647 - 10000', rp.runnerCeilingMs(0, Array(25).fill(86400000)) === 2147483647 - 10000);
 
 // ---------- RC10 runSide with a fake spawnGroup ----------
-const tmp = path.join(work, 'rs-tmp'); fs.rmSync(tmp, { recursive: true, force: true }); fs.mkdirSync(tmp, { recursive: true });
+const tmp = path.join(work, 'rs-tmp'); rmTree(tmp); fs.mkdirSync(tmp, { recursive: true });
 const spawned = []; const noted = [];
 const mkdeps = (exit, writeJson, errText) => ({
   noteSpawn: (l, id) => noted.push(`${l}\t${id}`),

@@ -102,6 +102,14 @@ jobs:
         # _test-fixtures/a1-gates-lint proves the red path on a planted gate.
         run: node _shared/a1-tools.cjs gates lint
 
+      - name: Test deletion guard lint
+        # Spec 045 (039 FR-019/FR-020). Every recursive delete in the fixture suites goes through
+        # _test-fixtures/lib/tmp.sh or safe-tmp.cjs; the lint is the gate (exit 1 = a new unguarded delete,
+        # a stale baseline or allowlist entry, or a changed bin/ guard helper). Plain call on purpose: never
+        # --baseline, --write-baseline, --shrink-baseline or --allowlist here, and no A1_OUTER_SANDBOX=1
+        # (CI has no sandbox; the flag would be a false proof). The lint self-test runs from a1-tmp-hygiene.
+        run: bash _test-fixtures/lib/lint-tests.sh
+
       - name: CI cost guard audit
         # Spec 036 (032-ci-cost-guard). Audits .github/workflows/*.yml of this repo against the 14 cost
         # rules (timeouts, concurrency, docs skip, draft gate). Exit 1 = an unwaived error; waivers live

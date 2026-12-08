@@ -794,7 +794,7 @@ assert_true "sc003-exactly-10-steps-exercised" "$([[ $sc003_steps -eq 10 ]] && e
 # ===========================================================================
 mk_workdir SEC_WORK "a1-product-docs-sec-test"
 SEC_PDIR="$SEC_WORK/docs"
-rm -rf /tmp/a1-tools-ESCAPED
+rm -rf /tmp/a1-tools-ESCAPED # a1-fx-lint: allow removes a leaked fixed path that the escape test checks for
 node "$TOOLS" product init --project secdemo --title "Sec Demo" --dir "$SEC_PDIR" >/dev/null 2>&1
 node "$TOOLS" product add-milestone --id m1 --title "M1" --dir "$SEC_PDIR" >/dev/null 2>&1
 
@@ -815,7 +815,7 @@ OUT="$(node "$TOOLS" product init --project "../../../../../../tmp/a1-tools-ESCA
 RC=$?
 assert_rc "security-path-traversal-init-project-rejected" 1 "$RC" "$OUT"
 
-rm -rf /tmp/a1-tools-ESCAPED
+rm -rf /tmp/a1-tools-ESCAPED # a1-fx-lint: allow removes a leaked fixed path that the escape test checks for
 
 # ===========================================================================
 # Stale-lock recovery (Reinhard review MAJOR finding). A `.lock` file left

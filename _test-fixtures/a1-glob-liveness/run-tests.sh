@@ -386,7 +386,7 @@ caseG11() {
   " "$base" "$target" 2>/dev/null)"
   local escaped=no
   [[ -d "$base/../$target" ]] && escaped=yes
-  rm -rf "$base/../$target" 2>/dev/null
+  a1_fx_rm_tree "$base/../$target" 2>/dev/null
   if [[ "$got" == "A1_INPUT" ]] && [[ "$escaped" == "no" ]]; then
     ok "G11 plantFor refuses to write outside baseDir (A1_INPUT)"
   else

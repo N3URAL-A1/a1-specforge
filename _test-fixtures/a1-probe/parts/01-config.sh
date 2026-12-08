@@ -251,6 +251,7 @@ probe run --project "../../../../etc/does-not-exist"; expect "T1 traversal-shape
 expect_lacks "T1b ... and is no stub run" "$ERR" "not implemented"
 probe run --project "$WORK/no-such-dir"; expect "T2 missing project dir exits 2" "2" "$RC"
 INJ="$WORK/inj-marker"
+PB_RM='rm -rf /' # a1-fx-lint: allow hostile payload
 put t-inject <<YML
 version: 1
 hosts:
@@ -262,7 +263,7 @@ probes:
     kind: http
     url: http://$H:$P/ok
     headers:
-      X-Note: "\$(touch $INJ); rm -rf /"
+      X-Note: "\$(touch $INJ); $PB_RM"
     expect:
       status: 200
 YML
@@ -288,7 +289,7 @@ put t-badid <<YML
 version: 1
 hosts: []
 probes:
-  - id: "a; rm -rf /"
+  - id: "a; $PB_RM"
     kind: tcp
     host: $H
     port: 1
@@ -743,14 +744,14 @@ probes:
     url: http://$H:$P/ok
     expect:
       status: 200"
-rm -rf "$WORK/s-link"; mkdir -p "$WORK/s-link/cfg"
+a1_fx_rm_tree "$WORK/s-link"; mkdir -p "$WORK/s-link/cfg"
 printf '%s\n' "$VALID_PROBES" > "$WORK/s-link/cfg/live-probes.yaml"
 ln -s cfg "$WORK/s-link/.a1"
 probe run --project "$WORK/s-link"; reject "S1 .a1 is a symlink to a dir holding a valid file" "a1_dir_symlink"
-rm -rf "$WORK/s-dlink"; mkdir -p "$WORK/s-dlink/real"
+a1_fx_rm_tree "$WORK/s-dlink"; mkdir -p "$WORK/s-dlink/real"
 ln -s real "$WORK/s-dlink/.a1"
 probe run --project "$WORK/s-dlink"; reject "S2 .a1 is a symlink even when the target holds no probe file" "a1_dir_symlink"
-rm -rf "$WORK/s-case"; mkdir -p "$WORK/s-case/.a1"
+a1_fx_rm_tree "$WORK/s-case"; mkdir -p "$WORK/s-case/.a1"
 printf '%s\n' "$VALID_PROBES" > "$WORK/s-case/.a1/LIVE-PROBES.yaml"
 probe run --project "$WORK/s-case"; reject "S3 only a case variant of the file name exists" "config_case_variant"
 put s-case2 <<YML
@@ -761,22 +762,22 @@ printf '%s\n' "$VALID_PROBES" > "$D/.a1/Live-Probes.yaml"
 if [[ -e "$D/.a1/live-probes.yaml" && "$(ls "$D/.a1" | wc -l | tr -d ' ')" == "2" ]]; then
   probe run --project "$D"; reject "S4 exact name plus a case variant side by side" "config_case_variant"
 fi
-rm -rf "$WORK/s-real"; mkdir -p "$WORK/s-real-parent"
+a1_fx_rm_tree "$WORK/s-real"; mkdir -p "$WORK/s-real-parent"
 ln -s s-real-parent "$WORK/s-real-link"
 mkdir -p "$WORK/s-real-parent/.a1"; printf '%s\n' "$VALID_PROBES" > "$WORK/s-real-parent/.a1/live-probes.yaml"
 probe run --project "$WORK/s-real-link"; accept "S5 control: a symlinked PROJECT dir with a real .a1 still loads"
 
 # --- SEC-3 (review round): no quadratic regex on hostile lines; per-line cap 4096 bytes -> bad_line ---------------------
-rm -rf "$WORK/r-long"; mkdir -p "$WORK/r-long/.a1"
+a1_fx_rm_tree "$WORK/r-long"; mkdir -p "$WORK/r-long/.a1"
 node -e 'const sp=" ".repeat(250000);process.stdout.write("version: 1\nhosts: []\nprobes: []\nx"+sp+"y\n")' > "$WORK/r-long/.a1/live-probes.yaml"
 R_T0="$(node -p 'Date.now()')"
 probe run --project "$WORK/r-long"; R_T1="$(node -p 'Date.now()')"
 reject "R1 250k-character line" "bad_line"
 expect "R1 rejected in under 1 s (no quadratic regex)" "1" "$([[ $((R_T1 - R_T0)) -lt 1000 ]] && echo 1 || echo 0)"
-rm -rf "$WORK/r-long2"; mkdir -p "$WORK/r-long2/.a1"
+a1_fx_rm_tree "$WORK/r-long2"; mkdir -p "$WORK/r-long2/.a1"
 node -e 'process.stdout.write("version: 1\nhosts: []\nprobes: []\n#"+"a".repeat(4096)+"\n")' > "$WORK/r-long2/.a1/live-probes.yaml"
 probe run --project "$WORK/r-long2"; reject "R2 a comment line over the 4096-byte cap" "bad_line"
-rm -rf "$WORK/r-ok"; mkdir -p "$WORK/r-ok/.a1"
+a1_fx_rm_tree "$WORK/r-ok"; mkdir -p "$WORK/r-ok/.a1"
 node -e 'process.stdout.write("version: 1\nhosts: []\nprobes: []\n#"+"a".repeat(4094)+"\n")' > "$WORK/r-ok/.a1/live-probes.yaml"
 probe run --project "$WORK/r-ok"; expect "R3 a line of exactly 4096 bytes is accepted (no probes: exit 0)" "0" "$RC"
 put r-trail <<YML
@@ -940,7 +941,7 @@ YML
 probe run --project "$D"; accept "E4 control: a literal header over http: is accepted"
 
 mk_many() { # mk_many <dir> <n> <kind: tcp|pair> -> a file with n probes
-  rm -rf "$1"; mkdir -p "$1/.a1"
+  a1_fx_rm_tree "$1"; mkdir -p "$1/.a1"
   node -e 'const [n,kind,h,p]=process.argv.slice(1);let o="version: 1\nhosts:\n  - name: "+h+"\n    class: staging\nprobes:\n";
     for(let i=0;i<+n;i++){ if(kind==="tcp") o+=`  - id: p${i}\n    kind: tcp\n    host: ${h}\n    port: ${p}\n    expect: open\n`;
       else o+=`  - id: p${i}\n    kind: pair\n    allow:\n      kind: tcp\n      host: ${h}\n      port: ${p}\n      expect: open\n    deny:\n      kind: tcp\n      host: ${h}\n      port: ${p}\n      expect: closed\n`; }
@@ -953,12 +954,12 @@ mk_many "$WORK/m-51p" 51 pair; probe run --project "$WORK/m-51p"; reject "M4 51 
 
 # --- SEC-8 / SEC-9 (review round 2): a name the filesystem folds onto the guarded one, and a submodule .a1 ---------------------
 # A hard link with a different (non-ASCII) name shares ino+dev with the opened file: refused on every filesystem.
-rm -rf "$WORK/n-link"; mkdir -p "$WORK/n-link/.a1"
+a1_fx_rm_tree "$WORK/n-link"; mkdir -p "$WORK/n-link/.a1"
 printf '%s\n' "$VALID_PROBES" > "$WORK/n-link/.a1/live-probes.yaml"
 ln "$WORK/n-link/.a1/live-probes.yaml" "$WORK/n-link/.a1/l"$'\xc3\xaf'"ve-probes.yaml"
 probe run --project "$WORK/n-link"; reject "N1 another entry in .a1 shares ino+dev with the file" "config_name_variant"
 # A name the filesystem folds (U+017F LATIN SMALL LETTER LONG S -> s on APFS) must not be opened as live-probes.yaml.
-rm -rf "$WORK/n-fold"; mkdir -p "$WORK/n-fold/.a1"
+a1_fx_rm_tree "$WORK/n-fold"; mkdir -p "$WORK/n-fold/.a1"
 printf '%s\n' "$VALID_PROBES" > "$WORK/n-fold/.a1/live-probe"$'\xc5\xbf'".yaml"
 if [[ -e "$WORK/n-fold/.a1/live-probes.yaml" ]]; then
   probe run --project "$WORK/n-fold"; reject "N2 live-probe(U+017F).yaml opened as live-probes.yaml by a folding FS" "config_name_variant"
@@ -966,18 +967,18 @@ else
   skip "N2 this filesystem does not fold U+017F onto s (N1 covers the ino+dev rule everywhere)"
 fi
 # Same for the directory: a project whose real directory is spelled .A1 (a folding FS resolves .a1 to it).
-rm -rf "$WORK/n-dir"; mkdir -p "$WORK/n-dir/.A1"
+a1_fx_rm_tree "$WORK/n-dir"; mkdir -p "$WORK/n-dir/.A1"
 printf '%s\n' "$VALID_PROBES" > "$WORK/n-dir/.A1/live-probes.yaml"
 if [[ -d "$WORK/n-dir/.a1" ]]; then
   probe run --project "$WORK/n-dir"; reject "N3 directory spelled .A1 opened as .a1 by a folding FS" "config_name_variant"
 else
   skip "N3 this filesystem is case-sensitive (no .a1 alias of .A1 to refuse)"
 fi
-rm -rf "$WORK/n-sub"; mkdir -p "$WORK/n-sub/.a1"
+a1_fx_rm_tree "$WORK/n-sub"; mkdir -p "$WORK/n-sub/.a1"
 printf '%s\n' "$VALID_PROBES" > "$WORK/n-sub/.a1/live-probes.yaml"
 printf 'gitdir: ../.git/modules/a1\n' > "$WORK/n-sub/.a1/.git"
 probe run --project "$WORK/n-sub"; reject ".a1 is a submodule checkout (.a1/.git file)" "a1_dir_submodule"
-rm -rf "$WORK/n-sub2"; mkdir -p "$WORK/n-sub2/.a1/.git"
+a1_fx_rm_tree "$WORK/n-sub2"; mkdir -p "$WORK/n-sub2/.a1/.git"
 printf '%s\n' "$VALID_PROBES" > "$WORK/n-sub2/.a1/live-probes.yaml"
 probe run --project "$WORK/n-sub2"; reject ".a1/.git directory" "a1_dir_submodule"
 

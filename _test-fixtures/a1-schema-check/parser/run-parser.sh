@@ -2,6 +2,7 @@
 # Parser unit fixture for `a1-tools schema-check parse` (M6 Task 2.1a).
 # Asserts the extracted tables/FKs/triggers/RLS against expected.json.
 set -u
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../lib" && pwd)/tmp.sh" || exit 2
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$DIR/../../.." && pwd)"

@@ -20,7 +20,7 @@ export HOME="$TMP44/home"; mkdir -p "$HOME/.codex"
 EGRESS44() { printf '%s' "$HOME/.a1-xprov/egress-audit.jsonl"; }
 SHA44="$(printf 'a%.0s' {1..64})"
 
-prep44() { make_tree; make_phase p44; rm -rf "$HOME/.a1-xprov"; write_permit "$PHASE_REPO" fixture record/2026-09-24-fixture.md; }
+prep44() { make_tree; make_phase p44; a1_fx_rm_tree "$HOME/.a1-xprov"; write_permit "$PHASE_REPO" fixture record/2026-09-24-fixture.md; }
 # lib44 <js> — runs <js> in the tree copy with E (egress), A (audit), C (common) and REPO (the phase repo toplevel) bound
 lib44() {
   node -e '

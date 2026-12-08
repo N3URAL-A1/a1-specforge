@@ -72,7 +72,7 @@ said11() { grep -qF -- "$3" "$2" && ok "$1: output says '$3'" || bad "$1: output
 storesum11() { if [[ -e "$STORE11" ]]; then (shasum -a 256 "$STORE11" 2>/dev/null || sha256sum "$STORE11") | cut -d' ' -f1; else echo absent; fi; }
 repokey11() { (cd "$PHASE_REPO" && cd "$(git rev-parse --git-common-dir)" && pwd -P); }
 plansha11() { (shasum -a 256 "$PHASE_PLAN" 2>/dev/null || sha256sum "$PHASE_PLAN") | cut -d' ' -f1; }
-prep11() { make_tree; make_phase p11; rm -rf "$HOME/.a1-xprov"; }
+prep11() { make_tree; make_phase p11; a1_fx_rm_tree "$HOME/.a1-xprov"; }
 # seed11 — one valid record of another phase, written in the documented format
 seed11() {
   mkdir -p "$HOME/.a1-xprov"; chmod 700 "$HOME/.a1-xprov"
@@ -168,4 +168,4 @@ caseW() {
 
 caseW
 export HOME="$SAVED_HOME_11"
-rm -rf "$TMP11"
+a1_fx_rm_tree "$TMP11"

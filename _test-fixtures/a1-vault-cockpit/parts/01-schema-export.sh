@@ -100,7 +100,7 @@ caseS9() {
   printf -- '---\nid: 001-demo\nstatus: draft\nsize: null\n---\n\n# Demo\n' > "$work/vault/project/demo/spec/001-demo.md"
   A1_VAULT_ROOT="$work/vault" node "$TOOLS" spec set-size project/demo/spec/001-demo.md XL >/dev/null 2>&1; rc=$?
   assert_rc "S9b spec set-size XL is refused" 1 "$rc"
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 
 # ---------- S10 roadmap enums: export AND product validate read the same sets ----------
@@ -121,7 +121,7 @@ caseS10() {
   sed -i.bak 's/^status: paused$/status: bogus/' "$work/docs/ROADMAP.md" && rm -f "$work/docs/ROADMAP.md.bak"
   node "$TOOLS" product validate --dir "$work/docs" >/dev/null 2>&1; rc=$?
   assert_rc "S10d product validate rejects status: bogus" 1 "$rc"
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 
 # ---------- S11 declared order + null stage (FR-020 "arrays in declared order") ----------

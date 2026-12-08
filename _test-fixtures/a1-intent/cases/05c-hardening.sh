@@ -318,7 +318,7 @@ zb_check "Z7a a planted done/<id>.md: complete exits 0, done/ holds the intent, 
   "0 done planted by a vault writer done_conflict_moved" "$RC $(zb_field "$ZB_D/$ZB_ID.md" status) $z7a_planted $z7a_detail"
 zb_claimed
 mkdir -p "$SB/outside"
-rm -rf "$ZB_P/intents"
+a1_fx_rm_tree "$ZB_P/intents"
 ln -s "$SB/outside" "$ZB_P/intents"
 z7_lines="$(wc -l <"$ZB_LOG" | tr -d ' ')"
 zb_complete 0

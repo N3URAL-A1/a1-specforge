@@ -19,7 +19,7 @@ lw_holder() {
   if [[ $n -ge 40 ]]; then bad "lw_holder shows the runner name" "holder $LW_PID never showed run-suites.sh"; return 1; fi
   lk_plant_lock "$1" "$LW_PID"
   if [[ "${3:-}" == release ]]; then
-    ( sleep "$2"; rm -rf "$1"; kill -TERM "$LW_PID" 2>/dev/null ) >/dev/null 2>&1 &
+    ( sleep "$2"; a1_fx_rm_tree "$1"; kill -TERM "$LW_PID" 2>/dev/null ) >/dev/null 2>&1 &
     LW_REL=$!
   fi
 }

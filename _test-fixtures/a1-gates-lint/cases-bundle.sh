@@ -11,7 +11,7 @@
 
 BU_REG="$REPO_ROOT/_shared/gates-registry.md"
 BU_FILE="skills/a1-execute/workflows/02-execute.md"
-bu_tree() { rm -rf "${WORK:?}/$1"; mkdir -p "$WORK/$1"; cp -R "$REPO_ROOT/skills" "$WORK/$1/skills"; }
+bu_tree() { a1_fx_rm_tree "${WORK:?}/$1"; mkdir -p "$WORK/$1"; cp -R "$REPO_ROOT/skills" "$WORK/$1/skills"; }
 BU_JS_WIRED='j.wired.filter(w=>w.skill==="a1-execute"&&["gate-0.7-realpath","gate-0.6-schema","test-fidelity"].includes(w.gate)).map(w=>w.gate).sort().join(",")'
 BU_JS_UNWIRED='j.findings.filter(f=>f.rule==="unwired"&&f.skill==="a1-execute"&&["gate-0.7-realpath","gate-0.6-schema","test-fidelity"].includes(f.gate)).map(f=>f.gate).sort().join(",")'
 BU_JS_NOPHASE='j.findings.filter(f=>f.rule==="call_without_phase"&&f.skill==="a1-execute"&&["gate-0.7-realpath","gate-0.6-schema","test-fidelity"].includes(f.gate)).map(f=>f.gate).sort().join(",")'
@@ -69,7 +69,7 @@ plant "$REPO_ROOT/skills/a1-new-feature/workflows/06-verify.md" "$WORK/bu5c/skil
 # on PATH, the real fenced block text from the real skills/ file). Measured red 2026-11-23 on the pre-fix files (git stash of skills/):
 #   BU6a two-line value runs past the guard (rc=0)          BU6b red checks do not exit (rc=0)
 #   BU6c an intent child runs the call                      (BU6d is the clean-value control: green before and after)
-BU6_DIR="$WORK/bu6"; rm -rf "$BU6_DIR"; mkdir -p "$BU6_DIR/repo/_shared" "$BU6_DIR/bin"
+BU6_DIR="$WORK/bu6"; a1_fx_rm_tree "$BU6_DIR"; mkdir -p "$BU6_DIR/repo/_shared" "$BU6_DIR/bin"
 cat > "$BU6_DIR/repo/_shared/a1-tools.cjs" <<'STUB'
 require("fs").appendFileSync(process.env.BU6_LOG, process.argv.slice(2).join(" ") + "\n");
 process.exit(Number(process.env.BU6_RC || 0));

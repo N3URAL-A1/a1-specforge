@@ -11,7 +11,7 @@ unset A1_VAULT_ROOT A1_VAULT_WRITER_HOST A1_HOST_ID
 unset A1_VERIFY_LOCK_TOKEN A1_VERIFY_LOCK_WAIT_MS A1_VERIFY_LOCK_DIR
 mkdir -p "$WORKDIR/vlock-fx"; export A1_VERIFY_LOCK_DIR="$WORKDIR/vlock-fx"
 export GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 GIT_AUTHOR_DATE=2026-01-01T00:00:00Z GIT_COMMITTER_DATE=2026-01-01T00:00:00Z
-P="$WORKDIR/proj-$MODE"; rm -rf "${P:?}"; mkdir -p "$P/bin" "$P/.a1"
+P="$WORKDIR/proj-$MODE-$$"; mkdir -p "$P/bin" "$P/.a1"   # unique per call (no deletion needed)
 git -C "$P" init -q -b main
 printf '#!/usr/bin/env bash\nexit 0\n' > "$P/bin/ok"; chmod +x "$P/bin/ok"
 printf '# demo\n' > "$P/README.md"

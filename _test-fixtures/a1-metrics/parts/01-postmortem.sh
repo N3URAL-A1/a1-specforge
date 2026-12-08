@@ -119,7 +119,7 @@ hostile "PM4c space in the value" h-space 'gate 0.6'
 hostile "PM4d 200-character value" h-200 "$(printf 'a%.0s' $(seq 1 200))"
 hostile "PM4e command substitution is inert" h-sub '$(touch /tmp/a1-metrics-pwned)'
 hostile "PM4f backticks are inert" h-tick '`id`'
-hostile "PM4g semicolon is inert" h-semi 'none; rm -rf /'
+hostile "PM4g semicolon is inert" h-semi 'none; rm -rf /' # a1-fx-lint: allow hostile slug payload
 hostile "PM4h 10001-character value" h-10k "$(head -c 10001 /dev/zero | tr '\0' 'a')"
 hostile "PM4i empty value" h-empty ''
 # The closed sets would also reject these values; the charset check is the FIRST line of defence,

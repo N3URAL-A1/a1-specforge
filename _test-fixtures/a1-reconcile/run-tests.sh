@@ -49,7 +49,7 @@ run_lifecycle() {
   local repo="$FIX/$fixture/repo"
 
   # Clean previous run
-  rm -rf "$vault/project/demo/drift-"*.md 2>/dev/null
+  for drift_f in "$vault/project/demo/drift-"*.md; do [[ -e "$drift_f" ]] && a1_fx_rm_tree "$drift_f"; done
 
   # --- init ---
   local init_out

@@ -198,7 +198,7 @@ caseWireDiscipline() {
       if [[ "$lt" == "0" && "$gt" == "0" ]]; then ok "D $rel: stripped text identical to golden (0 lines differ)"; else bad "D $rel: removed=$lt added=$gt vs golden"; fi
     fi
   done
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 caseWireDiscipline
 
@@ -244,7 +244,7 @@ caseWireResolveReachable() {
   else
     bad "R resolve step (mutation): expected 1 0 1, got [$got] — the reachability assert does not discriminate"
   fi
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 caseWireResolveReachable
 
@@ -265,7 +265,7 @@ caseWireGates() {
   else
     bad "G gates: rows=$rows lint_rc=$rc findings/call_without_phase/ears/threat=[$summary] $(head -c 300 "$work/err")"
   fi
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 caseWireGates
 
@@ -332,7 +332,7 @@ caseWireChain() {
   cp "$HERE/fixtures/stride/category-missing-D.md" "$work/docs/product/features/$id/threat-model.md"
   node "$TOOLS" profile threat-model-check --id "$id" --repo-root "$work" --phase "$id" >"$work/o6n" 2>"$work/e6n"; rc=$?
   if [[ "$rc" -eq 1 ]]; then ok "E6n threat-model-check with category D missing: exit 1"; else bad "E6n negative leg: rc=$rc (expected 1)"; fi
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 caseWireChain
 
@@ -345,7 +345,7 @@ caseWireAlias() {
   node "$TOOLS" profile trigger-check --skills-dir "$REPO_ROOT/skills" --skills-dir "$REPO_ROOT/_extras" \
     --phrase "erstelle eine Spezifikation" --expect a1-new-feature >"$work/out" 2>"$work/err"; rc=$?
   if [[ "$rc" -eq 0 ]]; then ok "S trigger-check 'erstelle eine Spezifikation' -> a1-new-feature: exit 0"; else bad "S trigger-check: rc=$rc $(cat "$work/out" "$work/err")"; fi
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 caseWireAlias
 

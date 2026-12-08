@@ -31,7 +31,7 @@ mkdir -p "$REPO45/docs/adr"; printf '# ADR\n\nBody of the decision.\n' > "$REPO4
 git -C "$REPO45" remote add origin "$ORG45"
 
 # prep45 — an empty owner store with a permit for the fixture repo, PLAN.md as planted
-prep45() { rm -rf "$HOME/.a1-xprov"; cp "$PLAN45_ORIG" "$PLAN45"; write_permit "$REPO45" fixture record/2026-09-24-fixture.md; }
+prep45() { a1_fx_rm_tree "$HOME/.a1-xprov"; cp "$PLAN45_ORIG" "$PLAN45"; write_permit "$REPO45" fixture record/2026-09-24-fixture.md; }
 cli45() { C_OUT="$(cd "$REPO45" && env -u A1_VAULT_ROOT node "$T45_TOOLS" xprov consent "$@" 2>"$TMP45/err.txt" </dev/null)"; C_RC=$?; C_ERR="$(cat "$TMP45/err.txt")"; }
 # q45 [args...] — the canonical question into $TMP45/q.json (phase p45 unless overridden by the args)
 q45() { cli45 question --kind request --phase p45 "$@"; printf '%s' "$C_OUT" > "$TMP45/q.json"; }

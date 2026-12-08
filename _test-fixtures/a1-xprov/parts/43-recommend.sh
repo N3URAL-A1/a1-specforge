@@ -27,7 +27,7 @@ CUST43="https://git.example.com/acme/fixture.git"
 prep43() {
   make_tree; make_phase p43
   git -C "$PHASE_REPO" remote add origin "${1:-$ORG43}"
-  rm -rf "$HOME/.a1-xprov"; rm -f "$COUNT43"
+  a1_fx_rm_tree "$HOME/.a1-xprov"; rm -f "$COUNT43"
   write_permit "$PHASE_REPO" fixture record/2026-09-24-fixture.md
 }
 # plan43 <printf-format> — rewrites PLAN.md of p43
@@ -98,7 +98,7 @@ prep43; plan43 "$ADRPLAN43"; mut43 xprov-recommend.cjs 'ARCH_RE.test(doc) && nam
 rec43 "$TREE_TOOLS" --doc docs/adr/y.md; assert_json "M5 (red if --doc alone sets architecture_doc) flips RC-doc-unnamed" "$R_OUT" "j.recommend" "yes"
 
 # RC6 + M6: denied (file AND store, as the owner command leaves it)
-prep43; plan43 "$ADRPLAN43"; rm -rf "$HOME/.a1-xprov"
+prep43; plan43 "$ADRPLAN43"; a1_fx_rm_tree "$HOME/.a1-xprov"
 KEY43="$(key43)"
 mkdir -p "$HOME/.a1-xprov" "$PHASE_REPO/.a1"; chmod 700 "$HOME/.a1-xprov"
 printf '{"version":1,"denials":{"%s":{"decided_by":"robert","decided_on":"2026-12-01","ts":"2026-12-01T00:00:00.000Z"}}}\n' "$KEY43" > "$HOME/.a1-xprov/permit-denials.json"; chmod 600 "$HOME/.a1-xprov/permit-denials.json"
@@ -125,7 +125,7 @@ prep43 "$CUST43"; plan43 "$ADRPLAN43"; mut43 xprov-recommend.cjs 'if (customerBl
 rec43 "$TREE_TOOLS"; assert_json "M7 (red if the customer block always passes) flips RC7" "$R_OUT" "j.possible" "true"
 
 # RC8: no permit
-prep43; plan43 "$ADRPLAN43"; rm -rf "$HOME/.a1-xprov" "$PHASE_REPO/.a1/xprov.json"
+prep43; plan43 "$ADRPLAN43"; a1_fx_rm_tree "$HOME/.a1-xprov"; a1_fx_rm_tree "$PHASE_REPO/.a1/xprov.json"
 rec43 "$TREE_TOOLS"; assert_json "RC8 no permit: signals computed, possible false" "$R_OUT" "$SUM43" "yes/architecture_doc/false/external_review_not_permitted"
 
 # RC9: determinism; RC10: usage errors, nothing written, no spawn

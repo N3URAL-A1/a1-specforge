@@ -27,7 +27,7 @@ for v17 in $(env | cut -d= -f1 | grep -E '^(CLAUDECODE|CLAUDE_PID|CLAUDE_CODE_.*
 g17() { git_in "$1" -c user.name=fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false "${@:2}"; }
 # commit17 <repo> <message> <file> <content> — one commit that writes exactly one file
 commit17() { mkdir -p "$(dirname "$1/$3")"; printf '%s\n' "$4" > "$1/$3"; g17 "$1" add "$3" && g17 "$1" commit -qm "$2"; }
-newrepo17() { rm -rf "$1"; git init -q "$1" && git_in "$1" symbolic-ref HEAD refs/heads/main; }
+newrepo17() { a1_fx_rm_tree "$1"; git init -q "$1" && git_in "$1" symbolic-ref HEAD refs/heads/main; }
 # prob17 <repo> <anchor> — separateCommitProblem(root, anchor) as JSON text of the return value
 prob17() {
   node -e '
@@ -179,4 +179,4 @@ caseSF7b() {
 
 caseSF1; caseSF2; caseSF3; caseSF4; caseSF5; caseSF6; caseSF7; caseSF7b
 export HOME="$SAVED_HOME_17"
-rm -rf "$TMP17"
+a1_fx_rm_tree "$TMP17"

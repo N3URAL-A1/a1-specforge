@@ -64,55 +64,55 @@ check_modules() { # check_modules <name> <pd> <expected-alpha-cursor-line>
   ck "$nm: no leftover tmp files" "$([[ -z "$(find "$pd" -name '*.tmp.*')" ]] && echo true || echo false)"
 }
 
-pd="$(fresh stage)"; rm -rf "$pd/modules"
+pd="$(fresh stage)"; a1_fx_rm_tree "$pd/modules"
 run stage --by 001-first-feature --set done --dir "$pd"; rc=$?
 ck "site progress.cjs stage (changed): exit 0" "$([[ $rc -eq 0 ]] && echo true || echo false)"
 check_modules "stage(changed)" "$pd" "$want_alpha_002"
 
 pd="$(fresh stage-noop)"
 run stage --by 001-first-feature --set started --dir "$pd" >/dev/null
-rm -rf "$pd/modules"
+a1_fx_rm_tree "$pd/modules"
 run stage --by 001-first-feature --set started --dir "$pd"; rc=$?
 ck "site progress.cjs stage (unchanged branch): exit 0" "$([[ $rc -eq 0 ]] && echo true || echo false)"
 check_modules "stage(unchanged)" "$pd" "$want_alpha_001"
 
-pd="$(fresh markers)"; rm -rf "$pd/modules"
+pd="$(fresh markers)"; a1_fx_rm_tree "$pd/modules"
 run markers --level feature --id 001-first-feature --set review --dir "$pd"; rc=$?
 ck "site markers --set: exit 0" "$([[ $rc -eq 0 ]] && echo true || echo false)"
 check_modules "markers" "$pd" "$want_alpha_001"
 
-pd="$(fresh changelog)"; rm -rf "$pd/modules"
+pd="$(fresh changelog)"; a1_fx_rm_tree "$pd/modules"
 run changelog --entry e --why w --dir "$pd"; rc=$?
 ck "site changelog: exit 0" "$([[ $rc -eq 0 ]] && echo true || echo false)"
 check_modules "changelog" "$pd" "$want_alpha_001"
 
-pd="$(fresh add-feature)"; rm -rf "$pd/modules"
+pd="$(fresh add-feature)"; a1_fx_rm_tree "$pd/modules"
 run add-feature --id 004-new-first --milestone m1-first --title "New First" --dir "$pd"; rc=$?
 ck "site add-feature: exit 0" "$([[ $rc -eq 0 ]] && echo true || echo false)"
 check_modules "add-feature" "$pd" "$want_alpha_001"
 ck "add-feature: new feature listed in alpha ROADMAP" "$(grep -q '| 004-new-first | New First |' "$pd/modules/alpha/ROADMAP.md" && echo true || echo false)"
 
-pd="$(fresh feature-init)"; rm -rf "$pd/modules"
+pd="$(fresh feature-init)"; a1_fx_rm_tree "$pd/modules"
 run feature-init --id 001-first-feature --dir "$pd"; rc=$?
 ck "site feature-init: exit 0" "$([[ $rc -eq 0 ]] && echo true || echo false)"
 check_modules "feature-init" "$pd" "$want_alpha_001"
 
-pd="$(fresh add-milestone)"; rm -rf "$pd/modules"
+pd="$(fresh add-milestone)"; a1_fx_rm_tree "$pd/modules"
 run add-milestone --id m3-third --title Third --dir "$pd"; rc=$?
 ck "site add-milestone: exit 0" "$([[ $rc -eq 0 ]] && echo true || echo false)"
 check_modules "add-milestone" "$pd" "$want_alpha_001"
 
-pd="$(fresh vision-init)"; rm -rf "$pd/modules"
+pd="$(fresh vision-init)"; a1_fx_rm_tree "$pd/modules"
 run vision-init --title V --pillar "p:Pillar:Summary text" --dir "$pd"; rc=$?
 ck "site vision-init: exit 0" "$([[ $rc -eq 0 ]] && echo true || echo false)"
 check_modules "vision-init" "$pd" "$want_alpha_001"
 
-pd="$(fresh vision-touch)"; write_vision_and_audit "$pd" w3; rm -rf "$pd/modules"
+pd="$(fresh vision-touch)"; write_vision_and_audit "$pd" w3; a1_fx_rm_tree "$pd/modules"
 run vision-touch --dir "$pd"; rc=$?
 ck "site vision-touch: exit 0" "$([[ $rc -eq 0 ]] && echo true || echo false)"
 check_modules "vision-touch" "$pd" "$want_alpha_001"
 
-pd="$(fresh audit-publish)"; rm -rf "$pd/modules"
+pd="$(fresh audit-publish)"; a1_fx_rm_tree "$pd/modules"
 cat > "$WORK/analysis.md" <<'EOA'
 ---
 type: project-analysis
@@ -135,7 +135,7 @@ run audit-publish --analysis "$WORK/analysis.md" --dir "$pd"; rc=$?
 ck "site audit-publish: exit 0" "$([[ $rc -eq 0 ]] && echo true || echo false)"
 check_modules "audit-publish" "$pd" "$want_alpha_001"
 
-pd="$(fresh audit-set)"; write_vision_and_audit "$pd" w3; rm -rf "$pd/modules"
+pd="$(fresh audit-set)"; write_vision_and_audit "$pd" w3; a1_fx_rm_tree "$pd/modules"
 run audit-set --audit "$pd/audits/2026-07-13-general.md" --finding F-001 --status accepted --dir "$pd"; rc=$?
 ck "site audit-set: exit 0" "$([[ $rc -eq 0 ]] && echo true || echo false)"
 check_modules "audit-set" "$pd" "$want_alpha_001"

@@ -15,6 +15,7 @@ unset A1_VAULT_ROOT A1_VAULT_WRITER_HOST A1_HOST_ID W6_SEAL_MODE
 
 SUITE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SUITE_DIR/../.." && pwd)"
+. "$SUITE_DIR/../lib/tmp.sh" || exit 2
 
 pass=0
 fail=0
@@ -41,7 +42,10 @@ cwd_guard() {
   fi
 }
 
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/a1-intent.XXXXXX")"
+mk_workdir WORK a1-intent
+# node snippets delete through safe-tmp.cjs (rmTree) as children of this suite: opt in once, the guard checks the parent chain
+FXLIB_CJS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/safe-tmp.cjs"; export FXLIB_CJS
+a1_fx_child_env
 if [[ -z "$WORK" || ! -d "$WORK" ]]; then
   echo "a1-intent: mktemp gave no directory — aborting before any case runs" >&2
   exit 3
@@ -50,7 +54,7 @@ fi
 suite_exit() {
   local rc=$?
   cwd_guard
-  chmod -R u+w "$WORK" 2>/dev/null; rm -rf "$WORK"
+  chmod -R u+w "$WORK" 2>/dev/null; a1_fx_rm_tree "$WORK"; a1_fx_cleanup
   if [[ $rc -eq 0 && $fail -ne 0 ]]; then exit 1; fi
 }
 trap suite_exit EXIT

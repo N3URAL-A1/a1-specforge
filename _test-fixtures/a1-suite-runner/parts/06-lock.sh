@@ -284,7 +284,7 @@ plant_suite "$T_K5HH" h/run-tests.sh "$(lk_holder_body "$W_K5H/h" 8)"
 lk_start "$T_K5H" "$W_K5H/lock" "$W_K5H/tmp-b" "$W_K5H/out-b.txt"
 LK_PB="$LK_PID"
 lk_wait_sleeping "$LK_PB" || bad "K5h the runner never reached its wait loop (b)" "no sleep below pid $LK_PB within 10 s"
-rm -rf "$W_K5H/lock"
+a1_fx_rm_tree "$W_K5H/lock"
 lk_start "$T_K5HH" "$W_K5H/lock" "$W_K5H/tmp-h" "$W_K5H/out-h.txt"
 LK_PH="$LK_PID"
 lk_wait_file "$W_K5H/lock/pid"
@@ -295,7 +295,7 @@ assert_eq "K5h-f its suite never started" "$(cat "$W_K5H/p.ran" 2>/dev/null | gr
 lk_finish "$LK_PH"
 # (c) a guard held by a LIVE runner-named process outlasts the guard wait (5 s): with --lock-wait the runner keeps
 # waiting until the lock-wait deadline and ends with the lock-wait message, not "could not take the takeover guard".
-rm -rf "$W_K5H/lock" "$W_K5H/lock.takeover"
+a1_fx_rm_tree "$W_K5H/lock"; a1_fx_rm_tree "$W_K5H/lock.takeover"
 rm -f "$W_K5H/p.ran"
 bash -c 'sleep 30; :' run-suites.sh &
 LK_FAKE=$!
@@ -312,7 +312,7 @@ assert_contains "K5h-i the message is the lock-wait deadline" "$(cat "$W_K5H/out
 assert_absent "K5h-j no 'could not take the takeover guard' give-up" "$(cat "$W_K5H/out-c.txt")" "could not take the takeover guard"
 assert_eq "K5h-k its suite never started" "$(cat "$W_K5H/p.ran" 2>/dev/null | grep -c '')" "0"
 assert_eq "K5h-m the guard wait is capped by the deadline (ends well before the 5 s guard wait)" "$([[ $LK_ELAPSED -lt 5 ]] && echo capped || echo "overshot ${LK_ELAPSED}s")" "capped"
-rm -rf "$W_K5H/lock" "$W_K5H/lock.takeover"
+a1_fx_rm_tree "$W_K5H/lock"; a1_fx_rm_tree "$W_K5H/lock.takeover"
 # (d) a stuck guard that is NOT a live runner's (its pid entry cannot be removed: here a directory) fails fast,
 # even under --lock-wait: waiting cannot help.
 rm -f "$W_K5H/p.ran"
@@ -327,7 +327,7 @@ assert_contains "K5h-o the message says the guard could not be removed" "$(cat "
 assert_absent "K5h-p it did not wait out the lock wait" "$(cat "$W_K5H/out-d.txt")" "lock wait of"
 assert_eq "K5h-q it failed fast (under 3 s, not the 4 s lock wait)" "$([[ $LK_ELAPSED -lt 3 ]] && echo fast || echo "slow ${LK_ELAPSED}s")" "fast"
 assert_eq "K5h-r its suite never started" "$(cat "$W_K5H/p.ran" 2>/dev/null | grep -c '')" "0"
-rm -rf "$W_K5H/lock" "$W_K5H/lock.takeover"
+a1_fx_rm_tree "$W_K5H/lock"; a1_fx_rm_tree "$W_K5H/lock.takeover"
 
 # ---- K5j: rs_guard_live judges a guard that changes under it (unit style: the real function, stubbed age) ----
 # A waiter must not report "stuck" for a guard that vanished while its age was read (the unreadable mtime reads as the
@@ -339,7 +339,7 @@ mk_workdir W_K5J k5jw
 LK_UNIT='. "$1/bin/run-suites-proc.sh" || exit 9
 g="$2/guard"; fake="$4"; mkdir -p "$g"
 case "$3" in
-  vanish) rs_dir_age() { rm -rf "$g"; echo "$RS_LOCK_INIT_BOUND"; } ;;
+  vanish) rs_dir_age() { mv "$g" "$g.vanished"; echo "$RS_LOCK_INIT_BOUND"; } ;;   # the guard is gone from its path, like a delete, nothing is deleted
   publish) rs_dir_age() { echo "$fake" > "$g/pid"; echo "$RS_LOCK_INIT_BOUND"; } ;;
   oldempty) rs_dir_age() { echo "$RS_LOCK_INIT_BOUND"; } ;;
   piddir) mkdir "$g/pid" ;;

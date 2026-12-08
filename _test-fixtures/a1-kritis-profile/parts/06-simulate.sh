@@ -73,7 +73,7 @@ runCaseR "three-known-roles" "security-officer,dpo,ops" 0 ""
 runCaseR "unknown-id"        "foo"                       1 "unknown_role"
 runCaseR "duplicate"         "dpo,dpo"                   1 "duplicate_role"
 runCaseR "too-many"          "product-owner,architect,contract-guardian,security-officer,data-engineer,harness-auditor" 1 "too_many_roles"
-runCaseR "injection-shaped"  "dpo; rm -rf /"              1 "invalid_role_id"
+runCaseR "injection-shaped"  "dpo; rm -rf /"              1 "invalid_role_id" # a1-fx-lint: allow hostile slug payload
 runCaseR "empty"             ""                           1 ""
 
 # three-known-roles' output must additionally carry every role id, the
@@ -246,7 +246,8 @@ caseHInjectionShapedRolesOnCheck() {
   local work rc errf
   mk_workdir work "sim-h-injection-roles"
   mk_tmpfile errf "sim-h-injection-roles-err"
-  A1_VAULT_ROOT="$work" node "$TOOLS" profile simulate-check --spec "$SIM_FX/spec-006-with-simulation.md" --roles 'dpo; rm -rf /' >/dev/null 2>"$errf"; rc=$?
+  SIM_HOSTILE_ROLES='dpo; rm -rf /' # a1-fx-lint: allow hostile slug payload
+  A1_VAULT_ROOT="$work" node "$TOOLS" profile simulate-check --spec "$SIM_FX/spec-006-with-simulation.md" --roles "$SIM_HOSTILE_ROLES" >/dev/null 2>"$errf"; rc=$?
   if [[ $rc -ne 0 ]]; then
     ok "H injection-shaped --roles on simulate-check: never exits 0, got $rc"
   else
@@ -311,7 +312,8 @@ caseRedProofRoleIdShape() {
   mv "$mutfile.new" "$mutfile"
   mk_workdir work "sim-redproof2-fx"
   mk_tmpfile errf "sim-redproof2-err"
-  out="$(A1_VAULT_ROOT="$work" node "$mutdir/_shared/a1-tools.cjs" profile simulate-roles --roles 'dpo; rm -rf /' 2>"$errf")"; rc=$?
+  SIM_HOSTILE_ROLES='dpo; rm -rf /' # a1-fx-lint: allow hostile slug payload
+  out="$(A1_VAULT_ROOT="$work" node "$mutdir/_shared/a1-tools.cjs" profile simulate-roles --roles "$SIM_HOSTILE_ROLES" 2>"$errf")"; rc=$?
   if [[ $rc -eq 1 ]] && ! printf '%s%s' "$out" "$(cat "$errf")" | grep -q 'invalid_role_id'; then
     ok "RED-2: widening the id-shape guard to accept any non-empty string loses the 'invalid_role_id' code on the injection-shaped id (mutation proves the shape guard is load bearing)"
   else

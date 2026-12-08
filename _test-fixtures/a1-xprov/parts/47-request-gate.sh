@@ -21,7 +21,7 @@ OTHER_DOC47="docs/adr/e47.md"
 
 # prep47 — fresh tree, phase repo p47 (own-org origin, permit, two ADR files), compliant home, empty owner store. Sets TREE*, PHASE_*.
 prep47() {
-  rm -rf "$HOME/.a1-xprov"; rm -f "$COUNT47"
+  a1_fx_rm_tree "$HOME/.a1-xprov"; rm -f "$COUNT47"
   mktree47; make_phase p47
   mkdir -p "$PHASE_REPO/docs/adr"; printf '# ADR\n\nBody of the decision.\n' > "$PHASE_REPO/$DOC47"; printf '# ADR\n\nBody of the decision.\n' > "$PHASE_REPO/$OTHER_DOC47"
   ( cd "$PHASE_REPO" && git add -A && git commit -qm "fixture: adr" && git remote add origin "$ORG47" )
@@ -84,7 +84,7 @@ scenNoRequest47() { prep47; plan47; echo "$(calls47)"; }
 scenEdited47() { prep47; grant47 "$PHASE_REPO" p47 >/dev/null; printf '\n## edited\n' >> "$PHASE_REPO/.a1/phases/p47/PLAN.md"; plan47; echo "$(calls47)"; }
 scenSameFolder47() {
   prep47; grant47 "$PHASE_REPO" p47 >/dev/null
-  local b="$TMP47/other/$(basename "$PHASE_REPO")"; rm -rf "$TMP47/other"; mkdir -p "$TMP47/other"; cp -a "$PHASE_REPO" "$b"
+  local b="$TMP47/other/$(basename "$PHASE_REPO")"; a1_fx_rm_tree "$TMP47/other"; mkdir -p "$TMP47/other"; cp -a "$PHASE_REPO" "$b"
   ( cd "$b" && git remote set-url origin "https://github.com/N3URAL-A1/other.git" ); write_permit "$b" fixture record/2026-09-24-fixture.md
   plan47 "$b" p47; echo "$(calls47)"
 }
@@ -139,7 +139,7 @@ caseRG3() {
   assert_json "RG3 another phase with the same PLAN.md: codex_not_requested" "$G_OUT" "j.reason" "codex_not_requested"
   assert_eq "RG3 another phase: 0 runner calls" "$(calls47)" "0"
   prep47; grant47 "$PHASE_REPO" p47
-  local b="$TMP47/other/$(basename "$PHASE_REPO")"; rm -rf "$TMP47/other"; mkdir -p "$TMP47/other"; cp -a "$PHASE_REPO" "$b"
+  local b="$TMP47/other/$(basename "$PHASE_REPO")"; a1_fx_rm_tree "$TMP47/other"; mkdir -p "$TMP47/other"; cp -a "$PHASE_REPO" "$b"
   ( cd "$b" && git remote set-url origin "https://github.com/N3URAL-A1/other.git" ); write_permit "$b" fixture record/2026-09-24-fixture.md
   plan47 "$b" p47
   assert_json "RG3 another repository with the same folder name and plan: codex_not_requested" "$G_OUT" "j.reason" "codex_not_requested"

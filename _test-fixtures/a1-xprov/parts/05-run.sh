@@ -368,12 +368,12 @@ caseR18d() {
   FAKE_RUNNER_REPLY="$TMP05/bigreply.txt" run5 review
   assert_json "R18d3b reply.txt > 5 MB → malformed naming reply.txt, run dir kept" "$U_OUT" \
     "j.reason + '/' + /reply\.txt/.test(j.reason_detail) + '/' + require('fs').existsSync(String(j.artifacts_run_dir) + '/reply.txt') + '/' + String($U_RC)" "malformed/true/true/1"
-  rm -rf "$(jget "$U_OUT" 'j.artifacts_run_dir')"
+  a1_fx_rm_tree "$(jget "$U_OUT" 'j.artifacts_run_dir')"
   node -e "const fs = require('fs'); const s = fs.readFileSync(process.argv[1], 'utf8').trimEnd(); fs.writeFileSync(process.argv[2], s + ' '.repeat(5242881 - Buffer.byteLength(s)));" "$CASES/approved.result.json" "$TMP05/bigresult.json"
   FAKE_RUNNER_CASE="$TMP05/bigresult.json" run5 review
   assert_json "R18d3c result.json > 5 MB → malformed naming result.json, run dir kept" "$U_OUT" \
     "j.reason + '/' + /result\.json/.test(j.reason_detail) + '/' + require('fs').existsSync(String(j.artifacts_run_dir) + '/result.json')" "malformed/true/true"
-  rm -rf "$(jget "$U_OUT" 'j.artifacts_run_dir')"
+  a1_fx_rm_tree "$(jget "$U_OUT" 'j.artifacts_run_dir')"
   local dirs_before; dirs_before="$(rundirs_count)"
   FAKE_RUNNER_EXIT=1 FAKE_RUNNER_CASE=failed run5 review
   assert_json "R18d4 runner exit 1 → runner_failed, exit 1" "$U_OUT" "j.reason + '/' + String($U_RC)" "runner_failed/1"

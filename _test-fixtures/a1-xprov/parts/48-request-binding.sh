@@ -26,7 +26,7 @@ SEQ48=""
 make_tree # once, outside any subshell: the fake PATH and FAKE_BIN are set up here
 
 prep48() {
-  rm -rf "$HOME/.a1-xprov"; rm -f "$COUNT48"; SEQ48=""
+  a1_fx_rm_tree "$HOME/.a1-xprov"; rm -f "$COUNT48"; SEQ48=""
   mktree48; make_phase p48
   ( cd "$PHASE_REPO" && git remote add origin "$ORG48" )
   write_permit "$PHASE_REPO" fixture record/2026-09-24-fixture.md
@@ -79,7 +79,7 @@ red48() {
 # A codex wrapper edits PLAN.md on its first call (the preflight): after findRequest saw the claimed sha and before the input copy is made.
 scenToctou48() {
   prep48; xp_grant_request "$PHASE_REPO" p48 || return 0
-  local bin="$TMP48/toctou-bin" flag="$TMP48/toctou-flag"; rm -rf "$bin" "$flag"; mkdir -p "$bin"
+  local bin="$TMP48/toctou-bin" flag="$TMP48/toctou-flag"; a1_fx_rm_tree "$bin"; a1_fx_rm_tree "$flag"; mkdir -p "$bin"
   printf '#!/usr/bin/env bash\nif [[ ! -e %q ]]; then : > %q; printf "\\n## edited after the claim\\n" >> %q; fi\nexec %q "$@"\n' "$flag" "$flag" "$PHASE_REPO/.a1/phases/p48/PLAN.md" "$FAKE_BIN/codex" > "$bin/codex"
   chmod +x "$bin/codex"
   PATH="$bin:$PATH" gate48 "$PHASE_REPO" p48
@@ -108,7 +108,7 @@ caseRB2
 # ---------- RB3: a marker rewritten to ANOTHER repository (its audit line is the first repository's) ----------
 scenOtherRepo48() {
   prep48; xp_grant_request "$PHASE_REPO" p48 || return 0
-  local b="$TMP48/other/$(basename "$PHASE_REPO")"; rm -rf "$TMP48/other"; mkdir -p "$TMP48/other"; cp -a "$PHASE_REPO" "$b"
+  local b="$TMP48/other/$(basename "$PHASE_REPO")"; a1_fx_rm_tree "$TMP48/other"; mkdir -p "$TMP48/other"; cp -a "$PHASE_REPO" "$b"
   ( cd "$b" && git remote set-url origin "https://github.com/N3URAL-A1/other.git" ); write_permit "$b" fixture record/2026-09-24-fixture.md
   lib48 "(() => { const m = RS.list(ROOT).map((e) => e.marker).filter(Boolean).pop(); const k = C.commonDirOf(process.argv[4]); RS.write(ROOT, { ...m, repo: k }); })() || undefined" "$PHASE_REPO" "$b"
   rm -f "$COUNT48"; gate48 "$b" p48

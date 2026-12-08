@@ -34,7 +34,7 @@ mg_base_both() { mg_base_yaml "$1"; mg_base_fid "$1"; }
 
 # mg_pr <label> <base-hook> — main holds a tiny green suite (+ whatever the hook seeds); feat edits one source file.
 mg_pr() {
-  MG_P="$WORK/mg-$1"; : "${MG_P:?}"; rm -rf "$MG_P"; mkdir -p "$MG_P/src" "$MG_P/.a1"
+  MG_P="$WORK/mg-$1"; : "${MG_P:?}"; a1_fx_rm_tree "$MG_P"; mkdir -p "$MG_P/src" "$MG_P/.a1"
   git -C "$MG_P" init -q -b main
   printf 'module.exports = 1;\n' > "$MG_P/src/app.js"
   printf '#!/usr/bin/env bash\nexit 0\n' > "$MG_P/suite.sh"
@@ -241,7 +241,7 @@ mg_guard() { # <tmpdir> -> comma-joined change values of the guard run (cwd = $M
 # Attributes are resolved from a temporary index per side (works on git < 2.40, which has no check-attr --source): the worktree and the
 # real index play no part, and the temporary index is removed again.
 mg_pr g30 mg_base_both; printf '.a1/live-probes.yaml text eol=crlf\n' > "$MG_P/.gitattributes"   # uncommitted: worktree only
-MG_T30="$WORK/mg-tmp30"; rm -rf "$MG_T30"; mkdir -p "$MG_T30"
+MG_T30="$WORK/mg-tmp30"; a1_fx_rm_tree "$MG_T30"; mkdir -p "$MG_T30"
 MG_G30="$(cd "$MG_P" && TMPDIR="$MG_T30" node -e 'const G=require(process.argv[1]);const b=require("child_process").execFileSync("git",["rev-parse","main"],{encoding:"utf8"}).trim();console.log(G.configChangeChecks(process.cwd(),b,[]).reasons.length)' "$SHARED/lib/pr-merge-guards.cjs")"
 expect "G30 an uncommitted worktree .gitattributes is not read: no block (count 0)" "0" "$MG_G30"
 expect "G30 no temporary index left behind" "0" "$(find "$MG_T30" -mindepth 1 | wc -l | tr -d ' ')"
@@ -262,7 +262,7 @@ if [[ -d "$MG_XDEV" && -w "$MG_XDEV" && "$(mg_other_dev "$MG_XDEV" "$MG_P")" == 
 else
   skip "G31 no writable $MG_XDEV on a different device than the work dir"
 fi
-MG_G32T="$WORK/mg-no-such-tmp"; rm -rf "$MG_G32T"
+MG_G32T="$WORK/mg-no-such-tmp"; a1_fx_rm_tree "$MG_G32T"
 expect "G32 attribute side unreadable (mkdtemp fails): still blocks, labelled attributes_unreadable (both guards)" "attributes_unreadable,attributes_unreadable" "$(mg_guard "$MG_G32T")"
 MG_G32R="$(cd "$MG_P" && mkdir -p sub && cd sub && mkdir -p reltmp && TMPDIR=reltmp node -e 'const G=require(process.argv[1]);const b=require("child_process").execFileSync("git",["rev-parse","main"],{encoding:"utf8"}).trim();console.log(G.configChangeChecks(require("child_process").execFileSync("git",["rev-parse","--show-toplevel"],{encoding:"utf8"}).trim(),b,[]).reasons.map(r=>r.change).join(","))' "$SHARED/lib/pr-merge-guards.cjs")"
 expect "G32b relative TMPDIR from a subdirectory, nothing changed: no false attributes_unreadable" "" "$MG_G32R"

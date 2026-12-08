@@ -170,7 +170,7 @@ for _ in 1 2 3; do
 done
 kill "$FLIP" 2>/dev/null; wait "$FLIP" 2>/dev/null
 expect "03.9 race: 0 of $n walks returned the outside secret" "0" "$leaks"
-rm -rf "$R3/race"
+a1_fx_rm_tree "$R3/race"
 
 # ---- FR-006: cleanText -----------------------------------------------------------------------------------
 # Mutation C1: cleanText returns String(v) -> every 03.10 redaction red. C2: no second redact -> split token red.
@@ -290,7 +290,7 @@ expect "03.16 read through a linked <vault>/project/<x> (postmortems) is refused
 rm "$W6V/project/evil"
 # a linked <vault>/project: the read and the build both refuse
 mk_sections_repo W6R2; mk_sections_vault W6V2
-PRJ="$WORK/ext6/project-real"; mkdir -p "$PRJ" && cp -R "$W6V2/project/." "$PRJ/" && rm -rf "$W6V2/project" && ln -s "$PRJ" "$W6V2/project"
+PRJ="$WORK/ext6/project-real"; mkdir -p "$PRJ" && cp -R "$W6V2/project/." "$PRJ/" && a1_fx_rm_tree "$W6V2/project" && ln -s "$PRJ" "$W6V2/project"
 probe read "$W6V2/project/fixture-slug/spec/021-dashboard.md" "$W6R2" "$W6V2" fixture-slug
 expect "03.17b read through a linked <vault>/project is refused" "UNSAFE_PATH:0" "$(pj "$POUT" 'j.code+":"+j.trace.length')"
 before_p="$(tree_hash "$PRJ")"

@@ -71,7 +71,7 @@ wg_exit --mode keep
 assert_eq "gl-empty-gate-log-no-refusal" "0" "$WG_EX"
 
 # G7 — the worktree folder is already gone: no check, no refusal.
-wg_setup g7; wg_log s028; rm -rf "$WG_WT"
+wg_setup g7; wg_log s028; a1_fx_rm_tree "$WG_WT"
 wg_exit --mode keep
 assert_eq "gl-folder-gone-no-refusal" "0" "$WG_EX"
 

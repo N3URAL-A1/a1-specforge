@@ -21,7 +21,7 @@ SIM51="$FAKE/consent-sim.cjs"
 TPL51="$CASES/consent/post-tool-use.answers.template.json"
 
 prep51() {
-  rm -rf "$HOME/.a1-xprov"; rm -f "$COUNT51"
+  a1_fx_rm_tree "$HOME/.a1-xprov"; rm -f "$COUNT51"
   make_phase p51
   ( cd "$PHASE_REPO" && git remote add origin "$ORG51" )
   write_permit "$PHASE_REPO" fixture record/2026-09-24-fixture.md

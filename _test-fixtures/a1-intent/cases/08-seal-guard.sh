@@ -4,7 +4,7 @@
 # chmod outside the seal. Everything runs from a throwaway cwd under $WORK,
 # never from the checkout root. Sourced after 07-bounds.sh.
 
-sg_cwd="$(mktemp -d "$WORK/sg-cwd.XXXXXX")"
+mk_workdir sg_cwd sg-cwd
 chmod 755 "$sg_cwd"
 sg_mode_before="$(mode_of "$sg_cwd")"
 
@@ -26,8 +26,8 @@ for sg_target in "" "$sg_cwd" "$sg_cwd/missing" "/etc/hostname"; do
 done
 # S2b: a `..` path and a symlinked parent that both stay under $WORK (the
 # "victim" is a throwaway dir there) must still be refused; modes unchanged.
-sg_victim="$(mktemp -d "$WORK/sg-victim.XXXXXX")"; printf 'v' >"$sg_victim/f"; chmod 755 "$sg_victim"; chmod 644 "$sg_victim/f"
-sg_seal="$(mktemp -d "$WORK/sg-seal.XXXXXX")"; ln -s "$sg_victim" "$sg_seal/link"
+mk_workdir sg_victim sg-victim; printf 'v' >"$sg_victim/f"; chmod 755 "$sg_victim"; chmod 644 "$sg_victim/f"
+mk_workdir sg_seal sg-seal; ln -s "$sg_victim" "$sg_seal/link"
 sg_vm="$(mode_of "$sg_victim") $(mode_of "$sg_victim/f")"
 for sg_target in "$sg_seal/../$(basename "$sg_victim")/f" "$sg_seal/link/f"; do
   sg_msg="$( cd "$sg_cwd" && W6_SEAL="$sg_seal" w6_tamper_seal "$sg_target" 2>&1 )"; sg_trc=$?

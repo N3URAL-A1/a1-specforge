@@ -15,6 +15,7 @@
 # Owner commands run on a tree COPY whose guardRefusal is stubbed to null (the guard itself is
 # measured in parts 08, 11 and 15, the TTY refusal again in OS5k) — never against a real store.
 
+RMX='rm -rf /'  # a1-fx-lint: allow hostile payload text, passed as data to the code under test, never run as a command
 mk_workdir TMP22 "a1x22"
 [[ -n "$TMP22" && -d "$TMP22" ]] || { echo "FAIL  part 22: mktemp failed" >&2; fail=$((fail + 1)); return 0 2>/dev/null || exit 1; }
 SAVED_HOME_22="$HOME"
@@ -23,7 +24,7 @@ REC22=record/2026-10-14-fixture.md
 NOW22=2026-10-14T00:00:00.000Z
 ORG22=https://github.com/N3URAL-A1/fixture.git
 
-prep22() { make_tree; make_phase p22; rm -rf "$HOME/.a1-xprov"; }
+prep22() { make_tree; make_phase p22; a1_fx_rm_tree "$HOME/.a1-xprov"; }
 key22() { (cd "${1:-$PHASE_REPO}" && cd "$(git rev-parse --git-common-dir)" && pwd -P); }
 origin22() { git -C "$PHASE_REPO" remote remove origin 2>/dev/null; [[ -n "${1:-}" ]] && git -C "$PHASE_REPO" remote add origin "$1"; return 0; }
 sub22() { G_OUT="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov "$@" 2>"$TMP22/err.txt" </dev/null)"; G_RC=$?; G_ERR="$(cat "$TMP22/err.txt")"; }
@@ -77,7 +78,7 @@ caseOS1() {
 
 # ---------- OS2: HOME tripwire (FR-009) ----------
 caseOS2() {
-  local PD="$TMP22/passwd"; rm -rf "$PD"; mkdir -p "$PD"
+  local PD="$TMP22/passwd"; a1_fx_rm_tree "$PD"; mkdir -p "$PD"
   passwd_tree22 "$PD"; make_phase p22
   sub22 permit-check
   assert_rc "OS2a permit-check under a redirected HOME exits 1" 1 "$G_RC" "$G_ERR"
@@ -101,11 +102,12 @@ caseOS2() {
 # ---------- OS3: classification of an origin (FR-007 input) ----------
 caseOS3() {
   make_tree
-  local r; r="$(node -e '
+  local OS3_EVIL='https://github.com/N3URAL-A1/x;rm -rf /'  # a1-fx-lint: allow hostile origin text, passed as data to classifyOrigin, never run as a command
+  local r; r="$(OS3_EVIL="$OS3_EVIL" node -e '
     const RI = require(process.argv[1] + "/_shared/lib/xprov-repo-identity.cjs");
     const org = ["git@github.com:N3URAL-A1/a1-specforge.git", "https://github.com/N3URAL-A1/a1-specforge", "https://github.com/n3ural-a1/x.git", "ssh://git@github.com/N3URAL-A1/x.git", "https://user:tok@github.com/N3URAL-A1/x.git", "https://github.com:443/N3URAL-A1/x/"];
     const cust = [null, "", "https://github.com/other/x.git", "https://github.com.evil.com/N3URAL-A1/x", "https://github.com/N3URAL-A1-evil/x", "https://evil.com/github.com/N3URAL-A1/x", "git@evil.com:N3URAL-A1/x.git",
-      "https://github.com/evil/N3URAL-A1/x", "https://github.com/N3URAL-A1/x/../../evil", "/local/path/N3URAL-A1/x", "file:///N3URAL-A1/x", "https://github.com/N3URAL-A1/$(touch p)", "https://github.com/N3URAL-A1/x;rm -rf /",
+      "https://github.com/evil/N3URAL-A1/x", "https://github.com/N3URAL-A1/x/../../evil", "/local/path/N3URAL-A1/x", "file:///N3URAL-A1/x", "https://github.com/N3URAL-A1/$(touch p)", process.env.OS3_EVIL,
       "https://github.com/N3URAL-A1/" + "a".repeat(10001), "git@github.com:N3URAL-A1", "https://github.com/N3URAL-A1"];
     const bad = [...org.filter((o) => RI.classifyOrigin(o) !== "org").map((o) => "org:" + o), ...cust.filter((o) => RI.classifyOrigin(o) !== "customer").map((o) => "cust:" + String(o).slice(0, 60))];
     process.stdout.write(JSON.stringify({ bad, n: org.length + cust.length }));
@@ -151,7 +153,7 @@ caseOS4() {
   assert_json "OS4g state permit_mismatch" "$G_OUT" "j.state" "permit_mismatch"
   # hostile origins stay inert strings
   local u
-  for u in 'https://x.example/$(touch PWNED22)' 'https://x.example/;rm -rf /' 'https://x.example/`touch PWNED22`' 'https://x.example/a b|c&d'; do
+  for u in 'https://x.example/$(touch PWNED22)' 'https://x.example/;rm -rf /' 'https://x.example/`touch PWNED22`' 'https://x.example/a b|c&d'; do  # a1-fx-lint: allow hostile payload text, passed as data to the code under test, never run as a command
     prep22; origin22 "$u"
     assert_json "OS4h hostile origin $u is stored verbatim" "$(permit22)" "j.ok + '/' + j.record.external_review" "true/allowed"
     sub22 permit-check
@@ -203,7 +205,7 @@ caseOS5() {
   assert_eq "OS5j eight parallel appends give eight lines" "$(audit_lines22)" "8"
   assert_json "OS5j the chain verifies" "$(lib22 "AU.readChain('$(auditf22)')")" "j.state + '/' + j.lines.length" "ok/8"
   # hostile fields
-  js22="AU.appendAudit({ repo: '/x/.git', action: 'x; rm -rf /' })"
+  js22="AU.appendAudit({ repo: '/x/.git', action: 'x; rm -rf /' })"  # a1-fx-lint: allow hostile payload text, passed as data to the code under test, never run as a command
   assert_json "OS5k injection-shaped action is refused" "$(lib22 "$js22")" "j.reason" "audit_input"
   js22="(() => { const l = AU.appendAudit({ repo: '/x/.git', action: 'permit', tool_use_id: 'a'.repeat(10000) }); return [l.tool_use_id.length, AU.readChain('$(auditf22)').state].join('/'); })()"
   assert_eq "OS5k a 10 000-char tool_use_id is cut to 200 and the chain still verifies" "$(lib22 "$js22" | tr -d '"')" "200/ok"
@@ -257,7 +259,7 @@ caseOS6() {
   piped22 allowed permit --by "$big" --record "$REC22"; assert_rc "OS6e 10 000-char --by (permit) → exit 2" 2 "$G_RC"
   piped22 plan-review-xprov waive --phase p22 --gate plan-review-xprov --reason r --by "$big"; assert_rc "OS6e 10 000-char --by (waive) → exit 2" 2 "$G_RC"
   piped22 "" allowlist approve --repo "$PHASE_REPO" --by "$big"; assert_rc "OS6e 10 000-char --by (approve) → exit 2" 2 "$G_RC"
-  piped22 allowed permit --by '; rm -rf /' --record "$REC22"; assert_rc "OS6f injection-shaped --by → exit 2" 2 "$G_RC"
+  piped22 allowed permit --by '; '"$RMX"'' --record "$REC22"; assert_rc "OS6f injection-shaped --by → exit 2" 2 "$G_RC"
   nothing22 && ok "OS6e/f nothing written" || bad "OS6e/f a rejected call wrote"
 }
 
@@ -496,18 +498,18 @@ caseOS14() {
   js22="AU.appendAudit({ repo: '/s/.git', action: 'permit' }).repo"
   assert_json "OS14a a stale lock is taken over" "$(lib22 "$js22")" "j" "/s/.git"
   if ls -A "$H" | grep -q 'consent-audit.lock'; then bad "OS14a lock leftovers: $(ls -A "$H" | tr '\n' ' ')"; else ok "OS14a no lock, nonce, takeover or stale leftovers"; fi
-  rm -rf "$H"; mkdir -p "$H"; chmod 700 "$H"; touch -t 202001010000 "$lock"; printf 'dead' > "$lock"; touch -t 202001010000 "$lock"
+  a1_fx_rm_tree "$H"; mkdir -p "$H"; chmod 700 "$H"; touch -t 202001010000 "$lock"; printf 'dead' > "$lock"; touch -t 202001010000 "$lock"
   local pids=() i
   for i in 1 2 3 4 5 6 7 8; do lib22 "AU.appendAudit({ repo: '/r$i/.git', action: 'permit' })" >/dev/null & pids+=($!); done
   wait "${pids[@]}"
   assert_json "OS14b eight appenders racing for one stale lock: eight lines, chain intact" "$(lib22 "AU.readChain('$(auditf22)')")" "j.state + '/' + j.lines.length" "ok/8"
-  rm -rf "$H"; mkdir -p "$H"; chmod 700 "$H"
+  a1_fx_rm_tree "$H"; mkdir -p "$H"; chmod 700 "$H"
   js22="(() => { const fs = require('fs'); const lock = '$lock'; fs.writeFileSync(lock, 'old'); const observed = fs.lstatSync(lock); fs.writeFileSync(lock + '.next', 'fresh'); fs.renameSync(lock + '.next', lock); const r = AU.takeoverStale(lock, observed); return [r, fs.existsSync(lock) ? fs.readFileSync(lock, 'utf8') : 'GONE'].join('/'); })()"
   assert_json "OS14c a lock that replaced the observed stale one is not taken over" "$(lib22 "$js22")" "j" "false/fresh"
-  rm -rf "$H"; mkdir -p "$H"; chmod 700 "$H"
-  js22="(() => { const fs = require('fs'); AU.withLock('$H', () => { fs.rmSync('$lock', { force: true }); fs.writeFileSync('$lock', 'someone else'); }); return fs.existsSync('$lock') ? fs.readFileSync('$lock', 'utf8') : 'GONE'; })()"
+  a1_fx_rm_tree "$H"; mkdir -p "$H"; chmod 700 "$H"
+  js22="(() => { const fs = require('fs'); AU.withLock('$H', () => { require(process.env.FXLIB_CJS).rmTree('$lock'); fs.writeFileSync('$lock', 'someone else'); }); return fs.existsSync('$lock') ? fs.readFileSync('$lock', 'utf8') : 'GONE'; })()"
   assert_json "OS14d the lock is removed only by its owner: a replaced lock survives" "$(lib22 "$js22")" "j" "someone else"
-  rm -rf "$H"; mkdir -p "$H"; chmod 700 "$H"; printf 'live' > "$lock"
+  a1_fx_rm_tree "$H"; mkdir -p "$H"; chmod 700 "$H"; printf 'live' > "$lock"
   js22="AU.appendAudit({ repo: '/s/.git', action: 'permit' })"
   assert_json "OS14e append against a live lock refuses" "$(lib22 "$js22")" "j.reason" "audit_locked"
   assert_eq "OS14e the live lock is untouched" "$(cat "$lock")" "live"
@@ -517,7 +519,7 @@ caseOS14() {
 # ---------- OS15: scan-record remove and sweep are writes (SEC-6, FR-009) ----------
 # Red if removeScanRecord() / sweepScanRecords() drop their assertWritable() call (one arm each).
 caseOS15() {
-  local PD="$TMP22/passwd15"; rm -rf "$PD"; mkdir -p "$PD/.a1-xprov/scan-records"; chmod 700 "$PD/.a1-xprov"
+  local PD="$TMP22/passwd15"; a1_fx_rm_tree "$PD"; mkdir -p "$PD/.a1-xprov/scan-records"; chmod 700 "$PD/.a1-xprov"
   printf '{}' > "$PD/.a1-xprov/scan-records/snap-x.json"
   passwd_tree22 "$PD"
   assert_json "OS15a removeScanRecord refuses under a redirected HOME" "$(lib22 "SR.removeScanRecord('snap-x')")" "j.reason" "owner_home_mismatch"
@@ -550,7 +552,7 @@ caseOS16() {
 caseOS17() {
   prep22; local H="$HOME/.a1-xprov" lock guard
   lock="$H/.consent-audit.lock"; guard="$lock.takeover"
-  rm -rf "$H"; mkdir -p "$H"; chmod 700 "$H"
+  a1_fx_rm_tree "$H"; mkdir -p "$H"; chmod 700 "$H"
   printf 'dead' > "$lock"; mkdir "$guard"; printf 'junk' > "$guard/junk"
   touch -t 202001010000 "$lock" "$guard/junk" "$guard"
   js22="AU.appendAudit({ repo: '/s/.git', action: 'permit' }).repo"
@@ -558,25 +560,25 @@ caseOS17() {
   local aside; aside="$(ls -d "$guard".* 2>/dev/null | head -n 1)"
   [[ -n "$aside" && -f "$aside/junk" && "$(cat "$aside/junk")" == "junk" ]] && ok "OS17a the stale directory was renamed aside with its content, not deleted" || bad "OS17a aside: '$aside'"
   [[ ! -e "$guard" ]] && ok "OS17a the .takeover slot is free again" || bad "OS17a .takeover still there"
-  rm -rf "$H"; mkdir -p "$H"; chmod 700 "$H"
+  a1_fx_rm_tree "$H"; mkdir -p "$H"; chmod 700 "$H"
   printf 'dead' > "$lock"; printf 'file' > "$guard"; touch -t 202001010000 "$lock" "$guard"
   assert_json "OS17b a .takeover that is a file → audit_lock_blocked" "$(lib22 "$js22")" "j.reason" "audit_lock_blocked"
   assert_json "OS17b the message names the path" "$(lib22 "$js22")" "String(j.message).includes('.consent-audit.lock.takeover')" "true"
   [[ "$(cat "$guard")" == "file" ]] && ok "OS17b the file was left untouched" || bad "OS17b the file changed"
   [[ ! -e "$(auditf22)" ]] && ok "OS17b no audit line written" || bad "OS17b an audit line was written"
-  rm -rf "$H"; mkdir -p "$H"; chmod 700 "$H"
+  a1_fx_rm_tree "$H"; mkdir -p "$H"; chmod 700 "$H"
   lib22 "AU.appendAudit({ repo: '/s/.git', action: 'permit' })" >/dev/null
   printf 'live' > "$lock"; lib22 "AU.appendAudit({ repo: '/s/.git', action: 'permit' })" >/dev/null
   if ls -A "$H" | grep -E 'consent-audit\.lock\.[0-9a-f]{32}' >/dev/null; then bad "OS17c nonce leftovers: $(ls -A "$H" | tr '\n' ' ')"; else ok "OS17c no nonce file after a normal exit and after a refusal"; fi
   # d: invisible format characters in audit free-text fields
-  rm -rf "$H"; mkdir -p "$H"; chmod 700 "$H"
+  a1_fx_rm_tree "$H"; mkdir -p "$H"; chmod 700 "$H"
   js22="[0x200e, 0x200f, 0x061c, 0x200b, 0xfeff, 0x2060, 0x00ad].map((cp) => { try { AU.appendAudit({ repo: '/x/.git', action: 'permit', session_id: 'a' + String.fromCharCode(cp) + 'b' }); return 'written'; } catch (e) { return e.reason || e.message; } }).join(',')"
   assert_json "OS17d U+200E U+200F U+061C U+200B U+FEFF U+2060 U+00AD in a field are each refused (audit_input)" "$(lib22 "$js22")" "j" "audit_input,audit_input,audit_input,audit_input,audit_input,audit_input,audit_input"
   [[ ! -e "$(auditf22)" ]] && ok "OS17d nothing written" || bad "OS17d a line was written"
   js22="(() => { AU.appendAudit({ repo: '/x/.git', action: 'permit' }); const fs = require('fs'); const f = '$(auditf22)'; const l = JSON.parse(fs.readFileSync(f, 'utf8').trim()); fs.writeFileSync(f, JSON.stringify({ ...l, permission_mode: 'p' + String.fromCharCode(0x200e) + 'x' }) + String.fromCharCode(10)); return AU.readChain(f).state; })()"
   assert_json "OS17d a hand-written line with U+200E is off-format (broken)" "$(lib22 "$js22")" "j" "broken"
   # e: an origin that exists only in global / XDG config is no origin
-  prep22; local XD="$TMP22/xdg17"; rm -rf "$XD"; mkdir -p "$XD/git"
+  prep22; local XD="$TMP22/xdg17"; a1_fx_rm_tree "$XD"; mkdir -p "$XD/git"
   printf '[remote "origin"]\n\turl = %s\n' "$ORG22" > "$XD/git/config"
   git -C "$PHASE_REPO" remote remove origin 2>/dev/null
   js22="[RI.readOrigin('$PHASE_REPO'), RI.classifyOrigin(RI.readOrigin('$PHASE_REPO'))]"
@@ -598,4 +600,4 @@ caseOS17() {
 caseOS1; caseOS2; caseOS3; caseOS4; caseOS5; caseOS5m; caseOS6; caseOS7; caseOS8
 caseOS9; caseOS10; caseOS11; caseOS12; caseOS13; caseOS14; caseOS15; caseOS16; caseOS17
 export HOME="$SAVED_HOME_22"
-rm -rf "$TMP22"
+a1_fx_rm_tree "$TMP22"

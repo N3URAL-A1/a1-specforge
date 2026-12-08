@@ -50,7 +50,7 @@ caseNfrHappy() {
   else
     bad "N1 happy path: exit=$rc out=$(cat "$work/out") frs=$frs err=$(cat "$work/err")"
   fi
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 caseNfrHappy
 
@@ -70,7 +70,7 @@ caseNfrIdempotent() {
   else
     bad "N2 idempotent: rc1=$rc1 rc2=$rc2 hash1=$h1 hash2=$h2 out2=$(cat "$work/out2")"
   fi
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 caseNfrIdempotent
 
@@ -89,7 +89,7 @@ caseNfrDedup() {
   else
     bad "N3 dedup: exit=$rc out=$(cat "$work/out") reinjected=$srcs frs=$(nfr_count_fr "$spec")"
   fi
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 caseNfrDedup
 
@@ -110,7 +110,7 @@ caseNfrOpenThresholds() {
   else
     bad "N4 open thresholds: exit=$rc needs_clar_lines=$nc raw_placeholders=$raw missing:$missing"
   fi
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 caseNfrOpenThresholds
 
@@ -128,7 +128,7 @@ caseNfrNoFrSection() {
   else
     bad "N5 no FR section: exit=$rc err=$(cat "$work/err") unchanged=$([[ "$h1" == "$h2" ]] && echo yes || echo no)"
   fi
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 caseNfrNoFrSection
 
@@ -169,7 +169,7 @@ caseNfrBrokenCatalogue() {
       bad "N6 broken catalogue ($kind): mutate_rc=$brc exit=$rc err=$(cat "$work/err-$kind")"
     fi
   done
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 caseNfrBrokenCatalogue
 
@@ -196,7 +196,7 @@ caseNfrEarsClean() {
   else
     bad "N7 EARS-clean: inject_rc=$rc checked=$checked injected_findings=$inj others=[$bad_ids] raw=[$out]"
   fi
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 caseNfrEarsClean
 
@@ -232,7 +232,7 @@ caseNfrHostile() {
 
   nfr_run "$TOOLS" "$(head -c 10000 /dev/zero | tr '\0' 'x')" "$work/x.out" "$work/x.err"; rc=$?
   if [[ "$rc" -eq 2 ]]; then ok "N8f 10,000-char --spec: exit 2, no hang"; else bad "N8f 10,000-char --spec: exit=$rc (expected 2)"; fi
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 caseNfrHostile
 
@@ -263,7 +263,7 @@ caseNfrSourceIntegrity() {
       bad "N9 $id: exit=$rc catalogue source cell=[$row] expected=[$want]; line=[$(grep -F "Source: kritis-nfr:$id " "$spec")]"
     fi
   done
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 caseNfrSourceIntegrity
 

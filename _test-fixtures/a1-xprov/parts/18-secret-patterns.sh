@@ -80,7 +80,7 @@ NEW18=(env_assignment_unquoted stripe_live_key gitlab_pat npm_token huggingface_
 
 # sp_snap <repo> — plan-mode snapshot of the repo (HOME = a fresh dir). Sets SP_OUT, SP_ERR, SP_RC and removes a passing snapshot.
 sp_snap() {
-  local home; home="$(mktemp -d "$TMP18/home.XXXXXX")"; mkdir -p "$home/.codex"
+  local home; mk_workdir home home18; mkdir -p "$home/.codex"
   SP_OUT="$(cd "$1" && HOME="$home" node "$TREE_TOOLS" xprov snapshot --repo "$1" --commit HEAD --plan "$PHASE_PLAN" 2>"$TMP18/err.txt")"; SP_RC=$?
   SP_ERR="$(cat "$TMP18/err.txt")"
   local dir; dir="$(json_get "$SP_OUT" "j.snapshot || ''")"
@@ -211,4 +211,4 @@ caseSP6() {
 }
 
 caseSP1; caseSP2; caseSP3; caseSP4; caseSP5; caseSP6
-rm -rf "$TMP18"
+a1_fx_rm_tree "$TMP18"

@@ -277,7 +277,8 @@ if (mode === 'live') { // stat says stale once, the real lock is fresh and owned
   console.log(`${code}|${written}|${left}`);
 }
 JS
-lockrun() { local d="$WORK/lk-$1"; rm -rf "$d"; mkdir -p "$d"; node "$LOCKJS" "$LIB" "$1" "$d" 2>&1; }
+# dir is fresh per name below the suite root (each name is used once), so no cleanup before mkdir
+lockrun() { local d="$WORK/lk-$1"; mkdir -p "$d"; node "$LOCKJS" "$LIB" "$1" "$d" 2>&1; }
 expect "H1 a fresh lock that looked stale at stat time is not stolen: acquire gives up with 'lock', the owner token and dir stay, no grave left" "lock|4242:live|0" "$(lockrun live)"
 expect "H2 a really stale lock is stolen: new owner token is ours (pid-prefixed), no grave left" "ours|pid|0" "$(lockrun stale)"
 expect "H3 a stale lock without an owner file (crash between mkdir and write) is stolen" "ours|0" "$(lockrun ownerless)"

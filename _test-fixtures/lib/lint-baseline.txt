@@ -1,0 +1,2 @@
+# lint-baseline.txt: accepted findings of lint-tests.sh, one `file:rule:line text` entry each (spec 039).
+# The list may only shrink: lint-tests.sh --shrink-baseline. Empty since spec 045 Wave 4 (feature close): every finding is red; BASELINE_MAX in lint-tests.sh is 0.

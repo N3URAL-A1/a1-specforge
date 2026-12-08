@@ -13,7 +13,7 @@ cp "$REPO_ROOT/_test-fixtures/a1-verify/fake-runner.sh" "$MRW/fake-runner.sh"
 mr_suite() { mkdir -p "$P/_test-fixtures/$1"; printf '#!/usr/bin/env bash\necho "s: 1 passed, 0 failed"\n%s\n' "$2" > "$P/_test-fixtures/$1/run-tests.sh"; }
 # mr_repo <label> [base-hook] [head-hook]: hooks are shell snippets run in $P before the base / head commit (cd'd there)
 mr_repo() {
-  P="$WORK/$1"; rm -rf "${P:?}"; mkdir -p "$P/src" "$P/.a1" "$P/bin" "$P/_test-fixtures"
+  P="$WORK/$1"; a1_fx_rm_tree "${P:?}"; mkdir -p "$P/src" "$P/.a1" "$P/bin" "$P/_test-fixtures"
   git -C "$P" init -q -b main
   printf 'module.exports = 1;\n' > "$P/src/app.js"
   mr_suite s1 'exit 0'; mr_suite s2 'exit 0'

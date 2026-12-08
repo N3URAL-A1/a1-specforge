@@ -159,7 +159,7 @@ caseM6() {
   [[ ! -e "$v/project/demo/phases/bad\\phase" ]] && ok "M6 unsafe phase dir not created in the vault" || bad "M6 unsafe phase dir was mirrored"
   assert_eq "M6 the other phases are still mirrored" "$(rel_files "$v/project/demo/phases")" \
     "M1-P1/GOAL.md M1-P1/PLAN.md M1-P1/STATUS.md M1-P1/VERIFICATION.md M1-P2/GOAL.md M1-P2/PLAN.md M1-P2/STATUS.md RESEARCH.md"
-  rm -rf "$w"
+  a1_fx_rm_tree "$w"
 }
 
 # ---------- M7 footprint: only product/ and phases/ change; hub untouched ----------
@@ -217,8 +217,8 @@ caseM9() {
   assert_json "M9 vaultRootInfo returns the env root with source env" "$out" "[j.info.root, j.info.source].join('|')" "$w/v|env"
   assert_json "M9 vaultRoot() agrees; mutating a returned object does not leak into the next call" "$out" "j.same && j.isolated" "true"
   assert_eq "M9 the tier is announced exactly once per process" "$(grep -c 'learnings root:' "$w/stderr")" "1"
-  rm -rf "$w"
+  a1_fx_rm_tree "$w"
 }
 
 caseM1; caseM2; caseM3; caseM4; caseM5; caseM6; caseM7; caseM8; caseM9
-rm -rf "$M_WORK"
+a1_fx_rm_tree "$M_WORK"

@@ -18,6 +18,7 @@ const path = require('path');
 const { eq, check, done } = require('../lib.cjs');
 
 const lib = process.argv[2];
+const { mkWork, rmTree } = require(require('path').join(__dirname, '../../lib', 'safe-tmp.cjs'));
 const { parseFrontmatter, serializeFrontmatter, readMd, writeMdAtomic } = require(path.join(lib, 'io-frontmatter.cjs'));
 const { parseNestedFrontmatter } = require(path.join(lib, 'io-nested-frontmatter.cjs'));
 const real = (n) => fs.readFileSync(path.join(__dirname, '..', 'real', n), 'utf8');
@@ -70,7 +71,7 @@ const real = (n) => fs.readFileSync(path.join(__dirname, '..', 'real', n), 'utf8
 
 // F6 — the writer round-trips a read file without losing the joined values.
 {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'a1-fm-rewrite-'));
+  const dir = mkWork('a1-fm-rewrite');
   try {
     const src = path.join(dir, 'report.md');
     fs.writeFileSync(src, real('specforge-verify-merge-check-review-minors.md'));
@@ -82,7 +83,7 @@ const real = (n) => fs.readFileSync(path.join(__dirname, '..', 'real', n), 'utf8
     eq('F6 title survives a write-back', b.fm.title, 'Spec 017 review follow-ups — verify/merge-check MINORs left open at merge of PR');
     const sorted = (o) => Object.fromEntries(Object.keys(o).sort().map((k) => [k, o[k]]));
     eq('F6 whole frontmatter equal after round trip (key order is the writer\'s)', sorted(b.fm), sorted(a.fm));
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmTree(dir); }
 }
 
 // F7 — the guard stays: the nested parser still rejects the unindented list (F-017, N2-N5 elsewhere).
@@ -139,7 +140,7 @@ check('F7 nested parser unchanged: still rejects a rewritten note', (() => {
 // project/ai-server/fixes/2026-12-01-inventory-shows-disabled-service-active.md grew to 1022 backslashes).
 // Red-making change: back to `v.slice(1, -1)` for double-quoted values.
 {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fm-quoted-'));
+  const dir = mkWork('fm-quoted');
   const p = path.join(dir, 'bug.md');
   const src = '---\ntype: bug-report\ntitle: "Shows \\"aktiv\\" wrongly"\nk: "a\\d"\n---\n# Bug\n';
   fs.writeFileSync(p, src);
@@ -149,7 +150,7 @@ check('F7 nested parser unchanged: still rejects a rewritten note', (() => {
   const first = once();
   eq('F13 three rewrites are byte-identical', [once(), once()], [first, first]);
   eq('F13 title line after rewrites', first.split('\n').find((l) => l.startsWith('title:')), 'title: "Shows \\"aktiv\\" wrongly"');
-  fs.rmSync(dir, { recursive: true, force: true });
+  rmTree(dir);
 }
 
 // F14 - round-trip property: parse(serialize(s)) === s through the real writer and reader, for a top-level key and a

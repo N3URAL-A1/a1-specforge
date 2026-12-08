@@ -240,7 +240,7 @@ for victim in diverge-1280 diverge-390 converge-1280 converge-390 result-1280 re
   hc_check "H5 missing screenshots/$victim.png: exit 1, 1 blocker line naming it (count 1) [FR-014]" "$HC_RC/$HC_BLOCKS/$(hc_say "screenshots/$victim.png")" "1/1/1"
 done
 hc_make R high high-contrast.html
-rm -r "$R/screenshots"
+a1_fx_rm_tree "$R/screenshots"
 hc_hand --run-dir "$R"
 hc_check "H5 no screenshots folder at all: exit 1, 6 blocker lines (2 boards + result, 2 widths) [FR-014]" "$HC_RC/$HC_BLOCKS" "1/6"
 # H5b a board that exists needs its own evidence: result-only screenshots are not enough.
@@ -250,7 +250,7 @@ hc_hand --run-dir "$R"
 hc_check "H5b result shot present, both boards unevidenced: exit 1, 4 blocker lines [FR-014]" "$HC_RC/$HC_BLOCKS" "1/4"
 # H5c no boards folder: only the result is required
 hc_make R high high-contrast.html
-rm -r "$R/boards" "$R/screenshots/diverge-1280.png" "$R/screenshots/diverge-390.png" "$R/screenshots/converge-1280.png" "$R/screenshots/converge-390.png"
+a1_fx_rm_tree "$R/boards"; a1_fx_rm_tree "$R/screenshots/diverge-1280.png"; a1_fx_rm_tree "$R/screenshots/diverge-390.png"; a1_fx_rm_tree "$R/screenshots/converge-1280.png"; a1_fx_rm_tree "$R/screenshots/converge-390.png"
 hc_hand --run-dir "$R"
 hc_check "H5c run without boards, result evidenced at both widths: exit 0 [FR-014]" "$HC_RC/$HC_BLOCKS" "0/0"
 
@@ -355,7 +355,7 @@ hc_hostile() { # <name> <args...>
 hc_make R high high-contrast.html
 hc_hostile "--run-dir path traversal" --run-dir "../../etc"
 hc_hostile "--run-dir traversal into a REAL run folder (has run.md)" --run-dir "$R/result/.."
-hc_hostile "--run-dir injection-shaped" --run-dir '; rm -rf /'
+hc_hostile "--run-dir injection-shaped" --run-dir '; rm -rf /' # a1-fx-lint: allow hostile slug payload
 hc_hostile "--run-dir command substitution" --run-dir '$(touch PWNED6)'
 hc_hostile "--run-dir backticks" --run-dir '`touch PWNED6`'
 hc_hostile "--run-dir 10001 chars" --run-dir "$HC_LONG"

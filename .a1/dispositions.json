@@ -1626,5 +1626,16 @@
     "review_reason": "The asserted substring is unchanged in 04-verify.md:357; a1-metrics 699/0.",
     "reviewed_at": "2026-12-03T21:12:57.382Z",
     "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "config_change",
+    "fingerprint": "verify-config:.a1/verify.json:00e12ab91b51ff33",
+    "reason": "045 adds two commands entries (the test-deletion lint _test-fixtures/lib/lint-tests.sh and the counter-test _test-fixtures/lib/sandbox-counter-test.sh, which skips with exit 0 unless A1_OUTER_SANDBOX=1) and adds _test-fixtures/lib/lint-tests.sh as a target to the existing affected entry _test-fixtures/lib/ in .a1/verify.json; nothing is removed, and no timeout, wrapper, flaky_base or ci_evidence is changed (timeout_ms stays 427500). Reviewed diff: .a1/verify.json base..head.",
+    "date": "2026-12-08",
+    "by": "ai-harness-7",
+    "review": "upheld",
+    "review_reason": "Reinhard: diff is purely additive (2 commands entries, 1 affected target), timeout_ms unchanged, counter-test skips without A1_OUTER_SANDBOX=1 and re-checks in the script; no BLOCKER/MAJOR.",
+    "reviewed_at": "2026-12-08T22:06:37.292Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   }
 ]

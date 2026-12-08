@@ -20,6 +20,7 @@
 #         fs.readFileSync (a symlink would be followed); red if resolveInclude() accepts a module outside INCLUDE_MODULES.
 # The pure functions are exported for waves 7 and 10; SC2 pins their output shape.
 
+RMX='rm -rf /'  # a1-fx-lint: allow hostile payload text, passed as data to the code under test, never run as a command
 SC_CASES="$CASES/scope"
 mk_workdir SC_CWD sc_cwd            # every run starts in an empty directory: a stray write shows up in `ls -A`
 mk_tmpfile SC_ERRF sc_errf
@@ -214,7 +215,7 @@ sc_hostile "backslash traversal" 'docs\..\auth\x.ts' 'true#false#unclassifiable'
 sc_hostile "absolute path" '/etc/shadow' 'true#false#unclassifiable'
 sc_hostile "windows drive path" 'C:\Windows\system32\x.md' 'true#false#unclassifiable'
 sc_hostile "10 000-char docs path" "docs/$LONG10K.md" 'true#false#unclassifiable'
-sc_hostile "injection ; rm -rf /" '; rm -rf /' 'false#false#none'
+sc_hostile "injection ; ${RMX}" '; '"$RMX"'' 'false#false#none'
 sc_hostile "injection \$(...) in a docs name" 'docs/$(touch PWNED).md' 'false#true#none'
 sc_hostile "injection backticks in a docs name" 'docs/`touch PWNED`.md' 'false#true#none'
 sc_hostile "injection <script> in a docs name" 'docs/<script>alert(1)</script>.md' 'false#true#none'
@@ -372,4 +373,4 @@ grep -q 'scope --paths <file>' <<<"$help" && ok "SC11 --help documents xprov sco
 grep -q 'not implemented yet' <<<"$(sed -n '/scope --paths/,/dispose/p' <<<"$help")" && bad "SC11 the scope help still says not implemented" || ok "SC11 the scope help no longer carries the stub text"
 assert_eq "SC11 module stays under 400 lines" "$([[ $(wc -l < "$REPO_ROOT/_shared/lib/xprov-scope.cjs") -lt 400 ]] && echo yes || echo no)" "yes"
 
-rm -rf "$SC_CWD" "$SC_ERRF" "$SC_WORK" "$SC_REPO"
+a1_fx_rm_tree "$SC_CWD"; a1_fx_rm_tree "$SC_ERRF"; a1_fx_rm_tree "$SC_WORK"; a1_fx_rm_tree "$SC_REPO"

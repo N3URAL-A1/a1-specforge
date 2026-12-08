@@ -292,13 +292,14 @@ case "$out" in *5242880*) echo "PASS  D18b stderr states the limit"; pass=$((pas
 #      text (only the payload is fed to the shell, never the whole plan; the side-effect file then appears).
 # Measured red 2026-10-19: execSync over `$(touch ...)` plan-text payload -> D19b FAIL (also D19d, D20b: side-effect file pwn-subst appeared)
 INJ="$WORK/inj"; mkdir -p "$INJ"
+INJ_HEAD='; rm -rf / ; ' # a1-fx-lint: allow hostile slug payload
 node -e '
   const fs = require("fs");
-  const [inp, outp, dir] = process.argv.slice(1);
-  const payload = "; rm -rf / ; $(touch " + dir + "/pwn-subst) `touch " + dir + "/pwn-tick` <script>alert(1)</script> && touch " + dir + "/pwn-and";
+  const [inp, outp, dir, head] = process.argv.slice(1);
+  const payload = head + "$(touch " + dir + "/pwn-subst) `touch " + dir + "/pwn-tick` <script>alert(1)</script> && touch " + dir + "/pwn-and";
   const t = fs.readFileSync(inp, "utf8").replace(/^(### 4 External evidence of correctness\n+)/m, "$1" + payload + " pytest suite\n\n");
   fs.writeFileSync(outp, t);
-' "$COMPLETE" "$WORK/inj-text.md" "$INJ"
+' "$COMPLETE" "$WORK/inj-text.md" "$INJ" "$INJ_HEAD"
 run_check "$WORK/inj-text.md"
 assert_rc "D19 injection-shaped plan text parsed as text" 0 "$RC" "$(cat "$WORK/out.json" "$WORK/err.txt")"
 if [[ -z "$(ls -A "$INJ")" ]]; then echo "PASS  D19b no side-effect file from plan text"; pass=$((pass + 1)); else echo "FAIL  D19b side-effect file(s): $(ls "$INJ")"; fail=$((fail + 1)); fi
@@ -483,7 +484,7 @@ printf -- '---\ntype: pattern\ngates_fired:\n  - {id: depth-pass, verdict: pass,
 rc=0
 out="$(node "$TOOLS" retro validate "$RETRO_DIR/retro.md" 2>&1)" || rc=$?
 assert_rc "D26 retro validate accepts gates_fired id depth-pass" 0 "$rc" "$out"
-rm -rf "$RETRO_DIR"
+a1_fx_rm_tree "$RETRO_DIR"
 
 echo "a1-depth-pass: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]

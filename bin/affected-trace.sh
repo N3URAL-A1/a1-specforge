@@ -51,9 +51,33 @@ mkdir -p "$OUT" && OUT="$(cd "$OUT" && pwd -P)" || exit 2
 TOOLS="$SELF/_shared/a1-tools.cjs"
 PARSER="$SELF/_shared/lib/verify-affected-map.cjs"
 WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/a1-affected-trace.XXXXXX")" || exit 2
+# at_rm_below <root> <dir> <name-pattern>: rm -rf of <dir>, only when ALL hold: <dir> resolves (cd -P) strictly below <root>; its
+# name matches <name-pattern> (a case pattern, e.g. a1-affected-*); it is no symlink; neither <root> nor <dir> is empty, "/",
+# /home, /Users, /root, the account home (getent, macOS dscl; HOME only when both give nothing) or a directory above it; ".." is resolved
+# before the check. A refusal prints one line on stderr and removes nothing. Bash 3.2 clean.
+at_rm_below() {
+  local root="$1" p="$2" pat="$3" r t h h1 h2
+  [ -n "$p" ] && [ -e "$p" ] || return 0
+  if [ -z "$root" ] || [ -z "$pat" ] || [ -L "$p" ] || [ ! -d "$p" ]; then echo "affected-trace: refusing to remove $p" >&2; return 0; fi
+  r="$(cd "$root" 2>/dev/null && pwd -P)"; t="$(cd "$p" 2>/dev/null && pwd -P)"
+  if [ -z "$r" ] || [ -z "$t" ]; then echo "affected-trace: refusing to remove $p" >&2; return 0; fi
+  case "$r" in /|/home|/Users|/root) echo "affected-trace: refusing to remove $p (root $r is protected)" >&2; return 0 ;; esac
+  case "$t" in /|/home|/Users|/root) echo "affected-trace: refusing to remove $p (protected path)" >&2; return 0 ;; esac
+  case "${t##*/}" in $pat) ;; *) echo "affected-trace: refusing to remove $p (name does not match $pat)" >&2; return 0 ;; esac
+  case "$t/" in "$r"/?*) ;; *) echo "affected-trace: refusing to remove $p (not below $r)" >&2; return 0 ;; esac
+  h1="$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6)"
+  h2="$(dscl . -read "/Users/$(id -un)" NFSHomeDirectory 2>/dev/null | sed -n 's/^NFSHomeDirectory:[[:space:]]*//p' | head -n 1)"
+  [ -n "$h1$h2" ] || h1="${HOME:-}"   # only when the account database gives nothing; a fake HOME below a temp dir is fine
+  for h in "$h1" "$h2"; do
+    [ -n "$h" ] || continue
+    h="$(cd "$h" 2>/dev/null && pwd -P)" || continue
+    case "$h/" in "$t"/*|"$r"/*) echo "affected-trace: refusing to remove $p (home or above, or under a protected root)" >&2; return 0 ;; esac
+  done
+  rm -rf "$t"
+}
 PIDS=()
 
-cleanup() { local p; for p in ${PIDS[@]+"${PIDS[@]}"}; do kill "$p" 2>/dev/null; done; rm -rf "${WORKDIR:?}"; }
+cleanup() { local p; for p in ${PIDS[@]+"${PIDS[@]}"}; do kill "$p" 2>/dev/null; done; at_rm_below "${TMPDIR:-/tmp}" "$WORKDIR" 'a1-affected-trace.*'; }
 trap 'cleanup; exit 130' INT TERM
 trap 'cleanup' EXIT
 
@@ -100,7 +124,7 @@ trace_one() {
     for t in $leaked; do kill_tracee "$t"; done
   fi
   wait "$spid" 2>/dev/null
-  rm -rf "${home:?}"
+  at_rm_below "${TMPDIR:-/tmp}" "$home" 'a1-affected-home.*'
   printf '%s\t%s\n' "$id" "$rc" > "$WORKDIR/status.$name"
 }
 

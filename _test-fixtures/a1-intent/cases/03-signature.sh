@@ -119,7 +119,7 @@ s2c="$(w3_node '
 
 # ---------- S3: provisioning on a TTY ----------
 new_sandbox s3
-rm -rf "$FHOME/.a1-intents"
+a1_fx_rm_tree "$FHOME/.a1-intents"
 w3_device add pixel
 s3_rc=$W3_RC
 if [[ $s3_rc -eq 0 && -f "$FHOME/.a1-intents/devices.json" ]]; then ok "S3a pty device add pixel -> exit 0, devices.json exists [FR-011]"
@@ -143,7 +143,7 @@ if [[ $s3f_rc -eq 1 && "$(cat "$FHOME/.a1-intents/devices.json")" == "$s3_before
   ok "S3f non-TTY add -> exit 1, nothing on stdout, file unchanged [FR-011]"
 else bad "S3f non-TTY add -> exit 1, nothing on stdout, file unchanged [FR-011]" "rc=$s3f_rc stdout=$(head -c 200 "$SB/.out")"; fi
 new_sandbox s3g
-rm -rf "$FHOME/.a1-intents"
+a1_fx_rm_tree "$FHOME/.a1-intents"
 HOME="$FHOME" A1_VAULT_ROOT="$VAULT" node "$A1_AS" "$FHOME" "$A1_NOGUARD" "$A1_TOOLS" intent device add pixel >"$SB/.out" 2>"$SB/.err" </dev/null
 s3g_rc=$?
 if [[ $s3g_rc -eq 1 && ! -e "$FHOME/.a1-intents" ]]; then ok "S3g non-TTY add on a fresh home -> exit 1, ~/.a1-intents not even created [FR-011]"

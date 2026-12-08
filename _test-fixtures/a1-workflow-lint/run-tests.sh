@@ -404,7 +404,7 @@ caseW15() {
   else
     bad "W15 per-wave gate block (rc=$rc calls=$n out=$out)"
   fi
-  rm -rf "${work:?}"
+  a1_fx_rm_tree "${work:?}"
 }
 
 caseW16() {
@@ -418,7 +418,7 @@ caseW16() {
   else
     bad "W16 piped gate block (rc=$rc out=$out)"
   fi
-  rm -rf "${work:?}"
+  a1_fx_rm_tree "${work:?}"
 }
 
 . "$(dirname "${BASH_SOURCE[0]}")/cases-verify-scope.sh"

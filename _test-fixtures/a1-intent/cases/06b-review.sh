@@ -166,7 +166,7 @@ chmod 700 "$FHOME/.a1-intents/runs" "$FHOME/.a1-intents/runs/$W6_ID"
 printf 'old\n' >"$FHOME/.a1-intents/runs/$W6_ID/leftover.txt"
 w6_run
 x38c="$RC $W6_SPAWNS $( [[ -e "$(x38_wt "$W6_ID")" ]] && echo folder) $( [[ "$(w6_reg_entry "$W6_ID" '"entry"')" == entry ]] && echo registry) $(w6_where "$W6_ID")"
-rm -rf "$FHOME/.a1-intents/runs/$W6_ID"
+a1_fx_rm_tree "$FHOME/.a1-intents/runs/$W6_ID"
 w6_run
 x38c="$x38c | $RC $(w6_where "$W6_ID")"
 if [[ "$x38c" == "2 0   claimed | 0 done" ]]; then
@@ -182,7 +182,7 @@ w6_claim action=plan target=M2-P1-x
 mkdir -p "$W6_PRIMARY/.git/worktrees/real-proj-intent-$W6_ID" # a stale admin dir: git names the new one <slug>1
 w6_run
 x38e="$RC $(w6_where "$W6_ID") $(w6_js 'o.detail' "$(w6_log_last run)") $( [[ -e "$(x38_wt "$W6_ID")" ]] && echo folder) $( [[ -n "$(w6_git "$W6_PRIMARY" branch --list "intent/$W6_ID")" ]] && echo branch) $(w6_reg_entry "$W6_ID" '"entry"')"
-rm -rf "$W6_PRIMARY/.git/worktrees/real-proj-intent-$W6_ID"
+a1_fx_rm_tree "$W6_PRIMARY/.git/worktrees/real-proj-intent-$W6_ID"
 if [[ "$x38e" == "1 rejected path_mismatch   <no entry>" ]]; then
   ok "X38e git placed the worktree's admin dir elsewhere -> workspace_not_isolated path_mismatch, the new folder and branch removed, no registry entry [FR-043, review m3]"
 else bad "X38e git placed the worktree's admin dir elsewhere -> workspace_not_isolated path_mismatch, the new folder and branch removed, no registry entry [FR-043, review m3]" "$x38e"; fi
@@ -295,7 +295,7 @@ else bad "X40f SIGTERM to run during the child -> exit 143, the child's process 
 # X40b Samuel m3 — a seal without the rewritten skill lists is refused.
 w6_sandbox w6b-x40b
 chmod -R u+w "$FHOME/.a1-intents-seal"
-rm -rf "$FHOME/.a1-intents-seal"
+a1_fx_rm_tree "$FHOME/.a1-intents-seal"
 W6_SEAL_JSON="$(node "$STUB_DIR/seal-lib.cjs" "$INTENT_LIB" "$FHOME" "$W5B_HOST" norewrite 2>&1)"
 w6_claim action=progress
 w6_run

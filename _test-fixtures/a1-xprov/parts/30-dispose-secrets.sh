@@ -61,7 +61,7 @@ redproof30() { # <name> <scenario fn> <expected on the real tree> <lib-file> <fr
 prep30() {
   make_phase p30 "${1:-$CASES/revise.PLAN.md}"
   [[ -n "${2:-}" ]] && git -C "$PHASE_REPO" remote add origin "$2"
-  rm -rf "$STORE30"; write_permit "$PHASE_REPO" fixture record/2026-09-24-fixture.md
+  a1_fx_rm_tree "$STORE30"; write_permit "$PHASE_REPO" fixture record/2026-09-24-fixture.md
   make_home; export A1_XPROV_CODEX_HOME="$XHOME"
   node "$TREE_TOOLS" xprov init-home >/dev/null 2>&1 </dev/null
   ln -s "$HOME/.codex/auth.json" "$XHOME/auth.json"
@@ -486,5 +486,5 @@ caseHS30() {
   redproof30 "HS30b" "scen_hs30 run_home_unsafe" "1/not_a_revise/recoverable=false/false//plan_review_missing" xprov-recover.cjs "const RECOVERABLE_REASONS = Object.freeze([X.REASONS.runner_failed," "const RECOVERABLE_REASONS = Object.freeze([X.REASONS.run_home_unsafe, X.REASONS.runner_failed,"
 }
 caseHS30
-rm -rf "$TMP30"
+a1_fx_rm_tree "$TMP30"
 export HOME="$SAVED_HOME_30"

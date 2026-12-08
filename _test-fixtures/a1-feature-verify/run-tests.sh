@@ -105,7 +105,7 @@ check() { # check <label> <js expr over j> <want>   (OUT = last harness output)
 }
 
 # newproj <label> -> $P: plain project dir with .a1/ (no git needed for loader cases)
-newproj() { P="$WORK/$1"; rm -rf "${P:?}"; mkdir -p "$P/.a1/verify" "$P/bin"; }
+newproj() { P="$WORK/$1"; a1_fx_rm_tree "${P:?}"; mkdir -p "$P/.a1/verify" "$P/bin"; }
 # lm [harness args...] -> OUT: the REAL loader, driven by load-map.cjs
 lm() { OUT="$(node "$HERE/load-map.cjs" "$LIBROOT" "$P" "$@" 2>"$WORK/err")"; }
 # edit_map <js statements over m (parsed valid map)> -> $P/.a1/verify/feature-map.json

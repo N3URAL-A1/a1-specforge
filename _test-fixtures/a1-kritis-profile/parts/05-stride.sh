@@ -185,7 +185,7 @@ caseHTraversalRepoRoot() {
 caseHTraversalRepoRoot
 
 caseHInjectionShapedId() {
-  local dir rc errf id='006-sample; rm -rf /'
+  local dir rc errf id='006-sample; rm -rf /' # a1-fx-lint: allow hostile slug payload
   mk_workdir dir "stride-injection"
   mk_tmpfile errf "stride-err-injection"
   node "$TOOLS" profile threat-model-check --id "$id" --repo-root "$dir" >/dev/null 2>"$errf"; rc=$?

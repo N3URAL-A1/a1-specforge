@@ -130,7 +130,7 @@ else
   tadd --screenshot "shots/missing.png"; r8=$RC
   tadd --keywords $'ok\n---\ntype: evil'; r9=$RC
   tadd --keywords 'a, {{inject}}, <script>'; r10=$RC
-  tadd --keywords '$(rm -rf x)'; r11=$RC
+  tadd --keywords '$(rm -rf x)'; r11=$RC # a1-fx-lint: allow hostile slug payload
   tadd --source-url "javascript:alert(1)"; r12=$RC
   tadd --source-url "https://user:pw@example.com/"; r13=$RC
   tadd --copy-brief "$(head -c 10000 /dev/zero | tr '\0' 'a')"; r14=$RC; err14="$ERR"

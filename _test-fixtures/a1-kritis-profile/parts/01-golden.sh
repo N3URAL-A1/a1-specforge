@@ -36,11 +36,11 @@ else
 fi
 caseG() {
   local name="$1" fn="$2" work ext diffs="" leak="" hdr
-  work="$(g_mktemp w1k-gcase)"; g_need_dir work "$work"
+  mk_workdir work w1k-gcase; g_need_dir work "$work"
   hdr="$(head -n 1 "$GOLDEN/$name.out")"
   if [[ "$hdr" != *"commit cb3fd99a6be44891d52b96cc4223f4897823e7c9"* ]]; then
     bad "G $name golden header does not name the golden commit: $hdr"
-    rm -rf "$work"
+    a1_fx_rm_tree "$work"
     return
   fi
   "$fn" "$TOOLS" "$work/$name"
@@ -56,7 +56,7 @@ caseG() {
         < <(diff "$work/golden.$ext" "$work/current.$ext" | head -n 12)
     fi
   done
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
   if [[ -z "$diffs" && -z "$leak" ]]; then
     ok "G $name golden (out, err, files byte-identical; nothing left under HOME)"
   else
@@ -77,7 +77,7 @@ done
 # shape — the named red-making change from the wave-plan brief.
 caseGMutSpecUpdateStatus() {
   local mutroot work
-  mutroot="$(g_mktemp w1k-mut)"; g_need_dir mutroot "$mutroot"
+  mk_workdir mutroot w1k-mut; g_need_dir mutroot "$mutroot"
   # No .git here (merge-check snapshot): the golden-commit spec.cjs is the
   # committed copy golden/spec.cjs.golden (capture.sh, drift-checked by P-prov).
   # It is laid over a scratch copy of the current _shared/ and the spec template
@@ -88,13 +88,13 @@ caseGMutSpecUpdateStatus() {
   mkdir -p "$mutroot/skills/a1-new-feature"
   cp -R "$REPO_ROOT/skills/a1-new-feature/templates" "$mutroot/skills/a1-new-feature/templates"
   cp "$GOLDEN/spec.cjs.golden" "$mutroot/_shared/lib/spec.cjs"
-  work="$(g_mktemp w1k-mutcase)"; g_need_dir work "$work"
+  mk_workdir work w1k-mutcase; g_need_dir work "$work"
   run_spec_update_status "$mutroot/_shared/a1-tools.cjs" "$work/ctl"
   g_cleanup
   tail -n +2 "$GOLDEN/spec-update-status.out" >"$work/golden.out"
   if ! cmp -s "$work/golden.out" "$work/ctl.out"; then
     bad "G-mut spec-update-status: control (unmutated golden spec.cjs over the current _shared) does not reproduce the golden — the overlay is incompatible, the mutation proof would be void (report, do not skip)"
-    rm -rf "$mutroot" "$work"
+    a1_fx_rm_tree "$mutroot"; a1_fx_rm_tree "$work"
     return
   fi
   # The mutation: rename the JSON key `status` to `STATUS_MUTATED` in
@@ -103,7 +103,7 @@ caseGMutSpecUpdateStatus() {
   # smallest possible wording mutation.
   if ! grep -qF '    status: fm.status,' "$mutroot/_shared/lib/spec.cjs"; then
     bad "G-mut spec-update-status: anchor line not found in GOLDEN_COMMIT's spec.cjs (mutation cannot be applied — report, do not skip)"
-    rm -rf "$mutroot"
+    a1_fx_rm_tree "$mutroot"
     return
   fi
   sed -E 's/^([[:space:]]*)status: fm\.status,$/\1STATUS_MUTATED: fm.status,/' \
@@ -116,7 +116,7 @@ caseGMutSpecUpdateStatus() {
   else
     ok "G-mut spec-update-status: mutated stdout wording (status -> STATUS_MUTATED) turns the golden comparison red, as required"
   fi
-  rm -rf "$mutroot" "$work"
+  a1_fx_rm_tree "$mutroot"; a1_fx_rm_tree "$work"
 }
 caseGMutSpecUpdateStatus
 
@@ -209,10 +209,10 @@ fi
 caseP() {
   local relpath="$1" base work allowed
   base="$(basename "$relpath")"
-  work="$(g_mktemp w1k-pcase)"; g_need_dir work "$work"
+  mk_workdir work w1k-pcase; g_need_dir work "$work"
   if ! node "$HERE/fixtures/strip-blocks.cjs" "$REPO_ROOT/$relpath" >"$work/current.stripped" 2>"$work/strip.err"; then
     bad "P $base: strip-blocks refused the current file: $(cat "$work/strip.err")"
-    rm -rf "$work"
+    a1_fx_rm_tree "$work"
     return
   fi
   cp "$GOLDEN/prompts/$base" "$work/golden.body"
@@ -226,14 +226,14 @@ caseP() {
   # compared byte for byte, never silently waved through.
   if cmp -s "$work/golden.body" "$work/current.stripped"; then
     ok "P $base: stripped current equals golden (no allowance needed)"
-    rm -rf "$work"
+    a1_fx_rm_tree "$work"
     return
   fi
   if [[ -f "$allowed" ]] && grep -q "^${base}	" "$allowed"; then
     if ! node "$GOLDEN/apply-prompts-allowed.cjs" "$allowed" "$base" \
          "$work/golden.body" "$work/current.stripped" "$work/golden.applied" "$work/current.applied" 2>"$work/apply.err"; then
       bad "P $base: apply-prompts-allowed.cjs refused: $(cat "$work/apply.err")"
-      rm -rf "$work"
+      a1_fx_rm_tree "$work"
       return
     fi
     if cmp -s "$work/golden.applied" "$work/current.applied"; then
@@ -246,7 +246,7 @@ caseP() {
     bad "P $base: stripped current differs from golden, and no allowance is listed for it"
     results+=("      $(diff "$work/golden.body" "$work/current.stripped" | head -n 8)")
   fi
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 for rel in "${PROMPT_FILES_REPO[@]}"; do
   caseP "$rel"
@@ -260,7 +260,7 @@ done
 # compares equal via prompts.allowed-diff.
 casePAllowedSimulated() {
   local work
-  work="$(g_mktemp w1k-pallow)"; g_need_dir work "$work"
+  mk_workdir work w1k-pallow; g_need_dir work "$work"
   sed '/  <projekt>"), "spec for <project>" (alias: "spec für <projekt>"), "feature pipeline",/a\
   "a1-new-feature", "erstelle eine Spezifikation" (German alias for "spec for <project>"),' \
     "$GOLDEN/prompts/SKILL.md" >"$work/simulated-current.alias"
@@ -355,14 +355,14 @@ A1_INS_EOF
     bad "P-allowed SKILL.md: a simulated post-W8 file does NOT compare equal via prompts.allowed-diff (format mismatch)"
     results+=("      $(diff "$work/golden.applied" "$work/current.applied" | head -n 8)")
   fi
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 casePAllowedSimulated
 
 # ---------- P-mut: RED proof 1 — a line outside a block turns the prompt case red ----------
 caseMutOutsideBlock() {
   local work
-  work="$(g_mktemp w1k-pmut)"; g_need_dir work "$work"
+  mk_workdir work w1k-pmut; g_need_dir work "$work"
   cp "$REPO_ROOT/skills/a1-new-feature/workflows/02-specify.md" "$work/02-specify.md"
   # Mutation: one line inserted OUTSIDE any a1-profile:kritis block (there are
   # none yet in this file, so the whole file is "outside a block" today —
@@ -375,15 +375,16 @@ caseMutOutsideBlock() {
   else
     ok "P-mut 02-specify: a line inserted outside any block turns the golden comparison red, as required"
   fi
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 caseMutOutsideBlock
 
 # ---------- strip-blocks.cjs structural guards (unit-level, no golden needed) ----------
 caseStripGuards() {
   local work injection_out
-  work="$(g_mktemp w1k-stripguard)"; g_need_dir work "$work"
+  mk_workdir work w1k-stripguard; g_need_dir work "$work"
 
+  INJ_BLOCK_LINE='; rm -rf / #' # a1-fx-lint: allow hostile slug payload
   printf '%s\n' \
     '<!-- a1-profile:kritis -->' \
     '**KRITIS profile only** — skip this block unless the run profile is `kritis`.' \
@@ -445,7 +446,7 @@ caseStripGuards() {
   printf '%s\n' \
     '<!-- a1-profile:kritis -->' \
     '**KRITIS profile only** — skip this block unless the run profile is `kritis`.' \
-    '; rm -rf / #' \
+    "$INJ_BLOCK_LINE" \
     '$(echo pwned)' \
     '<script>alert(1)</script>' \
     '<!-- /a1-profile:kritis -->' \
@@ -472,7 +473,7 @@ caseStripGuards() {
     bad "strip-blocks: a >= 10,000 char block body did not strip cleanly (timeout, crash, or wrong output)"
   fi
 
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 caseStripGuards
 

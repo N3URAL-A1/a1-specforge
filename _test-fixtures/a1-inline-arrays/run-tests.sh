@@ -14,6 +14,8 @@
 
 set -u
 
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/tmp.sh" || exit 2
+
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 IO="$REPO_ROOT/_shared/lib/io.cjs"
 TOOLS="$REPO_ROOT/_shared/a1-tools.cjs"
