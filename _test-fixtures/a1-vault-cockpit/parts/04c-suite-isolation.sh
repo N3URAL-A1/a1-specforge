@@ -108,7 +108,7 @@ echo "leaker: 1 passed, 0 failed"'
   if [[ -e "$probe" ]]; then ok "I1b the clean suite of the same run ran"; else bad "I1b the clean suite of the same run ran" "no probe file"; fi
   i_has "I1b the clean suite passed" "$I_OUT" "PASS clean/run-tests.sh"
   # clean alone → exit 0
-  rm -rf "$t/_test-fixtures/leaker"
+  a1_fx_rm_tree "$t/_test-fixtures/leaker"
   i_commit "$t"
   i_run_runner "$t"
   assert_eq "I1c a clean run exits 0" "$I_RC" "0"
@@ -168,6 +168,6 @@ caseX1() {
   out="$(cd "$w/repo" && A1_HOST_ID=leak A1_VAULT_ROOT="$w/vault" HOME="$w" A1_CODE_ROOTS="$w" TOOLS="$TOOLS" \
     bash -c "$own"$'\n''node "$TOOLS" vault status --json' 2>/dev/null)"
   assert_json "X1 dynamic: this runner's unset line + real vault status under A1_HOST_ID=leak → host_source os" "$out" "j.host_source" "os"
-  rm -rf "$w"
+  a1_fx_rm_tree "$w"
 }
 caseX1

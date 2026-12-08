@@ -250,3 +250,33 @@ One comment reworded: a1-intent 05b-child-seal.sh:1250 mentions `a1_fx_rm_tree "
 No-.git check: `tar --exclude=.git` copy of the worktree into the sandbox `$TMPDIR/arc`, suites run there inside `outer-sbx.sh` (the script itself needs a git dir for the real worktree, so the copy runs inside it): a1-checklist, a1-depth-pass, a1-disposition, a1-inline-arrays, a1-kritis-profile, a1-lib-units, a1-phantom, a1-glob-liveness, a1-pack, a1-metrics all green with the same counts. Limitation: a copy, not literally `git archive` output (same file set minus untracked leftovers is not guaranteed). a1-phantom was red there before the revert (see above).
 
 Kept green: a1-vault-fallback 24 passed, a1-tmp-hygiene 51 passed.
+
+## Wave 2 block C (task 2C)
+
+Sandbox: `outer-sbx.sh`, all runs through it. Counts and rc equal to the before snapshot (checked in a combined A+B+C re-run of 47 suites, 5 parallel). Before the shrink I also grep all logs for `harness (tmp.sh)` / "called in a subshell": a1_fx_die prints a FAIL line that is NOT counted in the totals and does not change the rc (found in a1-workflow-lint, reverted). Zero such lines now in A, B, C.
+
+| Suite | rc (before = after) | passed/failed (before = after) |
+|---|---|---|
+| a1-pr-review | 0 | a1-pr-review: 139 passed, 0 failed |
+| a1-quick | 0 | a1-quick: 57 passed, 0 failed |
+| a1-realpath-check | 0 | realpath-check fixtures: 41 passed, 0 failed |
+| a1-reconcile | 0 | Total: 39 passed, 0 failed |
+| a1-reservations | 0 | reservations fixtures: 22 passed, 0 failed |
+| a1-retro-validate | 0 | a1-retro-validate: 120 passed, 0 failed |
+| a1-review-round | 0 | a1-review-round: 31 passed, 0 failed |
+| a1-schema-check | 0 | schema-check fixtures: 7 passed, 0 failed |
+| a1-suite-runner | 1 | a1-suite-runner: 696 passed, 3 failed |
+| a1-test-fidelity | 0 | a1-test-fidelity: 246 passed, 0 failed |
+| a1-tmp-hygiene | 0 | a1-tmp-hygiene: 51 passed, 0 failed |
+| a1-ux-studio | 0 | a1-ux-studio: 408 passed, 0 failed |
+| a1-vault-cockpit | 0 | a1-vault-cockpit: 862 passed, 0 failed |
+| a1-vault-fallback | 0 | Total: 24 passed, 0 failed |
+| a1-workflow-lint | 0 | a1-workflow-lint: 129 passed, 0 failed |
+
+a1-suite-runner shows the known sandbox-red X3, X4, WD5b (3 failed before and after, same names).
+
+Lint `--paths` on the 15 block dirs: class_count 82 before, 23 after. Baseline 349 -> 290 entries (`--shrink-baseline` removed 59). Whole tree class_count 290.
+
+Migrated: `rm -rf "$x"` to `a1_fx_rm_tree` in about 23 files; a1-tmp-hygiene now sources the guard (`mk_workdir PARENT`, its own trap calls `a1_fx_rm_tree "$PARENT"; a1_fx_cleanup`); a1-vault-fallback golden helper like a1-kritis-profile (`g_mktemp` removed, callers use `mk_workdir`, `capture.sh` sources the guard, only `bash -n`); `a1-schema-check/parser/run-parser.sh` sources the guard; `rm -r` in a1-ux-studio 06-handoff; 3 payload lines with `# a1-fx-lint: allow hostile slug payload` (a1-ux-studio 06-handoff:358, 08-taste:133, a1-vault-cockpit 03-sync:211).
+Reverted (subshell): a1-pr-review cases-retro-step:105, all 6 in a1-workflow-lint. Residual sites: see the table "Residual sites".
+No-.git copy run (see block B for the method): a1-quick, a1-reconcile, a1-vault-fallback, a1-tmp-hygiene, a1-workflow-lint, a1-retro-validate green with equal counts.

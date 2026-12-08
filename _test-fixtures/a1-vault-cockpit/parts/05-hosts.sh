@@ -285,7 +285,7 @@ caseS5() {
   h_setup s5
   mkdir -p "$H_WORK/s5/outside-a1/phases/M1-P1"
   printf '# goal\n' > "$H_WORK/s5/outside-a1/phases/M1-P1/GOAL.md"
-  rm -rf "$H_REPO/.a1"
+  a1_fx_rm_tree "$H_REPO/.a1"
   ln -s "$H_WORK/s5/outside-a1" "$H_REPO/.a1"
   h_run "$H_REPO" "$H_VAULT" - product stage --by 001-login --set started
   assert_rc "S5 stage exit" 0 "$H_RC" "$(cat "$H_ERR")"
@@ -404,4 +404,4 @@ caseV4() {
 }
 caseV4
 
-rm -rf "$H_WORK"
+a1_fx_rm_tree "$H_WORK"

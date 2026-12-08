@@ -56,7 +56,7 @@ caseHB1() {
   # inside the block: the line follows the last existing bullet
   assert_eq "HB1 line sits after the last bullet of ## Relations" \
     "$(grep -A1 -xF -- '- uses [[y]]' "$w/v/project/demo.md" | tail -1)" "- references [[project/demo/spec/003-x]]"
-  rm -rf "$w"
+  a1_fx_rm_tree "$w"
 }
 
 # ---------- HB2 idempotent ----------
@@ -76,7 +76,7 @@ caseHB2() {
   if cmp -s "$w/hub.after1" "$w/v/project/demo.md"; then ok "HB2 hub bytes unchanged by the second run"
   else bad "HB2 second run changed the hub"; fi
   assert_eq "HB2 hub mtime unchanged by the second run" "$m2" "$m1"
-  rm -rf "$w"
+  a1_fx_rm_tree "$w"
 }
 
 # ---------- HB3 missing ## Relations → heading created once, at the end ----------
@@ -96,7 +96,7 @@ caseHB3() {
     "$(head -c "$(wc -c < "$w/hub.before")" "$w/v/project/demo.md" | cmp -s - "$w/hub.before" && echo same)" "same"
   hb_run "$w" vault link-hub demo --spec 003-x
   assert_eq "HB3 heading exists exactly once after a second run" "$(hb_count "$w/v/project/demo.md" '## Relations')" "1"
-  rm -rf "$w"
+  a1_fx_rm_tree "$w"
 }
 
 # ---------- HB4 missing hub → exit 1, nothing created ----------
@@ -111,7 +111,7 @@ caseHB4() {
   [[ ! -e "$w/v/project/demo.md" ]] && ok "HB4 no hub file created" || bad "HB4 link-hub created project/demo.md"
   if grep -q 'hub note missing' "$w/err"; then ok "HB4 stderr names the missing hub"
   else bad "HB4 stderr lacks 'hub note missing': $(head -c 200 "$w/err")"; fi
-  rm -rf "$w"
+  a1_fx_rm_tree "$w"
 }
 
 # ---------- HB5 --dry-run writes nothing, prints the line ----------
@@ -135,7 +135,7 @@ caseHB5() {
   else bad "HB5b --all-specs --dry-run changed the hub"; fi
   if grep -qF -- '- references [[project/demo/spec/003-x]]' "$w/err"; then ok "HB5b dry run prints the line it would add"
   else bad "HB5b dry-run output lacks the line: $(head -c 300 "$w/err")"; fi
-  rm -rf "$w"
+  a1_fx_rm_tree "$w"
 }
 
 # ---------- HB6 --all-specs skips VERIFICATION companions ----------
@@ -154,7 +154,7 @@ caseHB6() {
   diff "$w/hub.before" "$w/v/project/demo.md" > "$w/diff"
   assert_eq "HB6 exactly two lines added, none removed" \
     "$(grep -c '^>' "$w/diff")/$(grep -c '^<' "$w/diff")" "2/0"
-  rm -rf "$w"
+  a1_fx_rm_tree "$w"
 }
 
 # ---------- HB7 hostile slug / id → exit 1, nothing written ----------
@@ -183,7 +183,7 @@ caseHB7() {
   [[ ! -e "$w/x.md" && ! -e "$w/x" ]] && ok "HB7 nothing written outside the vault" || bad "HB7 traversal wrote outside the vault"
   if cmp -s "$w/hub.before" "$w/v/project/demo.md"; then ok "HB7 hub unchanged by hostile calls"
   else bad "HB7 a hostile call changed the hub"; fi
-  rm -rf "$w"
+  a1_fx_rm_tree "$w"
 }
 
 # ---------- HB8 spec init: type: spec first, discovering, next number, hub +1 ----------
@@ -207,7 +207,7 @@ caseHB8() {
   assert_eq "HB8d hub gained exactly the one literal line (SC-006)" \
     "$(grep -c '^>' "$w/diff")/$(grep -c '^<' "$w/diff")/$(grep '^>' "$w/diff")" \
     "1/0/> - references [[project/demo/spec/004-search-index]]"
-  rm -rf "$w"
+  a1_fx_rm_tree "$w"
 }
 
 # ---------- HB9 spec init twice → second refuses, nothing changes ----------
@@ -227,7 +227,7 @@ caseHB9() {
   assert_eq "HB9 no second spec file created" "$(hb_files "$w/v")" "$before"
   if cmp -s "$w/hub.after1" "$w/v/project/demo.md"; then ok "HB9 hub unchanged by the refused run"
   else bad "HB9 refused run changed the hub"; fi
-  rm -rf "$w"
+  a1_fx_rm_tree "$w"
 }
 
 # ---------- HB10 spec init with a missing hub (FR-025) ----------
@@ -241,7 +241,7 @@ caseHB10() {
   [[ -f "$w/v/project/demo/spec/004-search-index.md" ]] && ok "HB10 spec file created" || bad "HB10 spec file missing"
   assert_json "HB10 JSON says hub missing" "$(cat "$w/out")" "j.hub" "missing"
   [[ ! -e "$w/v/project/demo.md" ]] && ok "HB10 no hub created" || bad "HB10 spec init created the hub"
-  rm -rf "$w"
+  a1_fx_rm_tree "$w"
 }
 
 # ---------- T1 template carries type: spec on line 2 ----------
@@ -270,7 +270,7 @@ caseHB11() {
   assert_eq "HB11 no conflict copy linked" "$(grep -ci 'conflict' "$w/v/project/demo.md" | tr -d ' ')" "0"
   hb_run "$w" vault lint demo --json
   assert_json "HB11 vault lint reports the same four files as conflict" "$(cat "$w/out")" "j.counts.conflict" "4"
-  rm -rf "$w"
+  a1_fx_rm_tree "$w"
 }
 
 # ---------- HB12 a CRLF hub keeps CRLF on every line it gains (review n7) ----------
@@ -291,7 +291,7 @@ caseHB12() {
   printf -- '---\r\ntype: project\r\n---\r\n# demo\r\n' > "$w/v/project/demo.md"
   hb_run "$w" vault link-hub demo --spec 003-x
   assert_eq "HB12 appended ## Relations block is CRLF throughout" "$(grep -vc $'\r$' "$w/v/project/demo.md" | tr -d ' ')" "0"
-  rm -rf "$w"
+  a1_fx_rm_tree "$w"
 }
 
 caseHB1; caseHB2; caseHB3; caseHB4; caseHB5; caseHB6; caseHB7; caseHB8; caseHB9; caseHB10; caseHB11; caseHB12; caseT1

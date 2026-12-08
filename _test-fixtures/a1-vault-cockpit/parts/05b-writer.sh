@@ -564,4 +564,4 @@ caseX3() {
 }
 caseX3
 
-rm -rf "$W_WORK"
+a1_fx_rm_tree "$W_WORK"

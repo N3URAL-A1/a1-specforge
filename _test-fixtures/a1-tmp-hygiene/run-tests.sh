@@ -20,11 +20,11 @@ ok()  { echo "PASS  $1"; pass=$((pass + 1)); }
 bad() { echo "FAIL  $1"; shift; for l in "$@"; do echo "      $l"; done; fail=$((fail + 1)); }
 
 # The private parent for everything this suite creates: explicit template (BSD ignores $TMPDIR otherwise).
-PARENT="$(mktemp -d "${TMPDIR:-/tmp}/a1-tmp-hygiene.XXXXXX")" || exit 2
-[[ -n "$PARENT" && -d "$PARENT" ]] || exit 2
+. "$FX_DIR/lib/tmp.sh" || exit 2
+mk_workdir PARENT a1-tmp-hygiene
 PARENT="$(cd "$PARENT" && pwd -P)" || exit 2
 case "$PARENT" in */a1-tmp-hygiene.*) ;; *) echo "FAIL  harness: odd parent $PARENT" >&2; exit 2 ;; esac
-cleanup_parent() { chmod -R u+w "$PARENT" 2>/dev/null; rm -rf "$PARENT"; }
+cleanup_parent() { chmod -R u+w "$PARENT" 2>/dev/null; a1_fx_rm_tree "$PARENT"; a1_fx_cleanup; }
 trap cleanup_parent EXIT
 
 # fresh_tmp <name> — a new empty private TMPDIR under $PARENT.

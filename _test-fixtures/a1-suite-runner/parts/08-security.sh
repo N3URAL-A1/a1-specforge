@@ -88,7 +88,7 @@ assert_eq "S2e guard holding foreign files exits 2" "$LK_RC" "2"
 assert_contains "S2e2 the message says the guard holds foreign files" "$(cat "$W_S2/out2.txt")" "foreign files"
 assert_eq "S2f the foreign file survives" "$(cat "$W_S2/lock.takeover/precious" 2>/dev/null)" "mine"
 assert_file_absent "S2g no suite started" "$W_S2/probe"
-rm -rf "$W_S2/lock.takeover"
+a1_fx_rm_tree "$W_S2/lock.takeover"
 # a crashed runner's own guard (user-owned, dead pid) is still removed and the run proceeds
 mkdir "$W_S2/lock.takeover"; echo "$SC_DEAD" > "$W_S2/lock.takeover/pid"
 sc_run "$T_S2" "$W_S2" t3 out3.txt

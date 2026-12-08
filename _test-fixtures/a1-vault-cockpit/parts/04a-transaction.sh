@@ -59,7 +59,7 @@ t_cmp_mirror() {
 # t_snap / t_changed — the independent oracle for `vault_mirror.files`: copy
 # the vault product folder before a command, then count the files that are
 # new or whose bytes differ afterwards (cmp). Never read from the module.
-t_snap() { rm -rf "$T_WORK/snap"; mkdir -p "$T_WORK/snap"; cp -R "$T_VAULT/project/demo/product/." "$T_WORK/snap/" 2>/dev/null || true; }
+t_snap() { a1_fx_rm_tree "$T_WORK/snap"; mkdir -p "$T_WORK/snap"; cp -R "$T_VAULT/project/demo/product/." "$T_WORK/snap/" 2>/dev/null || true; }
 t_changed() {
   local n=0 f
   for f in $(t_files "$T_VAULT/project/demo/product"); do
@@ -244,4 +244,4 @@ caseTX15() {
 }
 caseTX15
 
-rm -rf "$T_WORK"
+a1_fx_rm_tree "$T_WORK"

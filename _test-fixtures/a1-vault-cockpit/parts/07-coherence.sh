@@ -510,7 +510,7 @@ caseCI7() {
     d_ci ci7
     assert_rc "CI7 spec_path $v + broken feature.md → exit 1, no crash" 1 "$C_RC" "$(head -c 300 "$C_WORK/stderr")"
     assert_json "CI7 $v: one violation" "$C_OUT" "j.ci.violations.length" "1"
-    rm -rf "$C_WORK/ci7"
+    a1_fx_rm_tree "$C_WORK/ci7"
   done
 }
 # The committed docs/product of THIS repo: green (SC-008 CI side), then 001 stripped → red.
@@ -535,4 +535,4 @@ caseCI8() {
 caseD1; caseD2; caseD3; caseD4
 caseCI1; caseCI2; caseCI3; caseCI4; caseCI6; caseCI7; caseCI8
 
-rm -rf "$C_WORK"
+a1_fx_rm_tree "$C_WORK"

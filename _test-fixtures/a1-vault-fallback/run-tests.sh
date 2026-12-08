@@ -99,7 +99,7 @@ caseD() {
   mk_workdir home home
   mk_workdir repo repo
   git -C "$repo" init -q
-  [[ -e "$repo/.a1" ]] && rm -rf "$repo/.a1"
+  [[ -e "$repo/.a1" ]] && a1_fx_rm_tree "$repo/.a1"
   out="$(cd "$repo" && env -u A1_VAULT_ROOT HOME="$home" \
         node "$TOOLS" spec next-number demo 2>/tmp/a1vf.errD)"
   rc=$?
@@ -182,10 +182,10 @@ caseG() {
   # FR-030 body header, FR-031 hint — documented SC-002 exception, team-lead
   # 2026-09-26). Everything else is still compared byte for byte.
   local allowed="$HERE/golden/$name.allowed-diff"
-  work="$(g_mktemp w8a-gcase)"; g_need_dir work "$work"
+  mk_workdir work w8a-gcase; g_need_dir work "$work"
   hdr="$(head -n 1 "$HERE/golden/$name.out")"
   if [[ "$hdr" != *"commit $GOLDEN_COMMIT"* ]]; then
-    bad "$label golden header does not name commit $GOLDEN_COMMIT: $hdr"; rm -rf "$work"; return
+    bad "$label golden header does not name commit $GOLDEN_COMMIT: $hdr"; a1_fx_rm_tree "$work"; return
   fi
   "$fn" "$TOOLS" "$work/$name"
   leak="$(find "$G_HOME" -path '*project*' 2>/dev/null)"
@@ -205,7 +205,7 @@ caseG() {
         < <(diff "$work/golden.$ext" "$work/current.$ext" | head -n 12)
     fi
   done
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
   if [[ -z "$diffs" && -z "$leak" ]]; then
     if [[ -f "$allowed" ]]; then
       ok "$label golden $name (out, err, files byte-identical to $GOLDEN_COMMIT except the lines in golden/$name.allowed-diff; nothing under HOME)"
@@ -229,8 +229,8 @@ vault_block() {
 # "cannot run" line) instead of the not-configured line.
 caseP1() {
   local home repo out block entries
-  home="$(g_mktemp w8a-p1home)"; g_need_dir home "$home"
-  repo="$(g_mktemp w8a-p1repo)"; g_need_dir repo "$repo"
+  mk_workdir home w8a-p1home; g_need_dir home "$home"
+  mk_workdir repo w8a-p1repo; g_need_dir repo "$repo"
   git -C "$repo" init -q
   block="$(vault_block)"
   out="$(cd "$repo" && env -u A1_VAULT_ROOT -u A1_VAULT_WRITER_HOST -u A1_HOST_ID HOME="$home" A1_TOOLS="$TOOLS" \
@@ -241,7 +241,7 @@ caseP1() {
   else
     bad "P1 progress inactive"; results+=("      out: [$out]"); results+=("      written: [$entries]")
   fi
-  rm -rf "$home" "$repo"
+  a1_fx_rm_tree "$home"; a1_fx_rm_tree "$repo"
 }
 
 # P2 active: temp vault with one spec lacking type:, repo with an unsynced
@@ -249,9 +249,9 @@ caseP1() {
 # class from either line, or reading counts from the wrong JSON key.
 caseP2() {
   local home repo vault out block expected
-  home="$(g_mktemp w8a-p2home)"; g_need_dir home "$home"
-  repo="$(g_mktemp w8a-p2repo)"; g_need_dir repo "$repo"
-  vault="$(g_mktemp w8a-p2vault)"; g_need_dir vault "$vault"
+  mk_workdir home w8a-p2home; g_need_dir home "$home"
+  mk_workdir repo w8a-p2repo; g_need_dir repo "$repo"
+  mk_workdir vault w8a-p2vault; g_need_dir vault "$vault"
   git -C "$repo" init -q
   (cd "$repo" && env -u A1_VAULT_ROOT HOME="$home" node "$TOOLS" product init --project demo --title Demo >/dev/null 2>&1)
   mkdir -p "$vault/project/demo/spec"
@@ -265,7 +265,7 @@ caseP2() {
   else
     bad "P2 progress active"; results+=("      out: [$out]"); results+=("      expected: [$expected]")
   fi
-  rm -rf "$home" "$repo" "$vault"
+  a1_fx_rm_tree "$home"; a1_fx_rm_tree "$repo"; a1_fx_rm_tree "$vault"
 }
 
 # ---------- Case L1: no BSD-only shell idioms in the fixture suites ----------

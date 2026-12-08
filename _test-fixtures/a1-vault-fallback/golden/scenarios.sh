@@ -24,15 +24,7 @@ G_BASE=""
 G_REPO=""
 G_HOME=""
 
-# g_mktemp <name> — a fresh temp dir, portable across BSD and GNU mktemp.
-# (`mktemp -d -t <name>` is a prefix on macOS but a template on GNU, which
-# refuses it without trailing X's — CI run 36229485863.) Prints the path.
-g_mktemp() {
-  local base="${TMPDIR:-/tmp}"
-  mktemp -d "${base%/}/$1.XXXXXX"
-}
-
-# g_need_dir <label> <path> — hard guard after every g_mktemp: an empty or
+# g_need_dir <label> <path> — hard guard after every mk_workdir: an empty or
 # missing temp dir aborts the WHOLE run (exit 97). Without it `cd ""` is a
 # no-op and the scenario writes into the checkout (review 010 B1).
 g_need_dir() {
@@ -59,7 +51,7 @@ g_normalise() {
 # back to the repo's parent dir (codeRoots tier "repo-parent"), and a shared
 # $TMPDIR would expose every other run's leftovers to the roadmap lookup.
 g_setup() {
-  G_BASE="$(g_mktemp w8a-gbase)"; g_need_dir G_BASE "$G_BASE"
+  mk_workdir G_BASE w8a-gbase; g_need_dir G_BASE "$G_BASE"
   G_REPO="$G_BASE/repo"; G_HOME="$G_BASE/home"
   mkdir "$G_REPO" "$G_HOME"
   g_need_dir G_REPO "$G_REPO"; g_need_dir G_HOME "$G_HOME"
@@ -199,6 +191,6 @@ run_checklist_full() { g_checklist "$1" "$2"; }
 G_SCENARIOS=(product-stage:run_product_stage spec-update-status:run_spec_update_status spec-update-status-plain:run_spec_update_status_plain analyze-init:run_analyze_init checklist-gate:run_checklist_gate checklist-full:run_checklist_full)
 
 g_cleanup() {
-  [[ -n "$G_BASE" && -d "$G_BASE" ]] && rm -rf "$G_BASE"
+  [[ -n "$G_BASE" && -d "$G_BASE" ]] && a1_fx_rm_tree "$G_BASE"
   G_BASE=""; G_REPO=""; G_HOME=""
 }

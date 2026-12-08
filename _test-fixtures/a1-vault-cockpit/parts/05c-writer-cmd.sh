@@ -294,4 +294,4 @@ caseAD() {
 }
 caseAD
 
-rm -rf "$X_WORK"
+a1_fx_rm_tree "$X_WORK"
