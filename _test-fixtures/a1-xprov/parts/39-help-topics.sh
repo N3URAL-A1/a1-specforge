@@ -21,12 +21,12 @@ help39 edge-cases;   assert_rc "HT4 xprov --help edge-cases" 0 "$H_RC"
 [[ "$H_OUT" == *"plugins_cache_empty"* ]] && ok "HT4 edge-cases anchor" || bad "HT4 edge-cases anchor missing"
 EDGE39="$H_OUT"
 help39 nonsense;     assert_rc "HT5 unknown topic" 2 "$H_RC"
-[[ "$(cat "$TMP39/err.txt")" == *consent*waiver*routing*edge-cases* ]] && ok "HT5 the usage error names the four topics" || bad "HT5 usage error does not name the four topics"
+[[ "$(cat "$TMP39/err.txt")" == *consent*waiver*routing*edge-cases*request* ]] && ok "HT5 the usage error names the five topics" || bad "HT5 usage error does not name the five topics"
 help39;              assert_rc "HT6 xprov --help without a topic" 2 "$H_RC"
 help39 consent extra; assert_rc "HT6 xprov --help with two arguments" 2 "$H_RC"
 
 ALL39="$(cd "$TMP39" && node "$TOOLS" --help 2>/dev/null </dev/null)"
-for t in consent waiver routing edge-cases; do
+for t in consent waiver routing edge-cases request; do
   [[ "$ALL39" == *"a1-tools xprov --help $t"* ]] && ok "HT7 a1-tools --help carries the $t topic" || bad "HT7 a1-tools --help lacks the $t topic header"
 done
 

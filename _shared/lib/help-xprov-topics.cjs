@@ -5,8 +5,8 @@
 // Topic format: two-space indent, prose wrapped at 120, no prose line over 140; command lines are never wrapped.
 
 /**
- * @type {{ routing: string, 'edge-cases': string }} the two topics: `routing` (notice lines, warning/halt block, round cap and
- *   dispositions, the per-reason `not_applicable` detail) and `edge-cases` (the 04b Edge-cases section).
+ * @type {{ routing: string, 'edge-cases': string, request: string }} the three topics: `routing` (notice lines, warning/halt block, round cap and
+ *   dispositions, the per-reason `not_applicable` detail), `edge-cases` (the 04b Edge-cases section) and `request` (spec 038: the request command).
  */
 const XPROV_TOPICS_MAIN = Object.freeze({
   routing: `  Notice lines, one per case (print exactly one, then continue):
@@ -120,6 +120,24 @@ const XPROV_TOPICS_MAIN = Object.freeze({
     never \`~/.codex\` — then check \`codex features disable plugins\` and the \`remote_plugin\` feature flag so it does not
     come back. Alternative: pass \`--allow-plugins <name>\` on the gate call to allowlist a plugin you have read; the
     driver hands the flag through to \`preflight\`. Then re-run Step 1 — a failed attempt consumed no round.`,
+  request: `  Codex runs only on request (spec 038). One request is one owner yes for ONE target: the plan of a phase, or one architecture
+  document. Without it \`xprov gate\` returns \`not_applicable\` / \`codex_not_requested\` and makes no runner call.
+  Commands (flags: \`--phase <name>\`; \`--doc <path>\` for a docs/adr/** or docs/architecture/** file; \`--spec-size <S|M|L>\`):
+  - \`xprov recommend --phase <name> [--doc <path>] [--spec-size <S|M|L>]\`: a deterministic hint \`{recommend, signals, possible}\`
+    (architecture document, size L, 6 or more waves, security surface). It is a hint for the question text, never a yes.
+  - \`xprov consent question --kind request --phase <name> [--doc <path>]\`: prints the canonical question. Put exactly its \`header\`,
+    \`question\` and \`labels\` (No first) with AskUserQuestion; the plugin hook records the answer. Only in an interactive chat.
+  - \`xprov consent request --phase <name> [--doc <path>]\`: claims the recorded yes (audit line, then the \`requested-*\` marker,
+    then the index row). Exit 0 releases the gate for that target, 3 spawns at most; a second claim is \`already_claimed\`.
+  Routing, one case each:
+  - Exit 1 \`request_not_confirmed\` (No, no answer, a marker past its 10-minute TTL): print the not-requested notice, continue
+    Claude-only. Do not ask again in this phase.
+  - Exit 1 \`request_not_possible\`: no Codex permit, denied, or a customer repository without a legal record. Nothing was asked.
+  - Gate \`request_unverified\`, \`request_budget_spent\`, \`request_target_changed\`: the claim no longer fits the target (an
+    edited PLAN.md or document) or is used up. A new question is needed.
+  - \`xprov load-check\` accepts \`codex_not_requested\` only when the owner-home sources hold no request, egress or run record of
+    that phase and gate. \`xprov egress-verify --requests\` checks that every egress line of a request names a verifiable one.
+  Never write the marker, \`~/.a1-xprov/\` or \`.a1/xprov.json\` yourself; the owner's chat answer is the only way to a request.`,
 });
 
 module.exports = { XPROV_TOPICS_MAIN };
