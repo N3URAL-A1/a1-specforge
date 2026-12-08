@@ -267,7 +267,7 @@ const XPROV_HELP = `  a1-tools xprov <sub> [flags]
                   secrets pass this layer and rely on gitleaks (blocking rows).
     run --mode review|inspect --snapshot <dir> --plan <abs PLAN.md> --phase <name>
         --gate <id> [--wave N] [--round N] [--lane <id>] [--base <sha>]
-        [--feedback <file>] [--timeout N] [--work-path <dir>] [--no-log]
+        [--feedback <file>] [--timeout N] [--work-path <dir>] [--request <sha256>] [--no-log]
                   (xprov-run.cjs, wave 5) exact runner argv, allowlisted env with
                   CODEX_HOME set to the dedicated home, tripwire (git status
                   baseline of checkout, work path and snapshot, .git/ metadata,
@@ -287,7 +287,9 @@ const XPROV_HELP = `  a1-tools xprov <sub> [flags]
                   the run — a mismatch is a tripwire. GIT_CONFIG_NOSYSTEM=1.
                   --resume is refused (exit 2): no session is ever resumed, a
                   resumed one replays rollout files the tripwire does not
-                  cover; --feedback is review-only.
+                  cover; --feedback is review-only. Spec 038: --request <sha256> is the
+                  consent-request audit line that released the spawn; the egress line
+                  carries it (the gate passes it, never type it by hand).
                   Spec 014: --gate takes plan-review-xprov or design-review-xprov (else exit 2). After the permit check \`run\` binds the
                   snapshot to its scan record: a direct snap-* child of
                   ~/.a1-xprov/snapshots by realpath (the realpath is used from
