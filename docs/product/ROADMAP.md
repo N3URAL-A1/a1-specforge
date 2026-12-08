@@ -458,12 +458,12 @@ features:
   - id: 045-specforge-test-guard
     milestone: continuous
     title: "a1-specforge tests cannot delete outside their own scratch root: single guard (tmp.sh, safe-tmp.cjs), lint gate, sandbox counter-test, migration of the test suites"
-    status: planned
-    stage: null
+    status: done
+    stage: done
     depends_on:
       - 043-test-sandbox-wrapper
-    started: null
-    finished: null
+    started: 2026-12-08
+    finished: 2026-12-08
     spec_path: project/a1-specforge/spec/039-specforge-test-guard.md
     plan_path: project/a1-specforge/plans/039-specforge-test-guard-wave-plan.md
   - id: 046-production-rmtree-guard
@@ -585,9 +585,6 @@ None.
 
 ## Changelog
 
-- **2026-10-28** — 023-module-roadmap-views -> done — stage transition via `product stage`
-- **2026-10-28** — 006-specforge-kritis-profile -> started — stage transition via `product stage`
-- **2026-10-31** — feature '024-new-project-github-remote' added — a1-new-project Phase 1 asks once for the GitHub remote (owner/org, private) and creates it with gh after confirmation, instead of leaving the repo local-only until a later checkpoint
 - **2026-11-08** — feature '024-ux-studio' added — new feature via `product add-feature`
 - **2026-11-08** — feature.md created for '024-ux-studio' — formal spec/plan attached via `product feature-init`
 - **2026-11-09** — feature '025-codex-architecture-only' added — new feature via `product add-feature`
@@ -685,6 +682,9 @@ None.
 - **2026-12-08** — 044-codex-on-request -> merge — stage transition via `product stage`
 - **2026-12-08** — 044-codex-on-request -> origin-cleanup — stage transition via `product stage`
 - **2026-12-08** — 044-codex-on-request -> done — stage transition via `product stage`
+- **2026-12-08** — 045-specforge-test-guard -> merge — stage transition via `product stage`
+- **2026-12-08** — 045-specforge-test-guard -> origin-cleanup — stage transition via `product stage`
+- **2026-12-08** — 045-specforge-test-guard -> done — stage transition via `product stage`
 
 ## Appendix — migrated details
 
