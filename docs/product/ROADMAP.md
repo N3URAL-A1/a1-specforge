@@ -4,7 +4,7 @@ type: roadmap
 project: a1-specforge
 title: "a1-specforge — Roadmap"
 status: active
-updated: 2026-12-07
+updated: 2026-12-08
 source: "migrated from docs/roadmap.md v3.0 (2026-07-10)"
 milestones:
   - id: m0-repo-extract
@@ -455,6 +455,39 @@ features:
     finished: null
     spec_path: project/a1-specforge/spec/038-codex-on-request.md
     plan_path: null
+  - id: 045-specforge-test-guard
+    milestone: continuous
+    title: "a1-specforge tests cannot delete outside their own scratch root: single guard (tmp.sh, safe-tmp.cjs), lint gate, sandbox counter-test, migration of the test suites"
+    status: planned
+    stage: null
+    depends_on:
+      - 043-test-sandbox-wrapper
+    started: null
+    finished: null
+    spec_path: project/a1-specforge/spec/039-specforge-test-guard.md
+    plan_path: project/a1-specforge/plans/039-specforge-test-guard-wave-plan.md
+  - id: 046-production-rmtree-guard
+    milestone: continuous
+    title: "Guard for the 60 production rmSync/rm sites (allowed-roots variant, not test scratch); follow-up of 045"
+    status: planned
+    stage: null
+    depends_on:
+      - 045-specforge-test-guard
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
+  - id: 047-outer-sandbox-hull
+    milestone: continuous
+    title: "Fixed repo outer sandbox for verify/merge-check (outer-sandbox.sh hull, gate-log lock override, run-dir cleanup rules, bootstrap sandbox) plus gitlink/index fixes; follow-up of 043 wrapper logic (formerly called 043b)"
+    status: planned
+    stage: null
+    depends_on:
+      - 043-test-sandbox-wrapper
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
 next: 006-specforge-kritis-profile
 ---
 
@@ -541,10 +574,6 @@ None.
 
 ## Changelog
 
-- **2026-10-24** — 020-live-probes -> origin-cleanup — stage transition via `product stage`
-- **2026-10-24** — 020-live-probes -> done — stage transition via `product stage`
-- **2026-10-24** — 021-dashboard -> started — stage transition via `product stage`
-- **2026-10-26** — feature '023-module-roadmap-views' added — Optional milestone.module plus modules: vocabulary in ROADMAP.md; generated docs/product/modules/<module>/ROADMAP.md + NEXT.md with a derived per-module cursor, backward compatible for projects without modules.
 - **2026-10-26** — feature.md created for '023-module-roadmap-views' — formal spec/plan attached via `product feature-init`
 - **2026-10-26** — 023-module-roadmap-views -> started — stage transition via `product stage`
 - **2026-10-26** — 023-module-roadmap-views -> complete — stage transition via `product stage`
@@ -641,6 +670,10 @@ None.
 - **2026-12-07** — feature.md created for '043-test-sandbox-wrapper' — formal spec/plan attached via `product feature-init`
 - **2026-12-07** — feature '044-codex-on-request' added — new feature via `product add-feature`
 - **2026-12-07** — feature.md created for '044-codex-on-request' — formal spec/plan attached via `product feature-init`
+- **2026-12-08** — feature '045-specforge-test-guard' added — new feature via `product add-feature`
+- **2026-12-08** — feature '046-production-rmtree-guard' added — new feature via `product add-feature`
+- **2026-12-08** — feature '047-outer-sandbox-hull' added — new feature via `product add-feature`
+- **2026-12-08** — feature.md created for '045-specforge-test-guard' — formal spec/plan attached via `product feature-init`
 
 ## Appendix — migrated details
 
