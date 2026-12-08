@@ -105,10 +105,21 @@
         ".a1/phases/045-specforge-test-guard/",
         ".a1/verify.json",
         ".a1/verify/feature-map.json",
-        ".github/workflows/test.yml"
+        ".github/workflows/test.yml",
+        "_test-fixtures/a1-xprov/",
+        "_test-fixtures/a1-lib-units/cases/xprov-consent-request.cjs",
+        "_test-fixtures/a1-lib-units/cases/xprov-denials.cjs",
+        "_test-fixtures/a1-lib-units/cases/xprov-design.cjs",
+        "_test-fixtures/a1-lib-units/cases/xprov-recommend.cjs",
+        "_test-fixtures/a1-lib-units/cases/xprov-recover.cjs",
+        "_test-fixtures/a1-lib-units/cases/xprov-request-gate.cjs",
+        "_test-fixtures/a1-lib-units/cases/xprov-request-sticky.cjs",
+        "_test-fixtures/a1-lib-units/cases/xprov-request-store.cjs",
+        "_test-fixtures/a1-lib-units/cases/xprov-runrecord.cjs",
+        "_test-fixtures/a1-lib-units/cases/xprov-session-tools.cjs"
       ],
       "by": "045-specforge-test-guard",
-      "at": "2026-12-08T08:46:35.164Z",
+      "at": "2026-12-08T10:05:45.133Z",
       "stage": "started"
     }
   ]
