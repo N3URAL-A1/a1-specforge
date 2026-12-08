@@ -88,14 +88,17 @@ function judge(evidence, counted) {
 }
 
 /**
- * True when a file the base wrapper executes (declared guard_paths, argv files, their directory trees, symlink targets) differs
- * between the merge-base and HEAD. An unreadable guard set (git failure, escaping symlink) counts as changed: the local run
+ * True when a file the base wrapper executes (declared guard_paths with their symlink targets, every file below the wrapper dir) differs
+ * between the merge-base and HEAD. An unusable wrapper source (git failure, missing dir, escaping symlink) counts as changed: the local run
  * then reports the real error. No wrapper at the base: false.
  */
 function wrapperFilesDiffer(project, baseSha, baseCfg) {
   const policy = W.wrapperPolicy(baseCfg);
   if (!policy.declared) return false;
-  try { return W.wrapperFilesChange(project, baseSha, 'HEAD', W.effectiveGuardPaths(project, policy, [baseSha, 'HEAD'])) !== null; } catch (_e) { return true; }
+  try {
+    W.assertSource(project, baseSha, policy); // a wrapper that cannot be exported (missing dir, escaping symlink) is for the local run to report
+    return W.wrapperFilesChange(project, baseSha, 'HEAD', W.effectiveGuardPaths(project, policy, [baseSha, 'HEAD'])) !== null;
+  } catch (_e) { return true; }
 }
 
 /**

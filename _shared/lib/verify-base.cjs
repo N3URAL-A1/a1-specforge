@@ -100,8 +100,21 @@ function assertSafeOut(abs, project, strictRoot) {
 const exitCleanup = new Set();
 let exitHookInstalled = false;
 
+function makeWritable(p) {
+  let st;
+  try { st = fs.lstatSync(p); } catch (_e) { return; }
+  if (!st.isDirectory()) return;
+  fs.chmodSync(p, 0o700);
+  fs.readdirSync(p).forEach((n) => makeWritable(path.join(p, n)));
+}
+
+/** Removes a tree, also a read-only one (a wrapper export has 0500 directories): a refused removal makes the directories writable first. */
+function rmTree(p) {
+  try { fs.rmSync(p, { recursive: true, force: true }); } catch (_e) { makeWritable(p); fs.rmSync(p, { recursive: true, force: true }); }
+}
+
 function removeAll() {
-  for (const p of exitCleanup) { try { fs.rmSync(p, { recursive: true, force: true }); } catch (_e) { /* best effort at exit */ } }
+  for (const p of exitCleanup) { try { rmTree(p); } catch (_e) { /* best effort at exit */ } }
 }
 
 /** Registers `p` for removal at process exit; returns the release function (call after removing it normally). */
@@ -204,7 +217,7 @@ function envDigest(read) {
 
 function commandHash(commands, env) {
   // spec 037: the wrapper joins the key only when there is one, so a repo without a wrapper keeps its old keys; a bare cached result never serves a wrapped run
-  const norm = commands.map((c) => (c.wrapper ? [c.id, c.argv, c.kind, c.timeoutMs, [c.wrapper.argv, c.wrapper.guard_paths]] : [c.id, c.argv, c.kind, c.timeoutMs]));
+  const norm = commands.map((c) => (c.wrapper ? [c.id, c.argv, c.kind, c.timeoutMs, [c.wrapper.argv, c.wrapper.guard_paths, ...(c.wrapper.dir ? [c.wrapper.dir, c.wrapper.tree || null] : [])]] : [c.id, c.argv, c.kind, c.timeoutMs]));
   return crypto.createHash('sha256').update(JSON.stringify([norm, env || ''])).digest('hex').slice(0, 32);
 }
 
@@ -354,6 +367,6 @@ function applySkipIncrease(commands, baseSkipped, cleared) {
 
 module.exports = {
   verifyGitEnv,
-  VerifyError, assertSafeOut, VERIFY_DIR_PREFIX, skipFingerprint, applySkipIncrease, RETRYABLE, NEVER_PRE_EXISTING, canon, CACHE_DIR, CONFIG_FILE, CONFIG_RULE, configChange, envDigest, cleanupOnExit, parseVerifyJson, resolveMergeBase, extractSnapshot, withSnapshot, dirtyPaths, isCodeForReuse, CODE_IN_A1, configDigest, commandHash,
+  VerifyError, rmTree, assertSafeOut, VERIFY_DIR_PREFIX, skipFingerprint, applySkipIncrease, RETRYABLE, NEVER_PRE_EXISTING, canon, CACHE_DIR, CONFIG_FILE, CONFIG_RULE, configChange, envDigest, cleanupOnExit, parseVerifyJson, resolveMergeBase, extractSnapshot, withSnapshot, dirtyPaths, isCodeForReuse, CODE_IN_A1, configDigest, commandHash,
   readCache, writeCache, failingIds, settle, idSet, flakyBaseGrown, isRetryable,
 };
