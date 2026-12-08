@@ -1,21 +1,6 @@
 # lint-baseline.txt: accepted findings of lint-tests.sh, one `file:rule:line text` entry each (spec 039).
 # The list may only shrink: lint-tests.sh --shrink-baseline. Empty at feature close.
-_test-fixtures/a1-feature-verify/fixture-run.sh:rm-rf-var:P="$WORKDIR/proj-$MODE"; rm -rf "${P:?}"; mkdir -p "$P/bin" "$P/.a1"
-_test-fixtures/a1-intent/cases/05b-child-seal.sh:rmsync:fs.rmSync(file, { force: true }); fs.writeFileSync(file, JSON.stringify(doc), { mode: 0o600 });'  "$FHOME/.a1-intents/executor.lock" "$1" "$2" "$patch" "$FHOME" "$VAULT"
-_test-fixtures/a1-intent/cases/05b-child-seal.sh:rm-rf-var:g2_case "5b-G2g a removed seal dir -> sandbox_invalid seal_missing [FR-040]" seal_missing  'chmod -R u+w "$SEAL_DIR"; rm -rf "$SEAL_DIR"'
-_test-fixtures/a1-intent/cases/06a-entry.sh:rmsync:fs.rmSync(file);
-_test-fixtures/a1-intent/cases/06a-entry.sh:rmsync:fs.rmdirSync(dir);
-_test-fixtures/a1-intent/cases/06a-entry.sh:rmsync:const r = seal({ afterLstat: (rel) => { if (rel === "README.md") { fs.rmSync(path.join(src, rel)); fs.symlinkSync(process.argv[5], path.join(src, rel)); } } });
-_test-fixtures/a1-intent/cases/06a-entry.sh:rmsync:const put = (mm) => { fs.rmSync(M); fs.writeFileSync(M, JSON.stringify(mm), { mode: 0o600 }); };
-_test-fixtures/a1-intent/stub/tick-lib.cjs:rmsync:fs.rmSync(orig);
-_test-fixtures/a1-intent/stub/tick-lib.cjs:rmsync:fs.rmSync(path.join(home, '.a1-intents', 'runs', `${path.basename(entry.file, '.md')}.applying`), { force: true });
-_test-fixtures/a1-lib-units/cases/intent-worktree.cjs:rmsync:fs.rmSync(registry, { force: true });
-_test-fixtures/a1-lib-units/cases/intent-worktree.cjs:rmsync:fs.rmSync(registry, { force: true });
 _test-fixtures/a1-lib-units/cases/xprov-design.cjs:rm-rf-var:eq('D5 hostile spans are inert text', D.pathsIn('`rm -rf /` `$(id)/x.js` `a;b/c` `a|b.js` `"q"/x.js`'), []);
-_test-fixtures/a1-suite-runner/parts/06-lock.sh:rm-rf-var:vanish) rs_dir_age() { rm -rf "$g"; echo "$RS_LOCK_INIT_BOUND"; } ;;
-_test-fixtures/a1-verify/cases-lock.sh:rmsync:node -e 'const [d,s,r]=process.argv.slice(1);setTimeout(()=>{if(r==="release")require("fs").rmSync(d,{recursive:true,force:true});process.exit(0)},Number(s)*1000)' "$VL_DIR" "$secs" "$rel" a1-tools-fx-holder &
-_test-fixtures/a1-verify/cases-runner-path.sh:rmsync:rp17_snap="$(node -e 'const vb=require(process.argv[1]); const d=vb.extractSnapshot(process.argv[2], process.argv[3], "rp17"); process.stdout.write(require("fs").readFileSync(d+"/src/app.js","utf8").trim()); require("fs").rmSync(d,{recursive:true,force:true});' "$REPO_ROOT/_shared/lib/verify-base.cjs" "$P" "$(g "$P" rev-parse main)" 2>&1)"
-_test-fixtures/a1-verify/cases-wrapper-export.sh:rmsync:fs.rmSync(snap,{recursive:true,force:true});
 _test-fixtures/a1-xprov/parts/03-hardening.sh:rm-rf-literal:CANARY="$canary" synth3 approved "r.response.findings = [{id:'X1', severity:'low', path: '; touch ' + process.env.CANARY + ' ; rm -rf /', evidence:'inert?', fix:'none'}];" "$TMP03/r28-inj.result.json"
 _test-fixtures/a1-xprov/parts/03-hardening.sh:rm-rf-literal:assert_json "R28b '; rm -rf /' path → quarantined path_not_in_repo, verdict fail/quarantined, path (instruction-shaped, spec 014 SEC-1) listed as the fixed placeholder, never as text" "$N_OUT"  "j.reason + '/' + j.quarantined[0].reason + '/' + j.quarantined[0].file + '/' + j.quarantined[0].marker"  "quarantined/path_not_in_repo/[redacted: instruction-shaped]/rm "
 _test-fixtures/a1-xprov/parts/05-run.sh:rm-rf-var:rm -rf "$(jget "$U_OUT" 'j.artifacts_run_dir')"
@@ -159,7 +144,3 @@ _test-fixtures/a1-xprov/run-tests.sh:mktemp-d:SUITE_TMP_PARENT="${TMPDIR:-/tmp}"
 _test-fixtures/a1-xprov/run-tests.sh:rm-rf-var:trap 'a1_fx_cleanup 2>/dev/null; rm -rf "$SUITE_ROOT"' EXIT   # a1_fx_cleanup is defined by lib/tmp.sh below; both orders are safe
 _test-fixtures/a1-xprov/run-tests.sh:mktemp-d:shadow="$(mktemp -d "$base/shadow.XXXXXX")"
 _test-fixtures/a1-xprov/run-tests.sh:rm-rf-var:echo "FAIL  harness: the copied vendor dir $vendor_real is not under $tree_real; refusing to swap the runner" >&2; rm -rf "$TREE"; exit 2
-bin/affected-trace.sh:mktemp-d:WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/a1-affected-trace.XXXXXX")" || exit 2
-bin/affected-trace.sh:mktemp-d:home="$(mktemp -d "${TMPDIR:-/tmp}/a1-affected-home.XXXXXX")" || return 1
-bin/ci-install-gitleaks.sh:mktemp-d:WORK="$(mktemp -d "${TMPDIR:-/tmp}/a1-gitleaks-install.XXXXXX")" || exit 2
-bin/run-suites-proc.sh:mktemp-d:stale="$(mktemp -d "$lock.stale.XXXXXX" 2>/dev/null)"

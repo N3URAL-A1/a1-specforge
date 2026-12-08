@@ -43,6 +43,9 @@ cwd_guard() {
 }
 
 mk_workdir WORK a1-intent
+# node snippets delete through safe-tmp.cjs (rmTree) as children of this suite: opt in once, the guard checks the parent chain
+FXLIB_CJS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/safe-tmp.cjs"; export FXLIB_CJS
+a1_fx_child_env
 if [[ -z "$WORK" || ! -d "$WORK" ]]; then
   echo "a1-intent: mktemp gave no directory — aborting before any case runs" >&2
   exit 3

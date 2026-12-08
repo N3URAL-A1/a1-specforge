@@ -12,6 +12,7 @@ const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { check, eq, throws, done } = require('../lib.cjs');
+const SAFE = require(path.join(__dirname, '..', '..', 'lib', 'safe-tmp.cjs')); // child of the suite (a1_fx_child_env opt-in)
 
 if (!process.argv[3] || !os.homedir().startsWith(process.argv[3])) {
   check('W0 HOME is the suite temp home', false, `${os.homedir()} (run through run-tests.sh)`);
@@ -135,7 +136,7 @@ const baseCommit = git('rev-parse', 'HEAD');
 // W11 — an unreadable registry is refused, never overwritten.
 {
   const bad = (name, setup) => {
-    fs.rmSync(registry, { force: true });
+    SAFE.rmTree(registry);
     setup();
     const before = fs.lstatSync(registry).isSymbolicLink() ? fs.readlinkSync(registry) : fs.readFileSync(registry, 'utf8');
     const r = W.createIntentWorktree({ project, projectReal, id: ID, action: 'plan' }, deps);
@@ -145,7 +146,7 @@ const baseCommit = git('rev-parse', 'HEAD');
   bad('not JSON', () => fs.writeFileSync(registry, '{'));
   bad('no worktrees list', () => fs.writeFileSync(registry, '{"version":1}'));
   bad('a symlink', () => { fs.writeFileSync(path.join(home, 'real-reg.json'), '{"version":1,"worktrees":[]}'); fs.symlinkSync(path.join(home, 'real-reg.json'), registry); });
-  fs.rmSync(registry, { force: true });
+  SAFE.rmTree(registry);
   check('W11 no worktree folder left behind', !fs.existsSync(folderOf(ID)));
 }
 

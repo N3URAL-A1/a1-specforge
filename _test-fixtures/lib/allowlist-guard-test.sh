@@ -127,5 +127,80 @@ mkdir -p "$S/lk"; : > "$S/lk/pid"; : > "$S/lk/runner"; : > "$S/lk/run_id"
 out="$(drop_dir "$S/lk")"
 chk "rs_lock_drop_dir removes a real lock dir (only lock files, control)" "$out|$([ -e "$S/lk" ] && echo left || echo gone)" "rc=0|gone"
 
+# ---- the mktemp -d CREATION sites (allowlist entries): a hostile mktemp hands back a directory OUTSIDE the temp dir (the
+# 2026-12-06 incident class); the only remover of what each site creates is the guarded helper, so it must refuse and the
+# canaries must survive; with the real mktemp the same code path removes its own directory (control).
+MKSTUB="$S/mkstub"; mkdir -p "$MKSTUB"
+cat > "$MKSTUB/mktemp" <<'STUB'
+#!/bin/sh
+# matching template: MK_VALUE (hostile) or, when empty, the real result; every result is logged to $MK_LOG
+for last; do :; done
+case "$last" in
+  *"$MK_PATTERN")
+    if [ -n "$MK_VALUE" ]; then r="$MK_VALUE"; else r="$("$MK_REAL" "$@")" || exit 1; fi
+    printf '%s\n' "$r" >> "$MK_LOG"; printf '%s\n' "$r" ;;
+  *) exec "$MK_REAL" "$@" ;;
+esac
+STUB
+chmod +x "$MKSTUB/mktemp"
+STRSHIM="$S/strshim"; mkdir -p "$STRSHIM"
+printf '#!/bin/sh\nwhile [ $# -gt 0 ] && [ "$1" != bash ]; do shift; done\nexec "$@"\n' > "$STRSHIM/strace"; chmod +x "$STRSHIM/strace"
+REAL_MKTEMP="$(command -v "mk""temp")"
+mkdir -p "$S/own" "$S/proj" "$S/out" "$S/wd" "$S/dest"
+: > "$S/fake.tgz"
+site_env() { # <pattern> <value> <command...>
+  local pat="$1" val="$2"; shift 2
+  : > "$S/mk.log"
+  env -i PATH="$MKSTUB:$STRSHIM:$SHIM:$PATH" HOME="$S/home" TMPDIR="$S/own" MK_REAL="$REAL_MKTEMP" MK_PATTERN="$pat" MK_VALUE="$val" MK_LOG="$S/mk.log" "$@" 2>&1
+}
+own_left() { # <label>: the directories the last control run created (from the stub log) that still exist, "none-created" if the site never ran mktemp
+  local p n=0 c=0; [ -s "$S/mk.log" ] || { echo none-created; return; }
+  while IFS= read -r p; do c=$((c + 1)); [ -e "$p" ] && n=$((n + 1)); done < "$S/mk.log"
+  echo "$n"
+}
+
+# bin/ci-install-gitleaks.sh:46 (WORK, removed by the EXIT trap through gl_rm_below)
+HEX64="$(printf '%064d' 0 | tr 0 a)"
+replant; out="$(site_env "a1-gitleaks-install.XXXXXX" "$S/top" bash "$REPO/bin/ci-install-gitleaks.sh" 8.30.1 "$HEX64" "$S/dest" --archive "$S/fake.tgz")"
+case "$out" in *"refusing to remove"*) reached=refused ;; *) reached=NOT-REACHED ;; esac
+chk "ci-install-gitleaks:46 hostile mktemp (outside TMPDIR): the EXIT trap refuses (message), canaries kept" "$reached|$(all_survive)" "refused|yes"
+out="$(site_env "a1-gitleaks-install.XXXXXX" "" bash "$REPO/bin/ci-install-gitleaks.sh" 8.30.1 "$HEX64" "$S/dest" --archive "$S/fake.tgz")"
+chk "ci-install-gitleaks:46 control: real mktemp, its own WORK is removed again" "$(own_left a1-gitleaks-install)" "0"
+
+# bin/affected-trace.sh:53 (WORKDIR, removed by cleanup() through at_rm_below); the script needs Linux and strace to get there
+if [ "$(uname -s)" = "Linux" ] && command -v strace >/dev/null 2>&1; then
+  replant; out="$(site_env "a1-affected-trace.XXXXXX" "$S/top" bash "$REPO/bin/affected-trace.sh" --out "$S/out" --root "$S/proj")"
+  case "$out" in *"refusing to remove"*) reached=refused ;; *) reached=NOT-REACHED ;; esac
+  chk "affected-trace:53 hostile mktemp (outside TMPDIR): cleanup refuses (message), canaries kept" "$reached|$(all_survive)" "refused|yes"
+  out="$(site_env "a1-affected-trace.XXXXXX" "" bash "$REPO/bin/affected-trace.sh" --out "$S/out" --root "$S/proj")"
+  chk "affected-trace:53 control: real mktemp, its own WORKDIR is removed again" "$(own_left a1-affected-trace)" "0"
+  # :97 (home, removed at the end of trace_one through at_rm_below): the real function text, strace replaced by a pass-through
+  TRACE_FN="$(extract "$REPO/bin/affected-trace.sh" at_rm_below)"$'\n'"$(extract "$REPO/bin/affected-trace.sh" trace_one)"
+  [ -n "$TRACE_FN" ] || a1_fx_die "trace_one not found in bin/affected-trace.sh"
+  trace_site() { # <mktemp value>
+    site_env "a1-affected-home.XXXXXX" "$1" bash -c '. "$1/bin/affected-trace.sh"; '"$TRACE_FN"$'\n''ROOT="$2"; OUT="$3"; WORKDIR="$4"; LIMIT=20; PARSER=/bin/true; trace_one t true; echo "rc=$?"' _ "$REPO" "$S/proj" "$S/out" "$S/wd"
+  }
+  replant; out="$(trace_site "$S/top")"
+  case "$out" in *"refusing to remove"*) reached=refused ;; *) reached=NOT-REACHED ;; esac
+  chk "affected-trace:97 hostile mktemp for the trace home: at_rm_below refuses (message), canaries kept" "$reached|$(all_survive)" "refused|yes"
+  out="$(trace_site "")"
+  chk "affected-trace:97 control: real mktemp, its own home dir is removed again" "$(own_left a1-affected-home)" "0"
+else
+  echo "INFO  affected-trace sites skipped (needs Linux and strace)"
+fi
+
+# bin/run-suites-proc.sh:598 (the stale dir next to a lock, removed only by rs_lock_drop_dir): the REAL rs_lock_takeover with a
+# hostile mktemp; the stale lock belongs to a dead pid
+take_site() { # <mktemp value>
+  site_env ".stale.XXXXXX" "$1" bash -c '. "$1/bin/run-suites-proc.sh" || exit 9; RS_LOCK_WAIT_MS=0
+    lock="$2/lock"; mkdir -p "$lock"; sleep 0 & dp=$!; wait $dp; printf "%s\n" "$dp" > "$lock/pid"; printf "run-dead\n" > "$lock/run_id"
+    rs_lock_takeover "$lock"; echo "rc=$?"' _ "$REPO" "$S/own"
+}
+replant; out="$(take_site "$S/top")"
+chk "run-suites-proc:598 hostile mktemp for the stale dir: rs_lock_drop_dir leaves it alone, canaries kept" "$(all_survive)" "yes"
+a1_fx_rm_tree "$S/own/lock"; a1_fx_rm_tree "$S/own/lock.takeover"
+out="$(take_site "")"
+chk "run-suites-proc:598 control: real mktemp, the stale dir is removed again, the lock is taken over" "$(printf '%s' "$out" | tail -n 1)|$(own_left x)" "rc=0|0"
+
 echo "allowlist-guard-test: $PASS passed, $FAILS failed"
 [ "$FAILS" -eq 0 ]

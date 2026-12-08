@@ -339,7 +339,7 @@ mk_workdir W_K5J k5jw
 LK_UNIT='. "$1/bin/run-suites-proc.sh" || exit 9
 g="$2/guard"; fake="$4"; mkdir -p "$g"
 case "$3" in
-  vanish) rs_dir_age() { rm -rf "$g"; echo "$RS_LOCK_INIT_BOUND"; } ;;
+  vanish) rs_dir_age() { mv "$g" "$g.vanished"; echo "$RS_LOCK_INIT_BOUND"; } ;;   # the guard is gone from its path, like a delete, nothing is deleted
   publish) rs_dir_age() { echo "$fake" > "$g/pid"; echo "$RS_LOCK_INIT_BOUND"; } ;;
   oldempty) rs_dir_age() { echo "$RS_LOCK_INIT_BOUND"; } ;;
   piddir) mkdir "$g/pid" ;;

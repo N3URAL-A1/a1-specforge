@@ -242,7 +242,7 @@ SX_PROOF="$WORK/sx-proof"; rm -f "$SX_PROOF"
 printf '* filter=x\nwrap/keep.txt export-ignore\nsrc/a.txt export-subst\n' > "$SX/.git/info/attributes"
 git -C "$SX" config filter.x.smudge "sh -c 'echo ran >> $SX_PROOF; sed s/committed/ALTERED/'"
 mkdir -p "$WORK/sxtmp"
-SX_OUT="$(node -e '
+SX_OUT="$(TMPDIR="$WORK/sxtmp" node -e '
   const W=require(process.argv[1]+"/_shared/lib/verify-wrapper.cjs"), vb=require(process.argv[1]+"/_shared/lib/verify-base.cjs"), fs=require("fs");
   const [,, repo, tmp, sha]=process.argv;
   const ex=W.exportDir({project:repo,sha},"wrap",tmp,"s");
@@ -251,7 +251,7 @@ SX_OUT="$(node -e '
   ex.release();
   const snap=vb.extractSnapshot(repo,sha,"s");
   const b=[rd(snap+"/wrap/run"), rd(snap+"/src/a.txt"), rd(snap+"/wrap/keep.txt")];
-  fs.rmSync(snap,{recursive:true,force:true});
+  require(process.env.FXLIB_CJS).rmTree(snap);
   process.stdout.write(JSON.stringify([a,b]));' "$REPO_ROOT" "$SX" "$WORK/sxtmp" "$SX_SHA" 2>&1)"
 [[ ! -e "$SX_PROOF" ]] && ok "SX1 the repo-local smudge filter never ran (proof file absent) for the export and the snapshot" || bad "SX1 the filter ran: $(cat "$SX_PROOF")"
 [[ "$SX_OUT" == '[["#!/usr/bin/env bash\necho committed\n","committed\n","keep me\n"],["#!/usr/bin/env bash\necho committed\n","committed\n","keep me\n"]]' ]] && ok "SX2 exported bytes == committed bytes; the export-ignore'd and export-subst'd files are present and unchanged (export and snapshot)" || bad "SX2 $SX_OUT"

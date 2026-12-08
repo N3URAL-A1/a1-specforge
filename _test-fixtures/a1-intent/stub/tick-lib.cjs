@@ -29,6 +29,8 @@
 
 const fs = require('fs');
 const path = require('path');
+// the stub is a child of the suite: it deletes through safe-tmp.cjs (the suite opted in with a1_fx_child_env)
+const SAFE = require(path.join(__dirname, '..', '..', 'lib', 'safe-tmp.cjs'));
 
 const [lib, home, mode, spy] = process.argv.slice(2);
 require(path.join(lib, 'intent-child.cjs')).injectChildDeps({ passwdHome: () => home });
@@ -48,7 +50,7 @@ if (mode === 'swap-note') {
     const orig = path.join(home, '.a1-intents', 'tmp', 'note.orig');
     if (!fs.existsSync(orig)) return;
     fs.writeFileSync(entry.file, fs.readFileSync(orig));
-    fs.rmSync(orig);
+    SAFE.rmTree(orig);
     note({ event: 'swap-note', file: entry.file });
   };
 }
@@ -74,7 +76,7 @@ if (mode === 'busy-after-effect') {
 }
 if (mode === 'steal-claim') {
   deps.afterEffect = (entry) => {
-    fs.rmSync(path.join(home, '.a1-intents', 'runs', `${path.basename(entry.file, '.md')}.applying`), { force: true });
+    SAFE.rmTree(path.join(home, '.a1-intents', 'runs', `${path.basename(entry.file, '.md')}.applying`));
     note({ event: 'steal-claim' });
   };
 }

@@ -20,7 +20,7 @@ vl_clear() { vlock_restore; lk_token_reset; }
 vl_holder() {
   local secs="$1" rel="${2:-}" ocmd="${3:-}" i=0 cmd=""
   mkdir -p "$VL_DIR"
-  node -e 'const [d,s,r]=process.argv.slice(1);setTimeout(()=>{if(r==="release")require("fs").rmSync(d,{recursive:true,force:true});process.exit(0)},Number(s)*1000)' "$VL_DIR" "$secs" "$rel" a1-tools-fx-holder &
+  node -e 'const [d,s,r]=process.argv.slice(1);setTimeout(()=>{if(r==="release")require(process.env.FXLIB_CJS).rmTree(d);process.exit(0)},Number(s)*1000)' "$VL_DIR" "$secs" "$rel" a1-tools-fx-holder &
   VL_PID=$!
   while [[ $i -lt 40 ]]; do
     cmd="$(ps -o command= -p "$VL_PID" 2>/dev/null)"

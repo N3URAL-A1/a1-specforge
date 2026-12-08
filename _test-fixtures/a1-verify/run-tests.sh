@@ -60,6 +60,9 @@ CORPUS="$REPO_ROOT/_test-fixtures/a1-verify/corpus"
 
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/tmp.sh" || exit 2
 mk_workdir WORK a1-verify
+# node snippets delete through safe-tmp.cjs (rmTree) as children of this suite: opt in once, the guard checks the parent chain
+FXLIB_CJS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/safe-tmp.cjs"; export FXLIB_CJS
+a1_fx_child_env
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/vlock.sh"
 vlock_private "$WORK"   # review fix (Reinhard 2): a direct run never waits on the real per-uid lock
 

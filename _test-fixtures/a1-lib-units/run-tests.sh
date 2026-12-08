@@ -23,6 +23,7 @@ fail=0
 
 mk_workdir SUITE_ROOT a1-lib-units
 [[ -n "$SUITE_ROOT" && -d "$SUITE_ROOT" ]] || { echo "FAIL  harness: mktemp for the suite root failed" >&2; exit 1; }
+a1_fx_child_env   # the cases run as node children and delete through safe-tmp.cjs (opt-in, checked against the parent chain)
 trap 'a1_fx_cleanup' EXIT
 unset A1_VAULT_ROOT A1_VAULT_WRITER_HOST A1_HOST_ID
 

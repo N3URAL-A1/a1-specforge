@@ -211,7 +211,7 @@ w5b_rawlock() {
       action: "fix", project: "real-proj", vault_root: real(vault),
       anchor: real(home + "/claude-projects/a1-worktrees/real-proj-intent-3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b") }; // fix: its intent worktree
     for (const [k, v] of Object.entries(eval(`(${patch})`))) { if (v === null) delete doc[k]; else doc[k] = v; }
-    fs.rmSync(file, { force: true }); fs.writeFileSync(file, JSON.stringify(doc), { mode: 0o600 });' \
+    require(process.env.FXLIB_CJS).rmTree(file); fs.writeFileSync(file, JSON.stringify(doc), { mode: 0o600 });' \
     "$FHOME/.a1-intents/executor.lock" "$1" "$2" "$patch" "$FHOME" "$VAULT"
 }
 
@@ -1165,7 +1165,7 @@ g2_case "5b-G2e a bumped version in installed_plugins.json -> sandbox_invalid se
 g2_case "5b-G2f an edited empty-mcp.json -> sandbox_invalid mcp_config_mismatch [FR-040]" mcp_config_mismatch \
   'chmod 644 "$FHOME/.a1-intents-seal/empty-mcp.json"; printf "{\"mcpServers\":{\"x\":{}}}" >"$FHOME/.a1-intents-seal/empty-mcp.json"; chmod 444 "$FHOME/.a1-intents-seal/empty-mcp.json"'
 g2_case "5b-G2g a removed seal dir -> sandbox_invalid seal_missing [FR-040]" seal_missing \
-  'chmod -R u+w "$SEAL_DIR"; rm -rf "$SEAL_DIR"'
+  'a1_fx_rm_tree "$SEAL_DIR"'
 g2_case "5b-G2h a file replaced by a symlink to a byte-identical 0444 twin -> sandbox_invalid seal_mismatch [FR-040]" seal_mismatch \
   'printf "fixture plugin\n" >"$SB/readme-twin"; chmod 444 "$SB/readme-twin"; chmod 755 "$SEAL_DIR"; rm -f "$SEAL_DIR/README.md"; ln -s "$SB/readme-twin" "$SEAL_DIR/README.md"; chmod 555 "$SEAL_DIR"'
 

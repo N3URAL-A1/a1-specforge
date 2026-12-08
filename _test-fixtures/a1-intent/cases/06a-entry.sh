@@ -117,7 +117,7 @@ const base = { env: {}, passwdHome: () => home, hostname: () => host, ppid: 5000
 const undecidable = C.isChildMode({ ...base, parentOf: () => null });
 const exhausted = C.isChildMode({ ...base, parentOf: (p) => p + 1 });
 const decidedNo = C.isChildMode({ ...base, parentOf: () => 1 });
-fs.rmSync(file);
+require(process.env.FXLIB_CJS).rmTree(file);
 console.log(`${undecidable} ${exhausted} ${decidedNo}`);
 JS
 )"
@@ -450,7 +450,7 @@ fs.mkdirSync(`${home}/.a1-intents/runs`, { recursive: true, mode: 0o700 });
 fs.mkdirSync(dir, { mode: 0o700 });
 fs.chmodSync(dir, 0o755);
 const open = run.createRunDir(id, d);
-fs.rmdirSync(dir);
+require(process.env.FXLIB_CJS).rmTree(dir);
 fs.mkdirSync(`${sb}/x23h-empty`, { mode: 0o700 });
 fs.symlinkSync(`${sb}/x23h-empty`, dir);
 const link = run.createRunDir(id, d);
@@ -501,7 +501,7 @@ w6a_seal_lib() {
 w5b_seal_sandbox w6a-x25
 printf 'the real target\n' >"$SB/target.txt"
 x25="$(w6a_seal_lib '
-  const r = seal({ afterLstat: (rel) => { if (rel === "README.md") { fs.rmSync(path.join(src, rel)); fs.symlinkSync(process.argv[5], path.join(src, rel)); } } });
+  const r = seal({ afterLstat: (rel) => { if (rel === "README.md") { require(process.env.FXLIB_CJS).rmTree(path.join(src, rel)); fs.symlinkSync(process.argv[5], path.join(src, rel)); } } });
   console.log(r);' "$SB/target.txt")"
 if [[ "$x25" == "symlink_in_source" ]] && w5b_nothing_sealed; then ok "X25 a source file swapped for a symlink between lstat and read -> seal refused symlink_in_source, no seal dir [FR-050]"
 else bad "X25 a source file swapped for a symlink between lstat and read -> seal refused symlink_in_source, no seal dir [FR-050]" "got: $x25"; fi
@@ -531,7 +531,7 @@ x26_case() {
     const root = fs.realpathSync(path.join(home, '.a1-intents-seal'));
     const M = path.join(root, 'manifest.json');
     const m = JSON.parse(fs.readFileSync(M, 'utf8'));
-    const put = (mm) => { fs.rmSync(M); fs.writeFileSync(M, JSON.stringify(mm), { mode: 0o600 }); };
+    const put = (mm) => { require(process.env.FXLIB_CJS).rmTree(M); fs.writeFileSync(M, JSON.stringify(mm), { mode: 0o600 }); };
     const before = S.verifySeal({ homedir: () => home }).ok;
     $2
     const v = S.verifySeal({ homedir: () => home });

@@ -147,7 +147,7 @@ unset A1_FX_MARK
 # RP17c (review fix, SEC-2): the base snapshot (verify-base extractSnapshot) ignores replace refs as well; src/app.js on main is "module.exports = 1;"
 printf 'module.exports = 666;\n' > "$RPW/evil-app.js"
 g "$P" replace "$(g "$P" rev-parse main:src/app.js)" "$(g "$P" hash-object -w "$RPW/evil-app.js")"
-rp17_snap="$(node -e 'const vb=require(process.argv[1]); const d=vb.extractSnapshot(process.argv[2], process.argv[3], "rp17"); process.stdout.write(require("fs").readFileSync(d+"/src/app.js","utf8").trim()); require("fs").rmSync(d,{recursive:true,force:true});' "$REPO_ROOT/_shared/lib/verify-base.cjs" "$P" "$(g "$P" rev-parse main)" 2>&1)"
+rp17_snap="$(TMPDIR="$RPW" node -e 'const vb=require(process.argv[1]); const d=vb.extractSnapshot(process.argv[2], process.argv[3], "rp17"); process.stdout.write(require("fs").readFileSync(d+"/src/app.js","utf8").trim()); require(process.env.FXLIB_CJS).rmTree(d);' "$REPO_ROOT/_shared/lib/verify-base.cjs" "$P" "$(g "$P" rev-parse main)" 2>&1)"
 [[ "$rp17_snap" == "module.exports = 1;" ]] && ok "RP17c base snapshot ignores a replace ref on src/app.js" || bad "RP17c snapshot content: $rp17_snap"
 
 # RP18 (review fix, SEC-1): a head suite that rewrites the base runner copy between the calls: the base call must not run it
