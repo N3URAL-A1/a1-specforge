@@ -17,6 +17,7 @@
 //             an unreadable chain counts as a line
 //   run       a run dir whose `a1-request.json` names this phase and gate; a legacy run dir (no link) whose record or a1 marker carries the sha of
 //             this PLAN.md or of a review the phase index points at (a legacy record names no phase); an unreadable artifacts dir counts
+//   waiver    a waiver of the owner store for this repo, phase and gate (any sha); an unusable store counts
 //   index     rows of the phase index are POINTERS and only ever make the state stricter: a row of a review run of this gate counts as a run,
 //             an open fail-with-findings row for `planSha` blocks. Deleting a row therefore never turns a held state into `ok`.
 // Request-scoped: no cache, no module state.
@@ -87,6 +88,13 @@ function priorEgress(o) {
   return chain.lines.some((l) => l.phase === o.phase && l.gate === o.gate && (C.commonDirOf(l.repo) === o.repoKey || l.repo === o.root));
 }
 
+/** A waiver of the owner store for this repository, phase and gate (any sha): a blocking review failed here, so a later edit must not fall back. An unusable store cannot be judged. */
+function priorWaiver(o) {
+  const store = WV.readWaivers();
+  if (!store.ok) return store.missing !== true;
+  return store.waivers.some((w) => w.gate === o.gate && w.repo === o.repoKey && w.phase === o.phase);
+}
+
 /** Does `run` belong to this phase and gate? A link names them; a legacy dir is matched by the shas it records. */
 function belongs(run, o, shas) {
   if (run.link !== null) return run.link.phase === o.phase && run.link.gate === o.gate;
@@ -142,7 +150,7 @@ function notRequestedState(o) {
   const shas = new Set([o.planSha, ...rows.filter((r) => runRow(r, o.gate) && SHA_RE.test(String(r.plan_sha256))).map((r) => r.plan_sha256)]);
   const prior_request = priorRequest(o);
   const prior_egress = priorEgress(o);
-  const prior_run = !scan.ok || scan.runs.some((r) => belongs(r, o, shas)) || rows.some((r) => runRow(r, o.gate));
+  const prior_run = !scan.ok || scan.runs.some((r) => belongs(r, o, shas)) || rows.some((r) => runRow(r, o.gate)) || priorWaiver(o);
   const open_findings_here = openHere(scan.runs, rows, o);
   return Object.freeze({
     ok: !prior_request && !prior_egress && !prior_run && !open_findings_here,
