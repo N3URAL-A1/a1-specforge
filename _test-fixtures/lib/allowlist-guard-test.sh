@@ -153,7 +153,7 @@ site_env() { # <pattern> <value> <command...>
   : > "$S/mk.log"
   env -i PATH="$MKSTUB:$STRSHIM:$SHIM:$PATH" HOME="$S/home" TMPDIR="$S/own" MK_REAL="$REAL_MKTEMP" MK_PATTERN="$pat" MK_VALUE="$val" MK_LOG="$S/mk.log" "$@" 2>&1
 }
-own_left() { # <label>: the directories the last control run created (from the stub log) that still exist, "none-created" if the site never ran mktemp
+own_left() { # <label>: the directories the last control run created (from the stub log) that still exist, "none-created" if the site never made a directory
   local p n=0 c=0; [ -s "$S/mk.log" ] || { echo none-created; return; }
   while IFS= read -r p; do c=$((c + 1)); [ -e "$p" ] && n=$((n + 1)); done < "$S/mk.log"
   echo "$n"
