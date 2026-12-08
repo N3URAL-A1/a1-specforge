@@ -160,7 +160,7 @@ caseT8() {
   G36_CASE=revise gate36 docs/adr/a.md
   assert_eq "T8 the gate answers the unchanged failed doc from the record (still one runner call)" "$(calls36)" "1"
   mut36 "M7 a recorded REVISE is skipped like a pass" "if (rec !== null && rec.kind === 'pass') skipped.push" "if (rec !== null) skipped.push" "docs/adr/a.md,docs/adr/b.md" probe_plan36
-  mut36 "M7b gate: the failed doc is re-sent" "if (e.verdict !== X.VERDICTS.FAIL_WITH_FINDINGS || !failBoundToDoc(e, hash, root)) return null;" "return null;" "0" probe_gate_calls36
+  mut36 "M7b gate: the failed doc is re-sent" "if (e.verdict !== X.VERDICTS.FAIL_WITH_FINDINGS || !failBoundToDoc(e, hash, root)) return null;" "return null;" "0" probe_gate_calls36 xprov-request-gate.cjs "if (mine.length > 0 && !reopened(o, design))" "if (false)"
   printf '\nA new decision sentence.\n' >> "$PHASE_REPO/docs/adr/a.md"
   dt36 "$TREE_TOOLS" --phase p36 --plan "$PLAN_REL36"
   assert_json "T8 a body edit keeps a.md a target" "$DT_OUT" "$TARGETS36" "docs/adr/a.md,docs/adr/b.md"
@@ -219,10 +219,11 @@ m36_mutate() { # <tree> <lib-file> <from> <to> — refuses unless <from> occurs 
 }
 # mut36 <label> <from> <to> <clean-result> <probe-fn> — the probe prints one line; clean tree must give <clean-result>, the mutant must not
 mut36() {
-  local label="$1" from="$2" to="$3" want="$4" probe="$5" clean got
+  local label="$1" from="$2" to="$3" want="$4" probe="$5" clean got   # optional $6 $7 $8: a second production change (lib file, from, to) — spec 038 W5: the spawn guard backs the lookup up
   clean="$("$probe" "$TREE_TOOLS")"
   mk_workdir M_TREE mtree36; cp -R "$TREE/_shared" "$M_TREE/_shared"
   m36_mutate "$M_TREE" xprov-design.cjs "$from" "$to"
+  [[ -n "${6:-}" ]] && m36_mutate "$M_TREE" "$6" "$7" "$8"
   got="$("$probe" "$M_TREE/_shared/a1-tools.cjs")"
   if [[ "$clean" == "$want" && "$got" != "$want" ]]; then ok "$label: clean tree '$clean', mutant '$got' (red)"
   else bad "$label: clean '$clean' (want '$want'), mutant '$got' — the guard is not proven"; fi
