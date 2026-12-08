@@ -81,23 +81,23 @@ caseR11() {
     "[j.result_path.endsWith('/result.json'), j.artifacts_run_dir.startsWith(require('fs').realpathSync(process.env.HOME) + '/.a1-xprov/artifacts/'), j.snapshot === '$(cd "$SNAP" && pwd -P)', j.baseline_delta.length].join('/')" "true/true/true/0"
   local mode; mode="$(mode_of "$art")"
   assert_eq "R11g artifacts root was pre-created 0700 by a1" "$mode" "700"
-  # Wave 7: inspect needs a snapshot built WITH --base (its scanned diff hash sits next to it)
+  # Spec 038 review 3 (SEC-7): `xprov run` serves --mode review only; an inspect run (code) is a usage error before any write or spawn
   snap5 "$PHASE_HEAD" "$PHASE_HEAD"
+  local n_before_inspect; n_before_inspect="$(ls "$ARGV_DIR" | wc -l | tr -d ' ')"
   run5 inspect --base "$PHASE_HEAD"
-  assert_rc "R11h run --mode inspect --base <sha> exits 0" 0 "$U_RC" "$U_ERR"
-  assert_json "R11i inspect argv appends --base <sha> and carries no --resume/--log" "$(cat "$ARGV_FILE")" \
-    "j[1] + '/' + j.slice(-2).join(' ') + '/' + j.includes('--resume') + '/' + j.includes('--log')" "inspect/--base $PHASE_HEAD/false/false"
+  assert_rc "R11h run --mode inspect --base <sha> exits 2 (review only)" 2 "$U_RC" "$U_ERR"
+  assert_eq "R11i …and spawned nothing, wrote no log entry" "$(ls "$ARGV_DIR" | wc -l | tr -d ' ')/$(grep -c 'verdict: pending' "$PHASE_DIR/PLAN-REVIEW-LOG.md")" "$n_before_inspect/1"
   local log="$PHASE_DIR/PLAN-REVIEW-LOG.md"
-  [[ -f "$log" ]] && assert_eq "R11j PLAN-REVIEW-LOG.md gained one entry per run (verdict: pending)" "$(grep -c 'verdict: pending' "$log")" "2" || bad "R11j PLAN-REVIEW-LOG.md missing"
+  [[ -f "$log" ]] && assert_eq "R11j PLAN-REVIEW-LOG.md gained one entry per run (verdict: pending)" "$(grep -c 'verdict: pending' "$log")" "1" || bad "R11j PLAN-REVIEW-LOG.md missing"
   grep -q "model_requested: $PIN_MODEL" "$log" && grep -q "gate: $GATE_PLAN" "$log" && grep -q "result: " "$log" \
     && ok "R11k log entry carries gate, model_requested and the result path" || bad "R11k log entry incomplete"
-  printf 'accepted: R1\n' > "$TMP05/dispositions.md"
+  mkdir -p "$PHASE_DIR/xreview"; printf 'accepted: R1\n' > "$PHASE_DIR/xreview/plan-review-xprov-plan-r1.dispositions.md" # spec 038 SEC-6: the only feedback source
   # Wave 7 (Samuel MAJOR): no session is resumed; a later round is a fresh
   # review whose --feedback is the snapshot's scanned copy
-  SNAP_FEEDBACK="$TMP05/dispositions.md" snap5
+  SNAP_FEEDBACK="$PHASE_DIR/xreview/plan-review-xprov-plan-r1.dispositions.md" snap5
   run5 review
   local prev; prev="$(jget "$U_OUT" 'j.result_path')"
-  run5 review --feedback "$FEEDCOPY"
+  run5 review --round 2 --feedback "$FEEDCOPY"
   assert_json "R11l a fresh review appends --feedback <the scanned copy> and no --resume" "$(cat "$ARGV_FILE")" \
     "j.includes('--resume') + '/' + j[j.indexOf('--feedback') + 1]" "false/$FEEDCOPY"
   local n_resume; n_resume="$(ls "$ARGV_DIR" | wc -l | tr -d ' ')"
@@ -234,8 +234,6 @@ caseR16() {
   assert_rc "S6a review snapshot of a 3-commit repo exits 0 (working tree is clean)" 0 "$S_RC" "$S_ERR"
   assert_eq "S6b review snapshot holds exactly one commit" "$(cd "$SNAP" && git rev-list --count HEAD)" "1"
   assert_eq "S6c the parent commit's secret is not readable from the snapshot history" "$(cd "$SNAP" && git log -p --all 2>/dev/null | grep -c 'AKIAHHHH')" "0"
-  FAKE_RUNNER_CASE=approved run5 inspect --base "$base2"
-  assert_json "S6d inspect on a review snapshot (no scanned diff) → refused before the spawn, never a crash" "$U_OUT" "j.reason + '/' + String($U_RC)" "snapshot_failed/1"
   # Wave 7 (Samuel): base = c1 holds the secret that the wave deletes — its content
   # would leave as the deletion in `git diff <base>`, so the BASE side fails.
   snap5 "$PHASE_HEAD" "$base2"
@@ -249,7 +247,7 @@ caseR16() {
   ( cd "$SNAP" && git diff --quiet "$base1" HEAD ); rc=$?
   [[ $rc -eq 0 || $rc -eq 1 ]] && ok "S6g git diff <base> HEAD works inside the inspect snapshot (rc=$rc)" || bad "S6g base not resolvable in the inspect snapshot (rc=$rc)"
   FAKE_RUNNER_CASE=approved run5 inspect --base "$base1"
-  assert_rc "S6h run --mode inspect on the base+head snapshot exits 0" 0 "$U_RC" "$U_ERR"
+  assert_rc "S6h run --mode inspect on the base+head snapshot exits 2 (review only since spec 038 SEC-7)" 2 "$U_RC" "$U_ERR"
 }
 
 # ---------- R17: no snapshot with a secret ever reaches the runner ----------

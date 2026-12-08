@@ -18,12 +18,12 @@
 #                                             Red if the commit is not compared.
 #   RB4  snapshot of repo A, cwd in permitted repo B -> repo_mismatch.
 #                                             Red if repo_key is not compared.
-#   RB5  touch <snapshot>/planted.txt, review mode and inspect mode ->
+#   RB5  touch <snapshot>/planted.txt, review run (also on a snapshot built with --base; xprov run no longer serves inspect, spec 038 SEC-7) ->
 #        snapshot_changed_after_scan / untracked_or_modified_file.
 #                                             Red if there is no status re-check.
 #   RB6  update-index --cacheinfo swap -> index_mismatch; edited tracked bytes ->
 #        untracked_or_modified_file.          Red if ls-files -s is not compared.
-#   RB7  unplanted snapshot -> the runner is reached exactly once (review+inspect).
+#   RB7  unplanted snapshot -> the runner is reached exactly once (review, also on a base snapshot).
 #                                             Red if the binding refuses a good one.
 #   RB8  a commit that tracks AGENTS.md (stripped by the snapshot) still runs.
 #                                             Red if the status check is "empty".
@@ -176,8 +176,8 @@ rb_commit() { ( cd "$PHASE_REPO" && git add -A && git commit -qm "$1" ); PHASE_H
   rb_snap "$base"
   assert_rc "RB5b setup: inspect snapshot exits 0" 0 "$RB_SRC" "$RB_SERR"
   touch "$RB_SNAP/planted.txt"
-  rb_run inspect --base "$base"
-  rb_expect "RB5b planted file, inspect mode" snapshot_changed_after_scan untracked_or_modified_file
+  rb_run review
+  rb_expect "RB5b planted file, review run on a snapshot built with --base" snapshot_changed_after_scan untracked_or_modified_file
 }
 
 # ---------- RB6: index swap and edited bytes ----------
@@ -207,9 +207,9 @@ rb_commit() { ( cd "$PHASE_REPO" && git add -A && git commit -qm "$1" ); PHASE_H
   rb_arm
   base="$PHASE_HEAD"; printf 'export const two = 2;\n' > "$PHASE_REPO/src/two.js"; rb_commit "fixture: wave commit"
   rb_snap "$base"
-  rb_run inspect --base "$base"
-  assert_rc "RB7 inspect: an unplanted snapshot runs" 0 "$RB_RC" "$RB_ERR"
-  assert_eq "RB7 inspect: the fake runner was invoked once" "$(rb_invoked)" "1"
+  rb_run review
+  assert_rc "RB7 review run on a snapshot built with --base: an unplanted snapshot runs" 0 "$RB_RC" "$RB_ERR"
+  assert_eq "RB7 base snapshot: the fake runner was invoked once" "$(rb_invoked)" "1"
 }
 
 # ---------- RB8: a tracked AGENTS.md is stripped by the snapshot and still passes ----------
@@ -598,12 +598,12 @@ rh_same_size_edit() { # <orig copy> <target>: same length, a secret-shaped line
   oldblob="$(git_in "$RB_SNAP" rev-parse "$base:src/add.js")"
   newblob="$(printf 'AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYzEXAMPLEKEY1\n' | git_in "$RB_SNAP" hash-object -w --stdin)"
   mkdir -p "$RB_SNAP/.git/refs/replace"; echo "$newblob" > "$RB_SNAP/.git/refs/replace/$oldblob"
-  rb_run inspect --base "$base"
-  rb_expect "RH3 a loose refs/replace/<base blob> (inspect)" snapshot_changed_after_scan git_dir_forbidden_entry
+  rb_run review
+  rb_expect "RH3 a loose refs/replace/<base blob> (review run on a base snapshot)" snapshot_changed_after_scan git_dir_forbidden_entry
   rm -rf "$RB_SNAP/.git/refs/replace"
   printf '%s refs/replace/%s\n' "$newblob" "$oldblob" >> "$RB_SNAP/.git/packed-refs"
-  rb_run inspect --base "$base"
-  rb_expect "RH3 a refs/replace entry in packed-refs (inspect)" snapshot_changed_after_scan git_dir_forbidden_entry
+  rb_run review
+  rb_expect "RH3 a refs/replace entry in packed-refs (review run on a base snapshot)" snapshot_changed_after_scan git_dir_forbidden_entry
 }
 
 {

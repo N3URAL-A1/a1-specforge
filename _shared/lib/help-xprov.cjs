@@ -265,7 +265,7 @@ const XPROV_HELP = `  a1-tools xprov <sub> [flags]
                   patterns incl. env_assignment_unquoted (whole line NAME=value,
                   at least 12 characters of [A-Za-z0-9+/_.~=-] with a digit); all-letter
                   secrets pass this layer and rely on gitleaks (blocking rows).
-    run --mode review|inspect --snapshot <dir> --plan <abs PLAN.md> --phase <name>
+    run --mode review --snapshot <dir> --plan <abs PLAN.md> --phase <name>
         --gate <id> [--wave N] [--round N] [--lane <id>] [--base <sha>]
         [--feedback <file>] [--timeout N] [--work-path <dir>] --request <sha256> [--sent-sha <sha256>] [--no-log]
                   (xprov-run.cjs, wave 5) exact runner argv, allowlisted env with
@@ -287,7 +287,7 @@ const XPROV_HELP = `  a1-tools xprov <sub> [flags]
                   the run — a mismatch is a tripwire. GIT_CONFIG_NOSYSTEM=1.
                   --resume is refused (exit 2): no session is ever resumed, a
                   resumed one replays rollout files the tripwire does not
-                  cover; --feedback is review-only. Spec 038: --request <sha256> is REQUIRED, the
+                  cover. Spec 038 review 3: --mode inspect is refused (exit 2, nothing written; Codex never gets code); --feedback only from --round 2 and only a copy of a dispositions file of the phase (snapshot --feedback accepts .a1/phases/<phase>/xreview/*.dispositions.md only). Spec 038: --request <sha256> is REQUIRED, the
                   consent-request audit line that released the spawn; the egress line
                   carries it (the gate passes it, never type it by hand). Without it: exit 1,
                   request_not_confirmed, nothing written, no spawn. Under the egress lock \`run\` checks the request:

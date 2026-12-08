@@ -8,7 +8,7 @@
 // a1-reinhard-reviewer's W6 review; Wave 7 hardening 2026-10-02 after the
 // live smoke, see "Skill roots" below).
 //
-//   a1-tools xprov run --mode review|inspect --snapshot <dir> --plan <abs PLAN.md>
+//   a1-tools xprov run --mode review --snapshot <dir> --plan <abs PLAN.md>
 //     --phase <name> --gate <id> [--wave N] [--round N] [--lane <id>]
 //     [--base <sha>] [--feedback <file>]
 //     [--timeout N] [--work-path <dir>] [--no-log]
@@ -98,6 +98,7 @@ const { permitCheck } = require('./xprov-permit.cjs');
 const { homeSymlinks, skillsDirsProblem, resolveTool } = require('./xprov-preflight.cjs');
 const { SNAP_PREFIX, REPO_LOCAL_STRIP, gitMetaSha256, gitDirProblem, workTreeContentSha256, diffSha256, storedDiffSha, storedInputHashes, INPUTS_SUFFIX, INPUT_FILES, NONCE_FILE, statusSha256 } = require('./xprov-snapshot.cjs');
 const { readScanRecord } = require('./xprov-scan-records.cjs');
+const RUN_FEEDBACK = require('./xprov-run-feedback.cjs'); // spec 038 review round 3: which --mode and --feedback a run accepts
 const REQUEST_GATE = require('./xprov-request-gate.cjs'); // spec 038: spawn-time bindings of a claimed request
 const EGRESS = require('./xprov-egress-audit.cjs'); // audit F-001: the always-on egress line before every spawn
 
@@ -112,7 +113,6 @@ const RUNNER_MAX_BUFFER = 64 * 1024 * 1024;
 const LOG_FILE = 'PLAN-REVIEW-LOG.md';
 // Shared with xprov-gate.cjs (it imports this constant) — one header text, one owner.
 const LOG_HEADER = '# PLAN-REVIEW-LOG — cross-provider runner calls\n\nWritten by `a1-tools xprov run` and `a1-tools xprov gate`; one entry per call, newest last.\n';
-const RUNNER_MODES = new Set(X.RUNNER_MODES);
 const RUN_GATES = Object.freeze(Object.values(X.GATE_IDS));
 const RUN_DIR_PREFIX = 'claudex-';
 const RUN_HOME_PREFIX = 'run-home-';
@@ -172,8 +172,7 @@ function resolveArgs(args) {
   const stray = flags._.filter((a) => String(a).startsWith('--'));
   if (stray.length) usage(`unknown flag ${stray[0]}`);
   if (flags._.length) usage(`unexpected argument ${JSON.stringify(String(flags._[0]).slice(0, 80))}`);
-  if (!RUNNER_MODES.has(flags.mode)) usage(`--mode must be one of ${X.RUNNER_MODES.join('|')} (got ${JSON.stringify(String(flags.mode).slice(0, 40))}); build is never used`);
-  if (flags.mode === 'inspect' && !flags.base) usage('--mode inspect requires --base <sha>');
+  RUN_FEEDBACK.assertMode(flags.mode, usage); // spec 038 SEC-7: review only, an inspect run (code) is a usage error before any write
   if (flags.base && !/^[0-9a-fA-F]{7,40}$/.test(flags.base)) usage('--base must be a commit sha (7-40 hex chars)');
   if (!flags.plan) usage('--plan <abs PLAN.md> is required');
   if (!path.isAbsolute(flags.plan)) usage(`--plan must be an absolute path (got ${JSON.stringify(flags.plan.slice(0, 80))})`);
@@ -195,6 +194,7 @@ function resolveArgs(args) {
   if (!RUN_GATES.includes(flags.gate)) usage(`--gate must be ${RUN_GATES.join(' or ')} (got ${JSON.stringify(String(flags.gate).slice(0, 80))})`);
   if (flags.lane !== undefined && !LANE_RE.test(String(flags.lane))) usage(`--lane must match ${LANE_RE} (got ${JSON.stringify(String(flags.lane).slice(0, 80))})`);
   if (flags.feedback && !isFile(flags.feedback)) usage(`--feedback not found: ${flags.feedback}`);
+  if (flags.feedback) RUN_FEEDBACK.assertRun({ feedback: flags.feedback, round: flags.round === undefined ? 1 : parsePositive(flags.round, 'round'), phaseDir }, usage); // SEC-6
   if (flags.request !== undefined && !/^[0-9a-f]{64}$/.test(String(flags.request))) usage('--request must be a lowercase sha256 (the consent-request audit line)');
   if (flags['sent-sha'] !== undefined && !/^[0-9a-f]{64}$/.test(String(flags['sent-sha']))) usage('--sent-sha must be a lowercase sha256 (the content the gate sends)');
   const workPath = flags['work-path'] ? path.resolve(flags['work-path']) : root;

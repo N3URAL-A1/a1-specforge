@@ -9,6 +9,7 @@
 #   RF4  a request that expired (25 h, no spawn) or spent its budget gives way to a new yes and a new marker; the gate spawns on the new one [M: firstClaim; M: findRequest]
 #   RF5  stickiness stays: with only the expired request load-check still says plan_review_missing (it is no codex_not_requested again)
 #   RF6  a marker rewritten for another target or another phase (same audit line): request_unverified, 0 calls                          [M: field comparison]
+#   RF8..RF11 (round 3: SEC-2r, SEC-6, SEC-7) are described at their cases below
 #   RF7  key sets of the audit chain: every old form stays valid, the scope keys are valid on consent-request only, all or none          [M: action condition]
 
 mk_workdir TMP53 "a1x53"
@@ -257,5 +258,106 @@ caseRF7() {
   assert_eq "RF7 appendAudit refuses a scope for an action that is not consent-request" "$out" "audit_input"
 }
 caseRF7
+
+# ---------- round 3 (Samuel SEC-2r, SEC-6, SEC-7; Reinhard minor) ----------
+#   RF8  a retry of the SAME round sends what that round sent, never the PLAN.md as it is now; only a REVISE successor reviews the current PLAN.md
+#   RF9  `xprov snapshot --feedback` takes only .a1/phases/<phase>/xreview/*.dispositions.md of this repository (realpath, no symlink)      [M: source check]
+#   RF10 `xprov run --feedback`: only from round 2, and only a copy of a dispositions file of THIS phase                                   [M: round; M: copy binding]
+#   RF11 `xprov run --mode inspect` is a usage error (exit 2) before any write                                                           [M: mode check]
+gateR53() {   # gateR53 <fake runner case> [gate flags…] — like gate53 with the case given
+  local case="$1"; shift
+  FAKE_RUNNER_CASE="$case" FAKE_RUNNER_BIND_PLAN=1 FAKE_RUNNER_COUNT_FILE="$COUNT53" FAKE_RUNNER_SEQUENCE="${SEQ53:-[$OK53]}" fake_runner_env
+  G_OUT="$(cd "$REPO53" && node "$TREE_TOOLS" xprov gate --phase p53 --gate "$GATE_PLAN" --timeout 7 "$@" 2>"$TMP53/gerr.txt" </dev/null)"; G_RC=$?
+}
+scenRetryEdit53() {   # a yes for A, the first spawn fails, PLAN.md becomes B, the retry of the same round runs on B's snapshot
+  prep53; local rq; rq="$(audit53)"; snap53 ".a1/phases/p53/PLAN.md"
+  SEQ53="[$NET53]"; run53 "$GATE_PLAN" --request "$rq"; local first; first="$(rsum53)"
+  printf '\n## edited between the failed spawn and its retry\n' >> "$PHASE_PLAN"
+  snap53 ".a1/phases/p53/PLAN.md"; SEQ53="[$OK53]"; run53 "$GATE_PLAN" --request "$rq"; echo "$first|$(rsum53)"
+}
+scenRetrySame53() {   # control: the same retry with PLAN.md unchanged spawns
+  prep53; local rq; rq="$(audit53)"; snap53 ".a1/phases/p53/PLAN.md"
+  SEQ53="[$NET53]"; run53 "$GATE_PLAN" --request "$rq"; local first; first="$(rsum53)"
+  snap53 ".a1/phases/p53/PLAN.md"; SEQ53="[$OK53]"; run53 "$GATE_PLAN" --request "$rq"; echo "$first|$(rsum53)"
+}
+scenSuccessor53() {   # round 1 REVISE of the request, PLAN.md edited to B, round 2 of the same request on B
+  prep53; xp_grant_request "$REPO53" p53 || return 0
+  SEQ53="[{}]"; gateR53 revise; local r1; r1="$(json_get "$G_OUT" "j.verdict")"
+  printf 'R1: accepted - will fix\n' > "$(json_get "$G_OUT" "j.next.dispositions_path")"
+  printf '\n## revised after R1\n' >> "$PHASE_PLAN"; rm -f "$COUNT53"
+  gateR53 revise --round 2
+  echo "$r1/$(calls53)/$(json_get "$(tail -n 1 "$HOME/.a1-xprov/egress-audit.jsonl")" "j.round")"
+}
+scenRound2Retry53() {   # round 1 REVISE (gate), PLAN.md B, round 2 run fails, PLAN.md C, the retry of round 2 (direct run)
+  prep53; xp_grant_request "$REPO53" p53 || return 0
+  SEQ53="[{}]"; gateR53 revise; local rq; rq="$(json_get "$(tail -n 1 "$HOME/.a1-xprov/egress-audit.jsonl")" "j.request")"
+  printf '\n## revised after R1\n' >> "$PHASE_PLAN"; snap53 ".a1/phases/p53/PLAN.md"
+  SEQ53="[$NET53]"; run53 "$GATE_PLAN" --round 2 --request "$rq"; local second; second="$(rsum53)"
+  printf '\n## edited again between the failed round 2 and its retry\n' >> "$PHASE_PLAN"; snap53 ".a1/phases/p53/PLAN.md"
+  SEQ53="[$OK53]"; run53 "$GATE_PLAN" --round 2 --request "$rq"
+  echo "$second|$(rsum53)"
+}
+caseRF8() {
+  assert_eq "RF8 a retry of the same round after PLAN.md changed: request_target_changed, exit 1, 0 further runner calls and egress lines" "$(scenRetryEdit53)" "runner_failed/1/rc1/1|request_target_changed/1/rc1/1"
+  assert_eq "RF8 control: the retry of the same round on the unchanged PLAN.md spawns" "$(scenRetrySame53)" "runner_failed/1/rc1/1|ok/2/rc0/2"
+  assert_eq "RF8 the REVISE successor still reviews the edited PLAN.md (round 2 of the same request: 1 call, egress round 2)" "$(scenSuccessor53)" "fail-with-findings/1/2"
+  assert_eq "RF8 a retry of ROUND 2 after PLAN.md changed again: request_target_changed, no runner call (round 2 sent B, not C)" "$(scenRound2Retry53)" "runner_failed/2/rc1/2|request_target_changed/2/rc1/2"
+  red53 "RF8 M13 (red if a retry reviews the current PLAN.md)" scenRetryEdit53 "runner_failed/1/rc1/1|request_target_changed/1/rc1/1" '[["xprov-request-gate.cjs","if (done.length === 0) return target;","if (done.length === 0) return planShaNow(o.planPath);"]]'
+  red53 "RF8 M13b (red if a retry of round 2 reviews the current PLAN.md)" scenRound2Retry53 "runner_failed/2/rc1/2|request_target_changed/2/rc1/2" '[["xprov-request-gate.cjs","return after[after.length - 1].input_sha256;","return planShaNow(o.planPath);"]]'
+  red53 "RF8 M14 (red if the REVISE successor is held to the claimed target)" scenSuccessor53 "fail-with-findings/1/2" '[["xprov-request-gate.cjs","? planShaNow(o.planPath) : null;","? target : null;"]]'
+}
+caseRF8
+
+# dispo53 — a dispositions file of the phase, the way the host writes it
+dispo53() { mkdir -p "$REPO53/.a1/phases/p53/xreview"; printf -- '- R1: accepted\n' > "$REPO53/.a1/phases/p53/xreview/plan-review-xprov-plan-r1.dispositions.md"; echo "$REPO53/.a1/phases/p53/xreview/plan-review-xprov-plan-r1.dispositions.md"; }
+snapfb53() {   # snapfb53 <feedback file> — snapshot of HEAD with PLAN.md and that feedback. Sets SNAP53, SNAPRC53.
+  local out; out="$(cd "$REPO53" && node "$TREE_TOOLS" xprov snapshot --repo "$REPO53" --commit "$PHASE_HEAD" --plan "$PHASE_PLAN" --feedback "$1" 2>"$TMP53/snap-err.txt" </dev/null)"; SNAPRC53=$?
+  SNAP53="$(json_get "$out" "j.snapshot || ''")"; [[ "$SNAP53" == "UNPARSEABLE" ]] && SNAP53=""
+}
+scenFbOutside53() {   # a feedback file outside the phase's xreview folder, a symlink in it, a file of another name in it
+  prep53; local out
+  printf 'free text\n' > "$TMP53/free.md"; snapfb53 "$TMP53/free.md"; out="$SNAPRC53/${SNAP53:-none}"
+  mkdir -p "$REPO53/.a1/phases/p53/xreview"; ln -s "$TMP53/free.md" "$REPO53/.a1/phases/p53/xreview/linked-r1.dispositions.md"; snapfb53 "$REPO53/.a1/phases/p53/xreview/linked-r1.dispositions.md"; out="$out|$SNAPRC53/${SNAP53:-none}"
+  printf 'x\n' > "$REPO53/.a1/phases/p53/xreview/notes.md"; snapfb53 "$REPO53/.a1/phases/p53/xreview/notes.md"; echo "$out|$SNAPRC53/${SNAP53:-none}"
+}
+scenFbInside53() { prep53; snapfb53 "$(dispo53)"; echo "$SNAPRC53/$([[ -n "$SNAP53" && -f "$SNAP53.inputs/feedback.md" ]] && echo copy || echo none)"; }
+caseRF9() {
+  assert_eq "RF9 snapshot --feedback outside xreview, a symlink in xreview, a non-dispositions name: exit 2 each, no snapshot made" "$(scenFbOutside53)" "2/none|2/none|2/none"
+  assert_eq "RF9 a dispositions file of the phase: exit 0, the feedback copy exists" "$(scenFbInside53)" "0/copy"
+  red53 "RF9 M15 (red if any file is taken as the feedback source)" scenFbOutside53 "2/none|2/none|2/none" '[["xprov-run-feedback.cjs","return ok ? null :","return true ? null :"]]'
+}
+caseRF9
+
+# runfb53 <round> <plan> [flags…] — `xprov run` on SNAP53 with its feedback copy; the phase is p53
+runfb53() {
+  local round="$1"; shift
+  FAKE_RUNNER_CASE=approved FAKE_RUNNER_COUNT_FILE="$COUNT53" FAKE_RUNNER_SEQUENCE="[$OK53]" fake_runner_env
+  R_OUT="$(cd "$REPO53" && node "$TREE_TOOLS" xprov run --mode review --snapshot "$SNAP53" --plan "$SNAP53.inputs/PLAN.md" --feedback "$SNAP53.inputs/feedback.md" --round "$round" --phase p53 --gate "$GATE_PLAN" --timeout 7 "$@" 2>"$TMP53/run-err.txt" </dev/null)"; R_RC=$?
+}
+scenFbRound1_53() { prep53; local rq; rq="$(audit53)"; snapfb53 "$(dispo53)"; local w0; w0="$(written53)"; runfb53 1 --request "$rq"; echo "rc$R_RC/$(calls53)/$([[ "$(written53)" == "$w0" ]] && echo same || echo changed)"; }
+scenFbRound2_53() { prep53; local rq; rq="$(audit53)"; snapfb53 "$(dispo53)"; runfb53 2 --request "$rq"; echo "rc$R_RC/$(calls53)/$(json_get "$R_OUT" "String(j.ok)")"; }
+scenFbForeign53() {   # the snapshot was made from a dispositions file that the phase no longer holds: the copy is no copy of the phase's dispositions
+  prep53; local rq d; rq="$(audit53)"; d="$(dispo53)"; snapfb53 "$d"; printf -- '- R1: rewritten later\n' > "$d"; local w0; w0="$(written53)"; runfb53 2 --request "$rq"; echo "rc$R_RC/$(calls53)/$([[ "$(written53)" == "$w0" ]] && echo same || echo changed)"
+}
+caseRF10() {
+  assert_eq "RF10 --feedback in round 1: exit 2, 0 runner calls, nothing written" "$(scenFbRound1_53)" "rc2/0/same"
+  assert_eq "RF10 a valid round 2: the copy of the phase's dispositions runs once" "$(scenFbRound2_53)" "rc0/1/true"
+  assert_eq "RF10 a copy that is no copy of a dispositions file of the phase: exit 2, 0 runner calls, nothing written" "$(scenFbForeign53)" "rc2/0/same"
+  red53 "RF10 M16 (red if round 1 may carry feedback)" scenFbRound1_53 "rc2/0/same" '[["xprov-run-feedback.cjs","if (!(o.round >= FIRST_FEEDBACK_ROUND))","if (false)"]]'
+  red53 "RF10 M17 (red if the copy need not match a dispositions file of the phase)" scenFbForeign53 "rc2/0/same" '[["xprov-run-feedback.cjs","return holds ? null :","return true ? null :"]]'
+}
+caseRF10
+
+scenInspect53() {   # a claimed request, the right snapshot, --mode inspect --base
+  prep53; local rq w0; rq="$(audit53)"; snap53 ".a1/phases/p53/PLAN.md"; w0="$(written53)"
+  FAKE_RUNNER_CASE=approved FAKE_RUNNER_COUNT_FILE="$COUNT53" FAKE_RUNNER_SEQUENCE="[$OK53]" fake_runner_env
+  R_OUT="$(cd "$REPO53" && node "$TREE_TOOLS" xprov run --mode inspect --base "$PHASE_HEAD" --snapshot "$SNAP53" --plan "$SNAP53.inputs/PLAN.md" --phase p53 --gate "$GATE_PLAN" --request "$rq" --timeout 7 2>"$TMP53/run-err.txt" </dev/null)"; R_RC=$?
+  echo "rc$R_RC/$(calls53)/$(egress53)/$([[ "$(written53)" == "$w0" ]] && echo same || echo changed)/${R_OUT:-none}"
+}
+caseRF11() {
+  assert_eq "RF11 xprov run --mode inspect: exit 2, no stdout, 0 runner calls, 0 egress lines, nothing written" "$(scenInspect53)" "rc2/0/0/same/none"
+  red53 "RF11 M18 (red if the run layer serves inspect)" scenInspect53 "rc2/0/0/same/none" '[["xprov-run-feedback.cjs","(mode === '"'"'review'"'"' ? null :","(true ? null :"]]'
+}
+caseRF11
 
 export HOME="$SAVED_HOME_53"
