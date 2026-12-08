@@ -314,6 +314,17 @@ run_lint --no-baseline --allowlist "$W/al-ok.txt" --paths "${AL_FILES[@]}" "$W/b
 findings_of "$LINT_OUT" | grep -q 'rm-rf-var' || fail "a finding that is not on the allowlist stays a finding" "$LINT_OUT"
 CASE_N=$((CASE_N + 1)); BAD_N=$((BAD_N + 1))
 
+# ---- 2z. the baseline size is capped by a fixed counter (BASELINE_MAX in lint-tests.sh): one entry more than the cap is red
+BL_MAX="$(sed -n 's/^BASELINE_MAX=\([0-9][0-9]*\).*/\1/p' "$HERE/../lib/lint-tests.sh" | head -n 1)"
+: > "$W/bl-max.txt"; : > "$W/bl-over.txt"
+for ((k = 1; k <= BL_MAX; k++)); do printf 'x/f%d.sh:rm-rf-var:1 rm -rf "$a%d"\n' "$k" "$k" >> "$W/bl-max.txt"; done
+cp "$W/bl-max.txt" "$W/bl-over.txt"; printf 'x/over.sh:rm-rf-var:1 rm -rf "$over"\n' >> "$W/bl-over.txt"
+CASE_N=$((CASE_N + 2)); BAD_N=$((BAD_N + 1)); GOOD_N=$((GOOD_N + 1))
+run_lint --baseline "$W/bl-over.txt" --paths "$TREE/run-good.sh"
+if [[ "$LINT_RC" -eq 1 && "$LINT_OUT" == *"LINT-BASELINE-COUNT"* ]]; then :; else fail "a baseline with one entry more than BASELINE_MAX is red" "rc=$LINT_RC" "$LINT_OUT"; fi
+run_lint --baseline "$W/bl-max.txt" --paths "$TREE/run-good.sh"
+if [[ "$LINT_OUT" != *"LINT-BASELINE-COUNT"* ]]; then :; else fail "a baseline with exactly BASELINE_MAX entries passes the count check" "rc=$LINT_RC" "$LINT_OUT"; fi
+
 # ---- 3. baseline behaviour (FR-012)
 TREL="${TREE#"$W"/}"
 printf 'echo hi\n%s "$x"\n' "$BS" > "$TREE/base.sh"

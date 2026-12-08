@@ -60,6 +60,9 @@ BASELINE="$HERE/lint-baseline.txt"
 # --allowlist is accepted only together with --root (the self-test); the gate call is plain, like for --baseline.
 ALLOWLIST="$HERE/lint-allowlist.txt"
 ALLOWLIST_COUNT=8
+# The baseline can only shrink: more than BASELINE_MAX entries is red, and the maximum is a fixed number here (lower it, with review,
+# when --shrink-baseline has removed entries; raising it needs review too). The 144 left are the xprov suites (spec 045, Wave 4).
+BASELINE_MAX=144
 AL_OVERRIDE=0
 ROOT_GIVEN=0
 HELPER_HASH=""
@@ -108,6 +111,13 @@ while [ $# -gt 0 ]; do
 done
 if [ -n "$HELPER_HASH" ]; then helpers_hash "$REPO" "$HELPER_HASH" || { echo "lint-tests: a helper function was not found: $HELPER_HASH" >&2; exit 2; }; echo; exit 0; fi
 [ "$AL_OVERRIDE" -eq 1 ] && [ "$ROOT_GIVEN" -ne 1 ] && { echo "lint-tests: --allowlist is only accepted together with --root (self-test); the gate call is plain" >&2; exit 2; }
+if [ "$USE_BASELINE" -eq 1 ] && [ "$MODE" != write ] && [ -f "$BASELINE" ]; then
+  BL_N="$(grep -cvE '^[[:space:]]*(#|$)' "$BASELINE")"
+  if [ "$BL_N" -gt "$BASELINE_MAX" ]; then
+    echo "LINT-BASELINE-COUNT $BASELINE has $BL_N entries; the fixed maximum in lint-tests.sh (BASELINE_MAX) is $BASELINE_MAX: the baseline can only shrink (change the maximum only with review)" >&2
+    exit 1
+  fi
+fi
 [ "$USE_BASELINE" -eq 0 ] && [ "$MODE" != check ] && { echo "lint-tests: --no-baseline cannot be combined with $MODE" >&2; exit 2; }
 
 AL_N=0
@@ -247,7 +257,7 @@ function blank_strings(s, q0,   i, n, c, qq, r, depth) {
 function js_has_call(s,   t) {
   t = s
   gsub(/(^|[^A-Za-z0-9_$.])(if|for|while|switch|catch|function|return|typeof|await)[ \t]*[(]/, " (", t)
-  return (t ~ /[A-Za-z0-9_$\])\]][ \t]*[(]/)
+  return (t ~ /[]A-Za-z0-9_$)][ \t]*[(]/)
 }
 function basename_of(t,   n, parts) { if (index(t, "/") > 0) { n = split(t, parts, "/"); return parts[n] } return t }
 function is_rec_flag(f,   rest) {
