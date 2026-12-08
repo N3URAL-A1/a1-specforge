@@ -83,4 +83,78 @@ eq('G14 not a git repository: refused', G.requestRefusal(path.join(os.homedir(),
 const nr = G.notRequested({ gate: 'plan-review-xprov', round: 1 }, root);
 eq('G15 notRequested: not_applicable, codex_not_requested, step request-check', [nr.verdict, nr.reason, nr.step], ['not_applicable', 'codex_not_requested', 'request-check']);
 check('G16 notRequested is frozen and keeps the gate base', Object.isFrozen(nr) && nr.gate === 'plan-review-xprov' && nr.round === 1);
+
+// ---------- wave 5: spawn-time bindings (FR-023, FR-024, FR-026) ----------
+const AU = require(path.join(lib, 'xprov-audit.cjs'));
+const RR = require(path.join(lib, 'xprov-runrecord.cjs'));
+const A = require(path.join(lib, 'xprov-artifacts.cjs'));
+const X = require(path.join(lib, 'xprov.cjs'));
+check('B0 the wave 5 functions are exported', ['verifyRequestAudit', 'spawnRefusal'].every((n) => typeof G[n] === 'function') && typeof RR.writeRequestLink === 'function' && typeof RR.requestOf === 'function', Object.keys(G).join(','));
+if (typeof G.verifyRequestAudit !== 'function' || typeof G.spawnRefusal !== 'function') { done(); process.exit(1); }
+const claimLine = (repo, action, tu, se) => AU.appendAudit({ repo, action, tool_use_id: tu, session_id: se, permission_mode: 'default', now: '2026-12-08T10:00:04.000Z' });
+const line9 = claimLine(key, 'consent-request', 'toolu_9', 'sess_9');
+const real = { ...planMarker, tool_use_id: 'toolu_9', session_id: 'sess_9', audit: AU.lineSha(line9) };
+const okAudit = G.verifyRequestAudit(real, key);
+eq('B1 a marker whose audit line is in the chain, of this repo and action, is ok', okAudit.ok, true);
+const bad = (m, k) => { const r = G.verifyRequestAudit(m, k || key); return r.ok === false ? r.reason : 'ok'; };
+eq('B2 an audit sha that is not in the chain: request_unverified', bad({ ...real, audit: hex('1') }), 'request_unverified');
+eq('B3 another tool_use_id than the line: request_unverified', bad({ ...real, tool_use_id: 'toolu_x' }), 'request_unverified');
+eq('B4 another session_id than the line: request_unverified', bad({ ...real, session_id: 'sess_x' }), 'request_unverified');
+eq('B5 the same marker asked for another repository key: request_unverified', bad({ ...real, repo: C.commonDirOf(other) }, C.commonDirOf(other)), 'request_unverified');
+eq('B6 a marker that names a line of another action: request_unverified', bad({ ...real, audit: AU.lineSha(claimLine(key, 'consent-asked', 'toolu_9', 'sess_9')) }), 'request_unverified');
+eq('B6b a marker whose repo is not the key asked for: request_unverified', bad({ ...real, repo: C.commonDirOf(other) }), 'request_unverified');
+
+S.write(root, real);
+const o1 = { root, request: real.audit, gate: 'plan-review-xprov', phase: 'p1', round: 1, planPath, sent: planSha };
+const el = (extra) => ({ request: real.audit, repo: root, gate: 'plan-review-xprov', phase: 'p1', round: 1, ...(extra || {}) });
+const why = (o, lines) => { const r = G.spawnRefusal(o, lines); return r === null ? null : r.reason; };
+eq('C1 a verified request at its own target, no spawn yet: no refusal', why(o1, []), null);
+eq('C2 another sent hash at round 1: request_target_changed', why({ ...o1, sent: hex('7') }, []), 'request_target_changed');
+eq('C3 no sent hash given: the target is not compared', why({ ...o1, sent: undefined }, []), null);
+eq('C4 two spawns of the request: still allowed', why(o1, [el(), el()]), null);
+eq('C5 three spawns of the request: request_budget_spent', why(o1, [el(), el(), el()]), 'request_budget_spent');
+eq('C5b spawns of ANOTHER request do not count', why(o1, [el({ request: hex('2') }), el({ request: hex('2') }), el({ request: hex('2') })]), null);
+eq('C6 another phase than the marker: request_unverified', why({ ...o1, phase: 'p2' }, []), 'request_unverified');
+eq('C6b an egress line of this request for another phase (a retargeted marker): request_unverified', why(o1, [el({ phase: 'p9' })]), 'request_unverified');
+eq('C7 a request no marker names: request_unverified', why({ ...o1, request: hex('7') }, []), 'request_unverified');
+eq('C8 round 2 as the FIRST spawn of a request (a new request after earlier rounds of another target): no refusal', why({ ...o1, round: 2 }, []), null);
+fs.mkdirSync(path.dirname(planCtx.indexPath), { recursive: true });
+const writeIndex = (rows) => fs.writeFileSync(planCtx.indexPath, `${JSON.stringify(rows)}\n`);
+const o2 = { ...o1, indexPath: planCtx.indexPath };
+const runDirOf = (name, link) => {
+  const d = path.join(X.artifactsDir(A.repoSlug(root)), name); fs.mkdirSync(d, { recursive: true, mode: 0o700 });
+  if (link) RR.writeRequestLink(path.join(d, 'result.json'), { request: link, gate: 'plan-review-xprov', phase: 'p1', round: 1 }, root);
+  return path.join(d, 'result.json');
+};
+const row = (verdict, resultPath, round = 1) => ({ gate: 'plan-review-xprov', round, verdict, plan_sha256: planSha, result_path: resultPath });
+writeIndex([]);
+eq('C8b a request that spawned once and completed nothing (outage, timeout): a retry is released', why(o2, [el()]), null);
+writeIndex([row('pass', runDirOf('claudex-pass-1', real.audit))]);
+eq('C8c a request whose result is a PASS is closed: request_budget_spent', why(o2, [el()]), 'request_budget_spent');
+writeIndex([row('pass', runDirOf('claudex-pass-2'))]);
+eq('C8d a pass row without the request link (another request, or none) closes nothing', why(o2, [el()]), null);
+writeIndex([row('pass', runDirOf('claudex-pass-3', hex('2')))]);
+eq('C8e a pass row linked to ANOTHER request closes nothing', why(o2, [el()]), null);
+writeIndex([row('fail-with-findings', runDirOf('claudex-revise-1', real.audit))]);
+eq('C8f exactly one REVISE of this request on record: the one round 2 is released', why(o2, [el()]), null);
+writeIndex([row('fail-with-findings', runDirOf('claudex-revise-2', real.audit)), row('fail-with-findings', runDirOf('claudex-revise-3', real.audit), 2)]);
+eq('C8f2 two results of this request on record (round 2 already done): request_budget_spent', why(o2, [el(), el({ round: 2 })]), 'request_budget_spent');
+writeIndex([row('pass', runDirOf('claudex-pass-4', real.audit)), row('fail-with-findings', runDirOf('claudex-revise-4', real.audit), 2)]);
+eq('C8f3 a REVISE after a pass of the same request is not an opening: request_budget_spent', why(o2, [el(), el({ round: 2 })]), 'request_budget_spent');
+writeIndex([]);
+eq('C8g a successor spawn (a retry, the one round 2) sends the CURRENT PLAN.md: another hash is request_target_changed', why({ ...o2, sent: hex('7') }, [el()]), 'request_target_changed');
+eq('C8g2 a successor at the current PLAN.md: no refusal', why({ ...o2, sent: planSha }, [el()]), null);
+eq('C8h the chain could not be read (lines null): judged by the append, no refusal here', why(o1, null), null);
+S.write(root, { ...real, plan_sha256: hex('8') });
+eq('C9 two markers of one audit line that disagree on the target: request_unverified', why(o1, []), 'request_unverified');
+
+// the run-dir link of a requested spawn
+const runDir = path.join(X.artifactsDir(A.repoSlug(root)), 'claudex-unit-1');
+fs.mkdirSync(runDir, { recursive: true, mode: 0o700 });
+const resultPath = path.join(runDir, 'result.json');
+eq('D1 a run dir without the link has no request', RR.requestOf(resultPath, root), null);
+eq('D2 the link is written once', RR.writeRequestLink(resultPath, { request: real.audit, gate: 'plan-review-xprov', phase: 'p1', round: 1 }, root), true);
+eq('D3 the link names the request', RR.requestOf(resultPath, root), real.audit);
+eq('D4 a result path outside this repository artifacts is refused', RR.writeRequestLink(path.join(os.homedir(), 'x', 'result.json'), { request: real.audit, gate: 'plan-review-xprov', phase: 'p1', round: 1 }, root), false);
+eq('D5 a link with a malformed request is not read', (() => { fs.writeFileSync(path.join(runDir, 'a1-request.json'), JSON.stringify({ version: 1, request: 'short' })); return RR.requestOf(resultPath, root); })(), null);
 done();
