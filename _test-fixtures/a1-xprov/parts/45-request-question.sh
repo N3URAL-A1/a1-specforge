@@ -83,8 +83,8 @@ caseRQ1() {
   prep45; q45
   assert_rc "RQ1 question --kind request exits 0" 0 "$C_RC" "$C_ERR"
   assert_json "RQ1 header xprov-Anfrage, two labels (No first), one question, multiSelect false" "$C_OUT" "[j.kind, j.header, j.labels[0], j.labels[1], j.options.length, j.multiSelect].join('|')" "request|xprov-Anfrage|$NO45|$YES45|2|false"
-  assert_json "RQ1 the text names repo, path, origin class, phase, gate and the PLAN.md sha256" "$C_OUT" \
-    "[/^Repo: /m, /^Pfad: \//m, /Eigenes Repo/, /Phase: p45/, /Gate: $GATE_P45/, /$(sha45 "$PLAN45")/].every((re) => re.test(j.question))" "true"
+  assert_json "RQ1 the text names repo, path, origin class, phase, gate and the PLAN.md sha256 prefix (12 characters, spec 038 FR-030)" "$C_OUT" \
+    "[/^Repo: /m, /^Pfad: \//m, /Eigenes Repo/, /Phase: p45/, /Gate: $GATE_P45/, /sha256: $(sha45 "$PLAN45" | cut -c1-12)\)/].every((re) => re.test(j.question))" "true"
   assert_json "RQ1 the text carries the permit module's exposure sentence" "$C_OUT" "j.question.includes('What leaves for the external reviewer')" "true"
   assert_json "RQ1 the text says No or no answer means Claude-only review" "$C_OUT" "/Ein Nein oder keine Antwort heisst: nur die Claude-Prüfung/.test(j.question)" "true"
   assert_json "RQ1 the fixed lines come in the order Pfad, Phase, Gate, Spec-Größe (no Dokument line for a plan)" "$C_OUT" \
@@ -96,10 +96,10 @@ caseRQ1() {
   assert_json "RQ1 --spec-size L: Spec-Größe: L, recommendation ja with size_l" "$C_OUT" "/^Spec-Größe: L\$/m.test(j.question) && /^Empfehlung: ja \(Signale: size_l\)/m.test(j.question)" "true"
   q45 --doc docs/adr/d45.md
   assert_rc "RQ1 design question exits 0" 0 "$C_RC" "$C_ERR"
-  assert_json "RQ1 design question: Gate $GATE_D45, Dokument line between Gate and Spec-Größe, doc path and doc_body_sha256 named" "$C_OUT" \
-    "(() => { const t = j.question; const i = ['Gate: ' + '$GATE_D45', 'Dokument: docs/adr/d45.md', 'Spec-Größe: '].map((s) => t.indexOf('\n' + s)); return i.every((x, n) => x > 0 && (n === 0 || x > i[n - 1])) && /doc_body_sha256: [0-9a-f]{64}/.test(t); })()" "true"
+  assert_json "RQ1 design question: Gate $GATE_D45, Dokument line between Gate and Spec-Größe, doc path and the 12-character doc_body_sha256 prefix named" "$C_OUT" \
+    "(() => { const t = j.question; const i = ['Gate: ' + '$GATE_D45', 'Dokument: docs/adr/d45.md', 'Spec-Größe: '].map((s) => t.indexOf('\n' + s)); return i.every((x, n) => x > 0 && (n === 0 || x > i[n - 1])) && /doc_body_sha256: [0-9a-f]{12}\\)/.test(t); })()" "true"
   local m; m="$(env -u A1_VAULT_ROOT node -e 'const DS=require(process.argv[1]+"/_shared/lib/xprov-design.cjs"); const fs=require("fs"); process.stdout.write(DS.bodyHash(fs.readFileSync(process.argv[2],"utf8")))' "$T45" "$REPO45/docs/adr/d45.md")"
-  assert_json "RQ1 design question: the printed hash is the gate's doc_body_sha256 of the file" "$C_OUT" "j.question.includes('doc_body_sha256: $m')" "true"
+  assert_json "RQ1 design question: the printed prefix is the first 12 characters of the gate's doc_body_sha256 of the file" "$C_OUT" "j.question.includes('doc_body_sha256: ${m:0:12})')" "true"
   printf '%s\n' '# PLAN' '' 'Writes `docs/adr/d45.md`.' > "$PLAN45"; q45 --doc docs/adr/d45.md
   assert_json "RQ1 a plan naming the document: architecture_doc is in the recommendation" "$C_OUT" "/^Empfehlung: ja \(Signale: architecture_doc\)/m.test(j.question)" "true"
   [[ "$(markers45)" == 0 ]] && ok "RQ1 question writes no marker (only the hook opens one)" || bad "RQ1 question wrote a marker"
@@ -190,10 +190,12 @@ sc_nogate45() { prep45; q45; textpay45 $'\nGate: plan-review-xprov' ''; echo "$(
 sc_nospec45() { prep45; q45; textpay45 $'\nSpec-Größe: unbekannt' ''; echo "$(dec45)|$(markers45)"; }
 sc_forgedrec45() { prep45; q45; textpay45 'Empfehlung: nein' 'Empfehlung: ja'; echo "$(dec45)|$(markers45)"; }
 sc_forgedspec45() { prep45; q45; textpay45 'Spec-Größe: unbekannt' 'Spec-Größe: L'; echo "$(dec45)|$(markers45)"; }
-sc_forgedsha45() { prep45; q45; textpay45 "$(sha45 "$PLAN45")" "$(printf '0%.0s' {1..64})"; echo "$(dec45)|$(markers45)"; }
+sc_forgedsha45() { prep45; q45; textpay45 "$(sha45 "$PLAN45" | cut -c1-12)" "000000000000"; echo "$(dec45)|$(markers45)"; }
 sc_forgedphase45() { prep45; q45; textpay45 'Phase: p45' 'Phase: p-other'; echo "$(dec45)|$(markers45)"; }
 sc_nodoc45() { prep45; q45 --doc docs/adr/d45.md; textpay45 $'\nDokument: docs/adr/d45.md' ''; echo "$(dec45)|$(markers45)"; }
-sc_stale45() { prep45; q45; printf '\nedited after the question\n' >> "$PLAN45"; pay45 pre none yes toolu_a; echo "$(dec45)|$(markers45)"; }
+# spec 038 FR-030: the text shows title, waves and bytes, so an edit that keeps all three (one byte swapped in place) is the one only the target hash tells apart
+sc_stale45() { prep45; q45; node -e 'const fs=require("fs"); const b=fs.readFileSync(process.argv[1]); const i=b.lastIndexOf(0x61); if (i<0) process.exit(3); b[i]=0x62; fs.writeFileSync(process.argv[1], b)' "$PLAN45" || bad "RQ4 harness: no byte to swap in PLAN.md"; pay45 pre none yes toolu_a; echo "$(dec45)|$(markers45)"; }
+sc_grow45() { prep45; q45; printf '\nedited after the question\n' >> "$PLAN45"; pay45 pre none yes toolu_a; echo "$(dec45)|$(markers45)"; }
 sc_nopermit45() { prep45; q45; rm -f "$HOME/.a1-xprov/permits.json" "$REPO45/.a1/xprov.json"; pay45 pre none yes toolu_a; echo "$(dec45)|$(markers45)"; }
 sc_designok45() { prep45; q45 --doc docs/adr/d45.md; pay45 pre none yes toolu_a; echo "$(dec45)|$(markers45)"; }
 caseRQ4() {
@@ -206,6 +208,7 @@ caseRQ4() {
   assert_eq "RQ4 a forged target hash: deny consent_non_canonical" "$(sc_forgedsha45)" "deny:consent_non_canonical|0"
   assert_eq "RQ4 another phase name than the printed target: deny (no such phase / not canonical)" "$(sc_forgedphase45)" "deny:consent_unresolvable|0"
   assert_eq "RQ4 PLAN.md edited after the question was built: deny consent_non_canonical (hash recomputed)" "$(sc_stale45)" "deny:consent_non_canonical|0"
+  assert_eq "RQ4 PLAN.md grown after the question was built (bytes differ): deny consent_non_canonical" "$(sc_grow45)" "deny:consent_non_canonical|0"
   assert_eq "RQ4 the permit is gone when the hook sees the question: deny consent_unresolvable (no canonical question can be built)" "$(sc_nopermit45)" "deny:consent_unresolvable|0"
   assert_eq "RQ4 the design question of a named-or-not document is accepted when canonical" "$(sc_designok45)" "allow|1"
   red45 "RQ4 M7 (red if the target hash is not recomputed from PLAN.md)" sc_stale45 "deny:consent_non_canonical|0" xprov-consent-request.cjs 'const planSha = C.sha256(planBytes);' "const planSha = 'a'.repeat(64);"

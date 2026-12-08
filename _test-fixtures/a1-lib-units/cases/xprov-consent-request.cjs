@@ -26,15 +26,24 @@ eq('Q10 an unknown spec size is null', R.scopeFromText(plan().replace('Spec-Grö
 eq('Q11 a missing Pfad line is null', R.scopeFromText(plan().replace('Pfad: /srv/repo\n', '')), null);
 
 const ctx = { name: 'repo', path: '/srv/repo', origin: 'https://github.com/N3URAL-A1/x.git', classification: 'org', request: {
-  phase: 'p1', gate: 'plan-review-xprov', doc: undefined, planSha: 'a'.repeat(64), docSha: undefined, specSize: undefined,
+  phase: 'p1', gate: 'plan-review-xprov', doc: undefined, planSha: 'a'.repeat(64), docSha: undefined, specSize: undefined, planTitle: 'Plan title', planWaves: 3, targetBytes: 812,
   recommendation: { recommend: 'ja', signals: ['size_l', 'waves_ge_6'] } } };
 const text = R.buildText(ctx);
 check('Q12 buildText prints the fixed lines in order, once each', ['\nPfad: /srv/repo', '\nPhase: p1', '\nGate: plan-review-xprov', '\nSpec-Größe: unbekannt'].every((s, i, a) => text.split(s).length === 2 && (i === 0 || text.indexOf(s) > text.indexOf(a[i - 1]))), text);
-check('Q13 buildText names the target sha256 and the recommendation with its signals', text.includes('a'.repeat(64)) && text.includes('Empfehlung: ja (Signale: size_l, waves_ge_6)'), text);
+check('Q13 buildText names the 12-character target sha256 prefix and the recommendation with its signals', text.includes('(sha256: ' + 'a'.repeat(12) + ')') && !text.includes('a'.repeat(13)) && text.includes('Empfehlung: ja (Signale: size_l, waves_ge_6)'), text);
 check('Q14 buildText ends the ja/nein explanation with the Claude-only sentence', /Ein Nein oder keine Antwort heisst: nur die Claude-Prüfung/.test(text), text);
 const noSignal = R.buildText({ ...ctx, request: { ...ctx.request, recommendation: { recommend: 'nein', signals: [] } } });
 check('Q15 no signal: "Empfehlung: nein (keine Signale)"', noSignal.includes('Empfehlung: nein (keine Signale)'), noSignal);
 eq('Q16 buildText is pure: same context, same bytes', R.buildText(ctx), text);
+
+check('Q21 a plan text shows title, wave count and bytes (FR-030)', text.includes('\nTitel: Plan title\n') && text.includes('\nUmfang: 3 Waves, 812 Bytes\n'), text);
+const longTitle = R.buildText({ ...ctx, request: { ...ctx.request, planTitle: 'T'.repeat(150) } });
+check('Q22 a 150-character title is cut to 119 characters plus an ellipsis', longTitle.includes('\nTitel: ' + 'T'.repeat(119) + '…\n') && !longTitle.includes('T'.repeat(120)), longTitle);
+const tabTitle = R.buildText({ ...ctx, request: { ...ctx.request, planTitle: 'A\tB\u202eC' } });
+check('Q23 control and format characters of the title are cleaned', tabTitle.includes('\nTitel: A?B?C\n'), tabTitle);
+const dtext = R.buildText({ ...ctx, request: { ...ctx.request, gate: 'design-review-xprov', doc: 'docs/adr/a.md', planSha: undefined, docSha: 'b'.repeat(64), targetBytes: 55 } });
+check('Q24 a document text shows path, bytes and a 12-character prefix; no title line', dtext.includes('\nDokument: docs/adr/a.md\n') && dtext.includes('(doc_body_sha256: ' + 'b'.repeat(12) + ')') && !dtext.includes('b'.repeat(13)) && dtext.includes('\nUmfang: 55 Bytes\n') && !dtext.includes('\nTitel: '), dtext);
+check('Q25 a text with a title that looks like a machine line keeps the machine lines unique', R.scopeFromText(R.buildText({ ...ctx, request: { ...ctx.request, planTitle: 'x\nPhase: evil' } })).phase === 'p1', '');
 
 const throws = (f) => { try { f(); return null; } catch (e) { return e.code; } };
 eq('Q17 buildFor without --phase is a typed input error', throws(() => R.buildFor({ root: '/nonexistent', phase: undefined })), 'A1_INPUT');
