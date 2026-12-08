@@ -1,0 +1,136 @@
+# STATUS 045-specforge-test-guard
+
+Feature 045-specforge-test-guard, spec 039-specforge-test-guard, base main 4a449c8, branch feature/045-specforge-test-guard.
+All runs of this wave went through the draft sandbox `outer-sbx.sh` (sha256 prefix c5ff3b799c5c, `A1_OUTER_SANDBOX=1`), none bare.
+
+## Wave 1 - Guard, lint, counter-test (status: code complete, verified in the sandbox)
+
+| Task | Status | Evidence |
+|---|---|---|
+| 1.0 freeze old guard | done | `_test-fixtures/lib/old-tmp.sh.frozen` is `git show 7f71f77:_test-fixtures/lib/tmp.sh`, `cmp` identical to the file on main |
+| 1D-1 counter-test, red first | done | red against the old guard: see "Counter-test" |
+| 1C-1 self-test and host, red first | done | first run `LINT-SELFTEST cases=0 bad=0 good=0`, `L1 ... FAIL (rc=2)` because the lint did not exist |
+| 1B-1 cjs cases, red first | done | first run C1..C5, C7 FAIL (safe-tmp.cjs missing) |
+| 1A guard in tmp.sh | done | counter-test green, 57 users unchanged |
+| 1B safe-tmp.cjs | done | C1..C7 green |
+| 1C lint + baseline | done | class_count=494, see "Lint" |
+| 1.9 this record | done | this file |
+| 1.10 live measurement in the draft sandbox | done | see "Counter-test" |
+
+Commits (not pushed): 7b639a3 (1.0, 1D, 1A), 0113bbf (1B), b1c4ab7 (1C), plus the commit that adds this file.
+
+### Counter-test (`bash outer-sbx.sh <wt> -- bash _test-fixtures/lib/sandbox-counter-test.sh`)
+
+- Refusal: started inside the sandbox with `env -u A1_OUTER_SANDBOX`: prints `FAIL harness (sandbox-counter-test): A1_OUTER_SANDBOX is not 1 ...`, exit 2, TMPDIR entries before=0 after=0 (nothing created).
+- New guard (green): `counter-test cases=8 canary_deleted=0 frozen_canary_deleted=8`, `sandbox-counter-test: 48 passed, 0 failed`, exit 0. Cases of pass 1: fake-home, home-ancestor, slash, empty, tmpdir-itself, symlink-outside, outside-root, real-home (sandbox HOME); each: exit 2, `FAIL  harness (tmp.sh)` message, child stopped before the delete, canary_deleted=0. Extra: 4 cases with the suite root itself from a broken mktemp (fake-home, slash, empty, outside-root), controls with a well-behaved mktemp for both libs, a1_fx_rm_tree refusals (empty, /, HOME, ancestor, outside, TMPDIR, root itself, ../ escape), mode-000 dir removal, symlink removal as link, subshell exit 2, foreign pid, stale root survives, TMPDIR cases, require_guard / require_sandbox, cjs rmTree refusing /, real HOME, ancestor of HOME, empty, outside.
+- Frozen old guard (red, same cases, pass 2): canary deleted in fake-home (1), home-ancestor (4), tmpdir-itself (1), symlink-outside (1), outside-root (1) = 8 canaries; not deleted in slash (GNU rm preserve-root refuses `/`) and empty (old mk_workdir dies itself). The assertion "outside-root and home-ancestor are red" passes.
+- Pre-change state (old guard installed as tmp.sh, snapshot copy): `sandbox-counter-test: 14 passed, 34 failed`, `canary_deleted=11`.
+
+### Lint (`bash _test-fixtures/lib/lint-tests.sh`)
+
+- Before (main 4a449c8, lint's own matcher, whole real tree, snapshot without .git): `LINT-RAN files=415 rules=5 class_count=494`. By rule (counted in the baseline file): entry-no-guard 10, mktemp-d 29, rm-rf-literal 32, rm-rf-var 392, rmsync 31. Baseline holds 494 entries, `LINT-DETAIL excepted=494 new=0 stale=0 allow_markers=0`, exit 0. Runtime 0.17 s.
+- Self-test (`bash _test-fixtures/a1-tmp-hygiene/lint-selftest.sh`, also inside a1-tmp-hygiene): `LINT-SELFTEST cases=127 bad=76 good=51`, all matched.
+- Planted findings in a snapshot copy with the real baseline: `rm -rf "$x"` appended to a suite, a bare `mktemp -d`, a new unguarded `run-extra.sh`, a `fs.rmSync` in a cjs file: each `new=1`, exit 1, file:line and rule printed.
+- `--paths _test-fixtures/lib` prints `class_count=0`; `--paths` on two suite dirs prints the block count (1).
+- Snapshot rule: lint and self-test ran from a `tar` copy of the worktree without `.git` and passed.
+
+### Guard self-proof (defect re-inserted in a snapshot copy, test must go red; measured)
+
+| Defect re-inserted | Test that went red |
+|---|---|
+| tmp.sh: strictly-below-root check always true | hygiene G2, G3, G3b, G3c, G6, G12; counter-test pass 1 (canaries deleted: fake-home 1, home-ancestor 4, tmpdir-itself 1, outside-root 1, real-home 1) |
+| tmp.sh: marker pid and root not compared | G9 |
+| tmp.sh: no top-level (subshell) check | G7 and existing H6 |
+| tmp.sh: realpath replaced by logical pwd | G10 (symlinked TMPDIR) |
+| tmp.sh: symlink result of mktemp accepted | G4 |
+| tmp.sh: cleanup ignores the marker | G9 |
+| safe-tmp.cjs: strictlyBelow always true | C2 |
+| safe-tmp.cjs: marker pid not compared | C3 |
+| safe-tmp.cjs: TMPDIR not resolved | C1 |
+| lint: only exactly `-rf` counts as recursive | self-test, 8 bad lines missed |
+| lint: stale baseline entry does not fail | self-test baseline case |
+| lint: no target (xargs, find -exec) not treated as variable | self-test, 3 bad lines missed |
+| lint: marker accepted on variable target | self-test, 1 bad line missed |
+| lint: trailing comments not cut | self-test, 3 good lines flagged |
+
+### The 57 existing users of lib/tmp.sh (pass counts before / after the change)
+
+The plan names 11 suites; the real tree has 57 entry scripts that source `lib/tmp.sh` (grep of `run*.sh`), plus a1-tmp-hygiene (sources it in child shells). All 58 were run before (new files absent) and after (final state) in the sandbox, run order sorted. Result: every count identical, except a1-tmp-hygiene (21 before, 44 after: the 23 new guard cases G1..G13, C1..C7, L1 are intended). Two suites are red in the draft sandbox BEFORE and AFTER, identically (pre-existing, not caused by this wave): a1-suite-runner `X3-sigint`, `X4-sigint`, `WD5b` (3 failed), a1-xprov `EV14` (1 failed, socket refusal; `/run` is empty in the sandbox).
+
+| Suite | Before | After | Counts |
+|---|---|---|---|
+| a1-analyze-cli/run-tests.sh | rc=0 Total: 4 passed, 0 failed | rc=0 Total: 4 passed, 0 failed | same |
+| a1-checklist/run-tests.sh | rc=0 Total: 53 passed, 0 failed | rc=0 Total: 53 passed, 0 failed | same |
+| a1-ci-audit/run-tests.sh | rc=0 Total: 1161 passed, 0 failed | rc=0 Total: 1161 passed, 0 failed | same |
+| a1-cli-output/run-tests.sh | rc=0 a1-cli-output: 33 passed, 0 failed | rc=0 a1-cli-output: 33 passed, 0 failed | same |
+| a1-cmd-injection/run-tests.sh | rc=0 Total: 9 passed, 0 failed | rc=0 Total: 9 passed, 0 failed | same |
+| a1-code-roots/run-tests.sh | rc=0 11 passed, 0 failed | rc=0 11 passed, 0 failed | same |
+| a1-code-scope/run-tests.sh | rc=0 code-scope fixtures: 123 passed, 0 failed | rc=0 code-scope fixtures: 123 passed, 0 failed | same |
+| a1-constitution/run-tests.sh | rc=0 a1-constitution: 62 passed, 0 failed | rc=0 a1-constitution: 62 passed, 0 failed | same |
+| a1-cost/run-tests.sh | rc=0 a1-cost fixtures: 8 passed, 0 failed | rc=0 a1-cost fixtures: 8 passed, 0 failed | same |
+| a1-dashboard/run-tests.sh | rc=0 a1-dashboard: 420 passed, 0 failed | rc=0 a1-dashboard: 420 passed, 0 failed | same |
+| a1-depth-pass/run-tests.sh | rc=0 a1-depth-pass: 74 passed, 0 failed | rc=0 a1-depth-pass: 74 passed, 0 failed | same |
+| a1-disposition/run-tests.sh | rc=0 a1-disposition: 128 passed, 0 failed | rc=0 a1-disposition: 128 passed, 0 failed | same |
+| a1-exit2-audit/run-tests.sh | rc=0 RESULT: 36 passed, 0 failed | rc=0 RESULT: 36 passed, 0 failed | same |
+| a1-feature-verify/run-tests.sh | rc=0 a1-feature-verify: 381 passed, 0 failed | rc=0 a1-feature-verify: 381 passed, 0 failed | same |
+| a1-fix-class-sweep/run-tests.sh | rc=0 a1-fix-class-sweep: 92 passed, 0 failed | rc=0 a1-fix-class-sweep: 92 passed, 0 failed | same |
+| a1-fix/run-tests.sh | rc=0 a1-fix: 149 passed, 0 failed | rc=0 a1-fix: 149 passed, 0 failed | same |
+| a1-gates-lint/run-tests.sh | rc=0 a1-gates-lint: 117 passed, 0 failed | rc=0 a1-gates-lint: 117 passed, 0 failed | same |
+| a1-gates-lint/run-wave13.sh | rc=0 a1-gates-lint wave 13: 10 passed, 0 failed | rc=0 a1-gates-lint wave 13: 10 passed, 0 failed | same |
+| a1-gates-lint/run-wave14.sh | rc=0 a1-gates-lint wave 14: 50 passed, 0 failed | rc=0 a1-gates-lint wave 14: 50 passed, 0 failed | same |
+| a1-glob-liveness/run-tests.sh | rc=0 a1-glob-liveness: 11 passed, 0 failed | rc=0 a1-glob-liveness: 11 passed, 0 failed | same |
+| a1-kritis-profile/run-tests.sh | rc=0 a1-kritis-profile: 228 passed, 0 failed | rc=0 a1-kritis-profile: 228 passed, 0 failed | same |
+| a1-lane-split/run-tests.sh | rc=0 a1-lane-split: 10 passed, 0 failed | rc=0 a1-lane-split: 10 passed, 0 failed | same |
+| a1-learnings/run-tests.sh | rc=0 a1-learnings: 11 passed, 0 failed | rc=0 a1-learnings: 11 passed, 0 failed | same |
+| a1-metrics/run-tests.sh | rc=0 a1-metrics: 698 passed, 0 failed | rc=0 a1-metrics: 698 passed, 0 failed | same |
+| a1-modernize-roundtrip/run-tests.sh | rc=0 13 passed, 0 failed | rc=0 13 passed, 0 failed | same |
+| a1-pack/run-tests.sh | rc=0 pack fixtures: 13 passed, 0 failed | rc=0 pack fixtures: 13 passed, 0 failed | same |
+| a1-phantom/run-tests.sh | rc=0 Total: 15 passed, 0 failed | rc=0 Total: 15 passed, 0 failed | same |
+| a1-plan-major-coverage/run-tests.sh | rc=0 plan-major-coverage: 46 passed, 0 failed | rc=0 plan-major-coverage: 46 passed, 0 failed | same |
+| a1-pr-merge-check/run-tests.sh | rc=0 a1-pr-merge-check: 290 passed, 0 failed | rc=0 a1-pr-merge-check: 290 passed, 0 failed | same |
+| a1-pr-review/run-tests.sh | rc=0 a1-pr-review: 139 passed, 0 failed | rc=0 a1-pr-review: 139 passed, 0 failed | same |
+| a1-probe/run-tests.sh | rc=0 a1-probe: 912 passed, 0 failed, skipped=3 | rc=0 a1-probe: 912 passed, 0 failed, skipped=3 | same |
+| a1-quick/run-tests.sh | rc=0 a1-quick: 57 passed, 0 failed | rc=0 a1-quick: 57 passed, 0 failed | same |
+| a1-realpath-check/run-tests.sh | rc=0 realpath-check fixtures: 41 passed, 0 failed | rc=0 realpath-check fixtures: 41 passed, 0 failed | same |
+| a1-reconcile/run-tests.sh | rc=0 Total: 39 passed, 0 failed | rc=0 Total: 39 passed, 0 failed | same |
+| a1-reservations/run-tests.sh | rc=0 reservations fixtures: 22 passed, 0 failed | rc=0 reservations fixtures: 22 passed, 0 failed | same |
+| a1-retro-validate/run-tests.sh | rc=0 a1-retro-validate: 120 passed, 0 failed | rc=0 a1-retro-validate: 120 passed, 0 failed | same |
+| a1-review-round/run-tests.sh | rc=0 a1-review-round: 31 passed, 0 failed | rc=0 a1-review-round: 31 passed, 0 failed | same |
+| a1-schema-check/run-tests.sh | rc=0 schema-check fixtures: 7 passed, 0 failed | rc=0 schema-check fixtures: 7 passed, 0 failed | same |
+| a1-suite-runner/run-tests.sh | rc=1 a1-suite-runner: 696 passed, 3 failed | rc=1 a1-suite-runner: 696 passed, 3 failed | same |
+| a1-test-fidelity/run-tests.sh | rc=0 a1-test-fidelity: 246 passed, 0 failed | rc=0 a1-test-fidelity: 246 passed, 0 failed | same |
+| a1-tmp-hygiene/run-tests.sh | rc=0 a1-tmp-hygiene: 21 passed, 0 failed | rc=0 a1-tmp-hygiene: 44 passed, 0 failed | CHANGED |
+| a1-ux-studio/run-tests.sh | rc=0 a1-ux-studio: 408 passed, 0 failed | rc=0 a1-ux-studio: 408 passed, 0 failed | same |
+| a1-vault-cockpit/run-tests.sh | rc=0 a1-vault-cockpit: 862 passed, 0 failed | rc=0 a1-vault-cockpit: 862 passed, 0 failed | same |
+| a1-vault-fallback/run-tests.sh | rc=0 Total: 24 passed, 0 failed | rc=0 Total: 24 passed, 0 failed | same |
+| a1-verify/run-tests.sh | rc=0 a1-verify: 794 passed, 0 failed | rc=0 a1-verify: 794 passed, 0 failed | same |
+| a1-workflow-lint/run-tests.sh | rc=0 a1-workflow-lint: 129 passed, 0 failed | rc=0 a1-workflow-lint: 129 passed, 0 failed | same |
+| a1-worktree/run-tests.sh | rc=0 Summary: 166 passed, 0 failed | rc=0 Summary: 166 passed, 0 failed | same |
+| a1-xprov/run-tests.sh | rc=1 a1-xprov: 1308 passed, 1 failed | rc=1 a1-xprov: 1308 passed, 1 failed | same |
+| product-adopt/run-tests.sh | rc=0 product-adopt fixtures: 26 passed, 0 failed | rc=0 product-adopt fixtures: 26 passed, 0 failed | same |
+| product-audit-mirror/run.sh | rc=0 product-audit-mirror fixtures: 23 passed, 0 failed | rc=0 product-audit-mirror fixtures: 23 passed, 0 failed | same |
+| product-docs/run-tests.sh | rc=0 product-docs fixtures: 91 passed, 0 failed | rc=0 product-docs fixtures: 91 passed, 0 failed | same |
+| product-import/run-tests.sh | rc=0 product-import fixtures: 30 passed, 0 failed | rc=0 product-import fixtures: 30 passed, 0 failed | same |
+| product-modules/run-files.sh | rc=0 product-modules run-files.sh: 174 passed, 0 failed | rc=0 product-modules run-files.sh: 174 passed, 0 failed | same |
+| product-modules/run-index.sh | rc=0 passed: 59  failed: 0 | rc=0 passed: 59  failed: 0 | same |
+| product-modules/run.sh | rc=0 product-modules run.sh: 191 passed, 0 failed | rc=0 product-modules run.sh: 191 passed, 0 failed | same |
+| product-schema-v11/run.sh | rc=0 product-schema-v11 fixtures: 97 passed, 0 failed | rc=0 product-schema-v11 fixtures: 97 passed, 0 failed | same |
+| roadmap-gate/run-tests.sh | rc=0 Total: 14 passed, 0 failed | rc=0 Total: 14 passed, 0 failed | same |
+| unicode-safety/run-tests.sh | rc=0 unicode-safety fixtures: 11 passed, 0 failed | rc=0 unicode-safety fixtures: 11 passed, 0 failed | same |
+
+Also run at the end: `bash _test-fixtures/a1-vault-fallback/run-tests.sh` (L1, L1b, L2 idiom checks): `Total: 24 passed, 0 failed` (same as before). `bash bin/run-suites.sh --check-groups`: `check-groups: ok, 68 suites in 2 ci jobs`.
+
+### Deviations and open questions for the owner
+
+1. **FR-002 versus the suite runner (decision needed).** FR-002 says: abort when TMPDIR itself is "an ancestor of HOME". `bin/run-suites-proc.sh` starts every worker with `HOME` below `${TMPDIR}/a1-suite-XXXXXX/...` and the worker inherits `TMPDIR`, so TMPDIR is an ancestor of HOME in every CI and local suite run, and in the sandbox layout the edge-case list names ("HOME inside TMPDIR"). Taken literally, FR-002 aborts every suite under `run-suites.sh`. Implemented: TMPDIR is refused when it is empty, `/`, `/home`, `/Users`, `/root` or HOME itself; a proper ancestor of HOME is accepted. This is safe by construction, because nothing is deleted outside the own root, and the edge-case text ("dirs below HOME under TMPDIR are not refused by the HOME rule, only by the root rule") agrees. Results of mk_workdir/mk_tmpfile and a1_fx_rm_tree targets are checked "strictly below the root" (which covers HOME, ancestors and `/`), plus an explicit refusal list for empty, `/`, `/home`, `/Users`, `/root`. Please confirm or reword FR-002.
+2. **57 users, not 11.** FR-007 and the plan say 11; the real tree has 57 (list above). All 57 stay green with unchanged counts.
+3. **Counter-test has 8 primary cases, not 7**: the 7 of FR-014 plus `home-ancestor` (FR-015 needs it for red) and `real-home` (the sandbox HOME, new guard only; not run against the frozen file because it would delete the sandbox run HOME). Plus 4 root-from-broken-mktemp cases and the unit section.
+4. **cjs `/` and real-HOME cases live in the counter-test, not in a1-tmp-hygiene.** The hygiene suite also runs bare in CI; a regression of the guard must never be able to reach the real `/` or HOME there. Its cjs cases C1..C7 and guard cases G1..G13 only use a fake HOME and victims inside a private scratch dir. The task text lists `/` and HOME in 1B-1; they are covered in the sandbox only.
+5. **Lint decisions** (planner left them open): guard implementations `lib/tmp.sh` and `lib/safe-tmp.cjs` are exempt from the four deletion rules (they are the one place that deletes); a `rm` after `git` or a `*git` wrapper in the same command (`git rm -r`, `mg_git d rm -r`) is not a file deletion; baseline entries are `file:rule:line text` matched by text (line moves do not matter); `--write-baseline` exists (one-time, refuses a non-empty baseline); the marker is accepted only for literal targets (a marker on a variable target still fails). Known limit: `$RM_CMD "$x"` (command in a variable) is invisible to a static matcher; the counter-test uses exactly that to hold no deletion literal.
+6. a1-tmp-hygiene still deletes its own `PARENT` with a bare `mktemp -d` and `rm -rf "$PARENT"` (lines 23, 27): left for Wave 2 block C (two baseline entries).
+7. Wave 2 note: `a1-tmp-hygiene/run-tests.sh` is in the Wave 1 write set and now carries the new cases; Wave 2 block C must keep them when it migrates the suite.
+8. Not done by design (other waves): README, CONVENTIONS, verify.json, feature-map.json, workflow, suite-groups.json untouched; nothing under `_test-fixtures/a1-xprov/` touched (its lint findings are in the baseline for Wave 4).
+
+### Leftover sandbox run dirs
+
+The draft `outer-sbx.sh` never deletes its run dir. This wave started 15 sandbox invocations, so it left 15 `/var/tmp/ai-harness-7/outer.*` dirs behind (probe 1, baseline 3 of which one was killed early, baseline of the two red suites 1, red run 1, green run 1, regression after 1 and after 2, lint snapshot 2, lint and baseline 1, mutation 1, final checks 2, old-guard red 1). None deleted.
