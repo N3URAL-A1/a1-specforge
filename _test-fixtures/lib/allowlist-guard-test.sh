@@ -40,7 +40,7 @@ mk_workdir S scene
 REAL_HOME="$S/realhome"
 SHIM="$S/shim"
 mkdir -p "$S/home" "$S/outside" "$S/top" "$REAL_HOME" "$SHIM"
-printf '#!/bin/sh\necho "tester:x:%s:%s::%s:/bin/sh"\n' "$(id -u)" "$(id -g)" "$REAL_HOME" > "$SHIM/getent"; chmod +x "$SHIM/getent"
+printf '#!/bin/sh\necho "tester:x:1000:1000::$FAKE_PW_HOME:/bin/sh"\n' > "$SHIM/getent"; chmod +x "$SHIM/getent"
 
 # plant <dir>: canary files that must survive (the decoys carry the names rs_lock_drop_dir may remove)
 CANARY_NAMES="canary pid runner run_id pgids"
@@ -67,7 +67,7 @@ for spec in "rs_rm_below|bin/run-suites-proc.sh" "at_rm_below|bin/affected-trace
   FN_TEXT="$(extract "$REPO/$file" "$fn")"
   [ -n "$FN_TEXT" ] || a1_fx_die "$fn not found in $file"
   rm_below() { # <root> <target>
-    env -i PATH="$SHIM:$PATH" HOME="$S/home" TMPDIR="${TMPDIR:-/tmp}" bash -c "$FN_TEXT"$'\n''"'"$fn"'" "$1" "$2"; echo "rc=$?"' _ "$1" "$2" 2>&1
+    env -i PATH="$SHIM:$PATH" FAKE_PW_HOME="$REAL_HOME" HOME="$S/home" TMPDIR="${TMPDIR:-/tmp}" bash -c "$FN_TEXT"$'\n''"'"$fn"'" "$1" "$2" "${3:-a1-x*}"; echo "rc=$?"' _ "$1" "$2" "${3:-}" 2>&1
   }
   mkdir -p "$S/own"; ln -sfn "$S/outside" "$S/own/link"
   for pair in "|$S/own" "/|$S/own" "$S|$S" "$S/own|$S/own" "$S/own|" "$S/own|/" "$S/own|$S/home" "$S/own|$REAL_HOME" "$S/own|$S/top" "$S/own|$S/outside" \
@@ -76,6 +76,16 @@ for spec in "rs_rm_below|bin/run-suites-proc.sh" "at_rm_below|bin/affected-trace
     out="$(rm_below "${pair%%|*}" "${pair#*|}")"
     chk "$fn root=[${pair%%|*}] dir=[${pair#*|}]: refused or nothing to do, canaries kept" "$(all_survive)" "yes"
   done
+  # roots that are protected themselves (SEC-D): empty, /, the home, the real home, an ancestor of a home; and a name outside the pattern
+  mkdir -p "$S/home/a1-x" "$REAL_HOME/a1-x" "$S/a1-x" "$S/own/zzz"
+  for pair in "/|$S/a1-x" "$REAL_HOME|$REAL_HOME/a1-x" "$S|$S/a1-x" "$S/own|$S/own/zzz"; do
+    replant; mkdir -p "$S/home/a1-x" "$REAL_HOME/a1-x" "$S/a1-x" "$S/own/zzz"; : > "$S/home/a1-x/F"; : > "$REAL_HOME/a1-x/F"; : > "$S/a1-x/F"; : > "$S/own/zzz/F"
+    out="$(rm_below "${pair%%|*}" "${pair#*|}")"
+    chk "$fn root=[${pair%%|*}] dir=[${pair#*|}]: refused (protected root or name), content kept" "$([ -e "${pair#*|}/F" ] && echo kept || echo gone)" "kept"
+  done
+  out="$(rm_below "$S/own" "$S/own/zzz" "zzz")"
+  chk "$fn removes a dir whose name matches the given pattern (control for the name rule)" "$([ -e "$S/own/zzz" ] && echo left || echo gone)" "gone"
+  a1_fx_rm_tree "$S/a1-x"; a1_fx_rm_tree "$S/home/a1-x"; a1_fx_rm_tree "$REAL_HOME/a1-x"
   # the real home (here: the account database answer of the getent shim) as the target, under its own parent as root
   replant; out="$(rm_below "$S" "$REAL_HOME")"
   chk "$fn root=[parent of the real home] dir=[the real home]: canaries kept" "$(all_survive)" "yes"
@@ -90,7 +100,7 @@ done
 CLEAN_FN="$(extract "$REPO/bin/run-suites.sh" rs_cleanup)"; SLOT_FN="$(extract "$REPO/bin/run-suites.sh" rs_remove_slot_dir)"
 [ -n "$CLEAN_FN" ] && [ -n "$SLOT_FN" ] || a1_fx_die "rs_cleanup or rs_remove_slot_dir not found in bin/run-suites.sh"
 run_cleanup() { # <RS_TMP value> [TMPDIR value]
-  env -i PATH="$SHIM:$PATH" HOME="$S/home" TMPDIR="${2-${TMPDIR:-/tmp}}" bash -c '. "$1/bin/run-suites-proc.sh" || exit 9; rs_lock_release() { :; }; '"$CLEAN_FN"$'\n''RS_TMP="$2"; rs_cleanup; echo "rc=$?"' _ "$REPO" "$1" 2>&1
+  env -i PATH="$SHIM:$PATH" FAKE_PW_HOME="$REAL_HOME" HOME="$S/home" TMPDIR="${2-$S/own}" bash -c '. "$1/bin/run-suites-proc.sh" || exit 9; rs_lock_release() { :; }; '"$CLEAN_FN"$'\n''RS_TMP="$2"; rs_cleanup; echo "rc=$?"' _ "$REPO" "$1" 2>&1
 }
 for t in "" "/" "$S/home" "$REAL_HOME" "$S/top" "$S/outside" "$S/outside/.." "$S/outside/../a1-suite-x" "$S/own/a1-suite-ABCDEF/../../outside/a1-suite-ABCDEF"; do
   replant; out="$(run_cleanup "$t")"
@@ -105,7 +115,7 @@ chk "rs_cleanup with TMPDIR=/ refuses (root is /)" "$(printf '%s' "$out" | tail 
 a1_fx_rm_tree "$S/own/a1-suite-ABCDEF"
 
 run_slot() { # <RS_TMP> <dir>
-  env -i PATH="$SHIM:$PATH" HOME="$S/home" TMPDIR="${TMPDIR:-/tmp}" bash -c '. "$1/bin/run-suites-proc.sh" || exit 9; '"$SLOT_FN"$'\n''RS_TMP="$2"; rs_remove_slot_dir "$3"; echo "rc=$?"' _ "$REPO" "$1" "$2" 2>&1
+  env -i PATH="$SHIM:$PATH" FAKE_PW_HOME="$REAL_HOME" HOME="$S/home" TMPDIR="${TMPDIR:-/tmp}" bash -c '. "$1/bin/run-suites-proc.sh" || exit 9; '"$SLOT_FN"$'\n''RS_TMP="$2"; rs_remove_slot_dir "$3"; echo "rc=$?"' _ "$REPO" "$1" "$2" 2>&1
 }
 mkdir -p "$S/rt/w1"; : > "$S/rt/w1/f"
 for pair in "$S/rt|" "$S/rt|/" "$S/rt|$S/home" "$S/rt|$REAL_HOME" "|/" "|$S/home" "|$REAL_HOME" "|" "$S/rt|$S/outside" "$S/rt|$S/rt/w1/../../outside" "$S/rt|$S/rt/w1/../../home" "$S/rt|$S/rt/w1/.." ; do
@@ -117,7 +127,7 @@ chk "rs_remove_slot_dir removes RS_TMP/w<N> (control)" "$out|$([ -e "$S/rt/w1" ]
 
 # ---- bin/run-suites-proc.sh :: rs_lock_drop_dir (the stale dir made by mktemp is removed only by this function)
 drop_dir() { # <dir>
-  env -i PATH="$SHIM:$PATH" HOME="$S/home" TMPDIR="${TMPDIR:-/tmp}" bash -c '. "$1/bin/run-suites-proc.sh" || exit 9; rs_lock_drop_dir "$2"; echo "rc=$?"' _ "$REPO" "$1" 2>&1
+  env -i PATH="$SHIM:$PATH" FAKE_PW_HOME="$REAL_HOME" HOME="$S/home" TMPDIR="${TMPDIR:-/tmp}" bash -c '. "$1/bin/run-suites-proc.sh" || exit 9; rs_lock_drop_dir "$2"; echo "rc=$?"' _ "$REPO" "$1" 2>&1
 }
 for t in "" "/" "$S/home" "$REAL_HOME" "$S/top" "$S/outside" "$S/outside/../top" "$S"; do
   replant; out="$(drop_dir "$t")"
@@ -151,7 +161,7 @@ mkdir -p "$S/own" "$S/proj" "$S/out" "$S/wd" "$S/dest"
 site_env() { # <pattern> <value> <command...>
   local pat="$1" val="$2"; shift 2
   : > "$S/mk.log"
-  env -i PATH="$MKSTUB:$STRSHIM:$SHIM:$PATH" HOME="$S/home" TMPDIR="$S/own" MK_REAL="$REAL_MKTEMP" MK_PATTERN="$pat" MK_VALUE="$val" MK_LOG="$S/mk.log" "$@" 2>&1
+  env -i PATH="$MKSTUB:$STRSHIM:$SHIM:$PATH" FAKE_PW_HOME="$REAL_HOME" HOME="$S/home" TMPDIR="$S/own" MK_REAL="$REAL_MKTEMP" MK_PATTERN="$pat" MK_VALUE="$val" MK_LOG="$S/mk.log" "$@" 2>&1
 }
 own_left() { # <label>: the directories the last control run created (from the stub log) that still exist, "none-created" if the site never made a directory
   local p n=0 c=0; [ -s "$S/mk.log" ] || { echo none-created; return; }

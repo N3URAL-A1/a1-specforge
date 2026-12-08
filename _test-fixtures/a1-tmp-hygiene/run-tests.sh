@@ -367,6 +367,37 @@ else
   bad "C0 node is required for the safe-tmp.cjs cases"
 fi
 
+# ---------- B1..B3: the path guards of the bin scripts (slim, scene targets only; the full matrix is lib/allowlist-guard-test.sh) ----------
+# rs_rm_below (bin/run-suites-proc.sh), at_rm_below (bin/affected-trace.sh), gl_rm_below (bin/ci-install-gitleaks.sh) are cut out of the
+# REAL scripts as text and run in a child bash with the getent shim (fake account home inside $PARENT). This runs bare, also in CI.
+# A1_HYGIENE_BIN_DIR points the test at a copy of bin/ (defect proofs: a copy whose helper lacks the home check turns B1..B3 red).
+BIN_DIR="${A1_HYGIENE_BIN_DIR:-$FX_DIR/../bin}"
+b_extract() { awk -v name="$2" '$0 ~ "^" name "\\(\\) \\{" { p = 1 } p { print } p && /^}/ { exit }' "$1"; }
+b_scene() { # fresh scene: root/a1-x (content F), outside/a1-x (F), the fake account home (F)
+  BS="$PARENT/b-$1"; mkdir -p "$BS/root/a1-x" "$BS/outside/a1-x" "$BS/home"; : > "$BS/root/a1-x/F"; : > "$BS/outside/a1-x/F"; : > "$REAL_HOME_H/F"
+}
+for b_spec in "rs_rm_below|run-suites-proc.sh|B1" "at_rm_below|affected-trace.sh|B2" "gl_rm_below|ci-install-gitleaks.sh|B3"; do
+  b_fn="${b_spec%%|*}"; b_rest="${b_spec#*|}"; b_file="${b_rest%%|*}"; b_id="${b_rest##*|}"
+  b_text="$(b_extract "$BIN_DIR/$b_file" "$b_fn")"
+  if [[ -z "$b_text" ]]; then bad "$b_id $b_fn not found in $BIN_DIR/$b_file"; continue; fi
+  b_run() { # <root> <target> <pattern>
+    env -i PATH="$GSHIM:$PATH" FAKE_PW_HOME="$REAL_HOME_H" HOME="$BS/home" bash -c "$b_text"$'\n''"'"$b_fn"'" "$1" "$2" "$3" 2>/dev/null; echo "rc=$?"' _ "$1" "$2" "$3" >/dev/null 2>&1 </dev/null
+  }
+  b_scene "$b_id-home"; b_run "$PARENT" "$REAL_HOME_H" "realhome"
+  [[ -e "$REAL_HOME_H/F" ]] && ok "$b_id $b_fn refuses the (fake) account home as the target" || bad "$b_id $b_fn deleted the account home"
+  b_scene "$b_id-aboveroot"; b_run "$REAL_HOME_H" "$REAL_HOME_H/a1-x" "a1-x*"; mkdir -p "$REAL_HOME_H/a1-x"; : > "$REAL_HOME_H/a1-x/F"; b_run "$REAL_HOME_H" "$REAL_HOME_H/a1-x" "a1-x*"
+  [[ -e "$REAL_HOME_H/a1-x/F" ]] && ok "$b_id $b_fn refuses a root that is the account home" || bad "$b_id $b_fn works below the account home as root"
+  a1_fx_rm_tree "$REAL_HOME_H/a1-x"
+  b_scene "$b_id-outside"; b_run "$BS/root" "$BS/outside/a1-x" "a1-x*"
+  [[ -e "$BS/outside/a1-x/F" ]] && ok "$b_id $b_fn refuses a target outside its root" || bad "$b_id $b_fn deleted a target outside its root"
+  b_scene "$b_id-dotdot"; b_run "$BS/root" "$BS/root/a1-x/../../outside/a1-x" "a1-x*"
+  [[ -e "$BS/outside/a1-x/F" ]] && ok "$b_id $b_fn resolves .. before the check (target outside via ..)" || bad "$b_id $b_fn followed .. out of its root"
+  b_scene "$b_id-name"; mkdir -p "$BS/root/other"; : > "$BS/root/other/F"; b_run "$BS/root" "$BS/root/other" "a1-x*"
+  [[ -e "$BS/root/other/F" ]] && ok "$b_id $b_fn refuses a name outside its pattern" || bad "$b_id $b_fn ignored the name pattern"
+  b_scene "$b_id-control"; b_run "$BS/root" "$BS/root/a1-x" "a1-x*"
+  [[ ! -e "$BS/root/a1-x" && -d "$BS/root" ]] && ok "$b_id $b_fn removes its own dir below its root (control)" || bad "$b_id $b_fn control: the own dir is still there"
+done
+
 # ---------- L1: self-test of the lint matcher (FR-010), hosted here (spec 039 FR-020b) ----------
 if [[ -f "$SUITE_DIR/lint-selftest.sh" ]]; then
   lint_out="$(bash "$SUITE_DIR/lint-selftest.sh" 2>&1 </dev/null)"; lint_rc=$?

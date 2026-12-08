@@ -46,20 +46,51 @@ export LC_ALL
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO="$(cd "$HERE/../.." && pwd -P)"
+REPO_OWN="$REPO"   # the checkout this script lives in: the default allowlist names helpers there
 BASELINE="$HERE/lint-baseline.txt"
 # Allowlist (spec 039 owner decision 2026-12-08): tooling under bin/ whose OWN guard is proven by
 # lib/allowlist-guard-test.sh (refuses /, HOME, the real home, an empty path). File format, TAB separated, one entry per line:
-#   path <TAB> rule <TAB> text <TAB> own guard <TAB> reason      (path and text as in lint-baseline.txt)
+#   path <TAB> rule <TAB> text <TAB> own guard <TAB> reason <TAB> helpers <TAB> hash   (path and text as in lint-baseline.txt)
+# path must lie under bin/. helpers = comma separated file:function of the guard that makes the entry safe (file relative to the
+# repo root); hash = sha256 (shasum/sha256sum, else cksum) of the TEXT of those functions, concatenated in order (awk range from
+# `name() {` to the closing `}` at the start of a line, or the same line for a one-liner). A change to any helper text makes the
+# entry invalid and the lint red until the guard evidence has been re-reviewed: print the new hash with
+#   lint-tests.sh --helper-hash file:fn[,file:fn...]
 # The number of entries is FIXED here: the allowlist cannot grow (or shrink) without a change to this line, which needs review.
+# --allowlist is accepted only together with --root (the self-test); the gate call is plain, like for --baseline.
 ALLOWLIST="$HERE/lint-allowlist.txt"
 ALLOWLIST_COUNT=8
+AL_OVERRIDE=0
+ROOT_GIVEN=0
+HELPER_HASH=""
 USE_BASELINE=1
 MODE=check
 VERBOSE=0
 PATHS=()
 BIN_FILES="affected-trace.sh ci-install-gitleaks.sh check-assert-deletions.sh install.sh install-specforge-alias.sh verify-install-sync.sh run-suites.sh run-suites-proc.sh run-suites-report.sh"
 
-usage() { echo "usage: lint-tests.sh [--paths PATH...] [--no-baseline | --baseline FILE] [--shrink-baseline | --write-baseline] [--allowlist FILE] [--root DIR] [--verbose]" >&2; exit 2; }
+usage() { echo "usage: lint-tests.sh [--paths PATH...] [--no-baseline | --baseline FILE] [--shrink-baseline | --write-baseline] [--allowlist FILE --root DIR] [--root DIR] [--helper-hash file:fn[,file:fn...]] [--verbose]" >&2; exit 2; }
+
+# fn_text <file> <name>: the text of a shell function as it stands in the file
+fn_text() { awk -v name="$2" 'p == 0 && $0 ~ ("^" name "\\(\\) \\{") { p = 1; first = 1 } p { print } p && (/^}/ || (first && /}[ \t]*$/)) { exit } { first = 0 }' "$1"; }
+# hash_stdin: sha256 of stdin (shasum or sha256sum), else cksum
+hash_stdin() {
+  if command -v shasum >/dev/null 2>&1; then shasum -a 256 | cut -d' ' -f1
+  elif command -v sha256sum >/dev/null 2>&1; then sha256sum | cut -d' ' -f1
+  else cksum | awk '{ print $1 "-" $2 }'; fi
+}
+# helpers_hash <repo-root> <file:fn,file:fn...>: hash of the concatenated function texts; fails when one is missing
+helpers_hash() {
+  local root="$1" spec="$2" one text all=""
+  local IFS=','
+  for one in $spec; do
+    [ -f "$root/${one%%:*}" ] || return 1
+    text="$(fn_text "$root/${one%%:*}" "${one#*:}")"
+    [ -n "$text" ] || return 1
+    all="$all$text"$'\n'
+  done
+  printf '%s' "$all" | hash_stdin
+}
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -68,12 +99,15 @@ while [ $# -gt 0 ]; do
     --baseline) [ $# -ge 2 ] || usage; BASELINE="$2"; shift 2 ;;
     --shrink-baseline) MODE=shrink; shift ;;
     --write-baseline) MODE=write; shift ;;
-    --root) [ $# -ge 2 ] || usage; REPO="$(cd "$2" && pwd -P)" || usage; shift 2 ;;
-    --allowlist) [ $# -ge 2 ] || usage; ALLOWLIST="$2"; shift 2 ;;
+    --root) [ $# -ge 2 ] || usage; REPO="$(cd "$2" && pwd -P)" || usage; ROOT_GIVEN=1; shift 2 ;;
+    --allowlist) [ $# -ge 2 ] || usage; ALLOWLIST="$2"; AL_OVERRIDE=1; shift 2 ;;
+    --helper-hash) [ $# -ge 2 ] || usage; HELPER_HASH="$2"; shift 2 ;;
     --verbose) VERBOSE=1; shift ;;
     *) usage ;;
   esac
 done
+if [ -n "$HELPER_HASH" ]; then helpers_hash "$REPO" "$HELPER_HASH" || { echo "lint-tests: a helper function was not found: $HELPER_HASH" >&2; exit 2; }; echo; exit 0; fi
+[ "$AL_OVERRIDE" -eq 1 ] && [ "$ROOT_GIVEN" -ne 1 ] && { echo "lint-tests: --allowlist is only accepted together with --root (self-test); the gate call is plain" >&2; exit 2; }
 [ "$USE_BASELINE" -eq 0 ] && [ "$MODE" != check ] && { echo "lint-tests: --no-baseline cannot be combined with $MODE" >&2; exit 2; }
 
 AL_N=0
@@ -82,7 +116,15 @@ if [ -f "$ALLOWLIST" ]; then
     case "$al_line" in ''|'#'*) continue ;; esac
     AL_N=$((AL_N + 1))
     al_fields="$(printf '%s' "$al_line" | awk -F'\t' '{ n = 0; for (i = 1; i <= NF; i++) if ($i != "") n++; print NF " " n }')"
-    if [ "$al_fields" != "5 5" ]; then echo "LINT-ALLOWLIST-FORMAT entry $AL_N needs 5 non-empty TAB fields (path, rule, text, own guard, reason)" >&2; exit 1; fi
+    if [ "$al_fields" != "7 7" ]; then echo "LINT-ALLOWLIST-FORMAT entry $AL_N needs 7 non-empty TAB fields (path, rule, text, own guard, reason, helpers, hash)" >&2; exit 1; fi
+    al_path="$(printf '%s' "$al_line" | cut -f1)"; al_helpers="$(printf '%s' "$al_line" | cut -f6)"; al_hash="$(printf '%s' "$al_line" | cut -f7)"
+    case "$al_path" in bin/*) ;; *) echo "LINT-ALLOWLIST-FORMAT entry $AL_N: the path must lie under bin/ ($al_path)" >&2; exit 1 ;; esac
+    if [ "$AL_OVERRIDE" -eq 1 ]; then al_root="$REPO"; else al_root="$REPO_OWN"; fi
+    al_now="$(helpers_hash "$al_root" "$al_helpers")" || { echo "LINT-ALLOWLIST-HASH entry $AL_N: a helper named in the entry is missing ($al_helpers)" >&2; exit 1; }
+    if [ "$al_now" != "$al_hash" ]; then
+      echo "LINT-ALLOWLIST-HASH entry $AL_N: the text of the guard helper changed ($al_helpers): recorded $al_hash, now $al_now; re-review the guard evidence, then update the entry" >&2
+      exit 1
+    fi
   done < "$ALLOWLIST"
 fi
 if [ "$AL_N" -ne "$ALLOWLIST_COUNT" ]; then

@@ -90,7 +90,7 @@ rs_cleanup() {
   if [ -n "${RS_TMP:-}" ] && [ -d "$RS_TMP" ]; then
     case "$RS_TMP" in
       */a1-suite-??????)
-        rs_rm_below "${TMPDIR:-/tmp}" "$RS_TMP"
+        rs_rm_below "${TMPDIR:-/tmp}" "$RS_TMP" 'a1-suite-??????'
         ;;
     esac
   fi
@@ -482,7 +482,7 @@ rs_remove_slot_dir() {
   case "$d" in
     "$RS_TMP"/w[0-9]*)
       if [ -d "$d" ]; then
-        rs_rm_below "$RS_TMP" "$d"
+        rs_rm_below "$RS_TMP" "$d" 'w[0-9]*'
       fi
       ;;
   esac
