@@ -488,6 +488,17 @@ features:
     finished: null
     spec_path: null
     plan_path: null
+  - id: 048-product-edit-title
+    milestone: continuous
+    title: "product edit --title: retitle a roadmap feature through the CLI (keeps ROADMAP.md, index.json and feature.md in sync); then retitle 043 to its wrapper-logic-only scope"
+    status: planned
+    stage: null
+    depends_on:
+      - 043-test-sandbox-wrapper
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
 next: 006-specforge-kritis-profile
 ---
 
@@ -574,7 +585,6 @@ None.
 
 ## Changelog
 
-- **2026-10-26** — feature.md created for '023-module-roadmap-views' — formal spec/plan attached via `product feature-init`
 - **2026-10-26** — 023-module-roadmap-views -> started — stage transition via `product stage`
 - **2026-10-26** — 023-module-roadmap-views -> complete — stage transition via `product stage`
 - **2026-10-26** — 023-module-roadmap-views -> review — stage transition via `product stage`
@@ -674,6 +684,7 @@ None.
 - **2026-12-08** — feature '046-production-rmtree-guard' added — new feature via `product add-feature`
 - **2026-12-08** — feature '047-outer-sandbox-hull' added — new feature via `product add-feature`
 - **2026-12-08** — feature.md created for '045-specforge-test-guard' — formal spec/plan attached via `product feature-init`
+- **2026-12-08** — feature '048-product-edit-title' added — new feature via `product add-feature`
 
 ## Appendix — migrated details
 
