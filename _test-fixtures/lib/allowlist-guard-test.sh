@@ -34,6 +34,15 @@ chk() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "want [$3] got [$2]"; fi
 
 
 mk_workdir S scene
+# The root dummy (owner hard rule 2026-12-08, PR #189 review): "/" is handed to the guards as data, but NO real recursive delete of
+# "/" runs, not even if a guard under test is broken. The dummy rm (first on PATH, inherited by every child below) logs a
+# root-like target and skips it; the last check asserts the log is empty, i.e. every guard refused before it asked for a delete.
+. "$HERE/rm-dummy.sh"
+A1_FX_LIB_DIR="$HERE"
+mk_workdir DUMMY_DIR dummy
+a1_fx_install_rm_dummy "$DUMMY_DIR"
+# precondition of every case: the root and the target lie inside this test's scene, or are "/" (dummy) or empty; else exit 2
+scene_only() { local p; for p in "$@"; do case "$p" in ""|"/"|"$S"|"$S"/*) ;; *) a1_fx_die "case path [$p] is outside the scene; refusing to run it" ;; esac; done; }
 # The REAL home must never be a deletion target here: in the outer sandbox the worktree is a writable bind mount below it, so
 # a guard with a defect would delete the worktree (happened once, 2026-12-08). The child shells get a getent shim whose answer
 # is a fake account home inside the scene; the guards ask the account database exactly like with the real one.
@@ -67,6 +76,7 @@ for spec in "rs_rm_below|bin/run-suites-proc.sh" "at_rm_below|bin/affected-trace
   FN_TEXT="$(extract "$REPO/$file" "$fn")"
   [ -n "$FN_TEXT" ] || a1_fx_die "$fn not found in $file"
   rm_below() { # <root> <target>
+    scene_only "$1" "$2"
     env -i PATH="$SHIM:$PATH" FAKE_PW_HOME="$REAL_HOME" HOME="$S/home" TMPDIR="${TMPDIR:-/tmp}" bash -c "$FN_TEXT"$'\n''"'"$fn"'" "$1" "$2" "${3:-a1-x*}"; echo "rc=$?"' _ "$1" "$2" "${3:-}" 2>&1
   }
   mkdir -p "$S/own"; ln -sfn "$S/outside" "$S/own/link"
@@ -100,6 +110,7 @@ done
 CLEAN_FN="$(extract "$REPO/bin/run-suites.sh" rs_cleanup)"; SLOT_FN="$(extract "$REPO/bin/run-suites.sh" rs_remove_slot_dir)"
 [ -n "$CLEAN_FN" ] && [ -n "$SLOT_FN" ] || a1_fx_die "rs_cleanup or rs_remove_slot_dir not found in bin/run-suites.sh"
 run_cleanup() { # <RS_TMP value> [TMPDIR value]
+  scene_only "$1" "${2-$S/own}"
   env -i PATH="$SHIM:$PATH" FAKE_PW_HOME="$REAL_HOME" HOME="$S/home" TMPDIR="${2-$S/own}" bash -c '. "$1/bin/run-suites-proc.sh" || exit 9; rs_lock_release() { :; }; '"$CLEAN_FN"$'\n''RS_TMP="$2"; rs_cleanup; echo "rc=$?"' _ "$REPO" "$1" 2>&1
 }
 for t in "" "/" "$S/home" "$REAL_HOME" "$S/top" "$S/outside" "$S/outside/.." "$S/outside/../a1-suite-x" "$S/own/a1-suite-ABCDEF/../../outside/a1-suite-ABCDEF"; do
@@ -115,6 +126,7 @@ chk "rs_cleanup with TMPDIR=/ refuses (root is /)" "$(printf '%s' "$out" | tail 
 a1_fx_rm_tree "$S/own/a1-suite-ABCDEF"
 
 run_slot() { # <RS_TMP> <dir>
+  scene_only "$1" "$2"
   env -i PATH="$SHIM:$PATH" FAKE_PW_HOME="$REAL_HOME" HOME="$S/home" TMPDIR="${TMPDIR:-/tmp}" bash -c '. "$1/bin/run-suites-proc.sh" || exit 9; '"$SLOT_FN"$'\n''RS_TMP="$2"; rs_remove_slot_dir "$3"; echo "rc=$?"' _ "$REPO" "$1" "$2" 2>&1
 }
 mkdir -p "$S/rt/w1"; : > "$S/rt/w1/f"
@@ -127,6 +139,7 @@ chk "rs_remove_slot_dir removes RS_TMP/w<N> (control)" "$out|$([ -e "$S/rt/w1" ]
 
 # ---- bin/run-suites-proc.sh :: rs_lock_drop_dir (the stale dir made by mktemp is removed only by this function)
 drop_dir() { # <dir>
+  scene_only "$1"
   env -i PATH="$SHIM:$PATH" FAKE_PW_HOME="$REAL_HOME" HOME="$S/home" TMPDIR="${TMPDIR:-/tmp}" bash -c '. "$1/bin/run-suites-proc.sh" || exit 9; rs_lock_drop_dir "$2"; echo "rc=$?"' _ "$REPO" "$1" 2>&1
 }
 for t in "" "/" "$S/home" "$REAL_HOME" "$S/top" "$S/outside" "$S/outside/../top" "$S"; do
@@ -212,5 +225,9 @@ a1_fx_rm_tree "$S/own/lock"; a1_fx_rm_tree "$S/own/lock.takeover"
 out="$(take_site "")"
 chk "run-suites-proc:598 control: real mktemp, the stale dir is removed again, the lock is taken over" "$(printf '%s' "$out" | tail -n 1)|$(own_left x)" "rc=0|0"
 
+# the dummy itself works (otherwise the empty log below proves nothing): asking it to delete a root-like path is logged and skipped
+before="$(a1_fx_root_attempts)"; unguarded-delete "/" "//" "/." "$S/own/zzz-none"; after="$(a1_fx_root_attempts)"
+chk "control: the dummy logs and skips /, // and /. (3 attempts) and does not touch a scene path" "$((after - before))" "3"
+chk "no guard asked for a delete of / (dummy log holds only the 3 control lines)" "$(a1_fx_root_attempts)" "3"
 echo "allowlist-guard-test: $PASS passed, $FAILS failed"
 [ "$FAILS" -eq 0 ]

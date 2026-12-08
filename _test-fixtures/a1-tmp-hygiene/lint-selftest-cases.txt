@@ -55,6 +55,17 @@ B	rm-rf-literal	grep -q "rm -rf" file
 B	rm-rf-literal	rm -rf /tmp/y # a1-fx-lint: allow
 B	rm-rf-literal	rm -rf /tmp/y # a1-fx-lint: allow   
 B	rm-rf-var	rm -rf "$x" # a1-fx-lint: allow marker is only valid for literal targets
+B	rm-rf-literal	rm -rf / # a1-fx-lint: allow the dummy rm will skip it
+B	rm-rf-literal	rm -rf // # a1-fx-lint: allow the dummy rm will skip it
+B	rm-rf-literal	rm -rf /. # a1-fx-lint: allow the dummy rm will skip it
+B	rm-rf-literal	rm -r -f "/" # a1-fx-lint: allow the dummy rm will skip it
+B	rm-rf-literal	rm -rf -- / # a1-fx-lint: allow the dummy rm will skip it
+B	rm-rf-literal	rm -rf /
+B	rm-rf-literal	rm -rf //
+B	rm-rf-literal	rm -rf /.
+B	rm-rf-literal	rm -r -f /
+B	rm-rf-literal	rm -rf -- /
+B	find-delete	find / -delete # a1-fx-lint: allow the dummy rm will skip it
 G	-	rm -rf tmp-x # a1-fx-lint: allow literal payload text in a hook fixture
 G	-	echo 'rm -rf /' # a1-fx-lint: allow payload fed to the hook under test
 G	-	printf '%s\n' "rm -rf /" > payload # a1-fx-lint: allow injection payload

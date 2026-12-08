@@ -17,6 +17,7 @@ proof wiped the sandbox's writable worktree mount).
 | `lint-allowlist.txt` | bin/ tooling with its own guard; fixed counter, helper hash per entry. |
 | `sandbox-counter-test.sh` | sandbox only: a broken `mktemp` must delete nothing with the guard (and does with `old-tmp.sh.frozen`). |
 | `allowlist-guard-test.sh` | sandbox only: the full evidence matrix for the guards of the bin scripts and their `mktemp` creation sites. |
+| `rm-dummy.sh`, `fs-root-dummy.cjs` | the root dummy: `a1_fx_install_rm_dummy <dir>` shadows `rm` (and a node preload shadows `fs.rmSync`) so that a root-like target (`/`, `//`, `/.`) is logged to `RM_LOG` and skipped, never deleted. Tests that hand `/` to a guard use it. |
 | `old-tmp.sh.frozen` | the pre-guard helper, kept only as the counter-test's baseline. Never scanned. |
 | `bounded.sh`, `vlock.sh` | unrelated helpers (bounded runs, verify lock). |
 

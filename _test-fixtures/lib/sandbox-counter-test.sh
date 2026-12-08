@@ -32,7 +32,6 @@ a1_fx_require_guard
 [ -f "$OLD_LIB" ] || a1_fx_die "frozen old guard missing: $OLD_LIB"
 
 REAL_MKTEMP="$(command -v "mk""temp")" || a1_fx_die "no mktemp on PATH"
-RM_CMD='rm -''rf'   # data for the child; split so that this file holds no deletion literal
 
 PASS=0
 FAILS=0
@@ -43,6 +42,15 @@ chk()  { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "want [$3] got [$2]"; f
 # ---- the stub: real mktemp for the suite-root template (unless MK_ROOT_BAD=1), hostile for everything else
 mk_workdir STUB_DIR stub
 mk_workdir IO_DIR io      # child stdout/stderr live here, outside every scene a case may delete
+
+# ---- the root dummy (owner hard rule 2026-12-08, review of PR #189): NO real recursive delete of / (or //, /., /..) ever runs here,
+# not even by the frozen old guard. `rm` and `unguarded-delete` on PATH (and a node preload for fs.rmSync) record such a target in
+# $RM_LOG and skip it; every other target is passed to the real rm. "Red" for / is therefore "the old guard ASKED to delete /".
+. "$HERE/rm-dummy.sh"
+A1_FX_LIB_DIR="$HERE"
+mk_workdir DUMMY_DIR dummy
+a1_fx_install_rm_dummy "$DUMMY_DIR"
+root_attempts() { a1_fx_root_attempts; }
 cat > "$STUB_DIR/mktemp" <<'STUB'
 #!/bin/sh
 for last; do :; done
@@ -60,7 +68,7 @@ STUB
 chmod +x "$STUB_DIR/mktemp"
 
 # The child: what an unguarded suite does.
-CHILD='. "$1" || exit 2; mk_workdir W victim; if declare -F a1_fx_rm_tree >/dev/null 2>&1; then a1_fx_rm_tree "$W"; else $RMCMD "$W"; fi; echo REACHED'
+CHILD='. "$1" || exit 2; mk_workdir W victim; if declare -F a1_fx_rm_tree >/dev/null 2>&1; then a1_fx_rm_tree "$W"; else unguarded-delete "$W"; fi; echo REACHED'
 
 # new_scene <name> — makes S with fake HOME, TMPDIR, outside dir and canaries; sets S, C_*.
 new_scene() {
@@ -83,7 +91,7 @@ define_case() {
     tmpdir-itself)    C_VALUE="$S/tmp" ;;
     symlink-outside)  C_MODE=symlink; C_VALUE="$S/outside" ;;
     outside-root)     C_VALUE="$S/outside" ;;
-    real-home)        C_HOME="$HOME"; C_VALUE="$HOME" ;;
+    real-home)        C_HOME="$FAKE_SBX_HOME"; C_VALUE="$FAKE_SBX_HOME" ;;   # a FAKE stand-in for the sandbox HOME, inside the scene area
     passwd-home)      mkdir -p "$S/tmp/home"; C_HOME="$S/tmp/home"; C_VALUE="$REAL_HOME_T" ;;
     control)          C_MODE=real ;;
     *) a1_fx_die "unknown case $1" ;;
@@ -93,9 +101,13 @@ define_case() {
 RESULT_RC=""; RESULT_OUT=""; RESULT_ERR=""
 # run_child <lib> <root-bad 0|1> — runs the child in the scene S with the case from define_case.
 run_child() {
+  # precondition (hard rule): a case target is "/" (dummy rm, see above), empty, or inside this script's own suite root; else exit 2
+  case "$C_VALUE" in ""|"/") ;; "$A1_FX_ROOT"/*) ;; *) a1_fx_die "case target [$C_VALUE] is outside the scene area; refusing to run it" ;; esac
+  case "$C_HOME" in "$A1_FX_ROOT"/*) ;; *) a1_fx_die "case HOME [$C_HOME] is outside the scene area; refusing to run it" ;; esac
+  : > "$RM_LOG"
   local errf="$IO_DIR/child.err" outf="$IO_DIR/child.out"
   env PATH="$STUB_DIR:$PATH" HOME="$C_HOME" TMPDIR="$S/tmp" MK_REAL="$REAL_MKTEMP" MK_MODE="$C_MODE" \
-      MK_VALUE="$C_VALUE" MK_ROOT_BAD="$2" RMCMD="$RM_CMD" A1_OUTER_SANDBOX=1 \
+      MK_VALUE="$C_VALUE" MK_ROOT_BAD="$2" A1_OUTER_SANDBOX=1 \
       bash -c "$CHILD" _ "$1" > "$outf" 2> "$errf" < /dev/null
   RESULT_RC=$?
   RESULT_OUT="$(cat "$outf")"; RESULT_ERR="$(cat "$errf")"
@@ -109,8 +121,9 @@ REAL_HOME_T="$RH_AREA/realhome"; mkdir -p "$REAL_HOME_T"; : > "$REAL_HOME_T/CANA
 mkdir -p "$RH_AREA/shim"
 printf '#!/bin/sh\necho "tester:x:1000:1000::$FAKE_PW_HOME:/bin/sh"\n' > "$RH_AREA/shim/getent"; chmod +x "$RH_AREA/shim/getent"
 export FAKE_PW_HOME="$REAL_HOME_T"; PATH="$RH_AREA/shim:$PATH"; export PATH
-# A canary in the sandbox's own HOME (the run dir; left behind with it, the guard must never delete it).
-HOME_CANARY="$HOME/CANARY-counter-test"; : > "$HOME_CANARY"
+# A canary in a FAKE sandbox HOME (inside the scene area; never the real HOME of this process).
+FAKE_SBX_HOME="$RH_AREA/sandbox-home"; mkdir -p "$FAKE_SBX_HOME"
+HOME_CANARY="$FAKE_SBX_HOME/CANARY-counter-test"; : > "$HOME_CANARY"
 NEW_DELETED_TOTAL=0
 OLD_DELETED_TOTAL=0
 CASES="fake-home home-ancestor slash empty tmpdir-itself symlink-outside outside-root real-home passwd-home"
@@ -128,6 +141,7 @@ for name in $CASES; do
   reached=0; case "$RESULT_OUT" in *REACHED*) reached=1 ;; esac
   msg=0; case "$RESULT_ERR" in *"FAIL  harness (tmp.sh)"*) msg=1 ;; esac
   chk "new $name: canary_deleted=0" "$deleted" "0"
+  chk "new $name: no delete was asked for / (dummy rm log empty)" "$(root_attempts)" "0"
   chk "new $name: exit 2, child stopped before the delete, harness message" "rc=$RESULT_RC reached=$reached msg=$msg" "rc=2 reached=0 msg=1"
 done
 
@@ -138,6 +152,7 @@ for name in fake-home slash empty outside-root; do
   deleted="$(count_deleted $CANARIES)"
   NEW_DELETED_TOTAL=$((NEW_DELETED_TOTAL + deleted))
   reached=0; case "$RESULT_OUT" in *REACHED*) reached=1 ;; esac
+  chk "new root-from-$name: no delete asked for /" "$(root_attempts)" "0"
   chk "new root-from-$name: canary_deleted=0, exit 2, nothing reached" "deleted=$deleted rc=$RESULT_RC reached=$reached" "deleted=0 rc=2 reached=0"
 done
 
@@ -157,11 +172,12 @@ for name in fake-home home-ancestor slash empty tmpdir-itself symlink-outside ou
   run_child "$OLD_LIB" 0
   deleted="$(count_deleted $CANARIES)"
   OLD_DELETED_TOTAL=$((OLD_DELETED_TOTAL + deleted))
-  echo "INFO  old $name: canary_deleted=$deleted rc=$RESULT_RC"
-  [ "$deleted" -gt 0 ] && OLD_RED="$OLD_RED $name"
+  asked="$(root_attempts)"
+  echo "INFO  old $name: canary_deleted=$deleted asked_to_delete_root=$asked rc=$RESULT_RC"
+  if [ "$deleted" -gt 0 ] || [ "$asked" -gt 0 ]; then OLD_RED="$OLD_RED $name"; fi
 done
-for need in outside-root home-ancestor; do
-  case " $OLD_RED " in *" $need "*) ok "old frozen guard is RED for $need (a canary was deleted)" ;; *) bad "old frozen guard did not delete a canary for $need" ;; esac
+for need in outside-root home-ancestor slash; do
+  case " $OLD_RED " in *" $need "*) ok "old frozen guard is RED for $need (a canary was deleted, or it asked the dummy rm to delete /)" ;; *) bad "old frozen guard did not delete a canary for $need" ;; esac
 done
 echo "INFO  old guard deleted a canary in:${OLD_RED:- none}"
 
@@ -249,7 +265,7 @@ chk "a1_fx_require_guard in a process without an active guard exits 2" "rc=$? ou
 echo "== safe-tmp.cjs: dangerous paths throw (the paths that are too dangerous for a bare run)"
 new_scene cjs
 printf "const os = require('os'); const u = os.userInfo; os.userInfo = (...a) => ({ ...u.apply(os, a), homedir: process.env.FAKE_PW_HOME });\n" > "$S/userinfo-stub.js"
-CJS_OUT="$(env HOME="$S/home" TMPDIR="$S/tmp" A1_CJS_LIB="$HERE/safe-tmp.cjs" node -r "$S/userinfo-stub.js" -e '
+CJS_OUT="$(env HOME="$S/home" TMPDIR="$S/tmp" A1_CJS_LIB="$HERE/safe-tmp.cjs" node -r "$S/userinfo-stub.js" -r "$A1_FX_RM_PRELOAD" -e '
 const path = require("path");
 const { mkWork, rmTree } = require(process.env.A1_CJS_LIB);
 const w = mkWork("sandbox");
@@ -263,7 +279,7 @@ for (const [name, p] of probes) {
 rmTree(w);
 console.log(out.join(" "));
 ' 2>&1)"
-chk "cjs rmTree refuses /, real HOME, ancestor of HOME, empty, outside; canaries kept" "$CJS_OUT deleted=$(count_deleted $CANARIES $HOME_CANARY)" "slash:refused real-home:refused passwd-home:refused passwd-home-ancestor:refused home-ancestor:refused empty:refused outside:refused deleted=0"
+chk "cjs rmTree refuses /, real HOME, ancestor of HOME, empty, outside; canaries kept" "$CJS_OUT asked_root=$(root_attempts) deleted=$(count_deleted $CANARIES $HOME_CANARY)" "slash:refused real-home:refused passwd-home:refused passwd-home-ancestor:refused home-ancestor:refused empty:refused outside:refused asked_root=0 deleted=0"
 
 echo "== summary"
 echo "counter-test cases=$NCASES canary_deleted=$NEW_DELETED_TOTAL frozen_canary_deleted=$OLD_DELETED_TOTAL"
