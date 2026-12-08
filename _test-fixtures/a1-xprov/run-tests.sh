@@ -416,6 +416,29 @@ xp_grant_request() {
   return 0
 }
 
+# xp_vouch_customer <repo> — a repository whose origin is a CUSTOMER origin (a local bare path, another org) gets the owner's stored Einstufung with an
+# a1-ludwig-legal record and its audit line, exactly the shape the owner store holds (spec 038 FR-010: Codex can run there only with that record).
+# An own-org origin needs nothing; an existing entry for the same origin is kept. Written here from the documented format.
+xp_vouch_customer() {
+  node -e '
+    const fs = require("fs"), path = require("path"), crypto = require("crypto");
+    const [tree, repo] = process.argv.slice(1); const lib = (n) => require(path.join(tree, "_shared", "lib", n));
+    const RI = lib("xprov-repo-identity.cjs"), C = lib("xprov-common.cjs");
+    const origin = RI.readOrigin(repo); const key = C.commonDirOf(repo);
+    if (key === null || RI.classifyOrigin(origin) !== RI.CLASS.CUSTOMER) process.exit(0);
+    const dir = path.join(process.env.HOME, ".a1-xprov"); const log = path.join(dir, "consent-audit.jsonl"); const file = path.join(dir, "consent.json");
+    const sha = (t) => crypto.createHash("sha256").update(t).digest("hex");
+    let store = { version: 1, consents: {}, classifications: {} }; try { store = JSON.parse(fs.readFileSync(file, "utf8")); } catch (_e) { /* none yet */ }
+    if (store.classifications[key] && JSON.stringify(store.classifications[key].origin) === JSON.stringify(origin)) process.exit(0);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { mode: 0o700 });
+    let prev = null; try { const ls = fs.readFileSync(log, "utf8").split("\n").filter(Boolean); if (ls.length) prev = sha(ls[ls.length - 1]); } catch (_e) { prev = null; }
+    const text = JSON.stringify({ ts: "2026-12-01T00:00:00.000Z", repo: key, action: "consent-classify", tool_use_id: null, session_id: null, permission_mode: null, prev });
+    fs.appendFileSync(log, text + "\n", { mode: 0o600 });
+    const cls = { who: "owner-chat", when: "2026-12-01T00:00:00.000Z", header: "h", origin, question_hash: "q", answer_label: "a", audit: sha(text), ludwig_record: "record/2026-12-01-ludwig-fixture.md" };
+    fs.writeFileSync(file, JSON.stringify({ ...store, classifications: { ...store.classifications, [key]: cls } }) + "\n", { mode: 0o600 });
+  ' "$TREE" "$1"
+}
+
 # xp_grant_try <repo> <phase> [<doc>] — the same grant without a FAIL line: prints the reason and returns 1 when no request could be claimed
 # (no permit, denied, customer repo ...). Parts that migrated to the request path call it right before a gate call: where Codex can run, the
 # owner has asked; where it cannot, the gate refuses exactly as before (spec 038 W4).
@@ -426,6 +449,7 @@ xp_grant_try() {
   if [[ -f "$repo/.a1/xprov.json" ]] && ! git -C "$repo" config --local --get remote.origin.url >/dev/null 2>&1; then
     git -C "$repo" remote add origin https://github.com/N3URAL-A1/fixture.git && rebind_permit "$repo"
   fi
+  [[ -f "$repo/.a1/xprov.json" ]] && xp_vouch_customer "$repo"
   local base="\"tree\":\"$TREE\",\"root\":\"$repo\",\"kind\":\"request\",\"phase\":\"$phase\"$extra"
   out="$(node "$FAKE/consent-sim.cjs" "{\"cmd\":\"ask\",$base,\"tool_use\":\"$tu\",\"session\":\"sess_grant\"}" 2>&1)" \
     && node "$FAKE/consent-sim.cjs" "{\"cmd\":\"answer\",$base,\"mode\":\"yes\",\"tool_use\":\"$tu\",\"session\":\"sess_grant\",\"template\":\"$CASES/consent/post-tool-use.answers.template.json\"}" >/dev/null 2>&1 \

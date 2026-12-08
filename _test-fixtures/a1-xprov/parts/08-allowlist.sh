@@ -142,6 +142,7 @@ scen8() {
 gate8() {
   ARGV8_N=$((ARGV8_N + 1)); ARGV8_FILE="$ARGV8_DIR/argv-$ARGV8_N.json"
   FAKE_RUNNER_ARGV_FILE="$ARGV8_FILE" FAKE_RUNNER_CASE="${FAKE_RUNNER_CASE:-approved}" fake_runner_env
+  xp_grant_try "$R8" p8 >/dev/null # spec 038: request granted (the gate runs only on a claimed owner request)
   G_OUT="$(cd "$R8" && node "$TREE_TOOLS" xprov gate --phase p8 --timeout 7 "$@" 2>"$TMP08/gate-err.txt")"; G_RC=$?
   G_ERR="$(cat "$TMP08/gate-err.txt")"
 }
@@ -150,7 +151,7 @@ gate8() {
 # explicitly (1 + the plan rows in index.json, what the default would take); an explicit --round is never answered from a pass.
 plan8() {
   local a; for a in "$@"; do [[ "$a" == --round ]] && { gate8 --gate "$GATE_PLAN" "$@"; return; }; done
-  local n; n="$(node -e 'try{const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(String(1+j.filter((e)=>e.gate===process.argv[2]).length))}catch(e){process.stdout.write("1")}' "$R8/.a1/phases/p8/xreview/index.json" "$GATE_PLAN")"
+  local n; n="$(node -e 'try{const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(String(1+j.filter((e)=>e.gate===process.argv[2]&&e.accepted!=="owner_requested").length))}catch(e){process.stdout.write("1")}' "$R8/.a1/phases/p8/xreview/index.json" "$GATE_PLAN")"
   gate8 --gate "$GATE_PLAN" --round "$n" "$@"
 }
 
@@ -863,10 +864,11 @@ NORM_KEYS_PRE_6B="gate,wave,lane,round,verdict,reason,plan_sha256,result_path,ts
 caseR30m() {
   scen8
   local wl="$A8/index-writes.log"; : > "$wl"
+  xp_grant_try "$R8" p8 >/dev/null # spec 038: request granted BEFORE the counted gate call (its claim writes the index too; the gate call alone is counted)
   NODE_OPTIONS="--require $FAKE/count-index-writes.cjs" XPROV_INDEX_WRITES_LOG="$wl" plan8
   pass8 "R30m1 gate with an applied allowlist"
   assert_eq "R30m1 index.json is written exactly once per gate call (normalize's write)" "$(wc -l < "$wl" | tr -d ' ')" "1"
-  assert_json "R30m1 that single entry carries allowlisted_hits, allowlist_anchor, allowlist_approved_blob" "$(cat "$P8DIR/xreview/index.json")" \
+  assert_json "R30m1 that single entry carries allowlisted_hits, allowlist_anchor, allowlist_approved_blob" "$(node -e 'process.stdout.write(JSON.stringify(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).filter((e) => e.accepted !== "owner_requested")))' "$P8DIR/xreview/index.json")" \
     "[j.length, j[0].allowlisted_hits, j[0].allowlist_anchor === '$(head8 origin/main)', j[0].allowlist_approved_blob === '$(blobsha8)'].join('/')" "1/1/true/true"
   # R30m2/m3: normalize directly (no gate), on a copy of the approved case
   make_phase pm8

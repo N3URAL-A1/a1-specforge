@@ -241,6 +241,7 @@ caseO10O11() {
   new8; local envf="$TMP10/o10-env.json"
   ARGV8_N=$((ARGV8_N + 1)); ARGV8_FILE="$ARGV8_DIR/argv-$ARGV8_N.json"
   FAKE_RUNNER_ARGV_FILE="$ARGV8_FILE" FAKE_RUNNER_ENV_FILE="$envf" FAKE_RUNNER_CASE=approved fake_runner_env
+  xp_grant_try "$R8" p8 >/dev/null # spec 038: request granted
   G_OUT="$(cd "$R8" && node "$TREE_TOOLS" xprov gate --phase p8 --gate "$GATE_PLAN" --timeout 7 2>/dev/null)"; G_RC=$?
   pass8 "O10 setup: plan review passes"
   assert_json "O10 GIT_CONFIG_NOSYSTEM=1 reaches the runner" "$(cat "$envf" 2>/dev/null || echo '{}')" "String(j.GIT_CONFIG_NOSYSTEM)" "1"
