@@ -295,7 +295,7 @@ TR3_OUT="$(cd "$P" && env -u A1_VERIFY_LOCK_TOKEN A1_VERIFY_LOCK_DIR="$WORK/tr3l
   const run=()=>{ try { return String(r.runVerify({project:process.argv[2],base:"main"}).verdict) } catch(e){ return "ERR:"+(e.reason||e.message) } };
   process.stdout.write(run()+"/"+run());' "$REPO_ROOT" "$P" 2>"$WORK/tr3err")"
 [[ "$TR3_OUT" == "pass/pass" ]] && grep -q 'could not remove' "$WORK/tr3err" && ok "TR3 the final cleanup of the run's temp dir fails: reported on stderr, the verdict is returned and the verify lock was released (a second run passes at once)" || bad "TR3 out=$TR3_OUT err=$(cat "$WORK/tr3err")"
-a1_fx_rm_tree "${WORK:?}"/a1-verify-* 2>/dev/null
+for tr_d in "${WORK:?}"/a1-verify-*; do [[ -e "$tr_d" ]] && a1_fx_rm_tree "$tr_d"; done
 TR4_OUT="$(node -e '
   const vb=require(process.argv[1]+"/_shared/lib/verify-base.cjs"), fs=require("fs"), path=require("path");
   const tmp=process.argv[2]; const x=path.join(tmp,"wx-left"); fs.mkdirSync(path.join(x,"sub"),{recursive:true}); fs.writeFileSync(path.join(x,"sub","f"),"1");

@@ -521,3 +521,30 @@ Classes 1, 3, 4 empty; trace.cjs, feature-close.cjs and git-safe.cjs are done.
 - Counter-test (sandbox): `sandbox-counter-test.sh` 55 passed, 0 failed: with `tmp.sh` `canary_deleted=0` of 9 cases; with `old-tmp.sh.frozen` `frozen_canary_deleted=8` (red against the old guard, green against the new). `allowlist-guard-test.sh` 116/0.
 - All suites except a1-xprov, one sandbox run each (outer-sbx, 3 in parallel), 65 entry scripts on the clone of 4a449c8 and on this branch (HEAD a94be50 plus the feature-map revert): identical pass/fail counts and rc for 63 of 65. Deviations: (1) `a1-tmp-hygiene` 21 -> 81 passed (the new guard, lint-selftest and bin helper cases of this feature), (2) `a1-feature-verify` showed 380/1 with the removed feature-map entry (see Wave 5) and 381/0 after the revert, equal to the start. `a1-suite-runner` is 696/3 on BOTH sides (pre-existing failures X3, X4, WD5b, unchanged).
 - `verify map check` ok (stale [], missing []), `verify affected-map --check` ok, `bin/run-suites.sh --check-groups` ok (68 suites, 2 ci jobs).
+
+## Round 6 (Reinhard review of PR #189: MAJOR-1, MINOR-1/2/4/5) and the owner's pattern count
+
+Pattern searched: a real `rm`/`rmTree`/`rm_below` call whose target can lie outside the scene when the guard under test is defective (`/`, HOME, TMPDIR itself, `..`, symlink out). Method: `grep -rnE "(a1_fx_rm_tree|rmTree|rmTreeMust|_rm_below)[ (]+..."` over `_test-fixtures` (xprov excluded), `grep -nE "\brm +-|find .*-delete|rmSync|rmdirSync"` over the 045 test files, plus a read of every hit.
+
+| # | File:line (before the fix) | Target | Stub / solution | Done |
+|---|---|---|---|---|
+| 1 | lib/sandbox-counter-test.sh `slash` case, pass 2 (frozen old guard) | `/` with a real `rm` | dummy `rm` + `unguarded-delete` first on PATH (lib/rm-dummy.sh): root-like targets are logged to `RM_LOG` and skipped; "red for `/`" = "the old guard asked to delete `/`" | yes |
+| 2 | lib/sandbox-counter-test.sh:86 `real-home` | `$HOME` of the sandbox (run dir) | fake sandbox HOME inside the scene area; `run_child` exits 2 unless the case target and HOME lie below this test's root (or are `/`, empty) | yes |
+| 3 | lib/sandbox-counter-test.sh:34 `RM_CMD='rm -''rf'` | any, split on purpose before the lint | removed; the child calls `unguarded-delete` (dummy) | yes |
+| 4 | lib/sandbox-counter-test.sh `rmTree("/")` probe (node) and `TMPDIR=/` unit case | `/` via `fs.rmSync` | node preload lib/fs-root-dummy.cjs wraps `rmSync/rmdirSync/unlinkSync/rm/promises.rm`; log must stay empty (`asked_root=0`) | yes |
+| 5 | lib/allowlist-guard-test.sh:71-72, 104, 120, 136 (+ the `$S/own\|/` pairs) | `/` as root or target of the three bin guards, `rs_cleanup`, `rs_remove_slot_dir`, `rs_lock_drop_dir` | same dummy (children inherit PATH; the dummy has the real rm and the log path baked in, so `env -i` children work); `scene_only` precondition (exit 2) in every case runner; control that the dummy logs `/`, `//`, `/.`; last check: the log holds only the control lines | yes |
+| 6 | a1-tmp-hygiene/run-tests.sh G*/C*/B* | `$G/outside`, `$G/home`, symlink to outside, `..` escapes, fake real home | all scene paths; HOME and the real home are fakes (getent shim / `os.userInfo` preload). `G_TMPDIR="/"` (line 271) is refused before anything is created or deleted | no change needed |
+| 7 | a1-tmp-hygiene/lint-selftest.sh:68 `BS='rm -''rf'`, :230-231 | planted text | the text is only written into files the lint scans, never executed | no change needed |
+| 8 | a1-glob-liveness/run-tests.sh:389 `a1_fx_rm_tree "$base/../$target"` | `ESCAPED_G11_*` next to the base dir | production use of the guard (refuses outside the root); `2>/dev/null` there hides a refusal but the target is a unique scene name | no change (noted) |
+| 9 | a1-verify/cases-wrapper-export.sh:298 | unquoted glob, several args | loop with an existence test; `a1_fx_rm_tree` now exits 2 for more or fewer than one argument (case G6b, red first) | yes |
+| 10 | my own defect proofs (mutants) | copies | ran in `git clone --local` copies under the scratchpad with scene targets, HEAD and `git status` hash noted before and after | n/a |
+| 11 | a1-xprov suites and xprov-*.cjs | not examined | Wave 4 | open |
+
+Count: 5 real findings (rows 1-5; row 9 is a related defect), 0 further suites with the pattern outside xprov.
+
+- MAJOR-1: counter-test 69/0 (was 55), allowlist-guard-test 118/0 (was 116). Red proof for the new check: a copy of `rs_rm_below` without any check, run through the allowlist test, gives 24 failures including "no guard asked for a delete of /" (log 4 instead of 3); with the dummy the `/` request was only logged, nothing was deleted. Lint-selftest: +11 cases (a real `rm`, `find -delete` with `/`, `//`, `/.`, `-- /`, also with an allow marker, are bad): 252 cases.
+- MINOR-1: the awk bracket expression is POSIX (`[]A-Za-z0-9_$)]`); the old text gave 2 selftest failures under busybox awk, the new one passes under busybox awk, mawk and gawk (252/252, lint exit 0).
+- MINOR-2: `a1_fx_rm_tree` needs exactly one argument (a1-tmp-hygiene 83/0, G6b red before).
+- MINOR-4: `BASELINE_MAX=144` in lint-tests.sh; a baseline of 145 lines is red (`LINT-BASELINE-COUNT`), selftest cases added (mutant without the check: red).
+- MINOR-5: `rmTree` returns true (removed) / false (absent); new `rmTreeMust` throws for an absent path. Used at feature-close.cjs (2 sites), reuse-hash.cjs, vault-product-hook.cjs; tick-lib.cjs:53 already tests `existsSync` first. a1-lib-units 979/0.
+- NIT pilot-mutation workdir argument: not done (callers not checked).

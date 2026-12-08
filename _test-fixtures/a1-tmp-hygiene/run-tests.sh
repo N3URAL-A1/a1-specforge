@@ -175,6 +175,11 @@ g_run real "" 'mk_workdir W a; mkdir -p "$W/d/locked/inner"; : > "$W/d/locked/in
 if [[ $G_RC -eq 2 && "$G_OUT" == "GONE" ]] && g_canaries_ok; then ok "G6 a1_fx_rm_tree removes a tree with a mode-000 subdir below the root, refuses a path outside (exit 2, canary kept)"
 else bad "G6 a1_fx_rm_tree behaviour wrong" "rc=$G_RC out=[$G_OUT] err=[$G_ERR]"; fi
 
+g_scene g6b
+g_run real "" 'mk_workdir W a; mkdir -p "$W/a" "$W/b"; : > "$W/a/f"; : > "$W/b/f"; a1_fx_rm_tree "$W/a" "$W/b"; echo "REACHED a=$([[ -e "$W/a/f" ]] && echo kept || echo gone) b=$([[ -e "$W/b/f" ]] && echo kept || echo gone)"'
+if [[ $G_RC -eq 2 && "$G_OUT" != *REACHED* && "$G_ERR" == *"exactly one path"* ]]; then ok "G6b a1_fx_rm_tree with two arguments (an unquoted glob) exits 2 with the harness message and deletes nothing"
+else bad "G6b a1_fx_rm_tree with two arguments" "rc=$G_RC out=[$G_OUT] err=[$G_ERR]"; fi
+
 g_scene g7
 g_run real "" 'mk_workdir W a; mkdir -p "$W/d"; ( a1_fx_rm_tree "$W/d" ); echo "sub=$? still=$([[ -d "$W/d" ]] && echo yes || echo no) root=$([[ -d "$W" ]] && echo yes || echo no)"; y="$(a1_fx_rm_tree "$W"; echo "cs=$?")"; echo "$y $([[ -d "$W" ]] && echo yes || echo no)"'
 if [[ "$G_OUT" == "sub=0 still=no root=yes"$'\n'"cs=0 no" ]]; then ok "G7 a1_fx_rm_tree in ( ) and \$(...) of the owning process deletes a target below the root"; else bad "G7 subshell deletion below the root" "out: [$G_OUT] err: [$G_ERR]"; fi
@@ -311,7 +316,7 @@ else bad "G16 existing dir adopted as the root" "rc=$g16rc err=[$(cat "$PARENT/g
 if command -v node >/dev/null 2>&1; then
   cat > "$PARENT/cjs-cases.js" <<'JS'
 const fs = require('fs'), path = require('path');
-const { mkWork, rmTree } = require(process.env.LIB);
+const { mkWork, rmTree, rmTreeMust } = require(process.env.LIB);
 const g = process.env.G, c = process.argv[2];
 const throws = (p) => { try { rmTree(p); return false; } catch (e) { return /FAIL  harness \(safe-tmp\.cjs\)/.test(String(e.message)); } };
 if (c === 'basic') { const w = mkWork('lbl'); const ok = w.startsWith(fs.realpathSync(process.env.TMPDIR) + path.sep + 'a1-fx-root.'); rmTree(w); console.log(ok && !fs.existsSync(w) ? 'OK' : 'BAD'); }
@@ -324,6 +329,13 @@ if (c === 'foreign') { const w = mkWork('lbl'); const root = path.dirname(w); fs
 if (c === 'symlink') { const w = mkWork('lbl'); fs.symlinkSync(g + '/outside', path.join(w, 'lnk')); rmTree(path.join(w, 'lnk')); console.log(!fs.existsSync(path.join(w, 'lnk')) && fs.existsSync(g + '/outside/CANARY') ? 'OK' : 'BAD'); }
 if (c === 'locked') { const w = mkWork('lbl'); fs.mkdirSync(path.join(w, 'd/locked/inner'), { recursive: true }); fs.writeFileSync(path.join(w, 'd/locked/inner/f'), ''); fs.chmodSync(path.join(w, 'd/locked'), 0); rmTree(path.join(w, 'd')); console.log(!fs.existsSync(path.join(w, 'd')) && fs.existsSync(w) ? 'OK' : 'BAD'); }
 if (c === 'marker') { const w = mkWork('lbl'); const root = path.dirname(w); const t = throws(path.join(root, '.a1-fx-root')); console.log(t && fs.existsSync(path.join(root, '.a1-fx-root')) && !(() => { try { rmTree(w); return false; } catch (e) { return true; } })() ? 'OK' : 'BAD'); }
+if (c === 'result') {
+  const w = mkWork('lbl'); const f = path.join(w, 'f'); fs.writeFileSync(f, '');
+  const a = rmTree(f), b = rmTree(f), c2 = path.join(w, 'ghost');
+  let must = false; try { rmTreeMust(c2); } catch (e) { must = /does not exist/.test(String(e.message)) && /FAIL  harness \(safe-tmp\.cjs\)/.test(String(e.message)); }
+  fs.writeFileSync(f, ''); const d = rmTreeMust(f);
+  console.log(a === true && b === false && must && d === true && !fs.existsSync(f) ? 'OK' : 'BAD ' + JSON.stringify([a, b, must, d]));
+}
 if (c === 'stale') { mkWork('lbl'); console.log('OK'); }
 if (c === 'realhome') { const r = process.env.REALHOME; console.log(throws(r) && throws(path.dirname(r)) && fs.existsSync(r) ? 'OK' : 'BAD'); }
 if (c === 'homeintmp') { const w = mkWork('lbl'); const ok = w.startsWith(fs.realpathSync(process.env.TMPDIR) + path.sep); const hh = throws(process.env.HOME); rmTree(w); console.log(ok && hh && !fs.existsSync(w) && fs.existsSync(process.env.HOME + '/CANARY') ? 'OK' : 'BAD ' + ok + hh); }
@@ -347,6 +359,8 @@ JS
   [[ "$C_OUT" == OK ]] && ok "C5 rmTree removes a tree with a mode-000 subdir" || bad "C5 mode-000" "out: [$C_OUT]"
   g_scene c5b; c_run marker
   [[ "$C_OUT" == OK ]] && ok "C5b rmTree refuses the root marker file as a target; the guard keeps working" || bad "C5b marker as target" "out: [$C_OUT]"
+  g_scene c5c; c_run result
+  [[ "$C_OUT" == OK ]] && ok "C5c rmTree returns true (removed) / false (absent); rmTreeMust throws for an absent path and returns true otherwise" || bad "C5c rmTree result" "out: [$C_OUT]"
   g_scene c6; mkdir -p "$GS/tmp/a1-fx-root.stale"; : > "$GS/tmp/a1-fx-root.stale/precious"; c_run stale
   [[ -e "$GS/tmp/a1-fx-root.stale/precious" ]] && ok "C6 a stale a1-fx-root.* dir without marker survives the exit handler" || bad "C6 stale root deleted"
   g_scene c7; c7_roots="$(real_home_roots)"; C_TMPDIR="$REAL_HOME_H" c_run tmpisreal; c7="$C_OUT"; C_TMPDIR=""

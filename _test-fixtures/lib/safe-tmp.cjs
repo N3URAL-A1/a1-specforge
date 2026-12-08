@@ -205,10 +205,20 @@ function rmTree(p) {
   if (!okOwn && !okInh) fail("rmTree: '" + p + "' (-> '" + c + "') is not strictly below the root '" + (rootDir || inh) + "'");
   let st = null;
   try { st = fs.lstatSync(c); } catch (_) { st = null; }
-  if (!st) return;
+  if (!st) return false;   // absent: nothing to do (a test that expects a file to be there uses rmTreeMust)
   makeWritable(c);
   fs.rmSync(c, { recursive: true, force: true });
   if (fs.existsSync(c)) fail("rmTree: '" + c + "' could not be removed");
+  return true;
+}
+
+function isLink(c) { try { return fs.lstatSync(c).isSymbolicLink(); } catch (_) { return false; } }
+
+// Like rmTree, for setup steps whose point is to delete something that must exist: an absent path (a typo, a wrong join) throws.
+function rmTreeMust(p) {
+  const c = canon(p);
+  if (c && !fs.existsSync(c) && !isLink(c)) fail("rmTreeMust: '" + String(p) + "' does not exist (the test expected something to delete)");
+  return rmTree(p);
 }
 
 // Own root at process exit: same marker and path checks, silent when they fail (never throws in an exit handler).
@@ -223,4 +233,4 @@ function cleanupRoot() {
 }
 process.on('exit', cleanupRoot);
 
-module.exports = { mkWork, rmTree, childEnv };
+module.exports = { mkWork, rmTree, rmTreeMust, childEnv };

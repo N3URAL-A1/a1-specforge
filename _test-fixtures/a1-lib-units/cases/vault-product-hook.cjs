@@ -10,7 +10,7 @@ const path = require('path');
 const { check, eq, done } = require('../lib.cjs');
 
 const { productMirrorHook } = require(path.join(process.argv[2], 'vault-product-hook.cjs'));
-const { mkWork, rmTree } = require(require('path').join(__dirname, '../../lib', 'safe-tmp.cjs'));
+const { mkWork, rmTree, rmTreeMust } = require(require('path').join(__dirname, '../../lib', 'safe-tmp.cjs'));
 const work = mkWork('vph');
 
 function capture(fn) {
@@ -89,7 +89,7 @@ env({ A1_VAULT_ROOT: vault, A1_VAULT_WRITER_HOST: undefined, A1_HOST_ID: undefin
     check('V3 oversized slug skipped without echoing it', r.value.status === 'skipped' && /longer than/.test(r.value.reason) && !r.err.includes('a'.repeat(200)), r.err.slice(0, 200));
   }
   roadmap('acme');
-  rmTree(path.join(product, 'ROADMAP.md'));
+  rmTreeMust(path.join(product, 'ROADMAP.md'));
   skip('V3 missing ROADMAP.md', product, /ENOENT|no such file/);
   roadmap('acme');
 });

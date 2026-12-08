@@ -216,6 +216,8 @@ _a1_fx_make_writable() {
 # deleted. A path that does not exist (below the root) is a no-op. A symlink is removed as a link, never followed.
 a1_fx_rm_tree() {
   local p="${1:-}" c own=0 inh=0
+  # exactly one path: an unquoted glob that expands to several paths (or to none) must not delete only the first of them silently
+  [[ $# -eq 1 ]] || a1_fx_die "a1_fx_rm_tree: needs exactly one path, got $# (quote the path; loop over a glob)"
   # A subshell of the owning process ( ... ), $(...) is allowed: $$ is the pid of the top-level shell there, the same as the
   # marker pid. A child process (bash -c, a script) has another $$: it is refused (exit 2) unless the owner opted in with
   # a1_fx_child_env AND the owner is a live ancestor of the child (_a1_fx_inherit_ok); then its root is accepted as well.

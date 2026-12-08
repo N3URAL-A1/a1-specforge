@@ -12,7 +12,7 @@ const { spawnSync } = require('child_process');
 const { check, eq, done } = require('../lib.cjs');
 
 const LIB = process.argv[2];
-const { mkWork, rmTree } = require(require('path').join(__dirname, '../../lib', 'safe-tmp.cjs'));
+const { mkWork, rmTree, rmTreeMust } = require(require('path').join(__dirname, '../../lib', 'safe-tmp.cjs'));
 const WORK = mkWork('rh');
 const TOOLS = path.join(LIB, '..', 'a1-tools.cjs');
 const FIX = path.join(__dirname, '..', '..');
@@ -295,7 +295,7 @@ const cl = (repo, vault, extra, scope) => cli(repo, ['checklist', 'run', 'demo/0
   fs.writeFileSync(path.join(repo, 'lib', 'new-site.ts'), 'export const q = "INSERT INTO api.invoices (id) VALUES (1)";\n');
   const w3 = sw(['--verify', bug]);
   check('RH23 an untracked file with the pattern runs --verify and it fails (exit 1, no reuse)', !wasReused(w3) && w3.rc === 1, `rc=${w3.rc} ${w3.err}${w3.out.slice(0, 200)}`);
-  rmTree(path.join(repo, 'lib', 'new-site.ts'));
+  rmTreeMust(path.join(repo, 'lib', 'new-site.ts'));
   const v5 = sw(['--verify', bug, '--guard', 'class-sweep:other.ts:0123456789abcdef=tests/old.test.ts']);
   check('RH16 a different --guard set runs (and is refused on its own merits)', !wasReused(v5), v5.err + v5.out.slice(0, 200));
 }
