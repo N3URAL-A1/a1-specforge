@@ -1,16 +1,20 @@
 'use strict';
 
 // Test-sandbox wrapper of `.a1/verify.json` (spec 037-test-sandbox-wrapper).
-// A wrapper is `{ argv: [<non-empty strings>], guard_paths: [<project-relative paths>] }`. A top-level `wrapper` applies to every
-// command; a per-command `wrapper` replaces it for that command. The executed argv is `[...wrapper.argv, '--', ...command.argv]`.
+// A wrapper is `{ argv: [<non-empty strings>], dir?: <project-relative directory>, guard_paths?: [<project-relative paths>] }`.
+// A top-level `wrapper` applies to every command; a per-command `wrapper` replaces it for that command. The executed argv is
+// `[...wrapper.argv, '--', ...command.argv]`. With `dir`, the token `{wrapper_dir}` in a wrapper argv element is replaced by a
+// private read-only export of that directory taken from the BASE commit (the HEAD commit in the bootstrap branch) before every
+// spawn: the wrapper does not run from the writable snapshot. Without `dir` the wrapper is external (bwrap, /usr/bin/x).
+// Protection level (stated in the help): this guards against changes through the cwd and the snapshot and against accidental
+// damage. Against malicious code of the same uid only an isolating wrapper (the shipped hull, feature 043b) protects.
 // Which file the declaration is read from is decided by the caller (verify-run.cjs): with --base only the merge-base file.
 // Nothing here mutates its input; every function returns new values.
 
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
 const vb = require('./verify-base.cjs');
-const { gitRaw, splitNul } = require('./verify-check.cjs');
+const { splitNul } = require('./verify-check.cjs');
 const { fingerprintOf } = require('./disposition-store.cjs');
 
 const { VerifyError } = vb;
@@ -35,27 +39,26 @@ function checkGuardPath(p, where) {
   return p;
 }
 
-const ENTRY_POSITIONS = 2; // argv[0] and, behind an interpreter, argv[1] (documented limit: later elements are not inspected)
-
-/** The wrapper argv elements that can name the program or script that runs: up to ENTRY_POSITIONS, ending at the first {wrapper_dir} element. */
+/**
+ * The wrapper argv elements that can name the program or script that runs: argv[0] (a program name without a slash is looked up on
+ * PATH and is never a project path), and argv[1] only behind such a bare program (an interpreter: `python3 tools/wrap.py`,
+ * `bash wrap.sh`). Nothing after a {wrapper_dir} element, and later elements are not inspected (documented limit).
+ */
 function entryElements(argv) {
-  const out = [];
-  for (const t of argv.slice(0, ENTRY_POSITIONS)) {
-    if (t.includes(DIR_TOKEN)) break;
-    out.push(t);
-  }
-  return out;
+  if (argv[0].includes(DIR_TOKEN)) return [];
+  const bare = !argv[0].includes('/');
+  return bare && argv.length > 1 && !argv[1].includes(DIR_TOKEN) ? [argv[0], argv[1]] : [argv[0]];
 }
 
-/** A relative path with a slash or a ./ prefix (not an option, not absolute): `./bin/wrap`, `tools/wrap.py`. */
+/** Project path form: a relative token with a slash (`./bin/wrap`, `../x`, `tools/wrap.py`); not an option, not absolute, no `=` (env FOO=a/b, --flag=x), no bare `.5m`. */
 function isProjectPathForm(t) {
-  return !t.startsWith('-') && !path.isAbsolute(t) && (t.includes('/') || t.startsWith('.'));
+  return !t.startsWith('-') && !t.includes('=') && !path.isAbsolute(t) && t.includes('/');
 }
 
 function checkDir(dir, where) {
   const n = typeof dir === 'string' ? path.posix.normalize(dir).replace(/\/$/, '') : '';
-  const bad = typeof dir !== 'string' || dir === '' || dir.includes('\0') || path.isAbsolute(dir) || n === '.' || n === '..' || n.startsWith('../') || n.split('/').some((x) => x === '..');
-  if (bad) throw new VerifyError('bad_config', `${where}.dir: ${JSON.stringify(dir)} is not a project-relative directory without ..`);
+  const bad = typeof dir !== 'string' || dir === '' || dir.includes('\0') || path.isAbsolute(dir) || n === '.' || n === '..' || dir.split('/').some((x) => x === '..');
+  if (bad) throw new VerifyError('bad_config', `${where}.dir: ${JSON.stringify(dir)} is not a project-relative directory without .. segments`);
   return n;
 }
 
@@ -64,7 +67,7 @@ function checkDir(dir, where) {
  * opt-out values are refused the same way (FR-009).
  * @param {*} value the raw `wrapper` value
  * @param {string} where key path for the message, e.g. `wrapper` or `commands[2].wrapper`
- * @returns {{argv: string[], guard_paths: string[]}}
+ * @returns {{argv: string[], dir?: string, guard_paths: string[]}} dir normalised (no trailing slash); guard_paths [] when absent
  */
 function parseWrapper(value, where) {
   if (!isPlainObject(value)) throw new VerifyError('bad_config', `${where} must be an object {argv, dir, guard_paths} (no opt-out value)`);
@@ -137,14 +140,14 @@ const SYMLINK_DEPTH = 5;
  * `prefix` is the project's `--show-prefix`; callers that look up many paths compute it once (showPrefix).
  */
 function showPrefix(project) {
-  return (gitRaw(project, ['rev-parse', '--show-prefix']) || '').trim(); // '' or 'proj/' (the project below the git root)
+  return (vb.gitPinned(project, ['rev-parse', '--show-prefix']) || '').trim(); // '' or 'proj/' (the project below the git root)
 }
 
 function treeEntry(project, sha, rel, prefix = showPrefix(project)) {
   if (!sha) return null;
   const parent = path.posix.dirname(rel);
   const dir = path.posix.normalize(`${prefix}${parent === '.' ? '' : parent}`).replace(/^\.\/?$/, '').replace(/\/$/, '');
-  const out = gitRaw(project, ['ls-tree', '--full-tree', '-z', dir === '' ? `${sha}:` : `${sha}:${dir}`]);
+  const out = vb.gitPinned(project, ['ls-tree', '--full-tree', '-z', dir === '' ? `${sha}:` : `${sha}:${dir}`]);
   if (out === null) return null;
   const name = path.posix.basename(rel);
   for (const rec of out.split('\0')) {
@@ -161,7 +164,7 @@ function treeEntry(project, sha, rel, prefix = showPrefix(project)) {
 function classifyLink(project, sha, rel, prefix) {
   const e = treeEntry(project, sha, rel, prefix);
   if (e === null || e.mode !== SYMLINK_MODE) return { kind: 'none' };
-  const text = gitRaw(project, ['cat-file', 'blob', e.id]);
+  const text = vb.gitPinned(project, ['cat-file', 'blob', e.id]);
   if (text === null || text === '' || text.includes('\0') || path.isAbsolute(text)) return { kind: 'bad', why: 'an absolute, empty or unreadable target' };
   const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(rel), text.replace(/\n$/, '')));
   if (resolved === '.' || resolved === '..' || resolved.startsWith('../')) return { kind: 'bad', why: 'a target outside the project' };
@@ -226,16 +229,15 @@ function bootstrapFingerprint(project, headSha, policy, configFingerprint) {
  */
 function wrapperFilesChange(project, baseSha, headSha, guardPaths) {
   if (!baseSha || !headSha || guardPaths.length === 0) return null;
-  const out = gitRaw(project, ['diff', '--name-only', '--no-renames', '-z', baseSha, headSha, '--', ...guardPaths.map((p) => `:(literal)${p}`)]);
+  const out = vb.gitPinned(project, ['diff', '--name-only', '--no-renames', '-z', baseSha, headSha, '--', ...guardPaths.map((p) => `:(literal)${p}`)]);
   if (out === null) throw new VerifyError('git_failed', 'cannot diff the wrapper guard_paths between the merge-base and HEAD');
   const paths = splitNul(out).sort();
   if (paths.length === 0) return null;
-  const entries = paths.map((p) => [p, (gitRaw(project, ['rev-parse', '--verify', `${headSha}:${p}`]) || 'deleted').trim()]);
+  const entries = paths.map((p) => [p, (vb.gitPinned(project, ['rev-parse', '--verify', `${headSha}:${p}`]) || 'deleted').trim()]);
   const text = vb.canon({ wrapper_files_changed: entries });
   return { paths, fingerprint: fingerprintOf(vb.CONFIG_RULE, vb.CONFIG_FILE, text), text };
 }
 
-const ARCHIVE_TIMEOUT_MS = 60000;
 const MODE_DIR_LOCKED = 0o500;
 const MODE_FILE_LOCKED = 0o444;
 const MODE_EXEC_LOCKED = 0o555;
@@ -250,10 +252,25 @@ function exportsDir(wrapper) {
   return !!wrapper && typeof wrapper.dir === 'string' && wrapper.argv.some((t) => t.includes(DIR_TOKEN));
 }
 
+/** Does the symlink `inside` (path inside dir) with target text `text` leave dir, or traverse (or end at) another symlink of dir? */
+function linkLeaves(inside, text, linkSet) {
+  if (text === '' || text.includes('\0') || path.isAbsolute(text)) return true;
+  const here = path.posix.dirname(inside);
+  const cur = here === '.' ? [] : here.split('/');
+  for (const seg of text.split('/')) {
+    if (seg === '' || seg === '.') continue;
+    if (seg === '..') { if (cur.length === 0) return true; cur.pop(); continue; }
+    cur.push(seg);
+    if (linkSet.has(cur.join('/'))) return true;
+  }
+  return false;
+}
+
 /**
- * Before the first spawn (a git-only check): the commit `sha` the wrappers are exported from must hold every used `dir` as a
- * real directory tree (not a symlink), no symlink inside it may leave it (absolute or `..` past the dir), and no wrapper may
- * name a project file at argv[0] or argv[1] (an interpreter script such as `bash wrap.sh`) outside the token form.
+ * Before the first spawn (a git-only check, pinned env): every used `dir` must be a real directory tree at the commit `sha` the
+ * wrapper is exported from (missing, a file or a symlink is bad_config naming wrapper.dir), no symlink inside it may leave it or
+ * traverse another symlink (wrapper_unavailable), and no wrapper may name a project file at its entry position outside the token form:
+ * argv[1] behind a bare interpreter that is a file of the project root (`bash wrap.sh`) is bad_config.
  * @param {string} project
  * @param {string|null} sha commit the wrapper dirs come from
  * @param {{wrappers: {argv: string[], dir: string|null}[], dirs: string[]}} policy
@@ -261,22 +278,22 @@ function exportsDir(wrapper) {
 function assertSource(project, sha, policy) {
   const prefix = showPrefix(project);
   for (const w of policy.wrappers) {
-    const name = entryElements(w.argv).find((t) => !t.startsWith('-') && !t.includes('=') && !path.isAbsolute(t) && !t.includes('/') && sha && treeEntry(project, sha, t, prefix) !== null);
-    if (name !== undefined) throw new VerifyError('bad_config', `the wrapper argv element ${quote(name)} names a project file: the wrapper must not run from the writable snapshot. Declare wrapper.dir and use ${DIR_TOKEN}/...`);
+    const t = entryElements(w.argv)[1];
+    const e = t !== undefined && sha && !t.startsWith('-') && !t.includes('=') && !t.includes('/') ? treeEntry(project, sha, t, prefix) : null;
+    if (e !== null && e.type === 'blob') throw new VerifyError('bad_config', `the wrapper argv element ${quote(t)} names a project file: the wrapper must not run from the writable snapshot. Declare wrapper.dir and use ${DIR_TOKEN}/...`);
   }
   for (const dir of usedDirs(policy)) {
     if (!sha) throw new VerifyError('wrapper_unavailable', `wrapper.dir ${quote(dir)} needs a git commit to export it from`);
     const e = treeEntry(project, sha, dir, prefix);
-    if (e === null || e.type !== 'tree') throw new VerifyError('wrapper_unavailable', `wrapper.dir ${quote(dir)} is not a directory at the commit the wrapper is exported from (missing, a file or a symlink)`);
-    const out = gitRaw(project, ['ls-tree', '-r', '-z', '--full-tree', sha, '--', `${prefix}${dir}`]);
+    if (e === null || e.type !== 'tree') throw new VerifyError('bad_config', `wrapper.dir ${quote(dir)} is not a directory at the commit the wrapper is exported from (missing, a file or a symlink)`);
+    const out = vb.gitPinned(project, ['ls-tree', '-r', '-z', '--full-tree', sha, '--', `${prefix}${dir}`]);
     if (out === null) throw new VerifyError('wrapper_unavailable', `cannot list wrapper.dir ${quote(dir)}`);
-    for (const rec of splitNul(out)) {
-      const m = /^(\d+) (\w+) ([0-9a-f]+)\t(.*)$/s.exec(rec);
-      if (!m || m[1] !== SYMLINK_MODE) continue;
-      const inside = m[4].slice(`${prefix}${dir}/`.length);
-      const text = (gitRaw(project, ['cat-file', 'blob', m[3]]) || '').replace(/\n$/, '');
-      const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(inside), text));
-      if (text === '' || text.includes('\0') || path.isAbsolute(text) || resolved === '..' || resolved.startsWith('../')) throw new VerifyError('wrapper_unavailable', `${quote(inside)} in wrapper.dir ${quote(dir)} is a symlink that leaves the directory`);
+    const links = splitNul(out).map((rec) => /^(\d+) (\w+) ([0-9a-f]+)\t([^]*)$/.exec(rec)).filter((m) => m && m[1] === SYMLINK_MODE)
+      .map((m) => ({ inside: m[4].slice(`${prefix}${dir}/`.length), id: m[3] }));
+    const linkSet = new Set(links.map((l) => l.inside));
+    for (const l of links) {
+      const text = (vb.gitPinned(project, ['cat-file', 'blob', l.id]) || '').replace(/\n$/, '');
+      if (linkLeaves(l.inside, text, linkSet)) throw new VerifyError('wrapper_unavailable', `${quote(l.inside)} in wrapper.dir ${quote(dir)} is a symlink that leaves the directory or traverses another symlink`);
     }
   }
 }
@@ -297,9 +314,11 @@ function lockTree(p) {
 }
 
 /**
- * Exports `dir` of the commit `src.sha` into a fresh private directory under `tmp` (mode 700 from mkdtemp; files 0444/0555, dirs
- * 0500) and returns `{root, release}`. `root` holds the CONTENTS of `dir`. The wrapper is run from there, never from the writable
- * snapshot; the caller releases it after the spawn on every path (release makes the tree writable again and removes it).
+ * Exports `dir` of the commit `src.sha` into a fresh private directory under `tmp` (created 0700 by mkdtemp, then directories locked
+ * to 0500 and files to 0444/0555) and returns `{root, release}`. `root` holds the CONTENTS of `dir`. The tree is written from
+ * `ls-tree` and raw blobs (no git archive: no attribute or filter applies). The wrapper is run from there, not from the writable
+ * snapshot; the caller releases it after the spawn on every path (release makes the tree writable again and removes it; it refuses
+ * a path that is not a direct child of `tmp`).
  * @param {{project: string, sha: string}} src
  * @param {string} dir project-relative directory
  * @param {string} tmp the run's private temp dir
@@ -308,19 +327,15 @@ function lockTree(p) {
  */
 function exportDir(src, dir, tmp, label) {
   const root = fs.mkdtempSync(path.join(tmp, `wx-${label}-`));
-  const tar = `${root}.tar`;
   const unregister = vb.cleanupOnExit(root);
-  const drop = () => { vb.rmTree(root); fs.rmSync(tar, { force: true }); unregister(); };
+  const drop = () => { try { vb.rmTree(root, tmp); } finally { unregister(); } };
   try {
-    const treeish = `${src.sha}:${showPrefix(src.project)}${dir}`;
-    const top = (gitRaw(src.project, ['rev-parse', '--show-toplevel']) || '').trim() || src.project; // git archive limits itself to the cwd prefix: run it at the top
-    const a = spawnSync('git', ['-C', top, 'archive', '--format=tar', '-o', tar, treeish], { shell: false, stdio: 'ignore', timeout: ARCHIVE_TIMEOUT_MS, env: vb.verifyGitEnv(src.project) });
-    if (a.status !== 0) throw new VerifyError('wrapper_unavailable', `cannot export wrapper.dir ${quote(dir)} from ${String(src.sha).slice(0, 12)}`);
-    const x = spawnSync('tar', ['-xf', tar, '-C', root], { shell: false, stdio: 'ignore', timeout: ARCHIVE_TIMEOUT_MS });
-    if (x.status !== 0) throw new VerifyError('wrapper_unavailable', `cannot unpack the export of wrapper.dir ${quote(dir)}`);
-    fs.rmSync(tar, { force: true });
+    vb.exportTree(src.project, `${src.sha}:${showPrefix(src.project)}${dir}`, root, 'wrapper_unavailable');
     lockTree(root);
-  } catch (e) { drop(); throw e; }
+  } catch (e) {
+    try { drop(); } catch (_e2) { /* the export error is the one to report */ }
+    throw e;
+  }
   return { root, release: drop };
 }
 

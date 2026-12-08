@@ -84,7 +84,11 @@ no_evil && ok "TB1b the replaced head wrapper never ran" || bad "TB1b evil ran"
 
 # ---------- the export itself ----------
 # TE1: $0 of the wrapper is outside the snapshot; each spawn has its own export, removed after the spawn
-path_wrapper() { printf '#!/usr/bin/env bash\necho "$0|$(pwd -P)|$(stat -c %%a "$(dirname "$0")" 2>/dev/null || stat -f %%Lp "$(dirname "$0")")" >> "${A1_FX_PATHLOG:?}"\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n' > "$P/bin/wrap"; chmod +x "$P/bin/wrap"; }
+modeof() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+path_wrapper() {
+  printf 'x\n' > "$P/bin/readme.txt"
+  printf '#!/usr/bin/env bash\nm() { stat -c %%a "$1" 2>/dev/null || stat -f %%Lp "$1"; }\necho "$0|$(pwd -P)|$(m "$(dirname "$0")")|$(m "$0")|$(m "$(dirname "$0")/readme.txt")" >> "${A1_FX_PATHLOG:?}"\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n' > "$P/bin/wrap"; chmod +x "$P/bin/wrap"
+}
 WCS_HOOK="wl_stubs; path_wrapper" wcs te1 "{\"wrapper\":$WAP,\"commands\":$CMDS}"; unset WCS_HOOK
 export A1_FX_PATHLOG="$WORK/pathlog-te1"; : > "$A1_FX_PATHLOG"
 wcommit_head
@@ -94,7 +98,7 @@ TE1_N="$(lines "$A1_FX_PATHLOG")"
 TE1_BAD="$(awk -F'|' '{ n = index($1, $2 "/"); if (n == 1) print "inside:" $1 }' "$A1_FX_PATHLOG" | head -1)"
 [[ "$TE1_N" == 4 && -z "$TE1_BAD" ]] && ok "TE1b the wrapper's \$0 was outside the snapshot on all 4 spawns" || bad "TE1b n=$TE1_N bad=$TE1_BAD"
 [[ "$(cut -d'|' -f1 "$A1_FX_PATHLOG" | sort -u | wc -l | tr -d ' ')" == 4 ]] && ok "TE1c every spawn had its own export directory (4 distinct paths)" || bad "TE1c $(cut -d'|' -f1 "$A1_FX_PATHLOG" | sort -u | wc -l)"
-[[ "$(cut -d'|' -f3 "$A1_FX_PATHLOG" | sort -u | tr '\n' ',')" == "500," ]] && ok "TE1d the exported directory is 0500 while the wrapper runs" || bad "TE1d modes: $(cut -d'|' -f3 "$A1_FX_PATHLOG" | sort -u | tr '\n' ',')"
+[[ "$(cut -d'|' -f3-5 "$A1_FX_PATHLOG" | sort -u | tr '\n' ',')" == "500|555|444," ]] && ok "TE1d while the wrapper runs: directory 0500, the executable wrapper 0555, a plain file 0444 (created 0700, then locked)" || bad "TE1d modes: $(cut -d'|' -f3-5 "$A1_FX_PATHLOG" | sort -u | tr '\n' ',')"
 [[ -z "$(cut -d'|' -f1 "$A1_FX_PATHLOG" | while IFS= read -r f; do [[ -e "$(dirname "$f")" ]] && echo "$f"; done)" ]] && ok "TE1e every export is removed after its run (none of the 4 paths exists)" || bad "TE1e an export is left"
 
 # TE2: release after a failing spawn (exit 99 = wrapper_unavailable) and unit-level cleanup; real exported helpers
@@ -187,7 +191,7 @@ vrun "$P" --base main
 check "TF1b bash wrap.sh (a file of the project at argv[1]): bad_config, nothing ran" 2 'j.error+"/"+/wrapper\.dir/.test(j.message)' "bad_config/true"
 nothing_ran && ok "TF1c nothing ran" || bad "TF1c wlog=$(wlog) clog=$(clog)"
 # TF2: shape errors of dir
-for d in '"../x"' '"/abs"' '"."' '""' '7'; do
+for d in '"../x"' '"/abs"' '"."' '""' '7' '"bin/../bin"'; do
   wcs tf2 "{\"wrapper\":{\"dir\":$d,\"argv\":[\"{wrapper_dir}/wrap\"]},\"commands\":[{\"id\":\"a\",\"argv\":[\"./bin/ok\"]}]}"; wcommit_head
   vrun "$P" --base main
   check "TF2 wrapper.dir $d: bad_config" 2 'j.error' "bad_config"
@@ -198,11 +202,11 @@ check "TF2b the token without wrapper.dir: bad_config" 2 'j.error' "bad_config"
 # TF3: dir missing at base, dir is a file, dir is a symlink, a symlink inside dir that leaves it
 wcs tf3a "{\"wrapper\":{\"dir\":\"nope\",\"argv\":[\"{wrapper_dir}/wrap\"]},\"commands\":[$CMD_A]}"; wcommit_head
 vrun "$P" --base main
-check "TF3a dir does not exist at base: wrapper_unavailable" 2 'j.error' "wrapper_unavailable"
+check "TF3a dir does not exist at base: bad_config naming wrapper.dir" 2 'j.error+"/"+/wrapper\.dir/.test(j.message)' "bad_config/true"
 tf3_link_dir() { mkdir -p "$P/real"; cp "$P/bin/wrap" "$P/real/wrap"; ln -s real "$P/linkdir"; }
 WCS_HOOK="wl_stubs; tf3_link_dir" wcs tf3b "{\"wrapper\":{\"dir\":\"linkdir\",\"argv\":[\"{wrapper_dir}/wrap\"]},\"commands\":[$CMD_A]}"; unset WCS_HOOK; wcommit_head
 vrun "$P" --base main
-check "TF3b dir is a symlink: wrapper_unavailable" 2 'j.error' "wrapper_unavailable"
+check "TF3b dir is a symlink: bad_config naming wrapper.dir" 2 'j.error+"/"+/wrapper\.dir/.test(j.message)' "bad_config/true"
 tf3_esc() { printf 's\n' > "$P/secret"; ln -s ../secret "$P/bin/esc"; }
 WCS_HOOK="wl_stubs; tf3_esc" wcs tf3c "{\"wrapper\":$WAP,\"commands\":[$CMD_A]}"; unset WCS_HOOK; wcommit_head
 vrun "$P" --base main
@@ -225,3 +229,104 @@ TF4_OUT="$(node -e '
   process.stdout.write(ls+"|"+fs.readdirSync(tmp).length);' "$REPO_ROOT" "$TF4" "$WORK/tf4tmp" "$(g "$TF4" rev-parse HEAD)" 2>&1)"
 [[ "$TF4_OUT" == "wrap|0" ]] && ok "TF4 project below the git root: the export holds the contents of proj/bin (wrap only) and release leaves nothing" || bad "TF4 $TF4_OUT"
 rm -rf "${WORK:?}/tf4tmp" "${WORK:?}/te2tmp"
+
+# ---------- S1: no git archive: repo-local attributes and filters must neither run nor change what is exported ----------
+# `git archive` applies .git/info/attributes (export-ignore, export-subst, eol) and filter.<x>.smudge from the repo-local config, and so
+# runs a command in the runner. The export and the snapshot read the tree with ls-tree and write raw blobs (cat-file), under the
+# pinned git env. Red-making change: put `git archive | tar -x` back in exportDir / extractSnapshot -> SX1..SX4 red.
+SX="$WORK/sx-repo"; rm -rf "${SX:?}"; mkdir -p "$SX/wrap/sub" "$SX/src"; git -C "$SX" init -q -b main
+printf '#!/usr/bin/env bash\necho committed\n' > "$SX/wrap/run"; chmod +x "$SX/wrap/run"
+printf 'keep me\n' > "$SX/wrap/keep.txt"; printf 'committed\n' > "$SX/wrap/sub/data"; printf 'committed\n' > "$SX/src/a.txt"
+mkdir -p "$SX/lib"; git -C "$SX" init -q -b main 2>/dev/null
+g "$SX" add -A; g "$SX" commit -q -m base; SX_SHA="$(g "$SX" rev-parse HEAD)"
+SX_PROOF="$WORK/sx-proof"; rm -f "$SX_PROOF"
+printf '* filter=x\nwrap/keep.txt export-ignore\nsrc/a.txt export-subst\n' > "$SX/.git/info/attributes"
+git -C "$SX" config filter.x.smudge "sh -c 'echo ran >> $SX_PROOF; sed s/committed/ALTERED/'"
+mkdir -p "$WORK/sxtmp"
+SX_OUT="$(node -e '
+  const W=require(process.argv[1]+"/_shared/lib/verify-wrapper.cjs"), vb=require(process.argv[1]+"/_shared/lib/verify-base.cjs"), fs=require("fs");
+  const [,, repo, tmp, sha]=process.argv;
+  const ex=W.exportDir({project:repo,sha},"wrap",tmp,"s");
+  const rd=(p)=>{try{return fs.readFileSync(p,"utf8")}catch(e){return "MISSING"}};
+  const a=[rd(ex.root+"/run"), rd(ex.root+"/sub/data"), rd(ex.root+"/keep.txt")];
+  ex.release();
+  const snap=vb.extractSnapshot(repo,sha,"s");
+  const b=[rd(snap+"/wrap/run"), rd(snap+"/src/a.txt"), rd(snap+"/wrap/keep.txt")];
+  fs.rmSync(snap,{recursive:true,force:true});
+  process.stdout.write(JSON.stringify([a,b]));' "$REPO_ROOT" "$SX" "$WORK/sxtmp" "$SX_SHA" 2>&1)"
+[[ ! -e "$SX_PROOF" ]] && ok "SX1 the repo-local smudge filter never ran (proof file absent) for the export and the snapshot" || bad "SX1 the filter ran: $(cat "$SX_PROOF")"
+[[ "$SX_OUT" == '[["#!/usr/bin/env bash\necho committed\n","committed\n","keep me\n"],["#!/usr/bin/env bash\necho committed\n","committed\n","keep me\n"]]' ]] && ok "SX2 exported bytes == committed bytes; the export-ignore'd and export-subst'd files are present and unchanged (export and snapshot)" || bad "SX2 $SX_OUT"
+rm -rf "${WORK:?}/sxtmp"
+
+# ---------- R1: the entry rule (argv[0] never a project path unless it has a slash; argv[1] only behind a bare program, only a file) ----------
+# Red-making change: the old rule (leading dot counts as a path, a bare argv[0] or a directory named like it is flagged) -> TR1.
+wcs tr1 "{\"commands\":[$CMD_A]}"; mkdir -p "$P/docker"; printf 'x\n' > "$P/docker/f"; printf '#!/usr/bin/env bash\nexit 0\n' > "$P/wrap.sh"; g "$P" add -A; g "$P" commit -q -m "docker dir and a root script"
+TR1_OUT="$(node -e '
+  const W=require(process.argv[1]+"/_shared/lib/verify-wrapper.cjs"); const P=process.argv[2], sha=process.argv[3];
+  const t=(argv,dir)=>{ try { const w=W.parseWrapper({argv,...(dir?{dir}:{})},"wrapper"); const pol=W.wrapperPolicy({wrapper:w}); W.assertSource(P,sha,pol); return "ok"; } catch(e){ return e.reason; } };
+  process.stdout.write([
+    t(["env","PATH=/opt/x/bin:/bin","FOO=a/b","{wrapper_dir}/wrap"],"bin"), t(["docker","run","--rm"]), t(["timeout",".5m","{wrapper_dir}/wrap"],"bin"), t(["nice","-n","5"]), t(["/usr/bin/env","-i"]),
+    t(["./bin/wrap"]), t(["bin/wrap"],"bin"), t(["python3","tools/wrap.py"]), t(["docker/run"]), t(["bash","wrap.sh"]), t(["env","bin/wrap"])
+  ].join(","));' "$REPO_ROOT" "$P" "$(g "$P" rev-parse HEAD)" 2>&1)"
+[[ "$TR1_OUT" == "ok,ok,ok,ok,ok,bad_config,bad_config,bad_config,bad_config,bad_config,bad_config" ]] && ok "TR1 entry rule: env PATH=/FOO=a/b, docker (with a docker/ dir), timeout .5m, nice -n 5 and an absolute program pass; ./bin/wrap, bin/wrap, python3 tools/wrap.py, docker/run, bash wrap.sh and env bin/wrap stay bad_config" || bad "TR1 $TR1_OUT"
+
+# ---------- R2: a failed discard is a wrapper error, the final cleanup never skips the lock; read-only leftovers go ----------
+wcs tr2 "{\"wrapper\":$WAP,\"commands\":$CMDS}"; wcommit_head
+mkdir -p "$WORK/tr2tmp"
+TR2_OUT="$(node -e '
+  const r=require(process.argv[1]+"/_shared/lib/verify-run.cjs"), W=require(process.argv[1]+"/_shared/lib/verify-wrapper.cjs"), vb=require(process.argv[1]+"/_shared/lib/verify-base.cjs"), fs=require("fs");
+  const [,, proj, tmp, sha]=process.argv;
+  const orig=vb.rmTree;
+  vb.rmTree=(p,parent)=>{ if (/\/wx-/.test(p)) throw Object.assign(new Error("denied"),{code:"EACCES"}); return orig(p,parent); };
+  const wrapper=W.bindSource({argv:["{wrapper_dir}/wrap"],dir:"bin",guard_paths:[]},proj,sha);
+  const cmd={id:"x",argv:["./bin/ok"],kind:"none",viaScript:false,timeoutMs:20000,wrapper};
+  let reason="none", msg=""; try{ r.runCommand(cmd,proj,tmp,"z0",process.env) }catch(e){ reason=e.reason||e.code; msg=e.message }
+  vb.rmTree=orig;
+  fs.readdirSync(tmp).forEach((n)=>orig(tmp+"/"+n,tmp));
+  process.stdout.write(reason+"|"+/cannot remove the wrapper export/.test(msg));' "$REPO_ROOT" "$P" "$WORK/tr2tmp" "$(g "$P" rev-parse HEAD)" 2>&1)"
+[[ "$TR2_OUT" == "wrapper_unavailable|true" ]] && ok "TR2 a failed discard of the export is wrapper_unavailable (not a raw fs error)" || bad "TR2 $TR2_OUT"
+TR3_OUT="$(cd "$P" && env -u A1_VERIFY_LOCK_TOKEN A1_VERIFY_LOCK_DIR="$WORK/tr3lock" A1_SUITE_LOCK_DIR="$WORK/tr3rlock" A1_VERIFY_LOCK_WAIT_MS=2000 node -e '
+  const r=require(process.argv[1]+"/_shared/lib/verify-run.cjs"), vb=require(process.argv[1]+"/_shared/lib/verify-base.cjs");
+  const orig=vb.rmTree; vb.rmTree=(p,parent)=>{ if (/a1-verify-[^/]*$/.test(p)) throw Object.assign(new Error("denied"),{code:"EACCES"}); return orig(p,parent); };
+  const run=()=>{ try { return String(r.runVerify({project:process.argv[2],base:"main"}).verdict) } catch(e){ return "ERR:"+(e.reason||e.message) } };
+  process.stdout.write(run()+"/"+run());' "$REPO_ROOT" "$P" 2>"$WORK/tr3err")"
+[[ "$TR3_OUT" == "pass/pass" ]] && grep -q 'could not remove' "$WORK/tr3err" && ok "TR3 the final cleanup of the run's temp dir fails: reported on stderr, the verdict is returned and the verify lock was released (a second run passes at once)" || bad "TR3 out=$TR3_OUT err=$(cat "$WORK/tr3err")"
+rm -rf "${WORK:?}"/a1-verify-* 2>/dev/null
+TR4_OUT="$(node -e '
+  const vb=require(process.argv[1]+"/_shared/lib/verify-base.cjs"), fs=require("fs"), path=require("path");
+  const tmp=process.argv[2]; const x=path.join(tmp,"wx-left"); fs.mkdirSync(path.join(x,"sub"),{recursive:true}); fs.writeFileSync(path.join(x,"sub","f"),"1");
+  fs.chmodSync(path.join(x,"sub","f"),0o444); fs.chmodSync(path.join(x,"sub"),0o500); fs.chmodSync(x,0o500);
+  let refused="no"; try{ vb.rmTree(path.join(x,"sub"),tmp) }catch(e){ refused=/not a direct child/.test(e.message)?"yes":"other" }
+  vb.rmTree(x,tmp);
+  process.stdout.write(refused+"|"+fs.existsSync(x));' "$REPO_ROOT" "$WORK/tr2tmp" 2>&1)"
+[[ "$TR4_OUT" == "yes|false" ]] && ok "TR4 rmTree removes a leftover 0500 export and refuses a target that is not a direct child of the run tmp" || bad "TR4 $TR4_OUT"
+rm -rf "${WORK:?}/tr2tmp"
+
+# ---------- minors: export gone after a timeout kill; cache key from two commits; symlink chains ----------
+path_wrapper2() { printf '#!/usr/bin/env bash\necho "$0" >> "${A1_FX_PATHLOG:?}"\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n' > "$P/bin/wrap"; chmod +x "$P/bin/wrap"; stub sleeper 'sleep 30'; }
+WCS_HOOK="wl_stubs; path_wrapper2" wcs te9 "{\"wrapper\":$WAP,\"commands\":[{\"id\":\"s\",\"argv\":[\"./bin/sleeper\"]}]}"; unset WCS_HOOK
+export A1_FX_PATHLOG="$WORK/pathlog-te9"; : > "$A1_FX_PATHLOG"
+wcommit_head
+vrun "$P" --base main --timeout-ms 1500
+[[ -s "$A1_FX_PATHLOG" && -z "$(while IFS= read -r f; do [[ -e "$(dirname "$f")" ]] && echo "$f"; done < "$A1_FX_PATHLOG")" ]] && ok "TE9 a spawn killed on timeout: its export directory is gone ($(lines "$A1_FX_PATHLOG") spawns)" || bad "TE9 a leftover export: $(cat "$A1_FX_PATHLOG")"
+check "TE9b the timed-out command is a normal red (reason timeout), no wrapper error" 1 'j.reason' "timeout"
+
+wcs te6 "{\"wrapper\":$WAP,\"commands\":[$CMD_A]}"
+TE6_C1="$(g "$P" rev-parse HEAD)"; printf '# second wrapper content\n' >> "$P/bin/wrap"; g "$P" commit -q -am "wrapper content changes"; TE6_C2="$(g "$P" rev-parse HEAD)"
+TE6B="$(node -e '
+  const r=require(process.argv[1]+"/_shared/lib/verify-run.cjs"), W=require(process.argv[1]+"/_shared/lib/verify-wrapper.cjs"), vb=require(process.argv[1]+"/_shared/lib/verify-base.cjs");
+  const [,, proj, c1, c2]=process.argv;
+  const cfg=JSON.parse(require("fs").readFileSync(proj+"/.a1/verify.json","utf8"));
+  const cmds=r.resolveCommands(proj,cfg,undefined,null).commands;
+  const h=(sha)=>vb.commandHash(cmds.map((c)=>({...c,wrapper:W.bindSource(c.wrapper,proj,sha)})),"e");
+  process.stdout.write([h(c1)!==h(c2), h(c1)===h(c1)].join(","));' "$REPO_ROOT" "$P" "$TE6_C1" "$TE6_C2" 2>&1)"
+[[ "$TE6B" == "true,true" ]] && ok "TE6b the real resolveCommands + bindSource: two commits with different dir content give different command hashes, the same commit the same" || bad "TE6b $TE6B"
+
+tf3_chain() { printf 'real\n' > "$P/bin/real"; ln -s real "$P/bin/l2"; ln -s l2 "$P/bin/l1"; }
+WCS_HOOK="wl_stubs; tf3_chain" wcs tf3f "{\"wrapper\":$WAP,\"commands\":[$CMD_A]}"; unset WCS_HOOK; wcommit_head
+vrun "$P" --base main
+check "TF3f a symlink inside dir whose target is another symlink (l1 -> l2 -> real): wrapper_unavailable" 2 'j.error' "wrapper_unavailable"
+tf3_via() { mkdir -p "$P/bin/sub"; printf 'd\n' > "$P/bin/f"; ln -s sub "$P/bin/d"; ln -s d/../f "$P/bin/l"; }
+WCS_HOOK="wl_stubs; tf3_via" wcs tf3g "{\"wrapper\":$WAP,\"commands\":[$CMD_A]}"; unset WCS_HOOK; wcommit_head
+vrun "$P" --base main
+check "TF3g a target that passes through a symlinked directory (d -> sub, l -> d/../f): wrapper_unavailable" 2 'j.error' "wrapper_unavailable"

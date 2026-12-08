@@ -295,11 +295,15 @@ function runCommand(cmd, cwd, tmp, label, env) {
   const ex = W.exportFor(cmd, tmp, label);
   const t0 = process.hrtime.bigint();
   let r;
+  let discardError = null;
   try {
     const argv = W.wrapArgv(cmd.wrapper || null, rep.injectFlags(cmd.kind, cmd.argv, reportFile, cmd.viaScript), ex ? ex.root : undefined); // spec 037 FR-003: the wrapper prefix is added last, after the reporter flags
     noteSpawn(label, cmd.id);
     r = spawnGroup(argv, cwd, stdoutFile, cmd.timeoutMs, env);
-  } finally { if (ex) ex.release(); }
+  } finally {
+    if (ex) { try { ex.release(); } catch (e) { discardError = e; } } // a spawn failure keeps its own error; a failed discard alone is reported below
+  }
+  if (discardError) throw new VerifyError('wrapper_unavailable', `cannot remove the wrapper export of command ${JSON.stringify(String(cmd.id).slice(0, 120))} (${discardError.code || discardError.message}); stopping`);
   W.assertWrapperRan(cmd, r); // spec 037 FR-006: before the generic spawn_failed, and never a retry or a bare run
   const durationMs = Math.round(Number(process.hrtime.bigint() - t0) / 1e6);
   // FR-041: a command that cannot start (unknown runner) is an error of the tool, never a verdict.
@@ -689,8 +693,8 @@ function runVerify(opts) {
   if (missing.length > 0) throw new VerifyError('env_missing', `required environment variable(s) not set: ${missing.join(', ')}`);
   const changed = head ? changeSet(project, baseSha) : [];
   const touches = changed.some(isSourcePath);
-  // Spec 037: the wrapper `dir` is exported from the merge-base commit (the HEAD commit in the bootstrap branch, and without --base);
-  // every wrapped command carries that source and the tree id of its dir (cache key) before the command hash is computed.
+  // Spec 037: the commit the wrapper `dir` is exported from: the merge-base (the HEAD commit in the bootstrap branch and without --base).
+  // Every command whose wrapper has a dir carries that source and the tree id of the dir there (cache key) before the command hash is computed.
   const wrapperSha = opts.base !== undefined && !sel.bootstrap ? baseSha : head;
   const bind = (c) => (c.wrapper && c.wrapper.dir ? { ...c, wrapper: W.bindSource(c.wrapper, project, wrapperSha) } : c);
   const withTimeout = (list) => list.map((c) => bind(opts.timeoutMs ? { ...c, timeoutMs: opts.timeoutMs } : c));
@@ -752,7 +756,7 @@ function runVerify(opts) {
       duration_ms: { head: headMs, base: baseMs, total: msSince(tTotal) },
     };
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    try { vb.rmTree(tmp); } catch (e) { process.stderr.write(`verify: could not remove the run's temp dir ${tmp}: ${e.code || e.message}\n`); } // never keeps release() and the lock from running
     release();
     lock.release();
   }
