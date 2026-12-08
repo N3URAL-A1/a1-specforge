@@ -1,138 +1,17 @@
 # lint-baseline.txt: accepted findings of lint-tests.sh, one `file:rule:line text` entry each (spec 039).
 # The list may only shrink: lint-tests.sh --shrink-baseline. Empty at feature close.
-_test-fixtures/a1-feature-verify/cases-config.sh:rm-rf-var:DSP="$WORK/dispatch"; rm -rf "${DSP:?}"; mkdir -p "$DSP"; cp -R "$LIBROOT/_shared" "$DSP/_shared"
-_test-fixtures/a1-feature-verify/cases-feature-0lib.sh:rm-rf-var:P="$WORK/$1"; SPY="$WORK/spy-$1"; rm -rf "${P:?}" "$SPY"
-_test-fixtures/a1-feature-verify/cases-feature-run.sh:rm-rf-var:SENT="$WORK/sentinel-vault"; rm -rf "$SENT"; mkdir -p "$SENT"
-_test-fixtures/a1-feature-verify/cases-out-safety.sh:rm-rf-var:OUTSIDE="$WORK/$1-outside"; rm -rf "${OUTSIDE:?}"; mkdir -p "$OUTSIDE"
-_test-fixtures/a1-feature-verify/cases-pilot.sh:rm-rf-var:rm -rf "${PWORK:?}"; mkdir -p "$PWORK/tree" "$PWORK/sentinel"
-_test-fixtures/a1-feature-verify/corpus/map-helpers.sh:rm-rf-var:P="$WORK/$1"; rm -rf "${P:?}"; mkdir -p "$P/_shared/lib" "$P/bin" "$P/.a1"
 _test-fixtures/a1-feature-verify/corpus/pilot-mutation.cjs:rmsync:fs.rmSync(dir, { recursive: true, force: true });
 _test-fixtures/a1-feature-verify/fixture-run.sh:rm-rf-var:P="$WORKDIR/proj-$MODE"; rm -rf "${P:?}"; mkdir -p "$P/bin" "$P/.a1"
-_test-fixtures/a1-feature-verify/run-tests.sh:rm-rf-var:newproj() { P="$WORK/$1"; rm -rf "${P:?}"; mkdir -p "$P/.a1/verify" "$P/bin"; }
-_test-fixtures/a1-gates-lint/cases-bundle.sh:rm-rf-var:bu_tree() { rm -rf "${WORK:?}/$1"; mkdir -p "$WORK/$1"; cp -R "$REPO_ROOT/skills" "$WORK/$1/skills"; }
-_test-fixtures/a1-gates-lint/cases-bundle.sh:rm-rf-var:BU6_DIR="$WORK/bu6"; rm -rf "$BU6_DIR"; mkdir -p "$BU6_DIR/repo/_shared" "$BU6_DIR/bin"
-_test-fixtures/a1-gates-lint/run-tests.sh:rm-rf-var:rm -rf "${WORK:?}/$1"; mkdir -p "$WORK/$1"
-_test-fixtures/a1-gates-lint/run-tests.sh:rm-rf-var:rm -rf "${WORK:?}/t6"; mkdir -p "$WORK/t6/skills/a1-new-feature/workflows"
-_test-fixtures/a1-gates-lint/run-tests.sh:rm-rf-var:rm -rf "$GLR/.a1/phases/x" "$WORK/res.json"
-_test-fixtures/a1-gates-lint/run-tests.sh:rm-rf-var:rm -rf "$LKR/.git/a1-gate-log.lock.d"
-_test-fixtures/a1-gates-lint/run-tests.sh:rm-rf-var:rm -rf "${WORK:?}/w11"; mkdir -p "$WORK/w11"
-_test-fixtures/a1-gates-lint/run-wave13.sh:rm-rf-var:copy_tree() { rm -rf "${WORK:?}/$1"; mkdir -p "$WORK/$1"; cp -R "$REPO_ROOT/skills" "$REPO_ROOT/agents" "$WORK/$1/"; }
-_test-fixtures/a1-gates-lint/run-wave14.sh:rm-rf-var:copy_tree() { rm -rf "${WORK:?}/$1"; mkdir -p "$WORK/$1"; cp -R "$REPO_ROOT/skills" "$REPO_ROOT/agents" "$WORK/$1/"; }
-_test-fixtures/a1-gates-lint/run-wave14.sh:rm-rf-var:rm -rf "$WT/.a1" "$PRIMARY/.a1"
-_test-fixtures/a1-gates-lint/run-wave14.sh:rm-rf-var:rm -rf "$WT/.a1" "$PRIMARY/.a1"
-_test-fixtures/a1-gates-lint/run-wave14.sh:rm-rf-var:rm -rf "$WT/.a1"
-_test-fixtures/a1-gates-lint/run-wave14.sh:rm-rf-var:rm -rf "${WORK:?}/$1"; mkdir -p "$WORK/$1/_shared" "$WORK/$1/.github/workflows"
-_test-fixtures/a1-gates-lint/run-wave14.sh:rm-rf-var:LR="$WORK/lrepo"; rm -rf "$LR"; mkdir -p "$LR"; cp -R "$WORK/l/." "$LR/"
-_test-fixtures/a1-gates-lint/run-wave14.sh:rm-rf-var:rm -rf "$repo/.a1"
-_test-fixtures/a1-glob-liveness/run-tests.sh:rm-rf-var:rm -rf "$base/../$target" 2>/dev/null
-_test-fixtures/a1-inline-arrays/run-tests.sh:entry-no-guard:(no line sources lib/tmp.sh)
-_test-fixtures/a1-intent/cases/03-signature.sh:rm-rf-var:rm -rf "$FHOME/.a1-intents"
-_test-fixtures/a1-intent/cases/03-signature.sh:rm-rf-var:rm -rf "$FHOME/.a1-intents"
 _test-fixtures/a1-intent/cases/05b-child-seal.sh:rm-rf-var:rm -rf "$dest"
 _test-fixtures/a1-intent/cases/05b-child-seal.sh:rmsync:fs.rmSync(file, { force: true }); fs.writeFileSync(file, JSON.stringify(doc), { mode: 0o600 });'  "$FHOME/.a1-intents/executor.lock" "$1" "$2" "$patch" "$FHOME" "$VAULT"
-_test-fixtures/a1-intent/cases/05b-child-seal.sh:rm-rf-var:rm -rf "$h7_copy"
 _test-fixtures/a1-intent/cases/05b-child-seal.sh:rm-rf-var:g2_case "5b-G2g a removed seal dir -> sandbox_invalid seal_missing [FR-040]" seal_missing  'chmod -R u+w "$SEAL_DIR"; rm -rf "$SEAL_DIR"'
-_test-fixtures/a1-intent/cases/05b-child-seal.sh:rm-rf-var:# (rm -rf "$WORK") cannot remove them and every run leaves a dir in $TMPDIR.
-_test-fixtures/a1-intent/cases/05c-hardening.sh:rm-rf-var:rm -rf "$ZB_P/intents"
-_test-fixtures/a1-intent/cases/06-run.sh:rm-rf-var:rm -rf "$W6_STUB"
-_test-fixtures/a1-intent/cases/06-run.sh:rm-rf-var:rm -rf "$W6_STUB"
 _test-fixtures/a1-intent/cases/06a-entry.sh:rmsync:fs.rmSync(file);
 _test-fixtures/a1-intent/cases/06a-entry.sh:rmsync:fs.rmdirSync(dir);
 _test-fixtures/a1-intent/cases/06a-entry.sh:rmsync:const r = seal({ afterLstat: (rel) => { if (rel === "README.md") { fs.rmSync(path.join(src, rel)); fs.symlinkSync(process.argv[5], path.join(src, rel)); } } });
 _test-fixtures/a1-intent/cases/06a-entry.sh:rmsync:const put = (mm) => { fs.rmSync(M); fs.writeFileSync(M, JSON.stringify(mm), { mode: 0o600 }); };
-_test-fixtures/a1-intent/cases/06b-review.sh:rm-rf-var:rm -rf "$FHOME/.a1-intents/runs/$W6_ID"
-_test-fixtures/a1-intent/cases/06b-review.sh:rm-rf-var:rm -rf "$W6_PRIMARY/.git/worktrees/real-proj-intent-$W6_ID"
-_test-fixtures/a1-intent/cases/06b-review.sh:rm-rf-var:rm -rf "$FHOME/.a1-intents-seal"
-_test-fixtures/a1-intent/cases/07-bounds.sh:rm-rf-var:rm -rf "$W6_STUB"
-_test-fixtures/a1-intent/cases/07-bounds.sh:rm-rf-var:rm -rf "$W6_STUB"
-_test-fixtures/a1-intent/cases/07-bounds.sh:rm-rf-var:chmod -R u+w "$FHOME/.a1-intents-seal"; rm -rf "$FHOME/.a1-intents-seal"
-_test-fixtures/a1-intent/cases/07-bounds.sh:rm-rf-var:rm -rf "$FHOME/.a1-intents/runs/$W6_ID"
-_test-fixtures/a1-intent/cases/07b-security.sh:rm-rf-var:kill -9 "$b34_grp" 2>/dev/null; rm -rf "$FHOME/.a1-intents/runs/$b34_id"
-_test-fixtures/a1-intent/cases/08-seal-guard.sh:mktemp-d:sg_cwd="$(mktemp -d "$WORK/sg-cwd.XXXXXX")"
-_test-fixtures/a1-intent/cases/08-seal-guard.sh:mktemp-d:sg_victim="$(mktemp -d "$WORK/sg-victim.XXXXXX")"; printf 'v' >"$sg_victim/f"; chmod 755 "$sg_victim"; chmod 644 "$sg_victim/f"
-_test-fixtures/a1-intent/cases/08-seal-guard.sh:mktemp-d:sg_seal="$(mktemp -d "$WORK/sg-seal.XXXXXX")"; ln -s "$sg_victim" "$sg_seal/link"
-_test-fixtures/a1-intent/cases/08-tick.sh:rm-rf-var:w8_empty_queue() { rm -f "$VAULT"/inbox/intents/{queued,claimed}/*.md; rm -rf "$W6_STUB"; w6_age_runs; }
-_test-fixtures/a1-intent/cases/08-tick.sh:rm-rf-var:w8_tick() { rm -rf "$W6_STUB"; w6_age_runs; run_intent tick; }
-_test-fixtures/a1-intent/cases/08-tick.sh:rm-rf-var:: >"$SB/.spy"; rm -rf "$W6_STUB"; w6_age_runs
-_test-fixtures/a1-intent/cases/08-tick.sh:rm-rf-var:rm -rf "$W6_STUB"
-_test-fixtures/a1-intent/cases/13-agent.sh:rm-rf-var:rm -rf "$FHOME/.a1-intents-seal"
-_test-fixtures/a1-intent/cases/15-post-update.sh:rm-rf-var:rm -rf "$FHOME/.a1-intents-seal"
-_test-fixtures/a1-intent/cases/15-post-update.sh:rm-rf-var:for p12_arg in ';rm -rf /' "\$(touch $P12_CANARY)" "\`touch $P12_CANARY\`" '../../etc/passwd' '/etc/passwd' '--yes' '--force' '--' 'seal' 'install-agent' "$P12_BIG"; do
-_test-fixtures/a1-intent/run-tests.sh:mktemp-d:WORK="$(mktemp -d "${TMPDIR:-/tmp}/a1-intent.XXXXXX")"
-_test-fixtures/a1-intent/run-tests.sh:rm-rf-var:chmod -R u+w "$WORK" 2>/dev/null; rm -rf "$WORK"
-_test-fixtures/a1-intent/run-tests.sh:entry-no-guard:(no line sources lib/tmp.sh)
 _test-fixtures/a1-intent/stub/tick-lib.cjs:rmsync:fs.rmSync(orig);
 _test-fixtures/a1-intent/stub/tick-lib.cjs:rmsync:fs.rmSync(path.join(home, '.a1-intents', 'runs', `${path.basename(entry.file, '.md')}.applying`), { force: true });
 _test-fixtures/a1-intent/stub/trace.cjs:rmsync:for (const name of ['writeFileSync', 'appendFileSync', 'renameSync', 'unlinkSync', 'rmSync', 'mkdirSync', 'copyFileSync']) {
-_test-fixtures/a1-kritis-profile/golden/capture.sh:rm-rf-var:trap 'rm -rf "$PRE"' EXIT
-_test-fixtures/a1-kritis-profile/golden/capture.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/golden/scenarios.sh:mktemp-d:mktemp -d "${base%/}/$1.XXXXXX"
-_test-fixtures/a1-kritis-profile/golden/scenarios.sh:rm-rf-var:[[ -n "$G_BASE" && -d "$G_BASE" ]] && rm -rf "$G_BASE"
-_test-fixtures/a1-kritis-profile/parts/01-golden.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/01-golden.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/01-golden.sh:rm-rf-var:rm -rf "$mutroot" "$work"
-_test-fixtures/a1-kritis-profile/parts/01-golden.sh:rm-rf-var:rm -rf "$mutroot"
-_test-fixtures/a1-kritis-profile/parts/01-golden.sh:rm-rf-var:rm -rf "$mutroot" "$work"
-_test-fixtures/a1-kritis-profile/parts/01-golden.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/01-golden.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/01-golden.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/01-golden.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/01-golden.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/01-golden.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/01-golden.sh:rm-rf-var:printf '%s\n'  '<!-- a1-profile:kritis -->'  '**KRITIS profile only** — skip this block unless the run profile is `kritis`.'  '; rm -rf / #'  '$(echo pwned)'  '<script>alert(1)</script>'  '<!-- /a1-profile:kritis -->'  'tail' >"$work/injection.md"
-_test-fixtures/a1-kritis-profile/parts/01-golden.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/02-resolve.sh:rm-rf-var:rm -rf "$repo"
-_test-fixtures/a1-kritis-profile/parts/02-resolve.sh:rm-rf-var:rm -rf "$repo"
-_test-fixtures/a1-kritis-profile/parts/02-resolve.sh:rm-rf-var:rm -rf "$repo"
-_test-fixtures/a1-kritis-profile/parts/02-resolve.sh:rm-rf-var:rm -rf "$repo"
-_test-fixtures/a1-kritis-profile/parts/02-resolve.sh:rm-rf-var:rm -rf "$repo"
-_test-fixtures/a1-kritis-profile/parts/02-resolve.sh:rm-rf-var:rm -rf "$repo"
-_test-fixtures/a1-kritis-profile/parts/02-resolve.sh:rm-rf-var:rm -rf "$repo"
-_test-fixtures/a1-kritis-profile/parts/02-resolve.sh:rm-rf-var:rm -rf "$repo"
-_test-fixtures/a1-kritis-profile/parts/02-resolve.sh:rm-rf-var:rm -rf "$repo"
-_test-fixtures/a1-kritis-profile/parts/02-resolve.sh:rm-rf-var:rm -rf "$repo"
-_test-fixtures/a1-kritis-profile/parts/02-resolve.sh:rm-rf-var:rm -rf "$repo"
-_test-fixtures/a1-kritis-profile/parts/02-resolve.sh:rm-rf-var:rm -rf "$repo"
-_test-fixtures/a1-kritis-profile/parts/02-resolve.sh:rm-rf-var:rm -rf "$repo"
-_test-fixtures/a1-kritis-profile/parts/02-resolve.sh:rm-rf-var:rm -rf "$repo"
-_test-fixtures/a1-kritis-profile/parts/02-resolve.sh:rm-rf-var:rm -rf "$repo"
-_test-fixtures/a1-kritis-profile/parts/02-resolve.sh:rm-rf-var:rm -rf "$vault1" "$vault2"
-_test-fixtures/a1-kritis-profile/parts/02-resolve.sh:rm-rf-var:rm -rf "$repo"
-_test-fixtures/a1-kritis-profile/parts/02-resolve.sh:rm-rf-var:rm -rf "$repo"
-_test-fixtures/a1-kritis-profile/parts/02-resolve.sh:rm-rf-var:rm -rf "$repo"
-_test-fixtures/a1-kritis-profile/parts/03-ears.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/03-ears.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/03-ears.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/03-ears.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/03-ears.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/03-ears.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/03-ears.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/03-ears.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/03-ears.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/03-ears.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/03-ears.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/03-ears.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/03-ears.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/04-nfr.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/04-nfr.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/04-nfr.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/04-nfr.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/04-nfr.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/04-nfr.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/04-nfr.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/04-nfr.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/04-nfr.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/05-stride.sh:rm-rf-literal:local dir rc errf id='006-sample; rm -rf /'
-_test-fixtures/a1-kritis-profile/parts/06-simulate.sh:rm-rf-literal:runCaseR "injection-shaped"  "dpo; rm -rf /"              1 "invalid_role_id"
-_test-fixtures/a1-kritis-profile/parts/06-simulate.sh:rm-rf-var:A1_VAULT_ROOT="$work" node "$TOOLS" profile simulate-check --spec "$SIM_FX/spec-006-with-simulation.md" --roles 'dpo; rm -rf /' >/dev/null 2>"$errf"; rc=$?
-_test-fixtures/a1-kritis-profile/parts/06-simulate.sh:rm-rf-var:out="$(A1_VAULT_ROOT="$work" node "$mutdir/_shared/a1-tools.cjs" profile simulate-roles --roles 'dpo; rm -rf /' 2>"$errf")"; rc=$?
-_test-fixtures/a1-kritis-profile/parts/08-wiring.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/08-wiring.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/08-wiring.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/08-wiring.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/08-wiring.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/09-allowed-delete.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/09-allowed-delete.sh:rm-rf-var:rm -rf "$work"
 _test-fixtures/a1-lib-units/cases/feature-close-retro.cjs:rmsync:fs.rmSync(path.join(t.root, 'vault', 'pattern'), { recursive: true });
 _test-fixtures/a1-lib-units/cases/feature-close.cjs:rm-rf-literal:const bad = [['--by', '../x', '--pr', '7'], ['--by', SPEC_ID, '--pr', '0'], ['--by', SPEC_ID, '--pr', '12345678'], ['--by', SPEC_ID, '--pr', '7; rm -rf x'], ['--by', SPEC_ID], ['--cleanup-only', '--by', SPEC_ID], ['--cleanup-only', '--check-only'], [...ARGS, '--worktree', '../../etc'], [...ARGS, 'extra']];
 _test-fixtures/a1-lib-units/cases/feature-close.cjs:rmsync:const t = build('fc15'); fs.rmSync(t.spec);
@@ -149,15 +28,9 @@ _test-fixtures/a1-lib-units/cases/s-path-text.cjs:rmsync:fs.rmSync(WORK, { recur
 _test-fixtures/a1-lib-units/cases/trusted-log.cjs:rmsync:fs.rmSync(emptyIdx, { force: true });
 _test-fixtures/a1-lib-units/cases/vault-product-hook.cjs:rmsync:fs.rmSync(path.join(product, 'ROADMAP.md'));
 _test-fixtures/a1-lib-units/cases/xprov-design.cjs:rm-rf-var:eq('D5 hostile spans are inert text', D.pathsIn('`rm -rf /` `$(id)/x.js` `a;b/c` `a|b.js` `"q"/x.js`'), []);
-_test-fixtures/a1-lib-units/run-tests.sh:mktemp-d:SUITE_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/a1-lib-units.XXXXXX")"
-_test-fixtures/a1-lib-units/run-tests.sh:rm-rf-var:trap 'rm -rf "$SUITE_ROOT"' EXIT
-_test-fixtures/a1-lib-units/run-tests.sh:entry-no-guard:(no line sources lib/tmp.sh)
-_test-fixtures/a1-metrics/parts/01-postmortem.sh:rm-rf-literal:hostile "PM4g semicolon is inert" h-semi 'none; rm -rf /'
 _test-fixtures/a1-phantom/run-tests.sh:rm-rf-var:rm -rf "$dir/.git"
 _test-fixtures/a1-phantom/run-tests.sh:rm-rf-var:rm -rf "$dir/PLAN.md" "$dir/src"
 _test-fixtures/a1-phantom/run-tests.sh:rm-rf-var:rm -rf "$saved"
-_test-fixtures/a1-plan-major-coverage/mutate.sh:mktemp-d:TMP="$(mktemp -d "${TMPDIR:-/tmp}/a1-mc-mut.XXXXXX")" || exit 2
-_test-fixtures/a1-plan-major-coverage/mutate.sh:rm-rf-var:trap 'rm -rf "$TMP"' EXIT
 _test-fixtures/a1-pr-merge-check/cases-runner.sh:rm-rf-var:P="$WORK/$1"; rm -rf "${P:?}"; mkdir -p "$P/src" "$P/.a1" "$P/bin" "$P/_test-fixtures"
 _test-fixtures/a1-pr-merge-check/run-tests.sh:rm-rf-var:P="$WORK/$1"; rm -rf "${P:?}"; mkdir -p "$P/src" "$P/.a1"
 _test-fixtures/a1-pr-review/cases-close-block.sh:find-delete:find "$CBT" -name PWNED -delete
@@ -166,22 +39,6 @@ _test-fixtures/a1-pr-review/cases-review-record.sh:rm-rf-var:local s="$RVB/sub-$
 _test-fixtures/a1-pr-review/cases-review-record.sh:rm-rf-var:local wt="$RVB/wt-$1"; rm -rf "$wt"; mkdir -p "$wt"
 _test-fixtures/a1-probe/parts/01-config.sh:rm-rf-literal:X-Note: "\$(touch $INJ); rm -rf /"
 _test-fixtures/a1-probe/parts/01-config.sh:rm-rf-literal:- id: "a; rm -rf /"
-_test-fixtures/a1-probe/parts/01-config.sh:rm-rf-var:rm -rf "$WORK/s-link"; mkdir -p "$WORK/s-link/cfg"
-_test-fixtures/a1-probe/parts/01-config.sh:rm-rf-var:rm -rf "$WORK/s-dlink"; mkdir -p "$WORK/s-dlink/real"
-_test-fixtures/a1-probe/parts/01-config.sh:rm-rf-var:rm -rf "$WORK/s-case"; mkdir -p "$WORK/s-case/.a1"
-_test-fixtures/a1-probe/parts/01-config.sh:rm-rf-var:rm -rf "$WORK/s-real"; mkdir -p "$WORK/s-real-parent"
-_test-fixtures/a1-probe/parts/01-config.sh:rm-rf-var:rm -rf "$WORK/r-long"; mkdir -p "$WORK/r-long/.a1"
-_test-fixtures/a1-probe/parts/01-config.sh:rm-rf-var:rm -rf "$WORK/r-long2"; mkdir -p "$WORK/r-long2/.a1"
-_test-fixtures/a1-probe/parts/01-config.sh:rm-rf-var:rm -rf "$WORK/r-ok"; mkdir -p "$WORK/r-ok/.a1"
-_test-fixtures/a1-probe/parts/01-config.sh:rm-rf-var:rm -rf "$1"; mkdir -p "$1/.a1"
-_test-fixtures/a1-probe/parts/01-config.sh:rm-rf-var:rm -rf "$WORK/n-link"; mkdir -p "$WORK/n-link/.a1"
-_test-fixtures/a1-probe/parts/01-config.sh:rm-rf-var:rm -rf "$WORK/n-fold"; mkdir -p "$WORK/n-fold/.a1"
-_test-fixtures/a1-probe/parts/01-config.sh:rm-rf-var:rm -rf "$WORK/n-dir"; mkdir -p "$WORK/n-dir/.A1"
-_test-fixtures/a1-probe/parts/01-config.sh:rm-rf-var:rm -rf "$WORK/n-sub"; mkdir -p "$WORK/n-sub/.a1"
-_test-fixtures/a1-probe/parts/01-config.sh:rm-rf-var:rm -rf "$WORK/n-sub2"; mkdir -p "$WORK/n-sub2/.a1/.git"
-_test-fixtures/a1-probe/parts/03-merge-guard.sh:rm-rf-var:MG_P="$WORK/mg-$1"; : "${MG_P:?}"; rm -rf "$MG_P"; mkdir -p "$MG_P/src" "$MG_P/.a1"
-_test-fixtures/a1-probe/parts/03-merge-guard.sh:rm-rf-var:MG_T30="$WORK/mg-tmp30"; rm -rf "$MG_T30"; mkdir -p "$MG_T30"
-_test-fixtures/a1-probe/parts/03-merge-guard.sh:rm-rf-var:MG_G32T="$WORK/mg-no-such-tmp"; rm -rf "$MG_G32T"
 _test-fixtures/a1-reconcile/run-tests.sh:rm-rf-var:rm -rf "$vault/project/demo/drift-"*.md 2>/dev/null
 _test-fixtures/a1-retro-validate/run-tests.sh:rm-rf-var:rm -rf "${work:?}"
 _test-fixtures/a1-schema-check/parser/run-parser.sh:entry-no-guard:(no line sources lib/tmp.sh)

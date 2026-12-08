@@ -85,7 +85,7 @@ if [[ ( "$b1_rcs" == "0 1" || "$b1_rcs" == "1 0" ) && "$b1_spawns" -eq 1 && "$(c
     && "$b1_lock" == "pid,hostname,createdAt,intent_id,action,project,vault_root,anchor" ]]; then
   ok "B1 two runs for two projects at once: exactly one spawns, the other exits 1 executor_busy and stays in claimed/; the lock carries the 8 context keys [FR-025]"
 else bad "B1 two runs for two projects at once: exactly one spawns, the other exits 1 executor_busy and stays in claimed/; the lock carries the 8 context keys [FR-025]" "rcs $b1_rcs spawns $b1_spawns lock '$b1_lock'" "loser out: $(head -c 200 "$b1_lout")"; fi
-rm -rf "$W6_STUB"
+a1_fx_rm_tree "$W6_STUB"
 w6_run "$VAULT/inbox/intents/claimed/$b1_loser.md"
 if [[ "$RC" -eq 0 && "$(w6_where "$b1_loser")" == done && ! -e "$FHOME/.a1-intents/executor.lock" ]]; then ok "B2 after the winner finished, the loser runs; no executor.lock left [FR-025]"
 else bad "B2 after the winner finished, the loser runs; no executor.lock left [FR-025]" "rc $RC where $(w6_where "$b1_loser")"; fi
@@ -152,7 +152,7 @@ if [[ "$b6c" == "0 done 1" ]]; then ok "B6c run 20 minutes after the claim (crea
 else bad "B6c run 20 minutes after the claim (created_at past the freshness window) -> runs; freshness is judged at claim time, expiry after [FR-020, FR-028]" "$b6c ${RS:0:200}"; fi
 b7_file="$VAULT/inbox/intents/done/$W6_ID.md"
 cp "$b7_file" "$SB/b7.before"
-rm -rf "$W6_STUB"
+a1_fx_rm_tree "$W6_STUB"
 w6_run "$b7_file"
 if [[ "$RC" -eq 2 && "$W6_SPAWNS" -eq 0 ]] && cmp -s "$SB/b7.before" "$b7_file"; then ok "B7 pin: run on a done/ path -> exit 2, 0 spawns, the file unchanged [FR-028]"
 else bad "B7 pin: run on a done/ path -> exit 2, 0 spawns, the file unchanged [FR-028]" "rc $RC spawns $W6_SPAWNS"; fi
@@ -190,7 +190,7 @@ for i in 1 2 3 4 5 6; do
   w6_run
   [[ "$(w6_fm "$VAULT/inbox/intents/done/$W6_ID.md" failure_reason) $(w7_locks) $(w7_row "$W6_ID" 'String(r.started_at)')" == "sandbox_invalid 0 null" ]] || b11_bad="$b11_bad | run $i: $(w6_fm "$VAULT/inbox/intents/done/$W6_ID.md" failure_reason) locks $(w7_locks)"
 done
-chmod -R u+w "$FHOME/.a1-intents-seal"; rm -rf "$FHOME/.a1-intents-seal"
+chmod -R u+w "$FHOME/.a1-intents-seal"; a1_fx_rm_tree "$FHOME/.a1-intents-seal"
 W6_SEAL_JSON="$(node "$STUB_DIR/seal-lib.cjs" "$INTENT_LIB" "$FHOME" "$W5B_HOST" 2>"$W6_SEAL_ERR")"
 W6_SEAL="$(node -e 'try { const d = JSON.parse(process.argv[1]).seal_dir; if (typeof d === "string") process.stdout.write(d); } catch (e) {}' "$W6_SEAL_JSON")"
 w6_require_seal "w7-b11 re-seal" || exit 3
@@ -387,7 +387,7 @@ w6_claim action=progress
 w7_steps busy-dirty
 rm -f "$FHOME/.a1-intents/ledger.lock"
 b21="$(w6_js '(o.out && o.out.reasons || []).join(",") + " " + /rollback/.test(o.out && o.out.detail || "")' "$RS")"
-rm -rf "$FHOME/.a1-intents/runs/$W6_ID"
+a1_fx_rm_tree "$FHOME/.a1-intents/runs/$W6_ID"
 if [[ "$b21" == "ledger_busy true" ]]; then ok "B21 ledger_busy whose rollback fails (run dir not removable) -> still reported as ledger_busy, the rollback failure named in the detail [FR-020, review NIT]"
 else bad "B21 ledger_busy whose rollback fails (run dir not removable) -> still reported as ledger_busy, the rollback failure named in the detail [FR-020, review NIT]" "$b21" "rs: ${RS:0:300}"; fi
 # B22 (review n2): SIGTERM to run while a child ignores SIGTERM -> the group

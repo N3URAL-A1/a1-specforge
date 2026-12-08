@@ -256,7 +256,7 @@ else bad "A8 from an intent child (new-feature, plan, execute, fix, progress) in
 # ---------- A9–A13: refusals before the plist ----------
 a13_sandbox a13-seal
 chmod -R u+w "$FHOME/.a1-intents-seal"
-rm -rf "$FHOME/.a1-intents-seal"
+a1_fx_rm_tree "$FHOME/.a1-intents-seal"
 a13_reset
 a13_run '["install-agent"]'
 A9A_DETAIL="$(node -e 'try { console.log(JSON.parse(process.argv[1]).detail); } catch (e) { console.log("<no json>"); }' "$OUT")"

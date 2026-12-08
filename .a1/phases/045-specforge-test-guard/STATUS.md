@@ -210,3 +210,43 @@ Migrated (12 findings): a1-checklist 1, a1-cmd-injection 5, a1-dashboard 4 (3 `a
 Follow-up (owner decision, same round): a1-depth-pass:298 payload head now lives in a shell assignment `INJ_HEAD='; rm -rf / ; ' # a1-fx-lint: allow hostile slug payload` outside the open quote and is passed to `node -e` as argv[4] (resulting string identical); a1-disposition `lockrun` no longer runs the no-op `rm -rf "$d"` (each name used once, dir fresh below the suite root). Counts after: a1-depth-pass 74/0, a1-disposition 128/0 (equal to before). Block lint class_count=0; baseline entries 506 -> 492.
 
 Kept green: a1-vault-fallback 24 passed, a1-tmp-hygiene 51 passed.
+
+## Wave 2 block B (task 2B)
+
+Sandbox: `outer-sbx.sh`, all runs through it. Suite counts before = after (rc and counts), phantom/probe/intent re-run after the reverts below.
+
+| Suite | rc before/after | passed/failed before | after |
+|---|---|---|---|
+| a1-feature-verify/run-tests.sh | 0/0 | 381 passed, 0 failed | 381 passed, 0 failed |
+| a1-gates-lint/run-tests.sh | 0/0 | 117 passed, 0 failed | 117 passed, 0 failed |
+| a1-gates-lint/run-wave13.sh | 0/0 | 10 passed, 0 failed | 10 passed, 0 failed |
+| a1-gates-lint/run-wave14.sh | 0/0 | 50 passed, 0 failed | 50 passed, 0 failed |
+| a1-glob-liveness/run-tests.sh | 0/0 | 11 passed, 0 failed | 11 passed, 0 failed |
+| a1-inline-arrays/run-tests.sh | 0/0 | 20 passed, 0 failed | 20 passed, 0 failed |
+| a1-intent/run-tests.sh | 0/0 | 1131 passed, 0 failed | 1131 passed, 0 failed |
+| a1-kritis-profile/run-tests.sh | 0/0 | 228 passed, 0 failed | 228 passed, 0 failed |
+| a1-lane-split/run-tests.sh | 0/0 | 10 passed, 0 failed | 10 passed, 0 failed |
+| a1-learnings/run-tests.sh | 0/0 | 11 passed, 0 failed | 11 passed, 0 failed |
+| a1-lib-units/run-tests.sh | 0/0 | 979 passed, 0 failed | 979 passed, 0 failed |
+| a1-metrics/run-tests.sh | 0/0 | 698 passed, 0 failed | 698 passed, 0 failed |
+| a1-modernize-roundtrip/run-tests.sh | 0/0 | 13 passed, 0 failed | 13 passed, 0 failed |
+| a1-pack/run-tests.sh | 0/0 | 13 passed, 0 failed | 13 passed, 0 failed |
+| a1-phantom/run-tests.sh | 0/0 | 15 passed, 0 failed | 15 passed, 0 failed |
+| a1-plan-major-coverage/run-tests.sh | 0/0 | 46 passed, 0 failed | 46 passed, 0 failed |
+| a1-probe/run-tests.sh | 0/0 | 912 passed, 0 failed, skipped=3 | 912 passed, 0 failed, skipped=3 |
+
+Lint `--paths` on the 15 block dirs: class_count 176 before, 33 after. Whole tree 492 -> 349 entries (`--shrink-baseline` removed 143). The 33 left:
+- 20 `.cjs` sites in Wave 3 files (pilot-mutation.cjs, a1-intent/stub/tick-lib.cjs and trace.cjs, 16 in a1-lib-units/cases): out of block B scope.
+- 5 `fs.rmSync`/`rmdirSync` inside `node -e` snippets of `.sh` files (a1-intent/cases/05b-child-seal.sh:214, 06a-entry.sh:120/453/504/534): JS code in a shell string, no shell function reachable.
+- 2 deletions in child or subshell context, `a1_fx_rm_tree` refuses them: `a1-intent/cases/05b-child-seal.sh:97` (`w5b_tools` is called as `$(...)`), `:1167` (`rm -rf "$SEAL_DIR"` inside a string run by `g2_case` in a child).
+- `a1-feature-verify/fixture-run.sh:14`: separate process, `P` is under the caller's `WORKDIR`, not under its own guard root (sourcing the guard there would refuse the target).
+- `a1-phantom/run-tests.sh:43,53,55` (3): the suite deletes and rebuilds the nested `.git`, `PLAN.md` and `src` of the checked-in fixture dir `clean/` inside the repo tree, not under a suite root. `a1_fx_rm_tree` refuses it (red in a no-.git archive run: `clean/.git ... is not strictly below the suite root`). In the worktree the suite only passes because a nested `clean/.git` is already left over from earlier runs. Reverted, left in the baseline; needs a decision (work on a copy under the root) = logic change.
+- `a1-probe/parts/01-config.sh:265,291`: payload `rm -rf /` inside YAML heredoc data. A marker comment on :265 broke the YAML parser (T3 red), so both are left.
+
+Guard sourced now (entry-no-guard): a1-inline-arrays, a1-intent, a1-lib-units. Own EXIT traps: a1-intent `suite_exit` calls `a1_fx_cleanup`, a1-lib-units uses `trap 'a1_fx_cleanup' EXIT`, a1-plan-major-coverage `mutate.sh` and a1-kritis-profile `golden/capture.sh` use the guard trap (both dev tools, only `bash -n` checked, not run: capture.sh regenerates golden files). a1-kritis-profile: `g_mktemp` removed, all callers use `mk_workdir`.
+Payload markers (`# a1-fx-lint: allow hostile slug payload`): a1-kritis-profile 05-stride, 06-simulate (3, two via `SIM_HOSTILE_ROLES`), 01-golden (`INJ_BLOCK_LINE`), a1-metrics PM4g, a1-intent 15-post-update (`P12_HOSTILE`). Payloads that shared a command with a variable were moved into their own assignment, string values unchanged.
+One comment reworded: a1-intent 05b-child-seal.sh:1250 mentions `a1_fx_rm_tree "$WORK"` instead of `rm -rf "$WORK"`.
+
+No-.git check: `tar --exclude=.git` copy of the worktree into the sandbox `$TMPDIR/arc`, suites run there inside `outer-sbx.sh` (the script itself needs a git dir for the real worktree, so the copy runs inside it): a1-checklist, a1-depth-pass, a1-disposition, a1-inline-arrays, a1-kritis-profile, a1-lib-units, a1-phantom, a1-glob-liveness, a1-pack, a1-metrics all green with the same counts. Limitation: a copy, not literally `git archive` output (same file set minus untracked leftovers is not guaranteed). a1-phantom was red there before the revert (see above).
+
+Kept green: a1-vault-fallback 24 passed, a1-tmp-hygiene 51 passed.

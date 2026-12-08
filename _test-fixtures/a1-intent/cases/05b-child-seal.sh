@@ -466,7 +466,7 @@ done
 if [[ -z "$h7d_bad" ]]; then ok "5b-H7d default-deny: an unknown or newly added subcommand (zzz-new) is refused with 77 for every action [FR-041]"
 else bad "5b-H7d default-deny: an unknown or newly added subcommand (zzz-new) is refused with 77 for every action [FR-041]" "${h7d_bad:0:400}"; fi
 h7_copy="$WORK/w5b-skills-copy"
-rm -rf "$h7_copy"
+a1_fx_rm_tree "$h7_copy"
 mkdir -p "$h7_copy"
 cp -R "$REPO_ROOT/skills/." "$h7_copy/"
 printf '\nnode <repo>/_shared/a1-tools.cjs worktree gc\n' >>"$h7_copy/a1-fix/SKILL.md"
@@ -1247,5 +1247,5 @@ else bad "5b-G5c rewrite constant true: each SKILL.md declares exactly its row l
   "patch $g5_patch exit $PTY_RC check: $g5_check verify: $VERIFY" "rows: ${g5_rows:0:400}" "pty: ${PTY_OUT:0:300}"; fi
 
 # The seal dirs are 0555 by design; without write bits the runner's EXIT trap
-# (rm -rf "$WORK") cannot remove them and every run leaves a dir in $TMPDIR.
+# (a1_fx_rm_tree "$WORK") cannot remove them and every run leaves a dir in $TMPDIR.
 chmod -R u+w "$WORK"

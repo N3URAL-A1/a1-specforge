@@ -5,8 +5,8 @@
 # usage: bash _test-fixtures/a1-plan-major-coverage/mutate.sh
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/a1-mc-mut.XXXXXX")" || exit 2
-trap 'rm -rf "$TMP"' EXIT
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/tmp.sh" || exit 2
+mk_workdir TMP a1-mc-mut
 TREE="$(git -C "$ROOT" write-tree)" || exit 2
 LIB=_shared/lib/major-coverage.cjs
 

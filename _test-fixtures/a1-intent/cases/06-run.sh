@@ -149,7 +149,7 @@ w6_claim() {
   W6_ID="$(basename "$q" .md)"
   W6_FILE="$VAULT/inbox/intents/claimed/$W6_ID.md"
   [[ "$RC" -eq 0 ]] || echo "w6_claim: claim exit $RC ${OUT:0:200} ${ERR:0:200}" >&2
-  rm -rf "$W6_STUB"
+  a1_fx_rm_tree "$W6_STUB"
 }
 
 # w6_run [path] — `intent run` on W6_FILE; W6_SPAWNS = stub invocations.
@@ -536,7 +536,7 @@ JS
   W6_ID="${out% *}"
   W6_SIZE="${out#* }"
   W6_FILE="$VAULT/inbox/intents/claimed/$W6_ID.md"
-  rm -rf "$W6_STUB"
+  a1_fx_rm_tree "$W6_STUB"
 }
 w6_big_claimed 9000
 w6_run
