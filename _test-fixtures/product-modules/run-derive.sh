@@ -9,7 +9,8 @@ set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 Q="node $HERE/derive-query.cjs"
 R="node $HERE/derive-run.cjs"
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/a1-derive.XXXXXX")"; trap 'rm -rf "$TMP"' EXIT
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/tmp.sh" || exit 2
+mk_workdir TMP a1-derive
 A1_VAULT_ROOT="$TMP/vault-root"; mkdir -p "$A1_VAULT_ROOT"; export A1_VAULT_ROOT   # never mirror into the real vault
 PASS=0; FAIL=0
 ok()   { PASS=$((PASS+1)); echo "ok   - $1"; }

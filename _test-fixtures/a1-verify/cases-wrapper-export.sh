@@ -104,7 +104,7 @@ TE1_BAD="$(awk -F'|' '{ n = index($1, $2 "/"); if (n == 1) print "inside:" $1 }'
 mkdir -p "$WORK/te2tmp"
 exit99_wrapper() { printf '#!/usr/bin/env bash\nexit 99\n' > "$P/bin/wrap"; chmod +x "$P/bin/wrap"; }
 WCS_HOOK="wl_stubs; exit99_wrapper" wcs te2 "{\"wrapper\":$WAP,\"commands\":$CMDS}"; unset WCS_HOOK
-rm -rf "${WORK:?}/te2tmp"; mkdir -p "$WORK/te2tmp"
+a1_fx_rm_tree "${WORK:?}/te2tmp"; mkdir -p "$WORK/te2tmp"
 TE2_OUT="$(node -e '
   const r=require(process.argv[1]+"/_shared/lib/verify-run.cjs"), W=require(process.argv[1]+"/_shared/lib/verify-wrapper.cjs"), fs=require("fs");
   const [,, proj, tmp, sha]=process.argv;
@@ -217,7 +217,7 @@ vrun "$P" --base main
 check "TF3e a symlink inside dir that stays inside it is exported and the run passes" 0 'j.verdict' "pass"
 
 # TF4: project below the git root: the export is the dir's contents (prefix handled)
-TF4="$WORK/tf4-root"; rm -rf "${TF4:?}"; mkdir -p "$TF4/proj/bin" "$TF4/proj/other"; git -C "$TF4" init -q -b main
+TF4="$WORK/tf4-root"; a1_fx_rm_tree "${TF4:?}"; mkdir -p "$TF4/proj/bin" "$TF4/proj/other"; git -C "$TF4" init -q -b main
 printf 'w\n' > "$TF4/proj/bin/wrap"; printf 'o\n' > "$TF4/proj/other/f"; printf 'top\n' > "$TF4/top.txt"
 g "$TF4" add -A; g "$TF4" commit -q -m base; mkdir -p "$WORK/tf4tmp"
 TF4_OUT="$(node -e '
@@ -227,13 +227,13 @@ TF4_OUT="$(node -e '
   const ls=fs.readdirSync(ex.root).join(","); ex.release();
   process.stdout.write(ls+"|"+fs.readdirSync(tmp).length);' "$REPO_ROOT" "$TF4" "$WORK/tf4tmp" "$(g "$TF4" rev-parse HEAD)" 2>&1)"
 [[ "$TF4_OUT" == "wrap|0" ]] && ok "TF4 project below the git root: the export holds the contents of proj/bin (wrap only) and release leaves nothing" || bad "TF4 $TF4_OUT"
-rm -rf "${WORK:?}/tf4tmp" "${WORK:?}/te2tmp"
+a1_fx_rm_tree "${WORK:?}/tf4tmp"; a1_fx_rm_tree "${WORK:?}/te2tmp"
 
 # ---------- S1: no git archive: repo-local attributes and filters must neither run nor change what is exported ----------
 # `git archive` applies .git/info/attributes (export-ignore, export-subst, eol) and filter.<x>.smudge from the repo-local config, and so
 # runs a command in the runner. The export and the snapshot read the tree with ls-tree and write raw blobs (cat-file), under the
 # pinned git env. Red-making change: put `git archive | tar -x` back in exportDir / extractSnapshot -> SX1..SX4 red.
-SX="$WORK/sx-repo"; rm -rf "${SX:?}"; mkdir -p "$SX/wrap/sub" "$SX/src"; git -C "$SX" init -q -b main
+SX="$WORK/sx-repo"; a1_fx_rm_tree "${SX:?}"; mkdir -p "$SX/wrap/sub" "$SX/src"; git -C "$SX" init -q -b main
 printf '#!/usr/bin/env bash\necho committed\n' > "$SX/wrap/run"; chmod +x "$SX/wrap/run"
 printf 'keep me\n' > "$SX/wrap/keep.txt"; printf 'committed\n' > "$SX/wrap/sub/data"; printf 'committed\n' > "$SX/src/a.txt"
 mkdir -p "$SX/lib"; git -C "$SX" init -q -b main 2>/dev/null
@@ -255,7 +255,7 @@ SX_OUT="$(node -e '
   process.stdout.write(JSON.stringify([a,b]));' "$REPO_ROOT" "$SX" "$WORK/sxtmp" "$SX_SHA" 2>&1)"
 [[ ! -e "$SX_PROOF" ]] && ok "SX1 the repo-local smudge filter never ran (proof file absent) for the export and the snapshot" || bad "SX1 the filter ran: $(cat "$SX_PROOF")"
 [[ "$SX_OUT" == '[["#!/usr/bin/env bash\necho committed\n","committed\n","keep me\n"],["#!/usr/bin/env bash\necho committed\n","committed\n","keep me\n"]]' ]] && ok "SX2 exported bytes == committed bytes; the export-ignore'd and export-subst'd files are present and unchanged (export and snapshot)" || bad "SX2 $SX_OUT"
-rm -rf "${WORK:?}/sxtmp"
+a1_fx_rm_tree "${WORK:?}/sxtmp"
 
 # ---------- R1: the entry rule (argv[0] never a project path unless it has a slash; argv[1] only behind a bare program, only a file) ----------
 # Red-making change: the old rule (leading dot counts as a path, a bare argv[0] or a directory named like it is flagged) -> TR1.
@@ -295,7 +295,7 @@ TR3_OUT="$(cd "$P" && env -u A1_VERIFY_LOCK_TOKEN A1_VERIFY_LOCK_DIR="$WORK/tr3l
   const run=()=>{ try { return String(r.runVerify({project:process.argv[2],base:"main"}).verdict) } catch(e){ return "ERR:"+(e.reason||e.message) } };
   process.stdout.write(run()+"/"+run());' "$REPO_ROOT" "$P" 2>"$WORK/tr3err")"
 [[ "$TR3_OUT" == "pass/pass" ]] && grep -q 'could not remove' "$WORK/tr3err" && ok "TR3 the final cleanup of the run's temp dir fails: reported on stderr, the verdict is returned and the verify lock was released (a second run passes at once)" || bad "TR3 out=$TR3_OUT err=$(cat "$WORK/tr3err")"
-rm -rf "${WORK:?}"/a1-verify-* 2>/dev/null
+a1_fx_rm_tree "${WORK:?}"/a1-verify-* 2>/dev/null
 TR4_OUT="$(node -e '
   const vb=require(process.argv[1]+"/_shared/lib/verify-base.cjs"), fs=require("fs"), path=require("path");
   const tmp=process.argv[2]; const x=path.join(tmp,"wx-left"); fs.mkdirSync(path.join(x,"sub"),{recursive:true}); fs.writeFileSync(path.join(x,"sub","f"),"1");
@@ -304,7 +304,7 @@ TR4_OUT="$(node -e '
   vb.rmTree(x,tmp);
   process.stdout.write(refused+"|"+fs.existsSync(x));' "$REPO_ROOT" "$WORK/tr2tmp" 2>&1)"
 [[ "$TR4_OUT" == "yes|false" ]] && ok "TR4 rmTree removes a leftover 0500 export and refuses a target that is not a direct child of the run tmp" || bad "TR4 $TR4_OUT"
-rm -rf "${WORK:?}/tr2tmp"
+a1_fx_rm_tree "${WORK:?}/tr2tmp"
 
 # ---------- minors: export gone after a timeout kill; cache key from two commits; symlink chains ----------
 path_wrapper2() { printf '#!/usr/bin/env bash\necho "$0" >> "${A1_FX_PATHLOG:?}"\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n' > "$P/bin/wrap"; chmod +x "$P/bin/wrap"; stub sleeper 'sleep 30'; }
@@ -341,13 +341,13 @@ ts_run() { # $1 = HOME for the call; prints "<paths>"
   env -u GIT_DIR HOME="$1" XDG_CONFIG_HOME="$1/.config" node -e '
     const r=require(process.argv[1]+"/_shared/lib/verify-run.cjs"); process.stdout.write(JSON.stringify(r.statusPaths(process.argv[2])));' "$REPO_ROOT" "$TS_REPO" 2>&1
 }
-TS_REPO="$WORK/ts-repo"; rm -rf "${TS_REPO:?}"; mkdir -p "$TS_REPO"; git -C "$TS_REPO" init -q -b main; printf 'x\n' > "$TS_REPO/a.txt"; g "$TS_REPO" add -A; g "$TS_REPO" commit -q -m b
+TS_REPO="$WORK/ts-repo"; a1_fx_rm_tree "${TS_REPO:?}"; mkdir -p "$TS_REPO"; git -C "$TS_REPO" init -q -b main; printf 'x\n' > "$TS_REPO/a.txt"; g "$TS_REPO" add -A; g "$TS_REPO" commit -q -m b
 printf 'secret\n' > "$TS_REPO/ignored.log"
-TS_H1="$WORK/ts-home1"; rm -rf "${TS_H1:?}"; mkdir -p "$TS_H1/.config/git"; printf '*.log\n' > "$TS_H1/.config/git/ignore"
+TS_H1="$WORK/ts-home1"; a1_fx_rm_tree "${TS_H1:?}"; mkdir -p "$TS_H1/.config/git"; printf '*.log\n' > "$TS_H1/.config/git/ignore"
 [[ "$(ts_run "$TS_H1")" == "[]" ]] && ok "TS1 an untracked file ignored only by the user's XDG git/ignore does not make the tree dirty" || bad "TS1 $(ts_run "$TS_H1")"
-TS_H2="$WORK/ts-home2"; rm -rf "${TS_H2:?}"; mkdir -p "$TS_H2"; printf '*.log\n' > "$TS_H2/myignore"; printf '[core]\n\texcludesFile = %s/myignore\n' "$TS_H2" > "$TS_H2/.gitconfig"
+TS_H2="$WORK/ts-home2"; a1_fx_rm_tree "${TS_H2:?}"; mkdir -p "$TS_H2"; printf '*.log\n' > "$TS_H2/myignore"; printf '[core]\n\texcludesFile = %s/myignore\n' "$TS_H2" > "$TS_H2/.gitconfig"
 [[ "$(ts_run "$TS_H2")" == "[]" ]] && ok "TS2 the same with core.excludesFile in the user's global config" || bad "TS2 $(ts_run "$TS_H2")"
-TS_H3="$WORK/ts-home3"; rm -rf "${TS_H3:?}"; mkdir -p "$TS_H3"
+TS_H3="$WORK/ts-home3"; a1_fx_rm_tree "${TS_H3:?}"; mkdir -p "$TS_H3"
 [[ "$(ts_run "$TS_H3")" == '["ignored.log"]' ]] && ok "TS3 without any global ignore the untracked file is reported" || bad "TS3 $(ts_run "$TS_H3")"
 printf '*.log\n' > "$WORK/ts-local-ignore"; git -C "$TS_REPO" config core.excludesFile "$WORK/ts-local-ignore"
 [[ "$(ts_run "$TS_H3")" == '["ignored.log"]' ]] && ok "TS4 a repo-local core.excludesFile is NOT honoured (only the user's global ignore is)" || bad "TS4 $(ts_run "$TS_H3")"
@@ -357,7 +357,7 @@ ts_run "$TS_H3" > /dev/null
 [[ ! -e "$WORK/ts-proof" ]] && ok "TS5 a repo-local core.fsmonitor command never runs during statusPaths" || bad "TS5 fsmonitor ran"
 
 # ---------- exportTree: fs failures and odd names are VerifyErrors with the given reason ----------
-XT="$WORK/xt-repo"; rm -rf "${XT:?}"; mkdir -p "$XT"; git -C "$XT" init -q -b main
+XT="$WORK/xt-repo"; a1_fx_rm_tree "${XT:?}"; mkdir -p "$XT"; git -C "$XT" init -q -b main
 printf 'a\n' > "$XT/f"; g "$XT" add -A; g "$XT" commit -q -m b
 XT_BLOB="$(g "$XT" rev-parse HEAD:f)"
 XT_OUT="$(node -e '
@@ -380,7 +380,7 @@ IFS=, read -r -a XT_GOT <<< "$XT_OUT"
 # ---------- fail-closed `git status`: a failed status is exit 2 tree_status_failed, never tree_clean true, never a cache entry ----------
 # Red-making change: `|| []` after the status read (a failed status looks like a clean tree) -> TC1..TC4 red.
 tc_repo() { # $1 = dir; a plain repo with one passing command
-  rm -rf "${1:?}"; mkdir -p "$1/.a1" "$1/bin"; git -C "$1" init -q -b main
+  a1_fx_rm_tree "${1:?}"; mkdir -p "$1/.a1" "$1/bin"; git -C "$1" init -q -b main
   printf '#!/usr/bin/env bash\nexit 0\n' > "$1/bin/ok"; chmod +x "$1/bin/ok"
   printf '{"commands":[{"id":"a","argv":["./bin/ok"]}]}\n' > "$1/.a1/verify.json"
   g "$1" add -A; g "$1" commit -q -m base

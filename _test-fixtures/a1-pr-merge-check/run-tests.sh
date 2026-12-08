@@ -96,7 +96,7 @@ reasons() { js "j.reasons.map(r=>r.reason).sort().join(',')"; }
 
 # new_pr <label> <base-exit> <head-exit>: main has the tiny suite with <base-exit>; feat changes source and the suite to <head-exit>.
 new_pr() {
-  P="$WORK/$1"; rm -rf "${P:?}"; mkdir -p "$P/src" "$P/.a1"
+  P="$WORK/$1"; a1_fx_rm_tree "${P:?}"; mkdir -p "$P/src" "$P/.a1"
   git -C "$P" init -q -b main
   printf 'module.exports = 1;\n' > "$P/src/app.js"
   printf '#!/usr/bin/env bash\nexit %s\n' "$2" > "$P/suite.sh"

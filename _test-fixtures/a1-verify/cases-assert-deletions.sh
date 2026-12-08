@@ -9,7 +9,7 @@ AD_SCRIPT="$REPO_ROOT/bin/check-assert-deletions.sh"
 
 # ad_repo <name>: planted repo with two suite files and one outside file; sets ADR.
 ad_repo() {
-  ADR="$WORK/ad-$1"; rm -rf "$ADR"; mkdir -p "$ADR/_test-fixtures/a1-verify" "$ADR/_test-fixtures/a1-pr-merge-check" "$ADR/docs"
+  ADR="$WORK/ad-$1"; a1_fx_rm_tree "$ADR"; mkdir -p "$ADR/_test-fixtures/a1-verify" "$ADR/_test-fixtures/a1-pr-merge-check" "$ADR/docs"
   printf 'check one\ncheck two\ncheck three\n' > "$ADR/_test-fixtures/a1-verify/run-tests.sh"
   printf 'check a\ncheck b\n' > "$ADR/_test-fixtures/a1-pr-merge-check/run-tests.sh"
   printf 'x\ny\n' > "$ADR/docs/notes.md"

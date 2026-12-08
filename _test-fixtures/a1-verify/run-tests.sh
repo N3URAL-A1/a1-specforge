@@ -93,7 +93,7 @@ check_rc() { if [[ "$RC" -eq "$2" ]]; then ok "$1"; else bad "$1 (rc=$RC want=$2
 
 # newproj <label> -> $P: git repo on main with one source file and a README (not yet committed)
 newproj() {
-  P="$WORK/$1"; rm -rf "${P:?}"; mkdir -p "$P/src" "$P/bin" "$P/.a1"
+  P="$WORK/$1"; a1_fx_rm_tree "${P:?}"; mkdir -p "$P/src" "$P/bin" "$P/.a1"
   git -C "$P" init -q -b main
   printf 'module.exports = 1;\n' > "$P/src/app.js"; printf '# demo\n' > "$P/README.md"
 }
@@ -613,7 +613,7 @@ NMS="$(cd "$P" && node -e '
   vb.withSnapshot(process.argv[2], sha, (d) => { const t=path.join(d,"node_modules");
     process.stdout.write([fs.lstatSync(t).isSymbolicLink(), fs.readFileSync(path.join(t,"pkg","index.js"),"utf8").trim()].join()); });' "$REPO_ROOT/_shared/lib/verify-base.cjs" "$P" 2>&1)"
 [[ "$NMS" == "false,x" ]] && ok "R4c snapshot node_modules is a real copy, not a symlink" || bad "R4c $NMS"
-rm -rf "$P/node_modules"
+a1_fx_rm_tree "$P/node_modules"
 
 # m7: an intent child writes neither info/exclude nor cache files
 newproj r5; stub ok 'exit 0'; cfg '{"commands":[{"id":"unit","argv":["./bin/ok"]}]}'; seal

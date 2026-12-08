@@ -31,8 +31,6 @@ _test-fixtures/a1-lib-units/cases/xprov-design.cjs:rm-rf-var:eq('D5 hostile span
 _test-fixtures/a1-phantom/run-tests.sh:rm-rf-var:rm -rf "$dir/.git"
 _test-fixtures/a1-phantom/run-tests.sh:rm-rf-var:rm -rf "$dir/PLAN.md" "$dir/src"
 _test-fixtures/a1-phantom/run-tests.sh:rm-rf-var:rm -rf "$saved"
-_test-fixtures/a1-pr-merge-check/cases-runner.sh:rm-rf-var:P="$WORK/$1"; rm -rf "${P:?}"; mkdir -p "$P/src" "$P/.a1" "$P/bin" "$P/_test-fixtures"
-_test-fixtures/a1-pr-merge-check/run-tests.sh:rm-rf-var:P="$WORK/$1"; rm -rf "${P:?}"; mkdir -p "$P/src" "$P/.a1"
 _test-fixtures/a1-pr-review/cases-close-block.sh:find-delete:find "$CBT" -name PWNED -delete
 _test-fixtures/a1-pr-review/cases-retro-step.sh:rm-rf-var:rm -rf "$RST/tmpd"; mkdir -p "$RST/tmpd"
 _test-fixtures/a1-probe/parts/01-config.sh:rm-rf-literal:X-Note: "\$(touch $INJ); rm -rf /"
@@ -52,51 +50,20 @@ _test-fixtures/a1-vault-fallback/run-tests.sh:mktemp-d:v=$(mk''temp -d > "$f")
 _test-fixtures/a1-vault-fallback/run-tests.sh:mktemp-d:w=$(mk''temp --directory)'
 _test-fixtures/a1-vault-fallback/run-tests.sh:mktemp-d:good_planted='x="$(mk''temp -d "${TMPDIR:-/tmp}/a.XXXXXX")"
 _test-fixtures/a1-vault-fallback/run-tests.sh:mktemp-d:q="$(mk''temp -d "$R/y.XXXXXX" 2>/dev/null)"'
-_test-fixtures/a1-verify/cases-affected-map.sh:rm-rf-var:newproj "$1"; rm -rf "$P/src"
-_test-fixtures/a1-verify/cases-affected-map.sh:rm-rf-var:local d="$1"; rm -rf "${d:?}"; mkdir -p "$d"
-_test-fixtures/a1-verify/cases-affected-map.sh:rm-rf-var:AMCOPY="$WORK/am5b-copy"; rm -rf "${AMCOPY:?}"; mkdir -p "$AMCOPY"; git -C "$P" archive HEAD | tar -x -C "$AMCOPY"
-_test-fixtures/a1-verify/cases-affected-map.sh:rm-rf-var:ampproj am7; AM7OUT="$WORK/am7-out"; rm -rf "${AM7OUT:?}"
-_test-fixtures/a1-verify/cases-affected-map.sh:rm-rf-var:ampproj am9; AM9OUT="$WORK/am9-out"; AM9PID="$WORK/am9.pid"; rm -rf "${AM9OUT:?}" "$AM9PID"
-_test-fixtures/a1-verify/cases-affected-map.sh:rm-rf-var:printf 'sleep 300\n' > "$P/_test-fixtures/s2/run-tests.sh"; rm -rf "${AM9OUT:?}"
-_test-fixtures/a1-verify/cases-affected-map.sh:rm-rf-var:ampproj am7o; AM7O="$WORK/am7o-out"; rm -rf "${AM7O:?}"
-_test-fixtures/a1-verify/cases-affected-map.sh:rm-rf-var:rm -rf "${AM10OUT:?}" "${AM10TMP:?}" "$AM10M" "$AM10F" "$AM10P"; mkdir -p "$AM10TMP"
-_test-fixtures/a1-verify/cases-affected-unit.sh:rm-rf-var:R11="$WORK/au11"; rm -rf "${R11:?}"; mkdir -p "$R11/lib" "$R11/hooks" "$R11/_shared/lib"; git -C "$R11" init -q -b main
-_test-fixtures/a1-verify/cases-affected-unit.sh:rm-rf-literal:avalid '{affected: {"src/": ["; rm -rf /"]}, smoke: ["a/"]}'
-_test-fixtures/a1-verify/cases-assert-deletions.sh:rm-rf-var:ADR="$WORK/ad-$1"; rm -rf "$ADR"; mkdir -p "$ADR/_test-fixtures/a1-verify" "$ADR/_test-fixtures/a1-pr-merge-check" "$ADR/docs"
 _test-fixtures/a1-verify/cases-lock.sh:rmsync:node -e 'const [d,s,r]=process.argv.slice(1);setTimeout(()=>{if(r==="release")require("fs").rmSync(d,{recursive:true,force:true});process.exit(0)},Number(s)*1000)' "$VL_DIR" "$secs" "$rel" a1-tools-fx-holder &
 _test-fixtures/a1-verify/cases-reuse.sh:rm-rf-var:for bad_head in '../../etc/passwd' "$(printf 'a%.0s' $(seq 1 10000))" 'abc;rm -rf /' "$(printf 'A%.0s' $(seq 1 40))"; do
 _test-fixtures/a1-verify/cases-runner-path.sh:rmsync:rp17_snap="$(node -e 'const vb=require(process.argv[1]); const d=vb.extractSnapshot(process.argv[2], process.argv[3], "rp17"); process.stdout.write(require("fs").readFileSync(d+"/src/app.js","utf8").trim()); require("fs").rmSync(d,{recursive:true,force:true});' "$REPO_ROOT/_shared/lib/verify-base.cjs" "$P" "$(g "$P" rev-parse main)" 2>&1)"
-_test-fixtures/a1-verify/cases-runner-retry.sh:rm-rf-var:rp_repo rr4 "$ENVBODY"; export A1_FX_ENVDIR="$RRW/rr4env"; rm -rf "$A1_FX_ENVDIR"; mkdir -p "$A1_FX_ENVDIR"; rr_run "$P" rr4; unset A1_FX_ENVDIR
-_test-fixtures/a1-verify/cases-wrapper-export.sh:rm-rf-var:rm -rf "${WORK:?}/te2tmp"; mkdir -p "$WORK/te2tmp"
-_test-fixtures/a1-verify/cases-wrapper-export.sh:rm-rf-var:TF4="$WORK/tf4-root"; rm -rf "${TF4:?}"; mkdir -p "$TF4/proj/bin" "$TF4/proj/other"; git -C "$TF4" init -q -b main
-_test-fixtures/a1-verify/cases-wrapper-export.sh:rm-rf-var:rm -rf "${WORK:?}/tf4tmp" "${WORK:?}/te2tmp"
-_test-fixtures/a1-verify/cases-wrapper-export.sh:rm-rf-var:SX="$WORK/sx-repo"; rm -rf "${SX:?}"; mkdir -p "$SX/wrap/sub" "$SX/src"; git -C "$SX" init -q -b main
 _test-fixtures/a1-verify/cases-wrapper-export.sh:rmsync:fs.rmSync(snap,{recursive:true,force:true});
-_test-fixtures/a1-verify/cases-wrapper-export.sh:rm-rf-var:rm -rf "${WORK:?}/sxtmp"
-_test-fixtures/a1-verify/cases-wrapper-export.sh:rm-rf-var:rm -rf "${WORK:?}"/a1-verify-* 2>/dev/null
-_test-fixtures/a1-verify/cases-wrapper-export.sh:rm-rf-var:rm -rf "${WORK:?}/tr2tmp"
-_test-fixtures/a1-verify/cases-wrapper-export.sh:rm-rf-var:TS_REPO="$WORK/ts-repo"; rm -rf "${TS_REPO:?}"; mkdir -p "$TS_REPO"; git -C "$TS_REPO" init -q -b main; printf 'x\n' > "$TS_REPO/a.txt"; g "$TS_REPO" add -A; g "$TS_REPO" commit -q -m b
-_test-fixtures/a1-verify/cases-wrapper-export.sh:rm-rf-var:TS_H1="$WORK/ts-home1"; rm -rf "${TS_H1:?}"; mkdir -p "$TS_H1/.config/git"; printf '*.log\n' > "$TS_H1/.config/git/ignore"
-_test-fixtures/a1-verify/cases-wrapper-export.sh:rm-rf-var:TS_H2="$WORK/ts-home2"; rm -rf "${TS_H2:?}"; mkdir -p "$TS_H2"; printf '*.log\n' > "$TS_H2/myignore"; printf '[core]\n\texcludesFile = %s/myignore\n' "$TS_H2" > "$TS_H2/.gitconfig"
-_test-fixtures/a1-verify/cases-wrapper-export.sh:rm-rf-var:TS_H3="$WORK/ts-home3"; rm -rf "${TS_H3:?}"; mkdir -p "$TS_H3"
-_test-fixtures/a1-verify/cases-wrapper-export.sh:rm-rf-var:XT="$WORK/xt-repo"; rm -rf "${XT:?}"; mkdir -p "$XT"; git -C "$XT" init -q -b main
-_test-fixtures/a1-verify/cases-wrapper-export.sh:rm-rf-var:rm -rf "${1:?}"; mkdir -p "$1/.a1" "$1/bin"; git -C "$1" init -q -b main
-_test-fixtures/a1-verify/cases-wrapper-head.sh:rm-rf-var:WSROOT="$WORK/ws-root"; rm -rf "${WSROOT:?}"; mkdir -p "$WSROOT/proj/bin" "$WSROOT/proj/conf"; git -C "$WSROOT" init -q -b main
-_test-fixtures/a1-verify/cases-wrapper-head.sh:rm-rf-var:WE="$WORK/we-root"; rm -rf "${WE:?}"; mkdir -p "$WE/proj/conf" "$WE/proj/impl"; git -C "$WE" init -q -b main
 _test-fixtures/a1-verify/check-runner-contract.cjs:rmsync:fs.rmSync(d, { recursive: true, force: true });
 _test-fixtures/a1-verify/check-runner-contract.cjs:rmsync:fs.rmSync(link, { force: true }); fs.symlinkSync(target, link);
 _test-fixtures/a1-verify/check-runner-contract.cjs:rmsync:const tmp = path.join(work, 'rs-tmp'); fs.rmSync(tmp, { recursive: true, force: true }); fs.mkdirSync(tmp, { recursive: true });
-_test-fixtures/a1-verify/run-tests.sh:rm-rf-var:P="$WORK/$1"; rm -rf "${P:?}"; mkdir -p "$P/src" "$P/bin" "$P/.a1"
 _test-fixtures/a1-verify/run-tests.sh:rm-rf-var:newproj h9; stub meta 'exit 0'; cfg '{"commands":[{"id":"x;rm -rf /","argv":["./bin/meta","$(touch /tmp/a1-fx-pwned)","a b;c"]}]}'; seal
-_test-fixtures/a1-verify/run-tests.sh:rm-rf-var:rm -rf "$P/node_modules"
 _test-fixtures/a1-workflow-lint/cases-flow-cli.sh:rm-rf-var:rm -rf "${work:?}"
 _test-fixtures/a1-workflow-lint/cases-flow-cli.sh:rm-rf-var:rm -rf "${work:?}"
 _test-fixtures/a1-workflow-lint/cases-flow-cli.sh:rm-rf-var:rm -rf "${work:?}"
 _test-fixtures/a1-workflow-lint/cases-flow-cli.sh:rm-rf-var:rm -rf "${work:?}"
 _test-fixtures/a1-workflow-lint/run-tests.sh:rm-rf-var:rm -rf "${work:?}"
 _test-fixtures/a1-workflow-lint/run-tests.sh:rm-rf-var:rm -rf "${work:?}"
-_test-fixtures/a1-worktree/cases-gatelog.sh:rm-rf-var:wg_setup g7; wg_log s028; rm -rf "$WG_WT"
-_test-fixtures/a1-worktree/run-tests.sh:rm-rf-var:rm -rf "$WORK"
 _test-fixtures/a1-xprov/parts/03-hardening.sh:rm-rf-literal:CANARY="$canary" synth3 approved "r.response.findings = [{id:'X1', severity:'low', path: '; touch ' + process.env.CANARY + ' ; rm -rf /', evidence:'inert?', fix:'none'}];" "$TMP03/r28-inj.result.json"
 _test-fixtures/a1-xprov/parts/03-hardening.sh:rm-rf-literal:assert_json "R28b '; rm -rf /' path → quarantined path_not_in_repo, verdict fail/quarantined, path (instruction-shaped, spec 014 SEC-1) listed as the fixed placeholder, never as text" "$N_OUT"  "j.reason + '/' + j.quarantined[0].reason + '/' + j.quarantined[0].file + '/' + j.quarantined[0].marker"  "quarantined/path_not_in_repo/[redacted: instruction-shaped]/rm "
 _test-fixtures/a1-xprov/parts/05-run.sh:rm-rf-var:rm -rf "$(jget "$U_OUT" 'j.artifacts_run_dir')"
@@ -240,46 +207,10 @@ _test-fixtures/a1-xprov/run-tests.sh:mktemp-d:SUITE_TMP_PARENT="${TMPDIR:-/tmp}"
 _test-fixtures/a1-xprov/run-tests.sh:rm-rf-var:trap 'a1_fx_cleanup 2>/dev/null; rm -rf "$SUITE_ROOT"' EXIT   # a1_fx_cleanup is defined by lib/tmp.sh below; both orders are safe
 _test-fixtures/a1-xprov/run-tests.sh:mktemp-d:shadow="$(mktemp -d "$base/shadow.XXXXXX")"
 _test-fixtures/a1-xprov/run-tests.sh:rm-rf-var:echo "FAIL  harness: the copied vendor dir $vendor_real is not under $tree_real; refusing to swap the runner" >&2; rm -rf "$TREE"; exit 2
-_test-fixtures/install-sync/run-tests.sh:mktemp-d:work="$(mktemp -d "${TMPDIR:-/tmp}/a1-install-sync-test.XXXXXX")"
-_test-fixtures/install-sync/run-tests.sh:rm-rf-var:rm -rf "$CLEAN"
-_test-fixtures/install-sync/run-tests.sh:rm-rf-var:rm -rf "$EXTRA_DIR"
-_test-fixtures/install-sync/run-tests.sh:rm-rf-var:rm -rf "$MISSING_INSTALL"
-_test-fixtures/install-sync/run-tests.sh:rm-rf-var:rm -rf "$STALE_ROW"
-_test-fixtures/install-sync/run-tests.sh:rm-rf-var:rm -rf "$STALE_COMMENT"
-_test-fixtures/install-sync/run-tests.sh:rm-rf-var:rm -rf "$HOSTILE_NAMES"
-_test-fixtures/install-sync/run-tests.sh:rm-rf-var:rm -rf "$OVERSIZED"
-_test-fixtures/install-sync/run-tests.sh:entry-no-guard:(no line sources lib/tmp.sh)
-_test-fixtures/lib-split/run-tests.sh:entry-no-guard:(no line sources lib/tmp.sh)
 _test-fixtures/product-docs/run-tests.sh:rm-rf-literal:rm -rf /tmp/a1-tools-ESCAPED
 _test-fixtures/product-docs/run-tests.sh:rm-rf-literal:rm -rf /tmp/a1-tools-ESCAPED
 _test-fixtures/product-modules/derive-query.cjs:rmsync:fs.rmSync(dir, { recursive: true, force: true });
 _test-fixtures/product-modules/derive-run.cjs:rmsync:fs.rmSync(emptyDir, { recursive: true, force: true });
-_test-fixtures/product-modules/run-derive.sh:mktemp-d:TMP="$(mktemp -d "${TMPDIR:-/tmp}/a1-derive.XXXXXX")"; trap 'rm -rf "$TMP"' EXIT
-_test-fixtures/product-modules/run-derive.sh:rm-rf-var:TMP="$(mktemp -d "${TMPDIR:-/tmp}/a1-derive.XXXXXX")"; trap 'rm -rf "$TMP"' EXIT
-_test-fixtures/product-modules/run-derive.sh:entry-no-guard:(no line sources lib/tmp.sh)
-_test-fixtures/product-modules/run-files.sh:rm-rf-var:pd="$(fresh stage)"; rm -rf "$pd/modules"
-_test-fixtures/product-modules/run-files.sh:rm-rf-var:rm -rf "$pd/modules"
-_test-fixtures/product-modules/run-files.sh:rm-rf-var:pd="$(fresh markers)"; rm -rf "$pd/modules"
-_test-fixtures/product-modules/run-files.sh:rm-rf-var:pd="$(fresh changelog)"; rm -rf "$pd/modules"
-_test-fixtures/product-modules/run-files.sh:rm-rf-var:pd="$(fresh add-feature)"; rm -rf "$pd/modules"
-_test-fixtures/product-modules/run-files.sh:rm-rf-var:pd="$(fresh feature-init)"; rm -rf "$pd/modules"
-_test-fixtures/product-modules/run-files.sh:rm-rf-var:pd="$(fresh add-milestone)"; rm -rf "$pd/modules"
-_test-fixtures/product-modules/run-files.sh:rm-rf-var:pd="$(fresh vision-init)"; rm -rf "$pd/modules"
-_test-fixtures/product-modules/run-files.sh:rm-rf-var:pd="$(fresh vision-touch)"; write_vision_and_audit "$pd" w3; rm -rf "$pd/modules"
-_test-fixtures/product-modules/run-files.sh:rm-rf-var:pd="$(fresh audit-publish)"; rm -rf "$pd/modules"
-_test-fixtures/product-modules/run-files.sh:rm-rf-var:pd="$(fresh audit-set)"; write_vision_and_audit "$pd" w3; rm -rf "$pd/modules"
-_test-fixtures/product-modules/run-help.sh:mktemp-d:A1_VAULT_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/a1-help-vault.XXXXXX")"; export A1_VAULT_ROOT; trap 'rm -rf "$A1_VAULT_ROOT"' EXIT   # never mirror into the real vault
-_test-fixtures/product-modules/run-help.sh:rm-rf-var:A1_VAULT_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/a1-help-vault.XXXXXX")"; export A1_VAULT_ROOT; trap 'rm -rf "$A1_VAULT_ROOT"' EXIT   # never mirror into the real vault
-_test-fixtures/product-modules/run-help.sh:entry-no-guard:(no line sources lib/tmp.sh)
-_test-fixtures/roadmap-gate/run-tests.sh:rm-rf-var:rm -rf "$WORK_A"
-_test-fixtures/roadmap-gate/run-tests.sh:rm-rf-var:rm -rf "$WORK_B"
-_test-fixtures/roadmap-gate/run-tests.sh:rm-rf-var:rm -rf "$WORK_B2"
-_test-fixtures/roadmap-gate/run-tests.sh:rm-rf-var:rm -rf "$WORK_C"
-_test-fixtures/roadmap-gate/run-tests.sh:rm-rf-var:rm -rf "$WORK_D"
-_test-fixtures/roadmap-gate/run-tests.sh:rm-rf-var:rm -rf "$WORK_E"
-_test-fixtures/roadmap-gate/run-tests.sh:rm-rf-var:rm -rf "$WORK_F"
-_test-fixtures/roadmap-gate/run-tests.sh:rm-rf-var:rm -rf "$WORK_G"
-_test-fixtures/unicode-safety/run-tests.sh:rm-rf-var:rm -rf "$WORK/.git" "$WORK/locked.md"; mkdir -p "$WORK/node_modules/x"
 bin/affected-trace.sh:mktemp-d:WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/a1-affected-trace.XXXXXX")" || exit 2
 bin/affected-trace.sh:rm-rf-var:cleanup() { local p; for p in ${PIDS[@]+"${PIDS[@]}"}; do kill "$p" 2>/dev/null; done; rm -rf "${WORKDIR:?}"; }
 bin/affected-trace.sh:mktemp-d:home="$(mktemp -d "${TMPDIR:-/tmp}/a1-affected-home.XXXXXX")" || return 1

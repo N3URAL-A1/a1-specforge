@@ -15,6 +15,7 @@
 #     exclusion file                                           -> handled
 
 set -u
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/tmp.sh" || exit 2
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$DIR/../.." && pwd)"
@@ -51,7 +52,7 @@ assert_true() {
 # ---------------------------------------------------------------------------
 make_repo_copy() {
   local work
-  work="$(mktemp -d "${TMPDIR:-/tmp}/a1-install-sync-test.XXXXXX")"
+  mk_workdir work a1-install-sync-test
   cp -r "$REPO_ROOT/bin" "$work/bin"
   cp -r "$REPO_ROOT/agents" "$work/agents"
   cp -r "$REPO_ROOT/skills" "$work/skills"
@@ -71,7 +72,7 @@ CLEAN="$(make_repo_copy)"
 OUT="$(run_checker "$CLEAN")"
 RC=$?
 assert_rc "clean-repo-copy-passes" 0 "$RC" "$OUT"
-rm -rf "$CLEAN"
+a1_fx_rm_tree "$CLEAN"
 
 # ---------------------------------------------------------------------------
 # Case 2 — extra skill dir with no install.sh/README entry -> drift, exit 1.
@@ -82,7 +83,7 @@ OUT="$(run_checker "$EXTRA_DIR")"
 RC=$?
 assert_rc "extra-skill-dir-detected" 1 "$RC" "$OUT"
 assert_true "extra-skill-dir-diff-named" "$(echo "$OUT" | grep -q "skills-side count mismatch" && echo true || echo false)"
-rm -rf "$EXTRA_DIR"
+a1_fx_rm_tree "$EXTRA_DIR"
 
 # ---------------------------------------------------------------------------
 # Case 3 — agents/*.md file added but install.sh's AGENTS array not updated
@@ -103,7 +104,7 @@ OUT="$(run_checker "$MISSING_INSTALL")"
 RC=$?
 assert_rc "agent-missing-from-install-sh-detected" 1 "$RC" "$OUT"
 assert_true "agent-missing-diff-named" "$(echo "$OUT" | grep -q "agents-side count mismatch" && echo true || echo false)"
-rm -rf "$MISSING_INSTALL"
+a1_fx_rm_tree "$MISSING_INSTALL"
 
 # ---------------------------------------------------------------------------
 # Case 4 — stale README row: delete one skill's table row from README so the
@@ -123,7 +124,7 @@ OUT="$(run_checker "$STALE_ROW")"
 RC=$?
 assert_rc "stale-readme-row-detected" 1 "$RC" "$OUT"
 assert_true "stale-readme-row-diff-named" "$(echo "$OUT" | grep -q "skills-side count mismatch" && echo true || echo false)"
-rm -rf "$STALE_ROW"
+a1_fx_rm_tree "$STALE_ROW"
 
 # ---------------------------------------------------------------------------
 # Case 5 — stale README scope-note comment count: dirs/install.sh/README
@@ -145,7 +146,7 @@ OUT="$(run_checker "$STALE_COMMENT")"
 RC=$?
 assert_rc "stale-scope-note-comment-detected" 1 "$RC" "$OUT"
 assert_true "stale-scope-note-comment-diff-named" "$(echo "$OUT" | grep -q "README scope-note comment count mismatch" && echo true || echo false)"
-rm -rf "$STALE_COMMENT"
+a1_fx_rm_tree "$STALE_COMMENT"
 
 # ===========================================================================
 # Hostile inputs (mandatory, CONVENTIONS.md)
@@ -161,7 +162,7 @@ RC=$?
 # Expected: treated as an ordinary extra/unlisted dir -> drift detected
 # (exit 1), not a crash and not silently ignored.
 assert_rc "hostile-dirname-with-spaces-handled-as-drift" 1 "$RC" "$OUT"
-rm -rf "$HOSTILE_NAMES"
+a1_fx_rm_tree "$HOSTILE_NAMES"
 
 # (b) Injection-shaped input — N/A for this checker. It only ever reads
 # static file lists via `find`/`awk`/`grep` on filenames and README prose;
@@ -190,7 +191,7 @@ END_TS=$(node -e 'console.log(Date.now())')
 ELAPSED_MS=$((END_TS - START_TS))
 assert_true "oversized-exclusions-file-does-not-hang" "$([[ $ELAPSED_MS -lt 5000 ]] && echo true || echo false)"
 assert_true "oversized-exclusions-file-produces-a-result" "$([[ $RC -eq 0 || $RC -eq 1 ]] && echo true || echo false)"
-rm -rf "$OVERSIZED"
+a1_fx_rm_tree "$OVERSIZED"
 
 echo "install-sync fixtures: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]

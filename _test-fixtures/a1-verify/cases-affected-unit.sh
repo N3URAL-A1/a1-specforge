@@ -64,7 +64,7 @@ asel '["lib/b.cjs"]' '{"affected":{"lib/b":["_test-fixtures/s1/"]},"smoke":["_te
 check "AU10b a literal requirer without a key: full/unmapped_path naming the requirer" 0 'j.selection+"/"+j.reason+"/"+j.paths.join()' "full/unmapped_path/lib/a.cjs"
 
 # AU11: the scan covers every tracked js file, follows both literal forms, is transitive and skips the facade.
-R11="$WORK/au11"; rm -rf "${R11:?}"; mkdir -p "$R11/lib" "$R11/hooks" "$R11/_shared/lib"; git -C "$R11" init -q -b main
+R11="$WORK/au11"; a1_fx_rm_tree "${R11:?}"; mkdir -p "$R11/lib" "$R11/hooks" "$R11/_shared/lib"; git -C "$R11" init -q -b main
 printf "const b = require('./b.cjs');\n" > "$R11/lib/a.cjs"
 printf "module.exports = 1;\n" > "$R11/lib/b.cjs"
 printf "const path = require('path');\nconst a = require(path.join(__dirname, 'a.cjs'));\n" > "$R11/lib/c.cjs"
@@ -88,7 +88,7 @@ avalid '{affected: {["x".repeat(10000)]: ["a/"]}, smoke: ["a/"]}'
 check_rc "AU12d key of 10000 chars: bad_config (2)" 2
 avalid '{affected: {"src/": []}, smoke: ["a/"]}'
 check_rc "AU12e empty selector list: bad_config (2)" 2
-avalid '{affected: {"src/": ["; rm -rf /"]}, smoke: ["a/"]}'
+avalid '{affected: {"src/": ["; rm -rf /"]}, smoke: ["a/"]}' # a1-fx-lint: allow hostile slug payload
 check_rc "AU12f selector with shell metacharacters: bad_config (2)" 2
 avalid '{affected: {"src/": ["a/../b/"]}, smoke: ["a/"]}'
 check_rc "AU12g selector with a .. segment: bad_config (2)" 2

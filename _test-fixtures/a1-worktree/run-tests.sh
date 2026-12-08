@@ -25,7 +25,7 @@ fail=0
 results=()
 
 cleanup() {
-  rm -rf "$WORK"
+  a1_fx_rm_tree "$WORK"
   a1_fx_cleanup
 }
 trap cleanup EXIT

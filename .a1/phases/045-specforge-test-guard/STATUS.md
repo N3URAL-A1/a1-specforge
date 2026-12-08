@@ -280,3 +280,112 @@ Lint `--paths` on the 15 block dirs: class_count 82 before, 23 after. Baseline 3
 Migrated: `rm -rf "$x"` to `a1_fx_rm_tree` in about 23 files; a1-tmp-hygiene now sources the guard (`mk_workdir PARENT`, its own trap calls `a1_fx_rm_tree "$PARENT"; a1_fx_cleanup`); a1-vault-fallback golden helper like a1-kritis-profile (`g_mktemp` removed, callers use `mk_workdir`, `capture.sh` sources the guard, only `bash -n`); `a1-schema-check/parser/run-parser.sh` sources the guard; `rm -r` in a1-ux-studio 06-handoff; 3 payload lines with `# a1-fx-lint: allow hostile slug payload` (a1-ux-studio 06-handoff:358, 08-taste:133, a1-vault-cockpit 03-sync:211).
 Reverted (subshell): a1-pr-review cases-retro-step:105, all 6 in a1-workflow-lint. Residual sites: see the table "Residual sites".
 No-.git copy run (see block B for the method): a1-quick, a1-reconcile, a1-vault-fallback, a1-tmp-hygiene, a1-workflow-lint, a1-retro-validate green with equal counts.
+
+## Wave 2 block D (task 2D)
+
+P-a is met: PR #185 (4a449c8) is an ancestor of this branch, 043 is released, 045 holds `a1-verify/` and `a1-pr-merge-check/`. Sandbox: `outer-sbx.sh`. Counts are PASS/ok and FAIL lines of each suite log (`ok=` / `fail=`) plus the number of `harness (tmp.sh)` lines (a1_fx_die output, not counted by the suites), identical before and after for all 17 entry scripts (`product-milestone-cancel/cases.sh` is sourced by product-modules/run.sh; product-modules has 5 entry scripts).
+
+| Entry script | rc (before = after) | counts (before = after) |
+|---|---|---|
+| a1-pr-merge-check/run-tests.sh | 0 | ok=290 fail=0 harness FAIL lines 0 |
+| a1-verify/run-tests.sh | 0 | ok=794 fail=0 harness FAIL lines 0 |
+| a1-worktree/run-tests.sh | 0 | ok=166 fail=0 harness FAIL lines 0 |
+| install-sync/run-tests.sh | 0 | ok=12 fail=0 harness FAIL lines 0 |
+| lib-split/run-tests.sh | 0 | ok=24 fail=0 harness FAIL lines 0 |
+| product-adopt/run-tests.sh | 0 | ok=26 fail=0 harness FAIL lines 0 |
+| product-audit-mirror/run.sh | 0 | ok=23 fail=0 harness FAIL lines 0 |
+| product-docs/run-tests.sh | 0 | ok=91 fail=0 harness FAIL lines 0 |
+| product-import/run-tests.sh | 0 | ok=30 fail=0 harness FAIL lines 0 |
+| product-modules/run-derive.sh | 0 | ok=29 fail=0 harness FAIL lines 0 |
+| product-modules/run-files.sh | 0 | ok=174 fail=0 harness FAIL lines 0 |
+| product-modules/run-help.sh | 0 | ok=24 fail=0 harness FAIL lines 0 |
+| product-modules/run-index.sh | 0 | ok=59 fail=0 harness FAIL lines 0 |
+| product-modules/run.sh | 0 | ok=191 fail=0 harness FAIL lines 0 |
+| product-schema-v11/run.sh | 0 | ok=97 fail=0 harness FAIL lines 0 |
+| roadmap-gate/run-tests.sh | 0 | ok=14 fail=0 harness FAIL lines 0 |
+| unicode-safety/run-tests.sh | 0 | ok=11 fail=0 harness FAIL lines 0 |
+
+Lint `--paths` on the 14 dirs plus 4 bin scripts: class_count 91 before, 22 after (10 of them in the 4 bin scripts). Baseline 290 -> 221 entries (`--shrink-baseline` removed 69). Whole tree class_count 221, of which xprov (Wave 4): see the residual table for the non-xprov rest (77).
+Migrated: `rm -rf` to `a1_fx_rm_tree` in 15 files; guard sourced in lib-split, install-sync (`make_repo_copy` uses `mk_workdir`, safe in `$(...)`), product-modules run-derive and run-help (own traps dropped, the guard trap cleans up); a1-verify cases-affected-unit:91 got a payload marker.
+Bin scripts: NOT migrated, class 6 (production tooling with its own roots and path-pattern guards; see table). Not run: nothing in bin was edited.
+No-.git copy run (method as in block B): lib-split, install-sync, product-adopt, roadmap-gate, unicode-safety, a1-worktree, a1-pr-merge-check green with equal counts.
+
+## Residual sites (non-xprov tree, after blocks A to D)
+
+Source: `lint-tests.sh --verbose` excepted entries outside `a1-xprov`/`xprov-*` (Wave 4). Classes: 1 rm in `$(...)`/subshell, 2 rm in a child process or `node -e` (other PID), 3 target outside the suite root, 4 payload or text in heredoc/YAML/data, 5 `.cjs` site (Wave 3), 6 other (find -delete, glob target, tooling under `bin/`). No guard change was made; all stay in the baseline until decided.
+
+| Site | Class | Cause | Proposal |
+|---|---|---|---|
+| _test-fixtures/a1-feature-verify/corpus/pilot-mutation.cjs:24 | 5 | Wave 3 (cjs site) | Wave 3: safe-tmp.cjs |
+| _test-fixtures/a1-feature-verify/fixture-run.sh:14 | 2 | separate process, target under caller WORKDIR, not its own guard root | guard rule: accept a root handed in by env, or the caller deletes |
+| _test-fixtures/a1-intent/cases/05b-child-seal.sh:97 | 1 | `w5b_tools` is called as `$(...)` | return the path via `printf -v` instead of command substitution, or allow a1_fx_rm_tree in subshells of the owning pid |
+| _test-fixtures/a1-intent/cases/05b-child-seal.sh:214 | 2 | fs.rmSync inside `node -e` (other process) | require safe-tmp.cjs rmTree in the snippet |
+| _test-fixtures/a1-intent/cases/05b-child-seal.sh:1167 | 2 | `rm -rf "$SEAL_DIR"` inside a string run by `g2_case` in a child | guard-aware helper in the child, or let children inherit the root marker |
+| _test-fixtures/a1-intent/cases/06a-entry.sh:120 | 2 | fs.rmSync / rmdirSync inside `node -e` snippet | require safe-tmp.cjs rmTree in the snippet |
+| _test-fixtures/a1-intent/cases/06a-entry.sh:453 | 2 | fs.rmSync / rmdirSync inside `node -e` snippet | require safe-tmp.cjs rmTree in the snippet |
+| _test-fixtures/a1-intent/cases/06a-entry.sh:504 | 2 | fs.rmSync / rmdirSync inside `node -e` snippet | require safe-tmp.cjs rmTree in the snippet |
+| _test-fixtures/a1-intent/cases/06a-entry.sh:534 | 2 | fs.rmSync / rmdirSync inside `node -e` snippet | require safe-tmp.cjs rmTree in the snippet |
+| _test-fixtures/a1-intent/stub/tick-lib.cjs:51 | 5 | Wave 3 (cjs site) | Wave 3: safe-tmp.cjs |
+| _test-fixtures/a1-intent/stub/tick-lib.cjs:77 | 5 | Wave 3 (cjs site) | Wave 3: safe-tmp.cjs |
+| _test-fixtures/a1-intent/stub/trace.cjs:71 | 5 | Wave 3 (cjs site) | Wave 3: safe-tmp.cjs |
+| _test-fixtures/a1-lib-units/cases/feature-close-retro.cjs:191 | 5 | Wave 3 (cjs site) | Wave 3: safe-tmp.cjs |
+| _test-fixtures/a1-lib-units/cases/feature-close.cjs:223 | 5 | Wave 3 (cjs site) | Wave 3: safe-tmp.cjs |
+| _test-fixtures/a1-lib-units/cases/feature-close.cjs:247 | 5 | Wave 3 (cjs site) | Wave 3: safe-tmp.cjs |
+| _test-fixtures/a1-lib-units/cases/feature-close.cjs:380 | 5 | Wave 3 (cjs site) | Wave 3: safe-tmp.cjs |
+| _test-fixtures/a1-lib-units/cases/feature-close.cjs:394 | 5 | Wave 3 (cjs site) | Wave 3: safe-tmp.cjs |
+| _test-fixtures/a1-lib-units/cases/git-safe.cjs:28 | 5 | Wave 3 (cjs site) | Wave 3: safe-tmp.cjs |
+| _test-fixtures/a1-lib-units/cases/git-safe.cjs:28 | 5 | Wave 3 (cjs site) | Wave 3: safe-tmp.cjs |
+| _test-fixtures/a1-lib-units/cases/intent-worktree.cjs:138 | 5 | Wave 3 (cjs site) | Wave 3: safe-tmp.cjs |
+| _test-fixtures/a1-lib-units/cases/intent-worktree.cjs:148 | 5 | Wave 3 (cjs site) | Wave 3: safe-tmp.cjs |
+| _test-fixtures/a1-lib-units/cases/io-frontmatter-rewritten.cjs:85 | 5 | Wave 3 (cjs site) | Wave 3: safe-tmp.cjs |
+| _test-fixtures/a1-lib-units/cases/io-frontmatter-rewritten.cjs:152 | 5 | Wave 3 (cjs site) | Wave 3: safe-tmp.cjs |
+| _test-fixtures/a1-lib-units/cases/reuse-hash.cjs:297 | 5 | Wave 3 (cjs site) | Wave 3: safe-tmp.cjs |
+| _test-fixtures/a1-lib-units/cases/s-path-text.cjs:75 | 5 | Wave 3 (cjs site) | Wave 3: safe-tmp.cjs |
+| _test-fixtures/a1-lib-units/cases/trusted-log.cjs:148 | 5 | Wave 3 (cjs site) | Wave 3: safe-tmp.cjs |
+| _test-fixtures/a1-lib-units/cases/vault-product-hook.cjs:91 | 5 | Wave 3 (cjs site) | Wave 3: safe-tmp.cjs |
+| _test-fixtures/a1-phantom/run-tests.sh:43 | 3 | suite rebuilds nested `.git`, `PLAN.md`, `src` of the checked-in fixture dir clean/ (outside any root); passes in the worktree only because of a leftover clean/.git | copy the fixture into the suite root and work there (logic change), or a guard rule for a named in-tree fixture |
+| _test-fixtures/a1-phantom/run-tests.sh:53 | 3 | suite rebuilds nested `.git`, `PLAN.md`, `src` of the checked-in fixture dir clean/ (outside any root); passes in the worktree only because of a leftover clean/.git | copy the fixture into the suite root and work there (logic change), or a guard rule for a named in-tree fixture |
+| _test-fixtures/a1-phantom/run-tests.sh:55 | 3 | suite rebuilds nested `.git`, `PLAN.md`, `src` of the checked-in fixture dir clean/ (outside any root); passes in the worktree only because of a leftover clean/.git | copy the fixture into the suite root and work there (logic change), or a guard rule for a named in-tree fixture |
+| _test-fixtures/a1-pr-review/cases-close-block.sh:95 | 6 | `find ... -delete` on the suite tree | guard helper for find -delete, or marker support for find |
+| _test-fixtures/a1-pr-review/cases-retro-step.sh:105 | 1 | `rs_tmp` is called as `$(...)` | `printf -v` instead of `$(...)` |
+| _test-fixtures/a1-probe/parts/01-config.sh:265 | 4 | payload `rm -rf /` inside YAML heredoc data; a comment marker breaks the YAML parser (T3 red) | build the YAML line from a variable that carries the marker |
+| _test-fixtures/a1-probe/parts/01-config.sh:291 | 4 | payload `rm -rf /` inside YAML heredoc data; a comment marker breaks the YAML parser (T3 red) | build the YAML line from a variable that carries the marker |
+| _test-fixtures/a1-reconcile/run-tests.sh:52 | 6 | glob target `"$vault/project/demo/drift-"*.md` | loop over the glob, a1_fx_rm_tree per file |
+| _test-fixtures/a1-suite-runner/parts/06-lock.sh:342 | 1 | `rs_dir_age` stub runs inside `$(...)` of the code under test | guard rule for subshells of the owning pid |
+| _test-fixtures/a1-suite-runner/parts/19-lock-wait.sh:22 | 1 | background `( sleep; rm -rf ...; kill )` subshell | guard rule for subshells of the owning pid |
+| _test-fixtures/a1-ux-studio/parts/03-gate.sh:297 | 4 | hostile payload shares the command with variables (marker refused for dynamic targets) | move payload into its own assignment with marker (as done elsewhere) |
+| _test-fixtures/a1-ux-studio/parts/03-gate.sh:301 | 4 | hostile payload shares the command with variables (marker refused for dynamic targets) | move payload into its own assignment with marker (as done elsewhere) |
+| _test-fixtures/a1-ux-studio/parts/03-gate.sh:338 | 4 | hostile payload shares the command with variables (marker refused for dynamic targets) | move payload into its own assignment with marker (as done elsewhere) |
+| _test-fixtures/a1-vault-cockpit/ci/vault-validators.sh:31 | 4 | the words `mktemp -d` in an error message text | reword the message (text change), or lint ignores string literals |
+| _test-fixtures/a1-vault-fallback/run-tests.sh:413 | 4 | planted bad/good idioms (`mk''temp -d`) as test data of the L2 static check | keep as data; needs a lint exemption for this fixture |
+| _test-fixtures/a1-vault-fallback/run-tests.sh:415 | 4 | planted bad/good idioms (`mk''temp -d`) as test data of the L2 static check | keep as data; needs a lint exemption for this fixture |
+| _test-fixtures/a1-vault-fallback/run-tests.sh:416 | 4 | planted bad/good idioms (`mk''temp -d`) as test data of the L2 static check | keep as data; needs a lint exemption for this fixture |
+| _test-fixtures/a1-vault-fallback/run-tests.sh:417 | 4 | planted bad/good idioms (`mk''temp -d`) as test data of the L2 static check | keep as data; needs a lint exemption for this fixture |
+| _test-fixtures/a1-vault-fallback/run-tests.sh:418 | 4 | planted bad/good idioms (`mk''temp -d`) as test data of the L2 static check | keep as data; needs a lint exemption for this fixture |
+| _test-fixtures/a1-vault-fallback/run-tests.sh:419 | 4 | planted bad/good idioms (`mk''temp -d`) as test data of the L2 static check | keep as data; needs a lint exemption for this fixture |
+| _test-fixtures/a1-vault-fallback/run-tests.sh:420 | 4 | planted bad/good idioms (`mk''temp -d`) as test data of the L2 static check | keep as data; needs a lint exemption for this fixture |
+| _test-fixtures/a1-vault-fallback/run-tests.sh:424 | 4 | planted bad/good idioms (`mk''temp -d`) as test data of the L2 static check | keep as data; needs a lint exemption for this fixture |
+| _test-fixtures/a1-verify/cases-lock.sh:23 | 2 | fs.rmSync inside `node -e` | require safe-tmp.cjs in the snippet |
+| _test-fixtures/a1-verify/cases-reuse.sh:113 | 4 | hostile `abc;rm -rf /` in a loop list with `$(...)` items | move the payload into its own assignment with marker |
+| _test-fixtures/a1-verify/cases-runner-path.sh:150 | 2 | fs.rmSync inside `node -e` | require safe-tmp.cjs in the snippet |
+| _test-fixtures/a1-verify/cases-wrapper-export.sh:254 | 2 | fs.rmSync inside a node snippet | require safe-tmp.cjs in the snippet |
+| _test-fixtures/a1-verify/check-runner-contract.cjs:38 | 5 | Wave 3 (cjs site) | Wave 3: safe-tmp.cjs |
+| _test-fixtures/a1-verify/check-runner-contract.cjs:94 | 5 | Wave 3 (cjs site) | Wave 3: safe-tmp.cjs |
+| _test-fixtures/a1-verify/check-runner-contract.cjs:125 | 5 | Wave 3 (cjs site) | Wave 3: safe-tmp.cjs |
+| _test-fixtures/a1-verify/run-tests.sh:303 | 4 | hostile `x;rm -rf /` id inside a JSON config string with `$(...)` | move the payload into its own assignment with marker |
+| _test-fixtures/a1-workflow-lint/cases-flow-cli.sh:11 | 1 | case functions run inside `$(...)`; a1_fx_rm_tree refused (silent FAIL line, counts unchanged) | `printf -v` / no command substitution, or guard rule for subshells of the owning pid |
+| _test-fixtures/a1-workflow-lint/cases-flow-cli.sh:21 | 1 | case functions run inside `$(...)`; a1_fx_rm_tree refused (silent FAIL line, counts unchanged) | `printf -v` / no command substitution, or guard rule for subshells of the owning pid |
+| _test-fixtures/a1-workflow-lint/cases-flow-cli.sh:31 | 1 | case functions run inside `$(...)`; a1_fx_rm_tree refused (silent FAIL line, counts unchanged) | `printf -v` / no command substitution, or guard rule for subshells of the owning pid |
+| _test-fixtures/a1-workflow-lint/cases-flow-cli.sh:41 | 1 | case functions run inside `$(...)`; a1_fx_rm_tree refused (silent FAIL line, counts unchanged) | `printf -v` / no command substitution, or guard rule for subshells of the owning pid |
+| _test-fixtures/a1-workflow-lint/run-tests.sh:407 | 1 | case functions run inside `$(...)`; a1_fx_rm_tree refused (silent FAIL line, counts unchanged) | `printf -v` / no command substitution, or guard rule for subshells of the owning pid |
+| _test-fixtures/a1-workflow-lint/run-tests.sh:421 | 1 | case functions run inside `$(...)`; a1_fx_rm_tree refused (silent FAIL line, counts unchanged) | `printf -v` / no command substitution, or guard rule for subshells of the owning pid |
+| _test-fixtures/product-docs/run-tests.sh:797 | 3 | `rm -rf /tmp/a1-tools-ESCAPED` removes a leaked absolute /tmp path on purpose (outside root) | point the test at a path under the root (logic change) or drop the line |
+| _test-fixtures/product-docs/run-tests.sh:818 | 3 | `rm -rf /tmp/a1-tools-ESCAPED` removes a leaked absolute /tmp path on purpose (outside root) | point the test at a path under the root (logic change) or drop the line |
+| _test-fixtures/product-modules/derive-query.cjs:15 | 5 | Wave 3 (cjs site) | Wave 3: safe-tmp.cjs |
+| _test-fixtures/product-modules/derive-run.cjs:18 | 5 | Wave 3 (cjs site) | Wave 3: safe-tmp.cjs |
+| bin/affected-trace.sh:53,56,80,103 | 6 | production tooling: own `mktemp -d` roots and `trap cleanup` (strace tracer for CI), outside the test guard | lint allowlist for bin tooling, or source the guard (sourcing a `_test-fixtures` lib from `bin/` is a design call) |
+| bin/ci-install-gitleaks.sh:28,30 | 6 | CI installer with its own mktemp root and trap | same as above |
+| bin/run-suites.sh:94,487,716 | 6 | the suite runner creates `RS_TMP` itself and guards deletes by a `case` on the path pattern (`*/a1-suite-??????`, `"$RS_TMP"/w[0-9]*`) | allowlist; the runner must not own a second root |
+| bin/run-suites-proc.sh:598 | 6 | `mktemp -d` for a stale-lock graveyard next to the lock (same filesystem, not under TMPDIR) | allowlist |
+
+Rows per class: 1: 10, 2: 10, 3: 5, 4: 16, 5: 24, 6: 2 (+4 bin rows in class 6 covering 10 findings). Total findings outside xprov: 77.

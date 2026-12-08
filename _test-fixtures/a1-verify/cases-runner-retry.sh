@@ -66,7 +66,7 @@ check "RR3 red on head and base: pre_existing_red names s1, verdict pass" 0 'j.v
 
 # RR4: environment equality between the base and the head side
 ENVBODY='printf "#!/usr/bin/env bash\necho \"s: 1 passed, 0 failed\"\nside=head; case \"\$PWD\" in *a1-fx-verify-base-*) side=base ;; esac\nenv | LC_ALL=C sort | grep -v -E \"^(HOME|A1_VAULT_ROOT|PWD|OLDPWD|_|SHLVL)=\" > \"\$A1_FX_ENVDIR/\$side.env\"\nexit 1\n" > _test-fixtures/s1/run-tests.sh'
-rp_repo rr4 "$ENVBODY"; export A1_FX_ENVDIR="$RRW/rr4env"; rm -rf "$A1_FX_ENVDIR"; mkdir -p "$A1_FX_ENVDIR"; rr_run "$P" rr4; unset A1_FX_ENVDIR
+rp_repo rr4 "$ENVBODY"; export A1_FX_ENVDIR="$RRW/rr4env"; a1_fx_rm_tree "$A1_FX_ENVDIR"; mkdir -p "$A1_FX_ENVDIR"; rr_run "$P" rr4; unset A1_FX_ENVDIR
 check "RR4 setup: both sides ran (red on both, pass)" 0 'j.verdict' "pass"
 if [[ -s "$RRW/rr4env/base.env" && -s "$RRW/rr4env/head.env" ]] && diff "$RRW/rr4env/base.env" "$RRW/rr4env/head.env" >/dev/null; then ok "RR4b base and head suite environments are equal (both non-empty)"
 else bad "RR4b env: $(ls "$RRW/rr4env"); $(diff "$RRW/rr4env/base.env" "$RRW/rr4env/head.env" 2>&1 | head -5)"; fi

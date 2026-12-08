@@ -94,7 +94,7 @@ check "WH9 a command that resolves no wrapper is wrapper_missing" 2 'j.error' "w
 # --base` itself reads `.a1/verify.json` root-relative, so such a project cannot run with --base at all; the helpers are driven
 # directly here, with the real functions and a real repo.)
 # Red-making change: `prefix = ''` (no project prefix on the lookup) -> WS1, WS2, WS3.
-WSROOT="$WORK/ws-root"; rm -rf "${WSROOT:?}"; mkdir -p "$WSROOT/proj/bin" "$WSROOT/proj/conf"; git -C "$WSROOT" init -q -b main
+WSROOT="$WORK/ws-root"; a1_fx_rm_tree "${WSROOT:?}"; mkdir -p "$WSROOT/proj/bin" "$WSROOT/proj/conf"; git -C "$WSROOT" init -q -b main
 printf 'w\n' > "$WSROOT/proj/bin/wrap"; printf 'k=1\n' > "$WSROOT/proj/conf/w.cfg"; printf 'top\n' > "$WSROOT/top.txt"
 g "$WSROOT" add -A; g "$WSROOT" commit -q -m base; WS_BASE="$(g "$WSROOT" rev-parse HEAD)"
 printf 'k=2\n' > "$WSROOT/proj/conf/w.cfg"; g "$WSROOT" commit -q -am head; WS_HEAD="$(g "$WSROOT" rev-parse HEAD)"
@@ -138,7 +138,7 @@ check "WN3 a guard_paths entry that is a symlink: its target (impl/real) is guar
 
 # ---------- split round: a symlink that escapes the project adds no path outside it (Reinhard round 3) ----------
 # Red-making change: drop the `resolved.startsWith('../')` test of symlinkTarget -> WE1, WE2.
-WE="$WORK/we-root"; rm -rf "${WE:?}"; mkdir -p "$WE/proj/conf" "$WE/proj/impl"; git -C "$WE" init -q -b main
+WE="$WORK/we-root"; a1_fx_rm_tree "${WE:?}"; mkdir -p "$WE/proj/conf" "$WE/proj/impl"; git -C "$WE" init -q -b main
 printf 'top\n' > "$WE/top.txt"; printf 'in\n' > "$WE/proj/impl/real"
 ln -s ../top.txt "$WE/proj/esc"; ln -s ../../top.txt "$WE/proj/conf/esc"; ln -s ../impl/real "$WE/proj/conf/ok"
 g "$WE" add -A; g "$WE" commit -q -m base; WE_SHA="$(g "$WE" rev-parse HEAD)"
