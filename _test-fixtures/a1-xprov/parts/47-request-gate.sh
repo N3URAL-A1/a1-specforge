@@ -107,7 +107,7 @@ caseRG1() {
   [[ "$G_ERR" == *"codex_not_requested"* ]] && ok "RG1 the stderr notice names codex_not_requested" || bad "RG1 stderr lacks the notice: $G_ERR"
 }
 caseRG1
-red47 "RG1" scenNoRequest47 "0" xprov-gate.cjs "const asked = RG.requestRefusal(ctx.root) === null ? RG.findRequest(ctx) : null;" "const asked = RG.findRequest(ctx) || { audit: undefined };" '[["xprov-gate.cjs","const early = RG.gateRefusal(ctx, asked);","const early = null;"],["xprov-gate.cjs","const late = RG.gateRefusal(ctx, asked, sent === null ? '"'"''"'"' : sent);","const late = null;"]]'
+red47 "RG1" scenNoRequest47 "0" xprov-gate.cjs "const asked = RG.requestRefusal(ctx.root) === null ? RG.findRequest(ctx) : null;" "const asked = RG.findRequest(ctx) || { audit: undefined };" '[["xprov-gate.cjs","const early = RG.gateRefusal(ctx, asked);","const early = null;"],["xprov-gate.cjs","const late = RG.gateRefusal(ctx, asked, sent === null ? '"'"''"'"' : sent);","const late = null;"],["xprov-run.cjs","if (ctx0.request === undefined) return emit(ctx0, REQUEST_GATE.noRequestRefusal(), X.EXIT_FAIL);",""],["xprov-run.cjs","guard: REQUEST_GATE.spawnGuard(ctx, inputs.plan)","guard: undefined"]]'
 
 # ---------- RG2: the request releases exactly one run; the egress line names it (FR-025) ----------
 caseRG2() {
@@ -160,7 +160,7 @@ caseRG3() {
 }
 caseRG3
 red47 "RG3 plan sha" scenEdited47 "0" xprov-request-gate.cjs "return t.sha === sha && t.doc ===" "return t.doc ===" '[["xprov-request-gate.cjs","if (o.sent !== undefined && o.sent !== expected)","if (false)"]]'
-red47 "RG3 repo key" scenSameFolder47 "0" xprov-request-gate.cjs "e.marker !== null && e.marker.repo === key && e.marker.phase" "e.marker !== null && e.marker.phase" '[["xprov-request-gate.cjs","m.audit === o.request && m.repo === key","m.audit === o.request"],["xprov-request-gate.cjs","if (marker.repo !== key) return","if (false) return"],["xprov-request-gate.cjs","AU.verifyLineOf(marker.audit, key, AU.ACTION.CONSENT_REQUEST, auditFile)","AU.verifyLineOf(marker.audit, JSON.parse(require(\"fs\").readFileSync(AU.auditPath(), \"utf8\").split(\"\\n\")[0]).repo, AU.ACTION.CONSENT_REQUEST, auditFile)"]]'
+red47 "RG3 repo key" scenSameFolder47 "0" xprov-request-gate.cjs "e.marker !== null && e.marker.repo === key && e.marker.phase" "e.marker !== null && e.marker.phase" '[["xprov-request-gate.cjs","m.audit === o.request && m.repo === key","m.audit === o.request"],["xprov-request-gate.cjs","if (marker.repo !== key) return","if (false) return"],["xprov-request-gate.cjs","AU.lineOf(marker.audit, key, AU.ACTION.CONSENT_REQUEST, auditFile)","AU.lineOf(marker.audit, JSON.parse(require(\"fs\").readFileSync(AU.auditPath(), \"utf8\").split(\"\\n\")[0]).repo, AU.ACTION.CONSENT_REQUEST, auditFile)"],["xprov-request-gate.cjs","AU.verifyLineOf(marker.audit, key, AU.ACTION.CONSENT_REQUEST, auditFile)","AU.verifyLineOf(marker.audit, JSON.parse(require(\"fs\").readFileSync(AU.auditPath(), \"utf8\").split(\"\\n\")[0]).repo, AU.ACTION.CONSENT_REQUEST, auditFile)"]]'
 
 # ---------- RG4: second claim, deleted index row ----------
 caseRG4() {
@@ -225,6 +225,6 @@ caseRG7() {
 }
 caseRG7
 scenAfterPass47() { prep47; grant47 "$PHASE_REPO" p47 >/dev/null; FAKE_RUNNER_CASE=approved plan47; printf '\n## edited after a pass\n' >> "$PHASE_REPO/.a1/phases/p47/PLAN.md"; rm -f "$COUNT47"; plan47; echo "$(calls47)"; }
-red47 "RG7 successor needs a REVISE" scenAfterPass47 "0" xprov-request-gate.cjs "if (ctx.isDesign || !(ctx.round > 1) || !reviseRecorded(ctx, ctx.round - 1)) return null;" "if (ctx.isDesign) return null;" '[["xprov-request-gate.cjs","if (mine.length > 0 && !reopened(o, design))","if (false)"]]'
+red47 "RG7 successor needs a REVISE" scenAfterPass47 "0" xprov-request-gate.cjs "reviseRecorded(ctx, ctx.round - 1, e.marker.audit) && " "" '[["xprov-request-gate.cjs","if (mine.length > 0 && !reopened(o, m.gate === X.GATE_IDS.DESIGN_REVIEW))","if (false)"]]'
 
 export HOME="$SAVED_HOME_47"

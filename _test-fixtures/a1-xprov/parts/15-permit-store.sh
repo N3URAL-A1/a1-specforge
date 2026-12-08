@@ -233,7 +233,8 @@ casePS5() {
   sub15 permit-check;  assert_json "PS5 permit-check refuses with permit_mismatch" "$G_OUT" "j.reason" "external_review_permit_mismatch"
   gate15 --gate "$GATE_PLAN"; assert_json "PS5 gate refuses with permit_mismatch" "$G_OUT" "j.reason + '/' + j.step" "external_review_permit_mismatch/permit-check"
   sub15 load-check --phase p15; assert_rc "PS5 load-check stays red (exit 1)" 1 "$G_RC"
-  G_OUT="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov run --mode review --snapshot "$TMP15/snap-fake" --plan "$PHASE_PLAN" --phase p15 --gate "$GATE_PLAN" 2>"$TMP15/err.txt")"; G_RC=$?
+  XPR="$(printf '%064d' 1)" # any request: the permit refusal under test comes before the request is read, and xp_request would re-bind the mismatched permit
+  G_OUT="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov run --mode review --snapshot "$TMP15/snap-fake" --plan "$PHASE_PLAN" --phase p15 --gate "$GATE_PLAN" --request "$XPR" 2>"$TMP15/err.txt")"; G_RC=$?
   assert_rc "PS5 run refuses (exit 1)" 1 "$G_RC" "$(cat "$TMP15/err.txt")"
   assert_json "PS5 run reason external_review_permit_mismatch" "$G_OUT" "j.reason" "external_review_permit_mismatch"
   assert_eq "PS5 permits.json sha256 unchanged around permit-check, gate, load-check, run" "$(sum15 "$PERMITS15")" "$before_p"

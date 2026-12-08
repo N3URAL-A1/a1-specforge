@@ -160,7 +160,8 @@ snap9() {
 run9() {
   ARGV9_N=$((ARGV9_N + 1)); ARGV9_FILE="$ARGV9_DIR/argv-$ARGV9_N.json"; ENV9_FILE="$ARGV9_DIR/env-$ARGV9_N.json"; CWD9_FILE="$ARGV9_DIR/cwd-$ARGV9_N.txt"
   FAKE_RUNNER_ARGV_FILE="$ARGV9_FILE" FAKE_RUNNER_ENV_FILE="$ENV9_FILE" FAKE_RUNNER_CWD_FILE="$CWD9_FILE" FAKE_RUNNER_CASE="${FAKE_RUNNER_CASE:-approved}" fake_runner_env
-  U9_OUT="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov run --mode review --snapshot "$SNAP" --plan "$PLANCOPY9" --phase p9 --gate "$GATE_PLAN" --timeout 7 2>"$TMP09/run-err.txt")"; U9_RC=$?
+  XPR="$(xp_request "$PHASE_REPO" p9)" # spec 038: `xprov run` sends only for a claimed owner request (a granted one where Codex can run)
+  U9_OUT="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov run --mode review --snapshot "$SNAP" --plan "$PLANCOPY9" --phase p9 --gate "$GATE_PLAN" --request "$XPR" --timeout 7 2>"$TMP09/run-err.txt")"; U9_RC=$?
 }
 
 # check9 <json> <check-name> — the check's result string (own helper: this part

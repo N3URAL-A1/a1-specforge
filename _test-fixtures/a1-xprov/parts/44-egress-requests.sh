@@ -12,6 +12,7 @@
 #   EQ7  usage: unknown flag, extra argument -> exit 2
 #   EQ8  absent file exit 0; broken chain exit 1 with the flag
 #   EQ9  consent-request is no grant action: the permit state is untouched
+#   EQ10 a request asked for another phase or gate than the egress line is named (the audit line carries its scope; F3)   M10 phase and gate are not compared
 
 mk_workdir TMP44 tmp44
 SAVED_HOME_44="$HOME"
@@ -33,8 +34,13 @@ lib44() {
 egress44() {
   lib44 "E.appendEgress({ repo: REPO, gate: 'plan-review-xprov', mode: 'review', phase: 'p44', round: 1, input_sha256: '$SHA44', model_pinned: 'm'${1:+, request: '$1'} }) && undefined"
 }
-# audit44 <action> [repo-key] — appends one audit line and prints its lineSha
-audit44() { lib44 "A.lineSha(A.appendAudit({ repo: ${2:-KEY}, action: '$1' }))"; }
+# audit44 <action> [repo-key] [phase] [gate] — appends one audit line and prints its lineSha. A consent-request line carries its scope (spec 038 F3: phase, gate,
+# target hash, question hash, doc), by default that of the egress44 lines (p44, the plan gate); any other action carries none.
+audit44() {
+  local scope=""
+  [[ "$1" == consent-request ]] && scope=", scope: { phase: '${3:-p44}', gate: '${4:-plan-review-xprov}', target_sha256: '$SHA44', question_hash: '$SHA44', doc: null }"
+  lib44 "A.lineSha(A.appendAudit({ repo: ${2:-KEY}, action: '$1'$scope }))"
+}
 ev44() { EV_OUT="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov egress-verify "$@" 2>"$TMP44/ev.err" </dev/null)"; EV_RC=$?; EV_ERR="$(cat "$TMP44/ev.err")"; }
 BAD44="(j.requests ? j.requests.bad.join(',') : 'none')"
 mut44() {
@@ -65,7 +71,9 @@ prep44; R1="$(audit44 consent-request)"; RC1="$(audit44 consent)"; RO="$(audit44
 egress44 "$R1"; egress44 "$SHA44"; egress44 "$RC1"; egress44 "$RO"; egress44 "$R1"
 ev44 --requests; assert_eq "EQ3 forged, wrong-action and other-repo requests: exit 1" "$EV_RC" "1"
 assert_json "EQ3 names exactly lines 2, 3 and 4" "$EV_OUT" "$BAD44" "2,3,4"
-mut44 xprov-egress-audit.cjs "AUDIT.ACTION.CONSENT_REQUEST" "AUDIT.ACTION.CONSENT"
+mut44 xprov-egress-audit.cjs "AUDIT.verifyLineOf(line.request, key, AUDIT.ACTION.CONSENT_REQUEST, auditFile)" "AUDIT.verifyLineOf(line.request, key, AUDIT.ACTION.CONSENT, auditFile)"
+mut44 xprov-egress-audit.cjs "AUDIT.lineOf(line.request, key, AUDIT.ACTION.CONSENT_REQUEST, auditFile)" "AUDIT.lineOf(line.request, key, AUDIT.ACTION.CONSENT, auditFile)"
+mut44 xprov-egress-audit.cjs "asked !== null && asked.phase === line.phase && asked.gate === line.gate" "asked !== null" # a consent line carries no scope: the scope comparison would name it too
 ev44 --requests; assert_json "M3 (red if the action is not checked) flips EQ3: the consent line 3 resolves, the real requests 1 and 5 do not" "$EV_OUT" "$BAD44" "1,2,4,5"
 # EQ4 + M4: two old lines, then every line resolves
 prep44; R1="$(audit44 consent-request)"; R2="$(audit44 consent-request)"; egress44; egress44; egress44 "$R1"; egress44 "$R2"
@@ -73,6 +81,12 @@ ev44 --requests; assert_rc "EQ4 every request resolves, older lines ignored: exi
 assert_json "EQ4 ok true, 4 lines, bad none-listed" "$EV_OUT" "[j.ok, j.lines, j.requests.bad.length].join('/')" "true/4/0"
 mut44 xprov-egress-audit.cjs 'const first = lines.findIndex((l) => REQUEST_KEY in l);' 'const first = 0;'
 ev44 --requests; assert_json "M4 (red if the cutoff is dropped) flips EQ4: lines 1 and 2 are named" "$EV_OUT" "$BAD44" "1,2"
+# EQ10 + M10 (F3): a request that names a consent-request line of ANOTHER phase or gate is named, a matching one is not
+prep44; RA="$(audit44 consent-request KEY p44)"; RB="$(audit44 consent-request KEY other-phase)"; RG="$(audit44 consent-request KEY p44 design-review-xprov)"
+egress44 "$RA"; egress44 "$RB"; egress44 "$RG"
+ev44 --requests; assert_json "EQ10 egress lines whose request was asked for another phase (line 2) or gate (line 3) are named, the matching one is not" "$EV_OUT" "$BAD44" "2,3"
+mut44 xprov-egress-audit.cjs "asked !== null && asked.phase === line.phase && asked.gate === line.gate" "asked !== null"
+ev44 --requests; assert_eq "M10 (red if phase and gate are not compared) flips EQ10: exit 0" "$EV_RC" "0"
 # EQ5 + M5: off-format requests break the chain
 prep44; egress44
 node -e '

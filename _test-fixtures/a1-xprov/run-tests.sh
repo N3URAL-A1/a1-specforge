@@ -452,6 +452,7 @@ xp_vouch_customer() {
 # xp_grant_try <repo> <phase> [<doc>] — the same grant without a FAIL line: prints the reason and returns 1 when no request could be claimed
 # (no permit, denied, customer repo ...). Parts that migrated to the request path call it right before a gate call: where Codex can run, the
 # owner has asked; where it cannot, the gate refuses exactly as before (spec 038 W4).
+XP_REQ_FILE="${TMPDIR:-/tmp}/xp-last-request.$$"
 xp_grant_try() {
   local repo="$1" phase="$2" doc="${3:-}" extra="" tu="toolu_grant_$RANDOM$RANDOM" out
   [[ -n "$doc" ]] && extra=",\"doc\":\"$doc\""
@@ -469,8 +470,14 @@ xp_grant_try() {
     || { echo "the simulated yes was not recorded for $phase: ${out:0:300}"; return 1; }
   out="$(cd "$repo" && node "$TREE_TOOLS" xprov consent request --phase "$phase" ${doc:+--doc "$doc"} 2>&1)" \
     || { echo "xprov consent request failed for $phase: ${out:0:200}"; return 1; }
+  printf '%s' "$out" | grep -o '"audit": *"[0-9a-f]\{64\}"' | tail -1 | grep -o '[0-9a-f]\{64\}' > "$XP_REQ_FILE" 2>/dev/null
   return 0
 }
+
+# xp_request <repo> <phase> [<doc>] — prints the audit line sha256 of a claimed request for the target (spec 038: `xprov run` requires --request; the sha is
+# the one `xprov consent request` answered, a still valid earlier claim or a new one). Where no request can be claimed (no permit, denied ...) it prints 64
+# zeros: the run then stops at the first check that does not hold, exactly as the case expects.
+xp_request() { rm -f "$XP_REQ_FILE"; xp_grant_try "$@" >/dev/null; cat "$XP_REQ_FILE" 2>/dev/null | grep -E '^[0-9a-f]{64}$' || printf '%064d' 0; }
 
 # xp_grant_args <repo> <phase> [gate flags…] — xp_grant_try for the target the gate flags name: `--doc <path>` = that architecture document, else the plan.
 xp_grant_args() {

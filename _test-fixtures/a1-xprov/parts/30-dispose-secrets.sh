@@ -353,8 +353,8 @@ caseDC() {
   assert_eq "DC1 before: load-check has nothing to accept but the not-requested default (spec 038; was plan_review_missing); the decline writes marker + row (exit 0); load-check accepts secret_declined" "$(scen_dc1)" "true/codex_not_requested/|0/ok/rows1/true/secret_declined/"
   assert_eq "DC2 no hits record for that scan name: refused, nothing written" "$(scen_dc2)" "1/scan_unusable/rows0/true/codex_not_requested/"
   assert_eq "DC3 the HEAD moved after the stop: refused as stale" "$(scen_dc3)" "1/scan_stale/rows0"
-  assert_eq "DC4 a PLAN.md edit after the decline: no longer accepted" "$(scen_dc4)" "true/codex_not_requested/"
-  assert_eq "DC5 a row without a1's marker is not accepted" "$(scen_dc5)" "true/codex_not_requested/"
+  assert_eq "DC4 a PLAN.md edit after the decline: the secret_declined row no longer covers it, the not-requested default applies (spec 038)" "$(scen_dc4)" "true/codex_not_requested/"
+  assert_eq "DC5 a row without a1's marker does not cover: the not-requested default applies (spec 038)" "$(scen_dc5)" "true/codex_not_requested/"
   local DCN=xprov-decline.cjs
   redproof30 "DC3a" scen_dc3 "1/scan_stale/rows0" $DCN "if (read.value.commit !== target.head)" "if (false)"
   redproof30 "DC2a" scen_dc2 "1/scan_unusable/rows0/true/codex_not_requested/" $DCN "if (!read.ok) return" "if (false) return"

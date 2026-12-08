@@ -116,7 +116,7 @@ scenOtherRepo48() {
 }
 caseRB3() {
   assert_eq "RB3 a marker rewritten to another repository key, audit line of the first: request_unverified, 0 runner calls" "$(scenOtherRepo48)" "request_unverified/0"
-  red48 "RB3" scenOtherRepo48 "request_unverified/0" '[["xprov-request-gate.cjs","AU.verifyLineOf(marker.audit, key, AU.ACTION.CONSENT_REQUEST, auditFile)","AU.verifyLineOf(marker.audit, JSON.parse(require(\"fs\").readFileSync(AU.auditPath(), \"utf8\").split(\"\\n\")[0]).repo, AU.ACTION.CONSENT_REQUEST, auditFile)"],["xprov-request-gate.cjs","if (marker.repo !== key) return","if (false) return"]]'
+  red48 "RB3" scenOtherRepo48 "request_unverified/0" '[["xprov-request-gate.cjs","AU.verifyLineOf(marker.audit, key, AU.ACTION.CONSENT_REQUEST, auditFile)","AU.verifyLineOf(marker.audit, JSON.parse(require(\"fs\").readFileSync(AU.auditPath(), \"utf8\").split(\"\\n\")[0]).repo, AU.ACTION.CONSENT_REQUEST, auditFile)"],["xprov-request-gate.cjs","if (marker.repo !== key) return","if (false) return"],["xprov-request-gate.cjs","AU.lineOf(marker.audit, key, AU.ACTION.CONSENT_REQUEST, auditFile)","AU.lineOf(marker.audit, JSON.parse(require(\"fs\").readFileSync(AU.auditPath(), \"utf8\").split(\"\\n\")[0]).repo, AU.ACTION.CONSENT_REQUEST, auditFile)"]]'
 }
 caseRB3
 
@@ -179,7 +179,7 @@ scenRound2Pass48() {
 }
 caseRB6() {
   assert_eq "RB6 an explicit round 2 after a PASS of this request: request_budget_spent, 0 runner calls" "$(scenRound2Pass48)" "request_budget_spent/0"
-  red48 "RB6" scenRound2Pass48 "request_budget_spent/0" '[["xprov-request-gate.cjs","if (mine.length > 0 && !reopened(o, design))","if (false)"]]'
+  red48 "RB6" scenRound2Pass48 "request_budget_spent/0" '[["xprov-request-gate.cjs","if (mine.length > 0 && !reopened(o, m.gate === X.GATE_IDS.DESIGN_REVIEW))","if (false)"]]'
 }
 caseRB6
 

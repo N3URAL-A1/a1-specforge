@@ -82,7 +82,8 @@ rb_run() {
   local mode="$1"; shift
   RB_N=$((RB_N + 1)); RB_ARGV="$TMP20/argv-$RB_N.json"
   FAKE_RUNNER_ARGV_FILE="$RB_ARGV" FAKE_RUNNER_CASE=approved fake_runner_env
-  RB_OUT="$( [[ -n "$RB_PATH" ]] && export PATH="$RB_PATH"; cd "${RB_CWD:-$PHASE_REPO}" && node "$TREE_TOOLS" xprov run --mode "$mode" --snapshot "$RB_SNAP" --plan "$RB_SNAP.inputs/PLAN.md" --phase p20 --gate "$GATE_PLAN" --timeout 7 "$@" 2>"$TMP20/run-err.txt")"; RB_RC=$?
+  XPR="$(xp_request "${RB_CWD:-$PHASE_REPO}" p20)" # spec 038: `xprov run` sends only for a claimed owner request (a granted one where Codex can run)
+  RB_OUT="$( [[ -n "$RB_PATH" ]] && export PATH="$RB_PATH"; cd "${RB_CWD:-$PHASE_REPO}" && node "$TREE_TOOLS" xprov run --mode "$mode" --snapshot "$RB_SNAP" --plan "$RB_SNAP.inputs/PLAN.md" --phase p20 --gate "$GATE_PLAN" --request "$XPR" --timeout 7 "$@" 2>"$TMP20/run-err.txt")"; RB_RC=$?
   RB_ERR="$(cat "$TMP20/run-err.txt")"
 }
 
@@ -122,6 +123,7 @@ rb_commit() { ( cd "$PHASE_REPO" && git add -A && git commit -qm "$1" ); PHASE_H
   git clone -q "$PHASE_REPO" "$RB_SNAP"
   mkdir -p "$RB_SNAP.inputs"; cp "$PHASE_PLAN" "$RB_SNAP.inputs/PLAN.md"
   printf '{"plan":"%s"}\n' "$(sha256_of "$PHASE_PLAN")" > "$RB_SNAP.inputs/inputs.json"
+  xp_request "$PHASE_REPO" p20 >/dev/null # the owner's request is claimed before the listing is taken (the run itself must add nothing)
   before="$(rb_listing)"
   rb_run review
   rb_expect "RB1 hand-made clone" snapshot_not_scanned not_under_snapshots_dir
@@ -349,7 +351,8 @@ rf_run_gate() { # <gate> [mode] — like rb_run, with an explicit --gate
   local gate="$1"
   RB_N=$((RB_N + 1)); RB_ARGV="$TMP20/argv-$RB_N.json"
   FAKE_RUNNER_ARGV_FILE="$RB_ARGV" FAKE_RUNNER_CASE=approved fake_runner_env
-  RB_OUT="$( [[ -n "$RB_PATH" ]] && export PATH="$RB_PATH"; cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov run --mode "${2:-review}" --snapshot "$RB_SNAP" --plan "$RB_SNAP.inputs/PLAN.md" --phase p20 --gate "$gate" --timeout 7 2>"$TMP20/run-err.txt")"; RB_RC=$?
+  XPR="$(xp_request "$PHASE_REPO" p20)" # spec 038: `xprov run` sends only for a claimed owner request (a granted one where Codex can run)
+  RB_OUT="$( [[ -n "$RB_PATH" ]] && export PATH="$RB_PATH"; cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov run --mode "${2:-review}" --snapshot "$RB_SNAP" --plan "$RB_SNAP.inputs/PLAN.md" --phase p20 --gate "$gate" --request "$XPR" --timeout 7 2>"$TMP20/run-err.txt")"; RB_RC=$?
   RB_ERR="$(cat "$TMP20/run-err.txt")"
 }
 
@@ -452,7 +455,8 @@ fi
   rb_arm; rb_snap
   RB_N=$((RB_N + 1)); RB_ARGV="$TMP20/argv-$RB_N.json"; envf="$TMP20/runner-env-$RB_N.json"
   FAKE_RUNNER_ARGV_FILE="$RB_ARGV" FAKE_RUNNER_ENV_FILE="$envf" FAKE_RUNNER_CASE=approved fake_runner_env
-  ( cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov run --mode review --snapshot "$RB_SNAP" --plan "$RB_SNAP.inputs/PLAN.md" --phase p20 --gate "$GATE_PLAN" --timeout 7 >/dev/null 2>&1 )
+  XPR="$(xp_request "$PHASE_REPO" p20)" # spec 038: `xprov run` sends only for a claimed owner request (a granted one where Codex can run)
+  ( cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov run --mode review --snapshot "$RB_SNAP" --plan "$RB_SNAP.inputs/PLAN.md" --phase p20 --gate "$GATE_PLAN" --request "$XPR" --timeout 7 >/dev/null 2>&1 )
   pairs="$(json_get "$(cat "$envf" 2>/dev/null || echo '{}')" "(() => { const n = Number(j.GIT_CONFIG_COUNT); const o = {}; for (let i = 0; i < n; i++) o[j['GIT_CONFIG_KEY_' + i]] = j['GIT_CONFIG_VALUE_' + i]; return o; })()")"
   assert_eq "RF4 the runner env pins the git keys (four of Wave 6, three of Wave 10)" "$pairs" '{"core.fsmonitor":"false","core.hooksPath":"/dev/null","core.trustctime":"true","core.checkStat":"default","core.attributesFile":"/dev/null","core.excludesFile":"/dev/null","core.untrackedCache":"false"}'
 }
@@ -465,7 +469,8 @@ fi
   ln -s "$(dirname "$real")" "$TMP20/lnk"
   RB_N=$((RB_N + 1)); RB_ARGV="$TMP20/argv-$RB_N.json"
   FAKE_RUNNER_ARGV_FILE="$RB_ARGV" FAKE_RUNNER_CASE=approved fake_runner_env
-  RB_OUT="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov run --mode review --snapshot "$TMP20/lnk/$(basename "$real")" --plan "$real.inputs/PLAN.md" --phase p20 --gate "$GATE_PLAN" --timeout 7 2>"$TMP20/run-err.txt")"; RB_RC=$?
+  XPR="$(xp_request "$PHASE_REPO" p20)" # spec 038: `xprov run` sends only for a claimed owner request (a granted one where Codex can run)
+  RB_OUT="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov run --mode review --snapshot "$TMP20/lnk/$(basename "$real")" --plan "$real.inputs/PLAN.md" --phase p20 --gate "$GATE_PLAN" --request "$XPR" --timeout 7 2>"$TMP20/run-err.txt")"; RB_RC=$?
   assert_rc "RF5 a snapshot reached through a symlinked parent runs" 0 "$RB_RC" "$(cat "$TMP20/run-err.txt")"
   assert_json "RF5 the stdout snapshot is the realpath" "$RB_OUT" "j.snapshot" "$real"
   assert_eq "RF5 the runner's --repo is the realpath" "$(json_get "$(cat "$RB_ARGV")" "j[j.indexOf('--repo') + 1]")" "$real"
@@ -527,7 +532,8 @@ rg_foreign_common() {
   RB_N=$((RB_N + 1)); RB_ARGV="$TMP20/argv-$RB_N.json"; envf="$TMP20/runner-env-$RB_N.json"
   FAKE_RUNNER_ARGV_FILE="$RB_ARGV" FAKE_RUNNER_ENV_FILE="$envf" FAKE_RUNNER_CASE=approved fake_runner_env
   real="$(cd "$RB_SNAP" && pwd -P)"
-  ( cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov run --mode review --snapshot "$RB_SNAP" --plan "$RB_SNAP.inputs/PLAN.md" --phase p20 --gate "$GATE_PLAN" --timeout 7 >/dev/null 2>&1 )
+  XPR="$(xp_request "$PHASE_REPO" p20)" # spec 038: `xprov run` sends only for a claimed owner request (a granted one where Codex can run)
+  ( cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov run --mode review --snapshot "$RB_SNAP" --plan "$RB_SNAP.inputs/PLAN.md" --phase p20 --gate "$GATE_PLAN" --request "$XPR" --timeout 7 >/dev/null 2>&1 )
   assert_eq "RG3 the runner env names the snapshot's git dir, common dir and work tree" "$(json_get "$(cat "$envf" 2>/dev/null || echo '{}')" "[j.GIT_DIR, j.GIT_COMMON_DIR, j.GIT_WORK_TREE].join('|')")" "$real/.git|$real/.git|$real"
 }
 

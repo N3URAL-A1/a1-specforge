@@ -218,7 +218,8 @@ caseO8() {
   # (git_meta_mismatch), so the runner-side difference comes from the fake runner itself.
   local argv="$TMP10/o8-argv.json"
   FAKE_RUNNER_ARGV_FILE="$argv" FAKE_RUNNER_CASE=approved FAKE_RUNNER_DIFF_SALT=salt fake_runner_env
-  local u; u="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov run --mode inspect --snapshot "$snap" --plan "$snap.inputs/PLAN.md" --phase p10 --gate "$GATE_PLAN" --wave 1 --base "$base" --timeout 7 2>/dev/null)"
+  XPR="$(xp_request "$PHASE_REPO" p10)" # spec 038: `xprov run` sends only for a claimed owner request (a granted one where Codex can run)
+  local u; u="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov run --mode inspect --snapshot "$snap" --plan "$snap.inputs/PLAN.md" --phase p10 --gate "$GATE_PLAN" --request "$XPR" --wave 1 --base "$base" --timeout 7 2>/dev/null)"
   assert_json "O8 a snapshot diff changed after the scan → tripwire, result discarded" "$u" "j.reason + '/' + String(j.result_path)" "tripwire/null"
   [[ -f "$argv" ]] && ok "O8 (detective) the runner ran; its result was discarded" || bad "O8 the runner never ran — the arm did not reach the comparison"
 }
@@ -334,7 +335,8 @@ ri_run() {
   RI_ARGV="$TMP10/ri-argv-$RANDOM.json"
   FAKE_RUNNER_ARGV_FILE="$RI_ARGV" FAKE_RUNNER_CASE=approved fake_runner_env
   local fb=(); [[ -n "${2:-}" ]] && fb=(--feedback "$2")
-  RI_OUT="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov run --mode review --snapshot "$RI_SNAP" --plan "$1" ${fb[@]+"${fb[@]}"} --phase pri --gate "$GATE_PLAN" --timeout 7 2>/dev/null)"
+  XPR="$(xp_request "$PHASE_REPO" pri)" # spec 038: `xprov run` sends only for a claimed owner request (a granted one where Codex can run)
+  RI_OUT="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov run --mode review --snapshot "$RI_SNAP" --plan "$1" ${fb[@]+"${fb[@]}"} --phase pri --gate "$GATE_PLAN" --request "$XPR" --timeout 7 2>/dev/null)"
 }
 ri_refused() { # <name> <detail-regex>
   local got; got="$(json_get "$RI_OUT" "j.reason + ':' + new RegExp('$2').test(String(j.reason_detail))")"
@@ -357,7 +359,8 @@ caseRI() {
   ri10
   local log="$PHASE_REPO/.a1/phases/pri/PLAN-REVIEW-LOG.md"; local n0; n0="$(grep -c 'verdict: fail/snapshot_not_scanned' "$log" 2>/dev/null || true)"; n0="${n0:-0}"
   RI_ARGV="$TMP10/ri-argv-$RANDOM.json"; FAKE_RUNNER_ARGV_FILE="$RI_ARGV" FAKE_RUNNER_CASE=approved fake_runner_env
-  RI_OUT="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov run --mode inspect --snapshot "$RI_SNAP" --plan "$RI_SNAP.inputs/PLAN.md" --base "$(git -C "$PHASE_REPO" rev-parse HEAD)" --phase pri --gate "$GATE_PLAN" --wave 1 --timeout 7 2>/dev/null)"
+  XPR="$(xp_request "$PHASE_REPO" pri)" # spec 038: `xprov run` sends only for a claimed owner request (a granted one where Codex can run)
+  RI_OUT="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov run --mode inspect --snapshot "$RI_SNAP" --plan "$RI_SNAP.inputs/PLAN.md" --base "$(git -C "$PHASE_REPO" rev-parse HEAD)" --phase pri --gate "$GATE_PLAN" --request "$XPR" --wave 1 --timeout 7 2>/dev/null)"
   assert_json "RI4 inspect on a review snapshot → refused by the scan binding" "$RI_OUT" "j.reason + '/' + j.reason_detail" "snapshot_not_scanned/record_mismatch"
   [[ ! -f "$RI_ARGV" ]] && ok "RI4: runner never invoked" || bad "RI4: runner WAS invoked"
   assert_eq "RI4 the refusal is logged in PLAN-REVIEW-LOG.md" "$(grep -c 'verdict: fail/snapshot_not_scanned' "$log" 2>/dev/null || true)" "$((n0 + 1))"

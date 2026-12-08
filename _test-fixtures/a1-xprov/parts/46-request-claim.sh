@@ -125,7 +125,7 @@ caseRC2
 sc_twice46() { prep46; yes46; cli46 request --phase p46; local l0; l0="$(lines46)"; yes46 "" toolu_q2; cli46 request --phase p46; echo "$C_RC|$(json_get "$C_OUT" j.reason)|$(dirs46)|$(( $(lines46) - l0 ))"; }
 caseRC3() {
   assert_eq "RC3 a second claim for the same target (even with a fresh yes): ok already_claimed, still one dir, no further audit line" "$(sc_twice46)" "0|already_claimed|1|0"
-  red46 "RC3 M2 (red if the already-claimed check is dropped)" sc_twice46 "0|already_claimed|1|0" xprov-consent-request.cjs 'const earlier = firstClaim(o.root, b);' 'const earlier = null;'
+  red46 "RC3 M2 (red if the already-claimed check is dropped)" sc_twice46 "0|already_claimed|1|0" xprov-consent-request.cjs 'const earlier = firstClaim(o.root, b, o.now);' 'const earlier = null;'
 }
 caseRC3
 

@@ -51,7 +51,8 @@ run5() {
   local mode="$1"; shift
   ARGV_N=$((ARGV_N + 1)); ARGV_FILE="$ARGV_DIR/argv-$ARGV_N.json"; ENV_FILE="$ARGV_DIR/env-$ARGV_N.json"
   FAKE_RUNNER_ARGV_FILE="$ARGV_FILE" FAKE_RUNNER_ENV_FILE="$ENV_FILE" FAKE_RUNNER_CASE="${FAKE_RUNNER_CASE:-approved}" fake_runner_env
-  U_OUT="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov run --mode "$mode" --snapshot "$SNAP" --plan "$PLANCOPY" --phase p5 --gate "$GATE_PLAN" --timeout 7 "$@" 2>"$TMP05/run-err.txt")"; U_RC=$?
+  XPR="$(xp_request "$PHASE_REPO" p5)" # spec 038: `xprov run` sends only for a claimed owner request (a granted one where Codex can run)
+  U_OUT="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov run --mode "$mode" --snapshot "$SNAP" --plan "$PLANCOPY" --phase p5 --gate "$GATE_PLAN" --request "$XPR" --timeout 7 "$@" 2>"$TMP05/run-err.txt")"; U_RC=$?
   U_ERR="$(cat "$TMP05/run-err.txt")"
 }
 
@@ -119,6 +120,7 @@ caseR11() {
 # hashing only config.toml of the home.
 caseR15() {
   prep5; snap5
+  xp_request "$PHASE_REPO" p5 >/dev/null # the owner's request (its index row in xreview/ is the CLAIM's write, made before the run)
   local before; before="$(porcelain_without_phase "$PHASE_REPO")"
   local n0; n0="$(rundirs_count)"
   FAKE_RUNNER_SIDE_EFFECT=write-into-repo run5 review
@@ -130,7 +132,7 @@ caseR15() {
   assert_eq "R15d snapshot delta reverted (porcelain empty)" "$(porcelain "$SNAP")" ""
   assert_eq "R15e primary checkout porcelain unchanged by a1 (outside its own .a1/phases/ files)" "$(porcelain_without_phase "$PHASE_REPO")" "$before"
   assert_eq "R15e2 the only new entries under .a1/phases/ are XREVIEW.md and PLAN-REVIEW-LOG.md" \
-    "$(porcelain "$PHASE_REPO" | grep ' .a1/phases/' | sed 's/.* //' | sort | tr '\n' ',')" ".a1/phases/p5/PLAN-REVIEW-LOG.md,.a1/phases/p5/XREVIEW.md,"
+    "$(porcelain "$PHASE_REPO" | grep ' .a1/phases/' | grep -v 'xreview/index.json' | sed 's/.* //' | sort | tr '\n' ',')" ".a1/phases/p5/PLAN-REVIEW-LOG.md,.a1/phases/p5/XREVIEW.md,"
   assert_eq "R15f no findings file (normalize never ran on a discarded result)" "$(ls "$PHASE_DIR/xreview/"*.findings.json 2>/dev/null | wc -l | tr -d ' ')" "0"
   local bp1; bp1="$(jget "$U_OUT" 'j.baseline_path')"
   [[ "$bp1" == "$(node -e "process.stdout.write(require('os').tmpdir())")"* || "$bp1" == /private/var/* || "$bp1" == /tmp/* ]] && ok "R15g baseline file is a mktemp path under the temp dir" || bad "R15g baseline path: $bp1"

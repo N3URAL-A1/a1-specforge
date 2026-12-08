@@ -160,7 +160,7 @@ caseT8() {
   G36_CASE=revise gate36 docs/adr/a.md
   assert_eq "T8 the gate answers the unchanged failed doc from the record (still one runner call)" "$(calls36)" "1"
   mut36 "M7 a recorded REVISE is skipped like a pass" "if (rec !== null && rec.kind === 'pass') skipped.push" "if (rec !== null) skipped.push" "docs/adr/a.md,docs/adr/b.md" probe_plan36
-  mut36 "M7b gate: the failed doc is re-sent" "if (e.verdict !== X.VERDICTS.FAIL_WITH_FINDINGS || !failBoundToDoc(e, hash, root)) return null;" "return null;" "0" probe_gate_calls36 xprov-request-gate.cjs "if (mine.length > 0 && !reopened(o, design))" "if (false)"
+  mut36 "M7b gate: the failed doc is re-sent" "if (e.verdict !== X.VERDICTS.FAIL_WITH_FINDINGS || !failBoundToDoc(e, hash, root)) return null;" "return null;" "0" probe_gate_calls36 xprov-request-gate.cjs "if (mine.length > 0 && !reopened(o, m.gate === X.GATE_IDS.DESIGN_REVIEW))" "if (false)"
   printf '\nA new decision sentence.\n' >> "$PHASE_REPO/docs/adr/a.md"
   dt36 "$TREE_TOOLS" --phase p36 --plan "$PLAN_REL36"
   assert_json "T8 a body edit keeps a.md a target" "$DT_OUT" "$TARGETS36" "docs/adr/a.md,docs/adr/b.md"
