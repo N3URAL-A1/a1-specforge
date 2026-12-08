@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const cp = require('child_process');
 const [libroot, tools, mapFile, tree, workdir, workersArg] = process.argv.slice(2);
+const { mkWork, rmTree } = require(require('path').join(__dirname, '../../lib', 'safe-tmp.cjs'));
 const { pathMatches } = require(path.join(libroot, '_shared/lib/verify-feature-map.cjs'));
 const WORKERS = Number(workersArg) || 6;
 const BROKEN = '"use strict";\nthrow new Error("broken");\n';
@@ -20,8 +21,7 @@ const inPaths = (e, f) => e.paths.some((g) => pathMatches(g, f));
 const inLoadOnly = (e, f) => (e.load_only || []).some((g) => pathMatches(g, f));
 const pairs = map.features.flatMap((e) => files.filter((f) => inPaths(e, f) || inLoadOnly(e, f)).map((f) => ({ id: e.id, file: f, load_only: !inPaths(e, f) })));
 const trees = Array.from({ length: WORKERS }, (_v, i) => {
-  const dir = path.join(workdir, `w${i}`);
-  fs.rmSync(dir, { recursive: true, force: true });
+  const dir = mkWork(`w${i}`);
   fs.cpSync(tree, dir, { recursive: true });
   return dir;
 });

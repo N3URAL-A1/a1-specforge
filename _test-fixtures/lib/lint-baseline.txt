@@ -1,6 +1,5 @@
 # lint-baseline.txt: accepted findings of lint-tests.sh, one `file:rule:line text` entry each (spec 039).
 # The list may only shrink: lint-tests.sh --shrink-baseline. Empty at feature close.
-_test-fixtures/a1-feature-verify/corpus/pilot-mutation.cjs:rmsync:fs.rmSync(dir, { recursive: true, force: true });
 _test-fixtures/a1-feature-verify/fixture-run.sh:rm-rf-var:P="$WORKDIR/proj-$MODE"; rm -rf "${P:?}"; mkdir -p "$P/bin" "$P/.a1"
 _test-fixtures/a1-intent/cases/05b-child-seal.sh:rm-rf-var:rm -rf "$dest"
 _test-fixtures/a1-intent/cases/05b-child-seal.sh:rmsync:fs.rmSync(file, { force: true }); fs.writeFileSync(file, JSON.stringify(doc), { mode: 0o600 });'  "$FHOME/.a1-intents/executor.lock" "$1" "$2" "$patch" "$FHOME" "$VAULT"
@@ -12,21 +11,11 @@ _test-fixtures/a1-intent/cases/06a-entry.sh:rmsync:const put = (mm) => { fs.rmSy
 _test-fixtures/a1-intent/stub/tick-lib.cjs:rmsync:fs.rmSync(orig);
 _test-fixtures/a1-intent/stub/tick-lib.cjs:rmsync:fs.rmSync(path.join(home, '.a1-intents', 'runs', `${path.basename(entry.file, '.md')}.applying`), { force: true });
 _test-fixtures/a1-intent/stub/trace.cjs:rmsync:for (const name of ['writeFileSync', 'appendFileSync', 'renameSync', 'unlinkSync', 'rmSync', 'mkdirSync', 'copyFileSync']) {
-_test-fixtures/a1-lib-units/cases/feature-close-retro.cjs:rmsync:fs.rmSync(path.join(t.root, 'vault', 'pattern'), { recursive: true });
 _test-fixtures/a1-lib-units/cases/feature-close.cjs:rm-rf-literal:const bad = [['--by', '../x', '--pr', '7'], ['--by', SPEC_ID, '--pr', '0'], ['--by', SPEC_ID, '--pr', '12345678'], ['--by', SPEC_ID, '--pr', '7; rm -rf x'], ['--by', SPEC_ID], ['--cleanup-only', '--by', SPEC_ID], ['--cleanup-only', '--check-only'], [...ARGS, '--worktree', '../../etc'], [...ARGS, 'extra']];
-_test-fixtures/a1-lib-units/cases/feature-close.cjs:rmsync:const t = build('fc15'); fs.rmSync(t.spec);
-_test-fixtures/a1-lib-units/cases/feature-close.cjs:rmsync:fs.rmSync(t.root, { recursive: true, force: true });
-_test-fixtures/a1-lib-units/cases/feature-close.cjs:rmsync:fs.rmSync(t.spec);
 _test-fixtures/a1-lib-units/cases/git-safe.cjs:rm-rf-literal:throws('G3 assert refuses injection-shaped input', () => G.assertNoShellMetachar('main; rm -rf /', '--base'), /^--base contains disallowed shell metacharacters: "main; rm -rf \/"$/);
 _test-fixtures/a1-lib-units/cases/git-safe.cjs:rm-rf-var:throws('G3 assert refuses injection-shaped input', () => G.assertNoShellMetachar('main; rm -rf /', '--base'), /^--base contains disallowed shell metacharacters: "main; rm -rf \/"$/);
 _test-fixtures/a1-lib-units/cases/intent-worktree.cjs:rmsync:fs.rmSync(registry, { force: true });
 _test-fixtures/a1-lib-units/cases/intent-worktree.cjs:rmsync:fs.rmSync(registry, { force: true });
-_test-fixtures/a1-lib-units/cases/io-frontmatter-rewritten.cjs:rmsync:} finally { fs.rmSync(dir, { recursive: true, force: true }); }
-_test-fixtures/a1-lib-units/cases/io-frontmatter-rewritten.cjs:rmsync:fs.rmSync(dir, { recursive: true, force: true });
-_test-fixtures/a1-lib-units/cases/reuse-hash.cjs:rmsync:fs.rmSync(path.join(repo, 'lib', 'new-site.ts'));
-_test-fixtures/a1-lib-units/cases/s-path-text.cjs:rmsync:fs.rmSync(WORK, { recursive: true, force: true });
-_test-fixtures/a1-lib-units/cases/trusted-log.cjs:rmsync:fs.rmSync(emptyIdx, { force: true });
-_test-fixtures/a1-lib-units/cases/vault-product-hook.cjs:rmsync:fs.rmSync(path.join(product, 'ROADMAP.md'));
 _test-fixtures/a1-lib-units/cases/xprov-design.cjs:rm-rf-var:eq('D5 hostile spans are inert text', D.pathsIn('`rm -rf /` `$(id)/x.js` `a;b/c` `a|b.js` `"q"/x.js`'), []);
 _test-fixtures/a1-pr-review/cases-retro-step.sh:rm-rf-var:rm -rf "$RST/tmpd"; mkdir -p "$RST/tmpd"
 _test-fixtures/a1-suite-runner/parts/06-lock.sh:rm-rf-var:vanish) rs_dir_age() { rm -rf "$g"; echo "$RS_LOCK_INIT_BOUND"; } ;;
@@ -34,9 +23,6 @@ _test-fixtures/a1-suite-runner/parts/19-lock-wait.sh:rm-rf-var:( sleep "$2"; rm 
 _test-fixtures/a1-verify/cases-lock.sh:rmsync:node -e 'const [d,s,r]=process.argv.slice(1);setTimeout(()=>{if(r==="release")require("fs").rmSync(d,{recursive:true,force:true});process.exit(0)},Number(s)*1000)' "$VL_DIR" "$secs" "$rel" a1-tools-fx-holder &
 _test-fixtures/a1-verify/cases-runner-path.sh:rmsync:rp17_snap="$(node -e 'const vb=require(process.argv[1]); const d=vb.extractSnapshot(process.argv[2], process.argv[3], "rp17"); process.stdout.write(require("fs").readFileSync(d+"/src/app.js","utf8").trim()); require("fs").rmSync(d,{recursive:true,force:true});' "$REPO_ROOT/_shared/lib/verify-base.cjs" "$P" "$(g "$P" rev-parse main)" 2>&1)"
 _test-fixtures/a1-verify/cases-wrapper-export.sh:rmsync:fs.rmSync(snap,{recursive:true,force:true});
-_test-fixtures/a1-verify/check-runner-contract.cjs:rmsync:fs.rmSync(d, { recursive: true, force: true });
-_test-fixtures/a1-verify/check-runner-contract.cjs:rmsync:fs.rmSync(link, { force: true }); fs.symlinkSync(target, link);
-_test-fixtures/a1-verify/check-runner-contract.cjs:rmsync:const tmp = path.join(work, 'rs-tmp'); fs.rmSync(tmp, { recursive: true, force: true }); fs.mkdirSync(tmp, { recursive: true });
 _test-fixtures/a1-workflow-lint/cases-flow-cli.sh:rm-rf-var:rm -rf "${work:?}"
 _test-fixtures/a1-workflow-lint/cases-flow-cli.sh:rm-rf-var:rm -rf "${work:?}"
 _test-fixtures/a1-workflow-lint/cases-flow-cli.sh:rm-rf-var:rm -rf "${work:?}"
@@ -186,8 +172,6 @@ _test-fixtures/a1-xprov/run-tests.sh:mktemp-d:SUITE_TMP_PARENT="${TMPDIR:-/tmp}"
 _test-fixtures/a1-xprov/run-tests.sh:rm-rf-var:trap 'a1_fx_cleanup 2>/dev/null; rm -rf "$SUITE_ROOT"' EXIT   # a1_fx_cleanup is defined by lib/tmp.sh below; both orders are safe
 _test-fixtures/a1-xprov/run-tests.sh:mktemp-d:shadow="$(mktemp -d "$base/shadow.XXXXXX")"
 _test-fixtures/a1-xprov/run-tests.sh:rm-rf-var:echo "FAIL  harness: the copied vendor dir $vendor_real is not under $tree_real; refusing to swap the runner" >&2; rm -rf "$TREE"; exit 2
-_test-fixtures/product-modules/derive-query.cjs:rmsync:fs.rmSync(dir, { recursive: true, force: true });
-_test-fixtures/product-modules/derive-run.cjs:rmsync:fs.rmSync(emptyDir, { recursive: true, force: true });
 bin/affected-trace.sh:mktemp-d:WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/a1-affected-trace.XXXXXX")" || exit 2
 bin/affected-trace.sh:rm-rf-var:cleanup() { local p; for p in ${PIDS[@]+"${PIDS[@]}"}; do kill "$p" 2>/dev/null; done; rm -rf "${WORKDIR:?}"; }
 bin/affected-trace.sh:mktemp-d:home="$(mktemp -d "${TMPDIR:-/tmp}/a1-affected-home.XXXXXX")" || return 1

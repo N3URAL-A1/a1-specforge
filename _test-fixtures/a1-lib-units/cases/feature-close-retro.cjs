@@ -21,7 +21,8 @@ const { spawnSync } = require('child_process');
 const { check, eq, done } = require('../lib.cjs');
 
 const LIB = process.argv[2];
-const WORK = fs.mkdtempSync(path.join(process.argv[3], 'fcr-'));
+const { mkWork, rmTree } = require(require('path').join(__dirname, '../../lib', 'safe-tmp.cjs'));
+const WORK = mkWork('fcr');
 const TOOLS = path.join(LIB, '..', 'a1-tools.cjs');
 const SPEC_ID = 'fx-spec';
 const BASE_ENV = { PATH: process.env.PATH, HOME: path.join(WORK, 'home'), TMPDIR: process.env.TMPDIR || '/tmp', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0' };
@@ -188,7 +189,7 @@ const { appendGateLine } = require(path.join(LIB, 'gate-log.cjs'));
 // FR7 no learning store: the close succeeds with a warning and writes no entry.
 {
   const t = build('fr7');
-  fs.rmSync(path.join(t.root, 'vault', 'pattern'), { recursive: true });
+  rmTree(path.join(t.root, 'vault', 'pattern'));
   const r = close(t, ARGS);
   check('FR7 exit 0, machine-retro skipped, a warning names it, no entry file', r.rc === 0 && r.json && stepResult(r.json, 'machine-retro') === 'skipped' && r.json.warnings.some((w) => /machine-retro/.test(w)) && read(STORE(t)) === null, `rc=${r.rc} out=${r.out}`);
   check('FR7 the worktree was still exited, retro still reported', r.json && stepResult(r.json, 'worktree-exit') === 'done' && r.json.retro && typeof r.json.retro.prose_required === 'boolean', r.out);

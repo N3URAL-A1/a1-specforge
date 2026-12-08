@@ -32,7 +32,8 @@ const { spawnSync } = require('child_process');
 const { check, eq, done } = require('../lib.cjs');
 
 const LIB = process.argv[2];
-const WORK = fs.mkdtempSync(path.join(process.argv[3], 'fc-'));
+const { mkWork, rmTree } = require(require('path').join(__dirname, '../../lib', 'safe-tmp.cjs'));
+const WORK = mkWork('fc');
 const TOOLS = path.join(LIB, '..', 'a1-tools.cjs');
 const SPEC_ID = 'fx-spec';
 const BASE_ENV = { PATH: process.env.PATH, HOME: path.join(WORK, 'home'), TMPDIR: process.env.TMPDIR || '/tmp', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0' };
@@ -244,7 +245,7 @@ const stepResult = (j, name) => (j.steps.find((s) => s.step === name) || {}).res
 
 // FC15 spec file missing: spec_not_found before any change.
 {
-  const t = build('fc15'); fs.rmSync(t.spec);
+  const t = build('fc15'); rmTree(t.spec);
   const before = files(t);
   const r = close(t, ARGS);
   check('FC15 exit 1 spec_not_found, files byte-equal, worktree still there', r.rc === 1 && r.json && r.json.reason === 'spec_not_found' && JSON.stringify(before) === JSON.stringify(files(t)) && exists(t.wt), `rc=${r.rc} out=${r.out}`);
@@ -377,7 +378,7 @@ const stepResult = (j, name) => (j.steps.find((s) => s.step === name) || {}).res
     const before = files(t);
     const r = close(t, ARGS);
     check(`FC22 headRefName ${bad}: exit 1 bad_branch_name, nothing changed`, r.rc === 1 && r.json && r.json.reason === 'bad_branch_name' && JSON.stringify(before) === JSON.stringify(files(t)), `rc=${r.rc} out=${r.out}`);
-    fs.rmSync(t.root, { recursive: true, force: true });
+    rmTree(t.root);
   }
 }
 
@@ -391,7 +392,7 @@ const stepResult = (j, name) => (j.steps.find((s) => s.step === name) || {}).res
   t.gh.view[7].state = 'OPEN'; t.saveGh();
   const r2 = close(t, [...ARGS, '--check-only']);
   check('FC23 an OPEN PR: exit 1 pr_not_merged', r2.rc === 1 && r2.json && r2.json.reason === 'pr_not_merged', `rc=${r2.rc} out=${r2.out}`);
-  fs.rmSync(t.spec);
+  rmTree(t.spec);
   const r3 = close(t, [...ARGS, '--check-only']);
   check('FC23 a missing spec: exit 1 spec_not_found', r3.rc === 1 && r3.json && r3.json.reason === 'spec_not_found', `rc=${r3.rc} out=${r3.out}`);
 }
