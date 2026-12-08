@@ -140,6 +140,7 @@ scenSource49() {
   prep49
   case "$src" in
     request) xp_grant_request "$PHASE_REPO" p49 || return 0 ;;
+    requestedit) xp_grant_request "$PHASE_REPO" p49 || return 0; plan_edit49 ;;
     egress) lib49 "E.appendEgress({ repo: ROOT, gate: GATE, mode: 'review', phase: 'p49', round: 1, input_sha256: 'a'.repeat(64), model_pinned: 'm' }) && undefined" ;;
     run) lib49 "(() => { const d = ARTS + '/claudex-legacy-1'; fs.mkdirSync(d, { recursive: true, mode: 0o700 }); fs.writeFileSync(d + '/result.json', JSON.stringify({ status: 'completed', mode: 'review', plan_sha256: PLAN_SHA(), response: { verdict: 'APPROVED' } })); })() || undefined" ;;
     index) mkdir -p "$PHASE_DIR/xreview"; printf '[{"gate":"plan-review-xprov","round":1,"verdict":"pass","plan_sha256":"%064d","result_path":"/nowhere/result.json"}]\n' 7 > "$PHASE_DIR/xreview/index.json" ;;
@@ -150,6 +151,7 @@ scenSource49() {
 }
 caseLC3() {
   assert_eq "LC3 a claimed request dir alone (no spawn yet): the plan stays unaccepted" "$(scenSource49 request)" "1/null/plan_review_missing"
+  assert_eq "LC3 a claimed request dir alone, PLAN.md edited to another sha: the request still binds the phase (identity first, not the target hash)" "$(scenSource49 requestedit)" "1/null/plan_review_missing"
   assert_eq "LC3 an egress line alone (no request field, a legacy run): the plan stays unaccepted" "$(scenSource49 egress)" "1/null/plan_review_missing"
   assert_eq "LC3 a legacy run record of this sha alone: the plan stays unaccepted" "$(scenSource49 run)" "1/null/plan_review_missing"
   assert_eq "LC3 an index row of a review of this gate alone: the plan stays unaccepted" "$(scenSource49 index)" "1/null/plan_review_missing"
@@ -274,7 +276,7 @@ scenObsElsewhere49() {
 caseOB() {
   assert_eq "OB1 load-check acceptance: one line per call (1 after the first, 2 after the second), pattern xprov_not_applicable, reason codex_not_requested, three booleans false" "$(scenObs49)" "1/2/xprov_not_applicable|codex_not_requested|false|false|false|xprov-codex|plan-review-xprov"
   assert_eq "OB2 gate acceptance (no request): codex_not_requested, 0 runner calls, exactly one line with the three booleans" "$(scenObsGate49)" "codex_not_requested/0/1/xprov_not_applicable|codex_not_requested|false|false|false"
-  assert_eq "OB3 an open design REVISE of a requested review in the same phase: the plan gate accepts, open_findings_elsewhere_in_phase is true, prior_request false" "$(scenObsElsewhere49 open)" "0/codex_not_requested/false|false|true"
+  assert_eq "OB3 an open design REVISE of a requested review in the same phase: the plan gate accepts, open_findings_elsewhere_in_phase is true, prior_request false" "$(scenObsElsewhere49 open)" "0/codex_not_requested/null/false|false|true"
 }
 caseOB
 
@@ -288,5 +290,33 @@ caseFR18() {
   assert_eq "FR18 a requested plan REVISE: the gate result is fail-with-findings, enforcement blocking, and load-check stays exit 1" "$(json_get "$G_OUT" "j.verdict + '/' + j.enforcement")/$(lc49; echo "$G_RC")" "fail-with-findings/blocking/1"
 }
 caseFR18
+
+# ---------- mutant arms: one production change each, on a tree copy ----------
+S49='xprov-request-sticky.cjs'; G49='xprov-gate.cjs'
+caseMUT() {
+  local ok_all='["'$S49'","ok: !prior_request && !prior_egress && !prior_run && !open_findings_here,","ok: true,"]'
+  red49 "LC2a [M ok-ignores-sources: the sticky state is not consulted] edit" "scenSticky49 edit" "1/null/plan_review_missing" "[$ok_all]"
+  red49 "LC2b same, the index row deleted" "scenSticky49 delidx" "1/null/plan_review_missing" "[$ok_all]"
+  red49 "LC2c same, every request dir deleted" "scenSticky49 delreq" "1/null/plan_review_missing" "[$ok_all]"
+  red49 "LC2d same, only the run dir left" "scenSticky49 delall" "1/null/plan_review_missing" "[$ok_all]"
+  red49 "LC3a [M request source dropped] a request dir alone" "scenSource49 request" "1/null/plan_review_missing" '[["'$S49'","const prior_request = priorRequest(o);","const prior_request = false;"]]'
+  red49 "LC3b [M request bound to the target hash] a request alone, PLAN.md edited" "scenSource49 requestedit" "1/null/plan_review_missing" '[["'$S49'","e.marker.gate === o.gate)","e.marker.gate === o.gate && RS.targetOf(e.marker).sha === o.planSha)"]]'
+  red49 "LC3c [M egress source dropped] an egress line alone" "scenSource49 egress" "1/null/plan_review_missing" '[["'$S49'","const prior_egress = priorEgress(o);","const prior_egress = false;"]]'
+  red49 "LC5 [M egress source dropped] legacy automatic run, then an edit" "scenLegacyAuto49" "1/null/plan_review_missing" '[["'$S49'","const prior_egress = priorEgress(o);","const prior_egress = false;"]]'
+  red49 "LC3d [M run source dropped] a legacy run record alone" "scenSource49 run" "1/null/plan_review_missing" '[["'$S49'","scan.runs.some((r) => belongs(r, o, shas))","false"]]'
+  red49 "LC3e [M index evidence dropped] an index row alone" "scenSource49 index" "1/null/plan_review_missing" '[["'$S49'","|| rows.some((r) => runRow(r, o.gate));","|| false;"]]'
+  red49 "LC3f [M condition d dropped] an open fail-with-findings row alone" "scenSource49 findings" "1/null/plan_review_missing" '[["'$S49'","|| rows.some((r) => runRow(r, o.gate));","|| false;"],["'$S49'","const open_findings_here = openHere(scan.runs, rows, o);","const open_findings_here = false;"]]'
+  # legacy values: a sticky state that overrides an accepted value would break every phase that holds a run record next to its accepted value
+  local over='["'$G49'","const accepted = existing !== null ? existing : (","const accepted = nr !== null && !nr.accepted ? null : existing !== null ? existing : ("],["'$G49'","existing === null && !moved && np.permit.ok === true ? STK.accept(","!moved && np.permit.ok === true ? STK.accept("]'
+  red49 "LV1 [M sticky overrides accepted values] pass" "scenLegacy49 pass" "0/pass/null" "[$over]"
+  red49 "LV5 same, codex_blocked_fallback" "scenLegacy49 blocked" "0/codex_blocked_fallback/null" "[$over]"
+  red49 "LV6 same, codex_unavailable" "scenLegacy49 unavailable" "0/codex_unavailable/null" "[$over]"
+  red49 "LV7 same, dispositions" "scenLegacy49 dispositions" "0/dispositions/null" "[$over]"
+  red49 "LV10 [M permit state not required] a broken permit state stays exit 1" "scenLegacy49 mismatch" "1/null/plan_review_missing" '[["'$G49'","existing === null && !moved && np.permit.ok === true ?","existing === null && !moved ?"]]'
+  red49 "OB1 [M no trace in load-check] one line per acceptance" "scenObs49" "1/2/xprov_not_applicable|codex_not_requested|false|false|false|xprov-codex|plan-review-xprov" '[["'$S49'","const t = trace({ ...o, state });","const t = { ok: true, file: null };"]]'
+  red49 "OB2 [M no trace in the gate] one line per acceptance" "scenObsGate49" "codex_not_requested/0/1/xprov_not_applicable|codex_not_requested|false|false|false" '[["'$G49'","const t = STK.trace({ ...o, state: STK.notRequestedState(o) });","const t = { ok: true };"]]'
+  red49 "OB3 [M elsewhere never true] an open finding of another gate in the phase" "scenObsElsewhere49 open" "0/codex_not_requested/null/false|false|true" '[["'$S49'","const elsewhere = markers.filter(","const elsewhere = [].filter("]]'
+}
+caseMUT
 
 export HOME="$SAVED_HOME_49"
