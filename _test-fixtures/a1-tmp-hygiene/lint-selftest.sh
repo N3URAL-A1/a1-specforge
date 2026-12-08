@@ -25,7 +25,7 @@ fail() { FAILS=$((FAILS + 1)); echo "FAIL  lint-selftest: $1"; shift; local l; f
 TAB="$(printf '\t')"
 
 # run_lint <args...> -> LINT_OUT, LINT_RC
-run_lint() { LINT_OUT="$(bash "$LINT" --root "$W" "$@" 2>&1)"; LINT_RC=$?; }
+run_lint() { LINT_OUT="$(bash "$LINT" --root "$W" --baseline-max 100000 "$@" 2>&1)"; LINT_RC=$?; }   # the real cap is 0: the baseline logic is tested with a generous one, the cap itself below
 
 # findings_of <out> -> lines "line rule" for the one planted file
 findings_of() { printf '%s\n' "$1" | awk '$1 == "FINDING" { n = split($2, a, ":"); print a[n], $3 }'; }
@@ -320,10 +320,13 @@ BL_MAX="$(sed -n 's/^BASELINE_MAX=\([0-9][0-9]*\).*/\1/p' "$HERE/../lib/lint-tes
 for ((k = 1; k <= BL_MAX; k++)); do printf 'x/f%d.sh:rm-rf-var:1 entry %d\n' "$k" "$k" >> "$W/bl-max.txt"; done
 cp "$W/bl-max.txt" "$W/bl-over.txt"; printf 'x/over.sh:rm-rf-var:1 entry over\n' >> "$W/bl-over.txt"
 CASE_N=$((CASE_N + 2)); BAD_N=$((BAD_N + 1)); GOOD_N=$((GOOD_N + 1))
-run_lint --baseline "$W/bl-over.txt" --paths "$TREE/run-good.sh"
+LINT_OUT="$(bash "$LINT" --root "$W" --baseline "$W/bl-over.txt" --paths "$TREE/run-good.sh" 2>&1)"; LINT_RC=$?
 if [[ "$LINT_RC" -eq 1 && "$LINT_OUT" == *"LINT-BASELINE-COUNT"* ]]; then :; else fail "a baseline with one entry more than BASELINE_MAX is red" "rc=$LINT_RC" "$LINT_OUT"; fi
-run_lint --baseline "$W/bl-max.txt" --paths "$TREE/run-good.sh"
+LINT_OUT="$(bash "$LINT" --root "$W" --baseline "$W/bl-max.txt" --paths "$TREE/run-good.sh" 2>&1)"; LINT_RC=$?
 if [[ "$LINT_OUT" != *"LINT-BASELINE-COUNT"* ]]; then :; else fail "a baseline with exactly BASELINE_MAX entries passes the count check" "rc=$LINT_RC" "$LINT_OUT"; fi
+LINT_OUT="$(bash "$LINT" --baseline-max 5 --paths "$TREE/run-good.sh" 2>&1)"; LINT_RC=$?
+if [[ "$LINT_RC" -eq 2 && "$LINT_OUT" == *"only accepted together with --root"* ]]; then :; else fail "--baseline-max without --root is refused (exit 2)" "rc=$LINT_RC" "$LINT_OUT"; fi
+CASE_N=$((CASE_N + 1)); BAD_N=$((BAD_N + 1))
 
 # ---- 3. baseline behaviour (FR-012)
 TREL="${TREE#"$W"/}"

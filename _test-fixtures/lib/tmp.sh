@@ -207,8 +207,11 @@ unset a1_fx_base a1_fx_raw_root
 # _a1_fx_make_writable <path> — suites plant read-only and mode-000 dirs: restore permissions with find (chmod -R
 # cannot enter a mode-000 dir). Every step is `|| true`: a failing chmod must never stop the rm under `set -e`.
 _a1_fx_make_writable() {
-  find "$1" -type d -exec chmod u+rwx {} + 2>/dev/null || true
-  find "$1" -type f -exec chmod u+w {} + 2>/dev/null || true
+  # Only a real (non-symlink) path, never across a mount point (-xdev), no link is followed (-P): a chmod through a link would
+  # change a path outside the tree that is about to be deleted. Best effort: the delete itself decides.
+  [[ -e "$1" && ! -L "$1" ]] || return 0
+  find -P "$1" -xdev -type d -exec chmod u+rwx -- {} + 2>/dev/null || true
+  find -P "$1" -xdev -type f -exec chmod u+w -- {} + 2>/dev/null || true
 }
 
 # a1_fx_rm_tree <path> — delete a tree. Allowed only when the physical path lies strictly below the own root,

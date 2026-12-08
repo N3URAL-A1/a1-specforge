@@ -47,6 +47,9 @@ G	-	EOF
 ## --- rm -rf with a literal target needs the marker
 B	rm-rf-literal	rm -rf /tmp/x
 B	rm-rf-literal	rm -rf /
+B	rm-rf-literal	rm -rf /..
+B	rm-rf-literal	rm -rf /../
+B	rm-rf-literal	rm -r -f /.. # a1-fx-lint: allow the dummy rm will skip it
 B	rm-rf-literal	echo 'rm -rf /'
 B	rm-rf-literal	printf 'rm -rf /\n' > payload
 B	rm-rf-literal	cat > hook.sh <<< "rm -rf /"

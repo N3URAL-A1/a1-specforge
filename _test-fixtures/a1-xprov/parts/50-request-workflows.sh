@@ -93,4 +93,4 @@ mut50 automatic-permit RW4 b 's#xprov consent request --phase <phase_name> \$SIZ
 mut50 decline-step RW4 x 's#xprov consent request --phase <phase_name> --doc "<file>" > #xprov consent decline --phase <phase_name> > #'
 mut50 no-size-source RW5 b 's/frontmatter of the a1-plan input `<spec_path>`/frontmatter of nothing/'
 mut50 no-sticky RW6 l 's/owner-home/somewhere/g'
-rm -rf "$TMP50"
+a1_fx_rm_tree "$TMP50"

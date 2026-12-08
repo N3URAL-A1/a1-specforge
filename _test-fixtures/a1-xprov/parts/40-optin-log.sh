@@ -28,7 +28,7 @@ pin40() {
 }
 prep40() {
   make_tree; pin40; make_phase p40 "$CASES/approved.PLAN.md"
-  rm -rf "$HOME/.a1-xprov"; write_permit "$PHASE_REPO" fixture record/2026-09-24-fixture.md
+  a1_fx_rm_tree "$HOME/.a1-xprov"; write_permit "$PHASE_REPO" fixture record/2026-09-24-fixture.md
   make_home; export A1_XPROV_CODEX_HOME="$XHOME"
   node "$TREE_TOOLS" xprov init-home >/dev/null 2>&1 </dev/null
   ln -s "$HOME/.codex/auth.json" "$XHOME/auth.json"
@@ -244,7 +244,7 @@ assert_json "OL24 one contract violation naming the entry" "$(cat "$TMP40/rd24.j
 cp_tree40 "$TMP40/plant25"; ( cd "$TMP40" && node "$CHECK40" --name "$OLNAME40" --root plant25 > "$TMP40/rd25.json" 2>/dev/null ); rc40=$?
 assert_rc "OL25 a relative --root" 0 "$rc40"
 # OL26: a dangling link inside a scanned root and a dangling top-level scan root: both unscanned 'broken symlink'
-cp_tree40 "$TMP40/plant26"; ln -s nowhere26.md "$TMP40/plant26/agents/dang.md"; rm -rf "$TMP40/plant26/hooks"; ln -s nowhere26 "$TMP40/plant26/hooks"
+cp_tree40 "$TMP40/plant26"; ln -s nowhere26.md "$TMP40/plant26/agents/dang.md"; a1_fx_rm_tree "$TMP40/plant26/hooks"; ln -s nowhere26 "$TMP40/plant26/hooks"
 run40 "$TMP40/plant26" rd26; assert_rc "OL26 dangling links fail the check (D1)" 1 "$rc40"
 assert_json "OL26 unscanned: exactly the two links, 'broken symlink'" "$(cat "$TMP40/rd26.json")" "JSON.stringify(j.unscanned.map((u) => u.file + ':' + u.reason).sort())" '["agents/dang.md:broken symlink","hooks:broken symlink"]'
 # OL27: --root pointing to a file is a usage error (exit 2), never a clean scan of nothing
@@ -289,4 +289,4 @@ out="$(node -e "$OBS40"' const c = O.compactRecovery([{ action: "blocked_retry",
 assert_eq "OL11 compactRecovery keeps fallback and buildObservation stores it unchanged" "$out" '[{"action":"blocked_retry","ok":true,"fallback":true}]|[{"action":"blocked_retry","ok":true,"fallback":true}]'
 
 export HOME="$SAVED_HOME_40"
-rm -rf "$TMP40"
+a1_fx_rm_tree "$TMP40"

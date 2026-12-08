@@ -28,7 +28,7 @@ make_tree # once, outside any subshell: the fake PATH and FAKE_BIN are set up he
 
 # prep49 [nopermit] — fresh tree, phase repo p49 (own-org origin, ADR file, permit unless "nopermit"), compliant home, empty owner store
 prep49() {
-  rm -rf "$HOME/.a1-xprov"; rm -f "$COUNT49"; SEQ49=""
+  a1_fx_rm_tree "$HOME/.a1-xprov"; rm -f "$COUNT49"; SEQ49=""
   mktree49; make_phase p49
   mkdir -p "$PHASE_REPO/docs/adr"; printf '# ADR\n\nBody of the decision.\n' > "$PHASE_REPO/$DOC49"
   ( cd "$PHASE_REPO" && git add -A && git commit -qm "fixture: adr" && git remote add origin "$ORG49" )
@@ -158,7 +158,7 @@ scenSticky49() {
     delidx|both|delreq|delall) rm -f "$PHASE_DIR/xreview/index.json" ;;
   esac
   case "$how" in
-    delreq|delall) rm -rf "$arts"/requested-* ;;
+    delreq|delall) for _a1d in "$arts"/requested-*; do [[ -e "$_a1d" || -L "$_a1d" ]] && a1_fx_rm_tree "$_a1d"; done ;;
   esac
   [[ "$how" == delall ]] && rm -f "$HOME/.a1-xprov/egress-audit.jsonl"
   lc49

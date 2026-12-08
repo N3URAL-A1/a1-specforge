@@ -100,7 +100,7 @@ stubs `os.userInfo` (node). Before and after a defect run note `git rev-parse --
 The lint rule `real-path-target` flags the textual cases (see Lint below).
 `/` as data: a test that hands `/` (or `//`, `/.`, `/..`) to a guard on purpose never runs a real recursive delete of it. It sources
 `lib/rm-dummy.sh` and calls `a1_fx_install_rm_dummy <dir>`: a dummy `rm` (and `unguarded-delete`, the stand-in for an unguarded
-suite's delete) first on PATH, plus a node preload for `fs.rmSync` and friends, records a root-like target in `RM_LOG` and skips it.
+suite's delete) first on PATH, plus a node preload, records a target that RESOLVES to `/` in `RM_LOG` and skips it. The path is resolved (`cd -P`/`pwd -P`, `fs.realpathSync`), not compared as text, so `//`, `/.`, `/..` and a symlink to `/` are caught; the preload understands strings, Buffers and `file:` URLs and covers `rmSync`, `rmdirSync`, `unlinkSync`, the callback forms and `promises.rm/rmdir/unlink`. NOT covered: a child process that calls an absolute-path `rm`, native addons. Code that must stay safe therefore also relies on the scene-only precondition below.
 "Red against the old guard" for `/` then means "the old guard asked to delete `/`" (`a1_fx_root_attempts`), and the new guard must
 leave the log empty. Every case checks first that its targets lie inside the scene (or are `/`, empty) and exits 2 otherwise.
 A real `rm` with `/` as target is a lint finding, also with an allow marker.
@@ -134,11 +134,10 @@ root, a symlink is removed as a link and never followed, and a missing target be
   inside the outer sandbox and exit 2 as their first action without `A1_OUTER_SANDBOX=1`. They are not named `run*.sh`, so the
   runner and CI never pick them up. Their scene targets still follow the hard rule above.
 
-Lint (`lib/lint-tests.sh`) and self-test (`a1-tmp-hygiene/lint-selftest.sh`, 254 planted cases, run from `a1-tmp-hygiene`):
+Lint (`lib/lint-tests.sh`) and self-test (`a1-tmp-hygiene/lint-selftest.sh`, 258 planted cases, run from `a1-tmp-hygiene`):
 
 - Rules: `rm-rf-var`, `rm-rf-literal`, `find-delete`, `rmtree`, `rmsync`, `mktemp-d`, `entry-no-guard`, `real-path-target`. Every
-  suite deletes through the guard; the lint is the gate, the baseline (`lint-baseline.txt`) only shrinks and holds the accepted
-  findings (xprov until Wave 4). The gate call is plain `bash _test-fixtures/lib/lint-tests.sh`; never `--baseline`,
+  suite deletes through the guard; the lint is the gate, the baseline (`lint-baseline.txt`) is EMPTY since Wave 4 (`BASELINE_MAX=0` in the lint; a new entry fails the cap) and every finding fails. The gate call is plain `bash _test-fixtures/lib/lint-tests.sh`; never `--baseline`,
   `--write-baseline`, `--shrink-baseline` or `--allowlist` in a CI call (`--allowlist` is refused without `--root`).
 - Marker `# a1-fx-lint: allow <reason>` on a line allows a recursive delete of a literal target (never `~`, a glob, `..`,
   or a leading `/` outside a quoted payload; `/tmp/<one fixed name>` is the one exception), only in shell, never when the same

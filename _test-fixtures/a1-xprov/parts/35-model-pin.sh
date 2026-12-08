@@ -83,13 +83,13 @@ redproof35() {
 # ---------- M1-M3: the pin in the isolated CODEX_HOME config ----------
 scen_m1() {
   prep35
-  local fresh="$TMP35/fresh-home"; rm -rf "$fresh"
+  local fresh="$TMP35/fresh-home"; a1_fx_rm_tree "$fresh"
   ( cd "$PHASE_REPO" && A1_XPROV_CODEX_HOME="$fresh" node "$TREE_TOOLS" xprov init-home >/dev/null 2>&1 </dev/null )
   echo "$(grep -c "^model = \"$PIN_MODEL\"\$" "$fresh/config.toml" 2>/dev/null)/$(grep -c '^model_reasoning_effort' "$fresh/config.toml" 2>/dev/null)"
 }
 scen_m2() { # <effort line to append to the old config, or none>
   prep35
-  local old="$TMP35/old-home"; rm -rf "$old"; mkdir -p "$old"; chmod 700 "$old"; cp "$PIN_CASES/old-config.toml" "$old/config.toml"; chmod 600 "$old/config.toml"
+  local old="$TMP35/old-home"; a1_fx_rm_tree "$old"; mkdir -p "$old"; chmod 700 "$old"; cp "$PIN_CASES/old-config.toml" "$old/config.toml"; chmod 600 "$old/config.toml"
   [[ "${1:-none}" != none ]] && sed -i.bak "s/^cli_auth_credentials_store = .*/&\nmodel_reasoning_effort = \"$1\"/" "$old/config.toml" && rm -f "$old/config.toml.bak"
   local up; up="$(cd "$PHASE_REPO" && A1_XPROV_CODEX_HOME="$old" node "$TREE_TOOLS" xprov init-home --pin-features 2>/dev/null </dev/null)"
   echo "$(json_get "$up" "(j.pinned || []).join(',') + '|' + (j.upgraded || []).join(',')")/$(grep -c '^model = ' "$old/config.toml")/$(grep -c '^model_reasoning_effort' "$old/config.toml")"

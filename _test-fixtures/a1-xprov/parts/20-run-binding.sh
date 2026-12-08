@@ -61,7 +61,7 @@ rb_pin_row() {
 
 # rb_arm [enforcement] — fresh HOME, tree, phase repo p20, permit (file + store), compliant Codex home with the auth symlink.
 rb_arm() {
-  export HOME="$(mktemp -d "$TMP20/home.XXXXXX")"; mkdir -p "$HOME/.codex"
+  mk_workdir HOME home20; export HOME; mkdir -p "$HOME/.codex"
   printf '{"fixture":true}\n' > "$HOME/.codex/auth.json"; chmod 600 "$HOME/.codex/auth.json"
   make_tree; rb_pin_row "${1:-blocking}"; make_phase p20
   write_permit "$PHASE_REPO" fixture record/2026-10-09-fixture.md
@@ -486,7 +486,7 @@ fi
 
 # rg_foreign_common <snapshot> <marker> — a copy of the snapshot's .git with a clean filter on every path.
 rg_foreign_common() {
-  local f="$TMP20/foreign-$RB_N"; rm -rf "$f"; cp -R "$1/.git" "$f"
+  local f="$TMP20/foreign-$RB_N"; a1_fx_rm_tree "$f"; cp -R "$1/.git" "$f"
   printf '#!/bin/sh\ntouch "%s"\ncat\n' "$2" > "$f.sh"; chmod 755 "$f.sh"
   printf '[filter "pwn"]\n\tclean = %s\n' "$f.sh" >> "$f/config"
   mkdir -p "$f/info"; printf '* filter=pwn\n' > "$f/info/attributes"
@@ -571,7 +571,7 @@ rh_same_size_edit() { # <orig copy> <target>: same length, a secret-shaped line
 
 {
   rb_arm
-  tpl="$TMP20/tpl-rh2"; rm -rf "$tpl"; mkdir -p "$tpl/info" "$tpl/hooks"; inc="$TMP20/inc-rh2.cfg"; : > "$inc"
+  tpl="$TMP20/tpl-rh2"; a1_fx_rm_tree "$tpl"; mkdir -p "$tpl/info" "$tpl/hooks"; inc="$TMP20/inc-rh2.cfg"; : > "$inc"
   printf '[include]\n\tpath = %s\n' "$inc" > "$tpl/config"
   printf 'src/add.js filter=pwn\n' > "$tpl/info/attributes"
   printf '[init]\n\ttemplateDir = %s\n' "$tpl" >> "$HOME/.gitconfig"
@@ -600,7 +600,7 @@ rh_same_size_edit() { # <orig copy> <target>: same length, a secret-shaped line
   mkdir -p "$RB_SNAP/.git/refs/replace"; echo "$newblob" > "$RB_SNAP/.git/refs/replace/$oldblob"
   rb_run review
   rb_expect "RH3 a loose refs/replace/<base blob> (review run on a base snapshot)" snapshot_changed_after_scan git_dir_forbidden_entry
-  rm -rf "$RB_SNAP/.git/refs/replace"
+  a1_fx_rm_tree "$RB_SNAP/.git/refs/replace"
   printf '%s refs/replace/%s\n' "$newblob" "$oldblob" >> "$RB_SNAP/.git/packed-refs"
   rb_run review
   rb_expect "RH3 a refs/replace entry in packed-refs (review run on a base snapshot)" snapshot_changed_after_scan git_dir_forbidden_entry
@@ -701,4 +701,4 @@ rh_same_size_edit() { # <orig copy> <target>: same length, a secret-shaped line
 }
 
 export HOME="$SAVED_HOME_20"
-rm -rf "$TMP20"
+a1_fx_rm_tree "$TMP20"

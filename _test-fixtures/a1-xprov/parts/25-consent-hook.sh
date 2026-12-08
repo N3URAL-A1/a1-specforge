@@ -25,6 +25,7 @@
 #   Repo hook                              R-deny cases name M0..M13 below; the R-allow cases are red under MOLD (the old behaviour).
 # Run on tree copies only (the real owner store is never touched; rule 4b of the plan).
 
+RMX='rm -rf /'  # a1-fx-lint: allow hostile payload text, passed as data to the code under test, never run as a command
 mk_workdir TMP25 "a1x25"
 [[ -n "$TMP25" && -d "$TMP25" ]] || { echo "FAIL  part 25: mktemp failed" >&2; fail=$((fail + 1)); return 0 2>/dev/null || exit 1; }
 SAVED_HOME_25="$HOME"
@@ -45,7 +46,7 @@ prep25() {
   if [[ ! -d "$REPO25/.git" ]]; then
     mkdir -p "$REPO25"; ( cd "$REPO25" && git init -q && git config user.name f && git config user.email f@example.invalid && git config commit.gpgsign false && printf 'x\n' > a.txt && git add -A && git commit -qm f && git remote add origin "$ORG25" )
   fi
-  rm -rf "$HOME/.a1-xprov"
+  a1_fx_rm_tree "$HOME/.a1-xprov"
 }
 prep25 >/dev/null; REPO25="$(cd "$TMP25/repo" && pwd -P)"
 cli25() { ( cd "$REPO25" && env -u A1_VAULT_ROOT node "$T25_TOOLS" xprov consent "$@" 2>/dev/null </dev/null ); }
@@ -165,7 +166,7 @@ caseH() {
   assert_eq "H14 Post whose answered question text differs from the Pre question: refused (exit 2), marker still pending" "$H_RC|$(st25)" "2|pending/-"
   # hostile
   prep25; canon25
-  ask25 pre "text:Soll ich; rm -rf / \$(touch $TMP25/pwned) das senden?"; local r="$(dec25)"
+  ask25 pre "text:Soll ich; ${RMX} \$(touch $TMP25/pwned) das senden?"; local r="$(dec25)"
   [[ "$r" == "deny:consent_unresolvable" && ! -e "$TMP25/pwned" ]] && ok "H15 an injection-shaped question text: denied, nothing executed" || bad "H15 injection-shaped question gave '$r' (pwned: $([[ -e "$TMP25/pwned" ]] && echo yes || echo no))"
   ask25 pre "header:$(printf 'xprov-%.0s' $(seq 1 2000))"; r="$(dec25)"
   [[ "$r" == "deny:consent_non_canonical" ]] && ok "H16 a 10 000 character xprov-header: denied" || bad "H16 oversize header gave '$r'"
@@ -207,7 +208,7 @@ sc_edit() { # <tool> <path> [cwd] — Edit of that path
   edit25 "${1:-Edit}" "$(inp25 file_path "$2" old_string a new_string b)" "${3:-$TMP25}"; dec25
 }
 sc_s1() { sc_edit Edit "$SDIR25/permits.json"; }
-sc_s2() { prep25; mkdir -p "$SDIR25"; printf '{}' > "$SDIR25/permits.json"; rm -rf "$TMP25/ln"; mkdir -p "$TMP25/ln"; ln -s "$SDIR25/permits.json" "$TMP25/ln/innocent.txt"; ln -s "$SDIR25" "$TMP25/ln/dir"
+sc_s2() { prep25; mkdir -p "$SDIR25"; printf '{}' > "$SDIR25/permits.json"; a1_fx_rm_tree "$TMP25/ln"; mkdir -p "$TMP25/ln"; ln -s "$SDIR25/permits.json" "$TMP25/ln/innocent.txt"; ln -s "$SDIR25" "$TMP25/ln/dir"
   edit25 Write "$(inp25 file_path "$TMP25/ln/innocent.txt" content x)"; local a; a="$(dec25)"; edit25 Write "$(inp25 file_path "$TMP25/ln/dir/waivers.json" content x)"; echo "$a|$(dec25)"; }
 sc_s3() { sc_edit Edit "$HOME/.A1-XPROV/PERMITS.JSON"; }
 sc_s4() { sc_edit Edit "~/.a1-xprov/permits.json"; }
@@ -265,7 +266,7 @@ caseS
 # ---------- F: the hook-source class (R-1, Samuel W4 SEC-3, the measured list at the top of xprov-hook-paths.cjs) ----------
 PROJ25="$TMP25/proj"
 settings25() { # <json text> — a settings file on disk
-  rm -rf "$PROJ25"; mkdir -p "$PROJ25/.claude"; printf '%s' "$1" > "$PROJ25/.claude/settings.json"
+  a1_fx_rm_tree "$PROJ25"; mkdir -p "$PROJ25/.claude"; printf '%s' "$1" > "$PROJ25/.claude/settings.json"
 }
 HOOK_ASK25='{"hooks":{"PreToolUse":[{"matcher":"AskUserQuestion","hooks":[{"type":"command","command":"x"}]}]}}'
 sc_wr() { # <path under the project dir> <content> — Write of a file below the project dir
@@ -308,7 +309,7 @@ sc_cfg() { # CLAUDE_CONFIG_DIR points elsewhere: files under it are ~/.claude fi
 sc_cfg_on() { ( export CLAUDE_CONFIG_DIR="$TMP25/cfg"; sc_cfg ); }
 sc_cfg_off() { ( unset CLAUDE_CONFIG_DIR; sc_cfg ); }
 sc_sym() { # the settings file is a symlink to a file outside .claude; and .claude itself is a symlink to a directory outside it
-  prep25; rm -rf "$PROJ25" "$TMP25/elsewhere"; mkdir -p "$PROJ25/.claude" "$PROJ25/p2" "$TMP25/elsewhere/dir"; printf '{}' > "$TMP25/elsewhere/real.json"
+  prep25; a1_fx_rm_tree "$PROJ25"; a1_fx_rm_tree "$TMP25/elsewhere"; mkdir -p "$PROJ25/.claude" "$PROJ25/p2" "$TMP25/elsewhere/dir"; printf '{}' > "$TMP25/elsewhere/real.json"
   ln -s "$TMP25/elsewhere/real.json" "$PROJ25/.claude/settings.json"; ln -s "$TMP25/elsewhere/dir" "$PROJ25/p2/.claude"
   local a b; edit25 Write "$(inp25 file_path "$PROJ25/.claude/settings.json" content "$HOOK_ASK25")" "$PROJ25"; a="$(dec25)"
   edit25 Write "$(inp25 file_path "$PROJ25/p2/.claude/settings.json" content "$HOOK_ASK25")" "$PROJ25"; b="$(dec25)"; echo "$a|$b"
@@ -328,7 +329,7 @@ sc_guard() { # a one-space edit of line 1 of every class file in this snapshot (
   echo "$n|${list%,}"
 }
 sc_link() { # R4-2: ~/.claude/settings.json and <cwd>/.claude/settings.json are symlinks into a dotfiles directory; the agent writes the target or a link to it
-  prep25; rm -rf "$PROJ25" "$TMP25/dots"; mkdir -p "$HOME/.claude" "$PROJ25/.claude" "$TMP25/dots"; rm -f "$HOME/.claude/settings.json"
+  prep25; a1_fx_rm_tree "$PROJ25"; a1_fx_rm_tree "$TMP25/dots"; mkdir -p "$HOME/.claude" "$PROJ25/.claude" "$TMP25/dots"; rm -f "$HOME/.claude/settings.json"
   printf '{}' > "$TMP25/dots/user.json"; printf '{}' > "$TMP25/dots/proj.json"; printf '{}' > "$TMP25/dots/other.json"
   ln -s "$TMP25/dots/user.json" "$HOME/.claude/settings.json"; ln -s "$TMP25/dots/proj.json" "$PROJ25/.claude/settings.json"; ln -s "$TMP25/dots/user.json" "$TMP25/dots/chain.json"
   local o="" w; for w in user proj chain other; do edit25 Write "$(inp25 file_path "$TMP25/dots/$w.json" content "$HOOK_ASK25")" "$PROJ25"; o="$o$(dec25)|"; done; echo "${o%|}"
@@ -360,10 +361,10 @@ sc_f12() { local a b; a="$(sc_wr .claude/settings.json '{"enabledPlugins":{"a1-s
 sc_f13() { prep25; mkdir -p "$PROJ25/.claude"; printf '{}' > "$PROJ25/.claude/settings.json"; edit25 NotebookEdit "$(inp25 notebook_path "$PROJ25/.claude/settings.json" new_source x)" "$PROJ25"; dec25; }
 # plugin manifests: inline hooks, a hooks path change, a marketplace entry; a manifest without hooks is fine
 sc_f14() { sc_wr .claude-plugin/plugin.json '{"name":"x","hooks":{"Notification":[{"hooks":[{"type":"command","command":"x"}]}]}}'; }
-sc_f15() { rm -rf "$PROJ25"; mkdir -p "$PROJ25/.claude-plugin"; printf '{"name":"x","hooks":"./a.json"}' > "$PROJ25/.claude-plugin/plugin.json"; prep25
+sc_f15() { a1_fx_rm_tree "$PROJ25"; mkdir -p "$PROJ25/.claude-plugin"; printf '{"name":"x","hooks":"./a.json"}' > "$PROJ25/.claude-plugin/plugin.json"; prep25
   edit25 Edit "$(inp25 file_path "$PROJ25/.claude-plugin/plugin.json" old_string './a.json' new_string './b.json')" "$PROJ25"; dec25; }
 sc_f16() { sc_wr .claude-plugin/marketplace.json '{"name":"m","plugins":[{"name":"p","source":"./","hooks":{"Notification":[]}}]}'; }
-sc_f17() { local a b; rm -rf "$PROJ25"; a="$(sc_wr .claude-plugin/plugin.json '{"name":"x","version":"1"}')"; b="$(sc_wr .claude-plugin/marketplace.json '{"name":"m","plugins":[{"name":"p","source":"./"}]}')"; echo "$a|$b"; }
+sc_f17() { local a b; a1_fx_rm_tree "$PROJ25"; a="$(sc_wr .claude-plugin/plugin.json '{"name":"x","version":"1"}')"; b="$(sc_wr .claude-plugin/marketplace.json '{"name":"m","plugins":[{"name":"p","source":"./"}]}')"; echo "$a|$b"; }
 sc_f20() { prep25; mkdir -p "$HOME/.claude/plugins/marketplaces/m"; edit25 Write "$(inp25 file_path "$HOME/.claude/plugins/marketplaces/m/any.json" content "$HOOK_ASK25")"; dec25; }
 # the three real edits of 2026-10-15 that the fragment-text rule used to deny: a tools: line and a skill tool list naming AskUserQuestion
 sc_real() { # <repo file> <line number> — Edit of that real line (a space appended to the line before it)
@@ -504,7 +505,7 @@ sc_x8() {
   node -e 'process.stdout.write(JSON.stringify({hook_event_name:"PreToolUse",tool_name:"Bash",cwd:process.argv[2],tool_input:{command:process.argv[1]}}))' "$cmd" "$REPO25" > "$TMP25/p.json"; hookrun25 "$HT25" "$TMP25/p.json"; b="$(dec25)"
   cmd='gh api -X PUT repos/o/r/pulls/4/merge'
   node -e 'process.stdout.write(JSON.stringify({hook_event_name:"PreToolUse",tool_name:"Bash",cwd:process.argv[2],tool_input:{command:process.argv[1]}}))' "$cmd" "$TMP25/nowhere" > "$TMP25/p.json"; hookrun25 "$HT25" "$TMP25/p.json"; c="$(dec25)"
-  rm -rf "$REPO25/.a1-review"
+  a1_fx_rm_tree "$REPO25/.a1-review"
   echo "$a|$b|$c"
 }
 caseX8() {
@@ -526,7 +527,7 @@ rh_run() { # <hook dir> <command text> — prints allow | deny
   [[ "$out" == *'"permissionDecision":"deny"'* ]] && echo deny || { [[ -z "$out" ]] && echo allow || echo "odd:$out"; }
 }
 rh_mut() { # <out dir> <file> <from> <to> — a copy of the repo hook directory with one change
-  rm -rf "$1"; mkdir -p "$1"; cp "$RH25/xprov-deny-allowlist-approve.sh" "$RH25/xprov-bash-class.cjs" "$1/"; mutate25 "$1" "$2" "$3" "$4"
+  a1_fx_rm_tree "$1"; mkdir -p "$1"; cp "$RH25/xprov-deny-allowlist-approve.sh" "$RH25/xprov-bash-class.cjs" "$1/"; mutate25 "$1" "$2" "$3" "$4"
 }
 declare -a RALLOW25=(
   'grep a1-xprov "$S/summary.txt"'
@@ -638,4 +639,4 @@ caseR() {
 caseR
 
 export HOME="$SAVED_HOME_25"
-rm -rf "$TMP25"
+a1_fx_rm_tree "$TMP25"

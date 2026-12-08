@@ -58,7 +58,7 @@ sr_snap() {
   SR_DIR="$(json_get "$SR_OUT" "j.snapshot || ''")"; [[ "$SR_DIR" == "UNPARSEABLE" ]] && SR_DIR=""
 }
 
-sr_home() { local h; h="$(mktemp -d "$TMP16/home.XXXXXX")"; mkdir -p "$h/.codex"; printf '%s' "$h"; }
+sr_home() { local h; mk_workdir h home16; mkdir -p "$h/.codex"; printf '%s' "$h"; }
 
 sr_record_file() { printf '%s/.a1-xprov/scan-records/%s.json' "$1" "$(basename "$2")"; }
 
@@ -247,4 +247,4 @@ sr_record_file() { printf '%s/.a1-xprov/scan-records/%s.json' "$1" "$(basename "
   assert_json "SR7 a duplicate-key document is refused" "$lib" "j.dupKey" "false"
 }
 
-rm -rf "$TMP16"
+a1_fx_rm_tree "$TMP16"

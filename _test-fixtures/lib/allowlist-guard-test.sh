@@ -225,9 +225,15 @@ a1_fx_rm_tree "$S/own/lock"; a1_fx_rm_tree "$S/own/lock.takeover"
 out="$(take_site "")"
 chk "run-suites-proc:598 control: real mktemp, the stale dir is removed again, the lock is taken over" "$(printf '%s' "$out" | tail -n 1)|$(own_left x)" "rc=0|0"
 
-# the dummy itself works (otherwise the empty log below proves nothing): asking it to delete a root-like path is logged and skipped
-before="$(a1_fx_root_attempts)"; unguarded-delete "/" "//" "/." "$S/own/zzz-none"; after="$(a1_fx_root_attempts)"
-chk "control: the dummy logs and skips /, // and /. (3 attempts) and does not touch a scene path" "$((after - before))" "3"
-chk "no guard asked for a delete of / (dummy log holds only the 3 control lines)" "$(a1_fx_root_attempts)" "3"
+# the dummy itself works (otherwise the empty log below proves nothing): a path that RESOLVES to / is logged and skipped, whatever its
+# spelling ("//", "/.", "/..", a symlink to /); a scene path is passed through to the real rm
+# DO NOT COPY this pattern into another test: the call below hands "/" to `unguarded-delete`, which is the DUMMY installed at the top of
+# this file (lib/rm-dummy.sh, first on PATH). It is safe only for that reason; if the dummy is missing the command does not exist. Never
+# replace it with a real rm, never run this file outside the outer sandbox (it exits 2 without A1_OUTER_SANDBOX=1), never aim it at a
+# real path. A real recursive delete of "/" in a test is a lint finding.
+ln -sfn / "$S/lnk-to-root"
+before="$(a1_fx_root_attempts)"; mkdir -p "$S/own/zzz-gone"; unguarded-delete "/" "//" "/." "/.." "$S/lnk-to-root/" "$S/own/zzz-gone"; after="$(a1_fx_root_attempts)"
+chk "control: the dummy logs and skips /, //, /., /.. and a symlink to / (5 attempts) and removes the scene dir" "$((after - before))|$([ -e "$S/own/zzz-gone" ] && echo left || echo gone)" "5|gone"
+chk "no guard asked for a delete of / (dummy log holds only the 5 control lines)" "$(a1_fx_root_attempts)" "5"
 echo "allowlist-guard-test: $PASS passed, $FAILS failed"
 [ "$FAILS" -eq 0 ]

@@ -57,7 +57,7 @@ pty15() {
 repokey15() { (cd "$PHASE_REPO" && cd "$(git rev-parse --git-common-dir)" && pwd -P); }
 sum15() { if [[ -e "$1" ]]; then (shasum -a 256 "$1" 2>/dev/null || sha256sum "$1") | cut -d' ' -f1; else echo absent; fi; }
 mode15() { node -e 'process.stdout.write((require("fs").statSync(process.argv[1]).mode & 0o777).toString(8))' "$1"; }
-prep15() { make_tree; make_phase p15; rm -rf "$HOME/.a1-xprov"; }
+prep15() { make_tree; make_phase p15; a1_fx_rm_tree "$HOME/.a1-xprov"; }
 today15() { date -u +%F; }
 # file15 <status> <by> <on> [record] [branch] — the working-tree record, key order as the owner command writes it
 file15() {
@@ -329,7 +329,7 @@ casePS9() {
   assert_json "PS9 withPermit in revokeConsent and writeNo only removes (last argument null); the scan sees at least 2 such calls" "$j" "JSON.stringify(j.removeOnly.bad) + '|' + (j.removeOnly.checked >= 2)" "[]|true"
   assert_json "PS9 the module is required by xprov-permit.cjs and the consent record module only (spec 016 wave 2)" "$j" "j.requirers.join(',')" "xprov-consent-record.cjs,xprov-permit.cjs"
   # discriminator: plant a writer call in another module and in permitCheck of a tree copy → the scan must flag both
-  local cp="$TMP15/scan-tree"; rm -rf "$cp"; mkdir -p "$cp"; cp -R "$REPO_ROOT/_shared" "$cp/_shared"
+  local cp="$TMP15/scan-tree"; a1_fx_rm_tree "$cp"; mkdir -p "$cp"; cp -R "$REPO_ROOT/_shared" "$cp/_shared"
   printf 'const P = require("./xprov-permits.cjs");\nfunction leak() { return P.writePermits({}); }\nmodule.exports = { leak };\n' >> "$cp/_shared/lib/xprov-gate.cjs"
   node -e 'const fs=require("fs"); const f=process.argv[1]; const s=fs.readFileSync(f,"utf8"); fs.writeFileSync(f, s.replace("function permitHint(state) {", "function permitHint(state) {\n  require(\"./xprov-permits.cjs\").withPermit({}, \"k\", null);"))' "$cp/_shared/lib/xprov-permit.cjs"
   node -e 'const fs=require("fs"); const f=process.argv[1]; const s=fs.readFileSync(f,"utf8"); const n="function recordConsent(o) {"; if (s.split(n).length !== 2) process.exit(3); fs.writeFileSync(f, s.replace(n, () => n + "\n  PM.writePermits({});"))' "$cp/_shared/lib/xprov-consent-record.cjs" || bad "PS9 harness: recordConsent needle"
@@ -343,7 +343,7 @@ casePS9() {
   j="$(node -e "$SCAN15" "$cp" 2>&1)"
   assert_json "PS9 discriminator: writeGuardedStore('permits.json') planted in xprov-run.cjs is flagged" "$j" "j.bad.some((b) => b.startsWith('_shared/lib/xprov-run.cjs'))" "true"
   assert_json "PS9 discriminator: a withPermit that sets an entry inside writeNo is flagged as not removal-only" "$j" "j.removeOnly.bad.length >= 1 && j.removeOnly.bad[0].includes('writeNo')" "true"
-  rm -rf "$cp"
+  a1_fx_rm_tree "$cp"
 }
 
 # ---------- PS10: unusable store never overwritten ----------
@@ -451,4 +451,4 @@ casePS13() {
 
 casePS1; casePS2; casePS3; casePS4; casePS5; casePS6; casePS7; casePS8; casePS9; casePS10; casePS11; casePS12; casePS13
 export HOME="$SAVED_HOME_15"
-rm -rf "$TMP15"
+a1_fx_rm_tree "$TMP15"

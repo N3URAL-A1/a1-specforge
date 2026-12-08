@@ -14,13 +14,22 @@ a1_fx_install_rm_dummy() {
 # dummy rm: a root-like target is logged and skipped, everything else goes to the real rm
 case "$0" in *unguarded-delete) set -- -r -f -- "$@" ;; esac
 n=$#; dd=0
+# resolved(): the physical path of an argument (cd -P / pwd -P for the directory part): "/..", "//", "/./", a symlink to "/" all end up as "/"
+resolved() {
+  local a="$1" d b
+  if [ -d "$a" ]; then ( cd -P "$a" 2>/dev/null && pwd -P ); return; fi
+  d="$(dirname -- "$a")"; b="$(basename -- "$a")"
+  d="$( cd -P "$d" 2>/dev/null && pwd -P )" || { printf '%s' "$a"; return; }
+  case "$d" in /) printf '/%s' "$b" ;; *) printf '%s/%s' "$d" "$b" ;; esac
+}
 while [ "$n" -gt 0 ]; do
   a="$1"; shift; n=$((n - 1)); skip=0
   if [ "$dd" = 0 ] && [ "$a" = "--" ]; then dd=1
+  elif [ "$dd" = 0 ] && case "$a" in -*) true ;; *) false ;; esac; then :
   else
-    t="$a"
-    while :; do case "$t" in */.) t="${t%/.}" ;; */) t="${t%/}" ;; *) break ;; esac; done
-    case "$a" in /*) case "$t" in ""|/..|/../..) printf '%s\n' "$a" >> "$RM_LOG"; skip=1 ;; esac ;; esac
+    case "$a" in
+      /*|.|..|*/..|*/.) r="$(resolved "$a")"; case "$r" in /|//|"") printf '%s\n' "$a" >> "$RM_LOG"; skip=1 ;; esac ;;
+    esac
   fi
   [ "$skip" = 1 ] || set -- "$@" "$a"
 done

@@ -61,9 +61,10 @@ BASELINE="$HERE/lint-baseline.txt"
 ALLOWLIST="$HERE/lint-allowlist.txt"
 ALLOWLIST_COUNT=8
 # The baseline can only shrink: more than BASELINE_MAX entries is red, and the maximum is a fixed number here (lower it, with review,
-# when --shrink-baseline has removed entries; raising it needs review too). The 144 left are the xprov suites (spec 045, Wave 4).
-BASELINE_MAX=144
+# when --shrink-baseline has removed entries; raising it needs review too). Spec 045 Wave 4 migrated the last suites (a1-xprov): the baseline is empty and every finding is red.
+BASELINE_MAX=0
 AL_OVERRIDE=0
+BM_OVERRIDE=0
 ROOT_GIVEN=0
 HELPER_HASH=""
 USE_BASELINE=1
@@ -72,7 +73,7 @@ VERBOSE=0
 PATHS=()
 BIN_FILES="affected-trace.sh ci-install-gitleaks.sh check-assert-deletions.sh install.sh install-specforge-alias.sh verify-install-sync.sh run-suites.sh run-suites-proc.sh run-suites-report.sh"
 
-usage() { echo "usage: lint-tests.sh [--paths PATH...] [--no-baseline | --baseline FILE] [--shrink-baseline | --write-baseline] [--allowlist FILE --root DIR] [--root DIR] [--helper-hash file:fn[,file:fn...]] [--verbose]" >&2; exit 2; }
+usage() { echo "usage: lint-tests.sh [--paths PATH...] [--no-baseline | --baseline FILE] [--shrink-baseline | --write-baseline] [--allowlist FILE --root DIR] [--baseline-max N --root DIR] [--root DIR] [--helper-hash file:fn[,file:fn...]] [--verbose]" >&2; exit 2; }
 
 # fn_text <file> <name>: the text of a shell function as it stands in the file
 fn_text() { awk -v name="$2" 'p == 0 && $0 ~ ("^" name "\\(\\) \\{") { p = 1; first = 1 } p { print } p && (/^}/ || (first && /}[ \t]*$/)) { exit } { first = 0 }' "$1"; }
@@ -105,11 +106,13 @@ while [ $# -gt 0 ]; do
     --root) [ $# -ge 2 ] || usage; REPO="$(cd "$2" && pwd -P)" || usage; ROOT_GIVEN=1; shift 2 ;;
     --allowlist) [ $# -ge 2 ] || usage; ALLOWLIST="$2"; AL_OVERRIDE=1; shift 2 ;;
     --helper-hash) [ $# -ge 2 ] || usage; HELPER_HASH="$2"; shift 2 ;;
+    --baseline-max) [ $# -ge 2 ] || usage; BASELINE_MAX="$2"; BM_OVERRIDE=1; shift 2 ;;
     --verbose) VERBOSE=1; shift ;;
     *) usage ;;
   esac
 done
 if [ -n "$HELPER_HASH" ]; then helpers_hash "$REPO" "$HELPER_HASH" || { echo "lint-tests: a helper function was not found: $HELPER_HASH" >&2; exit 2; }; echo; exit 0; fi
+[ "$BM_OVERRIDE" -eq 1 ] && [ "$ROOT_GIVEN" -ne 1 ] && { echo "lint-tests: --baseline-max is only accepted together with --root (self-test); the gate call is plain" >&2; exit 2; }
 [ "$AL_OVERRIDE" -eq 1 ] && [ "$ROOT_GIVEN" -ne 1 ] && { echo "lint-tests: --allowlist is only accepted together with --root (self-test); the gate call is plain" >&2; exit 2; }
 if [ "$USE_BASELINE" -eq 1 ] && [ "$MODE" != write ] && [ -f "$BASELINE" ]; then
   BL_N="$(grep -cvE '^[[:space:]]*(#|$)' "$BASELINE")"

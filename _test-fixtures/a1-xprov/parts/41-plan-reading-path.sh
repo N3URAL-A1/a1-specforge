@@ -39,11 +39,11 @@ assert_eq "PR5 no other skill file names 04b-xprov-review.md" "$others41" ""
 
 mk_workdir TMP41 "a1x41"
 SAVED_HOME_41="$HOME"; export HOME="$TMP41/home"; mkdir -p "$HOME"
-make_tree; make_phase p41; rm -rf "$HOME/.a1-xprov"
+make_tree; make_phase p41; a1_fx_rm_tree "$HOME/.a1-xprov"
 permit_lib "$TREE" "P.permitDeny({ repoRoot: '$PHASE_REPO', by: 'robert', today: '2026-10-05' })" >/dev/null
 lc41="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov load-check --phase p41 2>/dev/null </dev/null)"; rc41=$?
 assert_rc "PR6 a denied repo without xreview/: load-check exits 0" 0 "$rc41"
 assert_json "PR6 accepted is not_applicable" "$lc41" "j.accepted" "not_applicable"
 [[ ! -e "$PHASE_DIR/xreview" ]] && ok "PR6 no xreview/ directory" || bad "PR6 xreview/ exists"
 export HOME="$SAVED_HOME_41"
-rm -rf "$TMP41"
+a1_fx_rm_tree "$TMP41"

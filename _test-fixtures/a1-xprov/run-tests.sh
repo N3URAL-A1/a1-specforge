@@ -37,7 +37,7 @@ ADR="$REPO_ROOT/docs/adr/2026-09-24-cross-provider-review-gate.md"
 
 # Suite isolation (team lead, 2026-10-03: 88 empty ~/.a1-xprov/artifacts/tmp.*
 # dirs and their $TMPDIR fixture repos piled up). Every part runs under a suite
-# HOME and a suite TMPDIR inside one mktemp root that the EXIT trap removes; the
+# HOME and a suite TMPDIR inside one guarded root (lib/tmp.sh) that the EXIT trap removes; the
 # real ~/.a1-xprov owner stores (top-level files, scan-records/) are listed before
 # the parts and compared after — any change is a FAIL.
 # Spec 016 FR-009: the real owner store is the one under the passwd home, not under whatever $HOME says.
@@ -58,13 +58,14 @@ xprov_listing() {
   ' "$REAL_XPROV_HOME"
 }
 XPROV_BEFORE="$(xprov_listing)"
-SUITE_TMP_PARENT="${TMPDIR:-/tmp}"; SUITE_ROOT="$(mktemp -d "${SUITE_TMP_PARENT%/}/a1-xprov-suite.XXXXXX")"
-[[ -n "$SUITE_ROOT" && -d "$SUITE_ROOT" ]] || { echo "FAIL  harness: mktemp for the suite root failed" >&2; exit 1; }
-trap 'a1_fx_cleanup 2>/dev/null; rm -rf "$SUITE_ROOT"' EXIT   # a1_fx_cleanup is defined by lib/tmp.sh below; both orders are safe
-export TMPDIR="$SUITE_ROOT/tmp"; mkdir -p "$TMPDIR"
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/tmp.sh" || exit 2
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/tmp.sh" || exit 2   # the guard: its EXIT trap removes the private root and everything below it
+mk_workdir SUITE_ROOT a1-xprov-suite
+export TMPDIR="$A1_FX_ROOT"   # parts that assert "under the suite temp dir" see every mk_workdir result below it
+# node snippets delete through safe-tmp.cjs (rmTree) as children of this suite: opt in once, the guard checks the parent chain
+FXLIB_CJS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/safe-tmp.cjs"; export FXLIB_CJS
+a1_fx_child_env
 SUITE_ROOT_REAL="$(cd "$SUITE_ROOT" && pwd -P)" || exit 2   # macOS: /var is a symlink to /private/var and the helper root is a realpath
-[[ "$A1_FX_ROOT" == "$SUITE_ROOT_REAL"/* ]] || { echo "FAIL  harness: the temp helper root $A1_FX_ROOT is not inside $SUITE_ROOT_REAL" >&2; exit 2; }
+[[ "$SUITE_ROOT_REAL" == "$A1_FX_ROOT"/* ]] || { echo "FAIL  harness: the suite root $SUITE_ROOT_REAL is not inside the temp helper root $A1_FX_ROOT" >&2; exit 2; }
 # Root cause of the 2026-11 leak (a planted commit landed in the repo under test): an empty path in `git -C "$X"` acts on the cwd. Run every part from
 # inside the suite temp root, so a relative or empty path can never reach the repo; parts that need the repo use $REPO_ROOT explicitly.
 cd "$SUITE_ROOT" || exit 2
@@ -136,7 +137,7 @@ rb_nogl_path() {
   for d in $PATH; do
     [[ -z "$d" ]] && continue
     if [[ -e "$d/gitleaks" ]]; then
-      shadow="$(mktemp -d "$base/shadow.XXXXXX")"
+      mk_workdir shadow shadow
       [[ -n "$shadow" && -d "$shadow" ]] || return 0
       for f in "$d"/* "$d"/.[!.]*; do
         [[ -e "$f" || -L "$f" ]] || continue
@@ -224,7 +225,7 @@ make_tree() {
   TREE_VENDOR="$TREE/_shared/vendor/claudex-loop"
   local tree_real vendor_real; tree_real="$(cd "$TREE" && pwd -P)"; vendor_real="$(cd "$TREE_VENDOR" && pwd -P)"
   if [[ "$vendor_real" != "$tree_real"/* ]]; then
-    echo "FAIL  harness: the copied vendor dir $vendor_real is not under $tree_real; refusing to swap the runner" >&2; rm -rf "$TREE"; exit 2
+    echo "FAIL  harness: the copied vendor dir $vendor_real is not under $tree_real; refusing to swap the runner" >&2; a1_fx_rm_tree "$TREE"; exit 2
   fi
   cp "$FAKE/fake-runner.py" "$TREE_VENDOR/runner.py"
   # Spec 016 plan D-2: the owner-home resolver is swapped in the tree COPY (no env override exists in production).
@@ -513,10 +514,10 @@ case "$XP_SHARD" in a|b|c|all) ;; *) echo "FAIL  harness: --shard must be a, b, 
 # The three runner files together are the suite: run-tests.sh (shard a), run-tests-b.sh and run-tests-c.sh (by their exact call lines).
 xp_runners="$(cd "$SUITE" && ls run*.sh | tr '\n' ' ')"
 [[ "$xp_runners" == "run-tests-b.sh run-tests-c.sh run-tests.sh " ]] || bad "harness: runner files are [$xp_runners], want exactly run-tests-b.sh, run-tests-c.sh and run-tests.sh"
-[[ "$(grep -cxF 'exec bash "$(dirname "$0")/run-tests.sh" --shard b' "$SUITE/run-tests-b.sh")" -eq 1 && "$(grep -cvE '^(#|$)' "$SUITE/run-tests-b.sh")" -eq 1 ]] \
-  || bad "harness: run-tests-b.sh must consist of the one call line 'exec bash \"\$(dirname \"\$0\")/run-tests.sh\" --shard b'"
-[[ "$(grep -cxF 'exec bash "$(dirname "$0")/run-tests.sh" --shard c' "$SUITE/run-tests-c.sh")" -eq 1 && "$(grep -cvE '^(#|$)' "$SUITE/run-tests-c.sh")" -eq 1 ]] \
-  || bad "harness: run-tests-c.sh must consist of the one call line 'exec bash \"\$(dirname \"\$0\")/run-tests.sh\" --shard c'"
+[[ "$(grep -cxF 'bash "$(dirname "$0")/run-tests.sh" --shard b; exit $?' "$SUITE/run-tests-b.sh")" -eq 1 && "$(grep -cvE '^(#|$)' "$SUITE/run-tests-b.sh")" -eq 2 && "$(grep -c '/tmp.sh" || exit 2' "$SUITE/run-tests-b.sh")" -eq 1 ]] \
+  || bad "harness: run-tests-b.sh must consist of the guard line (sourcing lib/tmp.sh) and the one call line 'bash \"\$(dirname \"\$0\")/run-tests.sh\" --shard b; exit \$?'"
+[[ "$(grep -cxF 'bash "$(dirname "$0")/run-tests.sh" --shard c; exit $?' "$SUITE/run-tests-c.sh")" -eq 1 && "$(grep -cvE '^(#|$)' "$SUITE/run-tests-c.sh")" -eq 2 && "$(grep -c '/tmp.sh" || exit 2' "$SUITE/run-tests-c.sh")" -eq 1 ]] \
+  || bad "harness: run-tests-c.sh must consist of the guard line (sourcing lib/tmp.sh) and the one call line 'bash \"\$(dirname \"\$0\")/run-tests.sh\" --shard c; exit \$?'"
 xp_in_shard() {
   [[ "$XP_SHARD" == all ]] && return 0
   if [[ " $XP_SHARD_B " == *" $1 "* ]]; then [[ "$XP_SHARD" == b ]]

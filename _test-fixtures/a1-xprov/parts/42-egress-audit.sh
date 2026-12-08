@@ -59,7 +59,7 @@ prep42() {
   make_tree; pin42; make_phase p42 "$CASES/approved.PLAN.md"
   mkdir -p "$PHASE_REPO/docs/adr"; cp "$CASES/design/adr.md" "$PHASE_REPO/docs/adr/x.md"
   ( cd "$PHASE_REPO" && git add -A && git commit -qm "fixture: adr" )
-  rm -rf "$HOME/.a1-xprov"; write_permit "$PHASE_REPO" fixture record/2026-09-24-fixture.md
+  a1_fx_rm_tree "$HOME/.a1-xprov"; write_permit "$PHASE_REPO" fixture record/2026-09-24-fixture.md
   make_home; export A1_XPROV_CODEX_HOME="$XHOME"
   node "$TREE_TOOLS" xprov init-home >/dev/null 2>&1 </dev/null
   ln -s "$HOME/.codex/auth.json" "$XHOME/auth.json"
@@ -323,4 +323,4 @@ if [[ "$(id -u)" -eq 0 ]]; then ok "SKIP EV10/EV11/EV13 (running as root: chmod 
 fi
 
 export HOME="$SAVED_HOME_42"
-rm -rf "$TMP42"
+a1_fx_rm_tree "$TMP42"

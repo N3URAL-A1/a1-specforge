@@ -26,7 +26,7 @@ PV_N=0
 
 # pv_arm — fresh HOME with an auth file, fresh tree and Codex home.
 pv_arm() {
-  export HOME="$(mktemp -d "$TMP21/home.XXXXXX")"; mkdir -p "$HOME/.codex"
+  mk_workdir HOME home21; export HOME; mkdir -p "$HOME/.codex"
   printf '{"fixture":true}\n' > "$HOME/.codex/auth.json"; chmod 600 "$HOME/.codex/auth.json"
   make_tree; make_fake_global_home; make_home
   ln -s "$FAKE_HOME/.codex/auth.json" "$XHOME/auth.json"
@@ -44,7 +44,7 @@ pv_path_without() {
   for d in $PATH; do
     [[ -z "$d" ]] && continue
     if [[ -e "$d/$tool" ]]; then
-      shadow="$(mktemp -d "$TMP21/shadow.XXXXXX")"
+      mk_workdir shadow shadow21
       for f in "$d"/* "$d"/.[!.]*; do
         [[ -e "$f" || -L "$f" ]] || continue
         name="$(basename "$f")"
@@ -144,4 +144,4 @@ pv_snap_run() {
 }
 
 export HOME="$SAVED_HOME_21"
-rm -rf "$TMP21"
+a1_fx_rm_tree "$TMP21"

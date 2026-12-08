@@ -146,17 +146,34 @@ function childEnv() {
   process.env.A1_FX_PARENT_PID = String(OWN_PID);
 }
 
-function makeWritable(p) {
+// chmod that never follows a link and never crosses a mount point: the path is opened with O_NOFOLLOW and changed through the
+// descriptor (fchmod); a path that cannot be opened (mode 000) is re-checked with lstat (same inode, no link) and changed by name.
+function chmodNoFollow(p, st, add) {
+  const O = fs.constants;
+  let fd = null;
+  try {
+    fd = fs.openSync(p, O.O_RDONLY | O.O_NOFOLLOW | (st.isDirectory() ? (O.O_DIRECTORY || 0) : 0));
+    fs.fchmodSync(fd, st.mode | add);
+    return;
+  } catch (_) { /* fall through */ } finally { if (fd !== null) { try { fs.closeSync(fd); } catch (_) { /* ignore */ } } }
+  try {
+    const again = fs.lstatSync(p);
+    if (!again.isSymbolicLink() && again.ino === st.ino && again.dev === st.dev) fs.chmodSync(p, st.mode | add);
+  } catch (_) { /* best effort, the delete decides */ }
+}
+
+function makeWritable(p, dev) {
   let st;
   try { st = fs.lstatSync(p); } catch (_) { return; }
   if (st.isSymbolicLink()) return;
+  if (dev !== undefined && st.dev !== dev) return;   // never across a mount point
   if (st.isDirectory()) {
-    try { fs.chmodSync(p, st.mode | 0o700); } catch (_) { /* best effort, the delete decides */ }
+    chmodNoFollow(p, st, 0o700);
     let names = [];
     try { names = fs.readdirSync(p); } catch (_) { names = []; }
-    for (const n of names) makeWritable(path.join(p, n));
+    for (const n of names) makeWritable(path.join(p, n), st.dev);
   } else {
-    try { fs.chmodSync(p, st.mode | 0o200); } catch (_) { /* best effort */ }
+    chmodNoFollow(p, st, 0o200);
   }
 }
 

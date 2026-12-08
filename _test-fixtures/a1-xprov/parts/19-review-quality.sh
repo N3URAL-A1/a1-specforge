@@ -276,4 +276,4 @@ caseRQ12() {
 
 caseRQ1; caseRQ2; caseRQ3to5; caseRQ6; caseRQ7; caseRQ6gate; caseRQ8; caseRQ9; caseRQ10; caseRQ11; caseRQ12
 export HOME="$SAVED_HOME_19"
-rm -rf "$TMP19"
+a1_fx_rm_tree "$TMP19"

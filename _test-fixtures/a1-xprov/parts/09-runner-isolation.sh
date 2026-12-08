@@ -119,7 +119,7 @@
 # fakes below follow them, never the code.
 
 mk_workdir TMP09 tmp09
-[[ -n "$TMP09" && -d "$TMP09" ]] || { echo "FAIL  part 09: mktemp -d failed" >&2; exit 1; }
+[[ -n "$TMP09" && -d "$TMP09" ]] || { echo "FAIL  part 09: mk_workdir failed" >&2; exit 1; }
 SAVED_HOME_09="$HOME"
 export HOME="$TMP09/home"; mkdir -p "$HOME/.codex"; printf '{"fixture":true}\n' > "$HOME/.codex/auth.json"; chmod 600 "$HOME/.codex/auth.json"
 ARGV9_DIR="$TMP09/argv"; mkdir -p "$ARGV9_DIR"; ARGV9_N=0
@@ -254,7 +254,7 @@ caseRS() {
   prep9; snap9
   FAKE_RUNNER_WRITE_PATH="$XHOME/skills/canary/SKILL.md" run9
   assert_json "RS1 a write into \$CODEX_HOME/skills/canary is a tripwire" "$U9_OUT" "j.reason" "tripwire"
-  rm -rf "$XHOME/skills/canary"
+  a1_fx_rm_tree "$XHOME/skills/canary"
   prep9; snap9
   FAKE_RUNNER_WRITE_PATH="$XHOME/skills/.system/imagegen/SKILL.md" run9
   assert_json "RS2 a write into \$CODEX_HOME/skills/.system stays runtime" "$U9_OUT" "String(j.ok) + '/' + String(j.reason)" "true/null"
@@ -265,7 +265,7 @@ caseRS() {
   mkdir -p "$XHOME/skills/canary"; printf 'x\n' > "$XHOME/skills/canary/SKILL.md"
   pf="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov preflight 2>/dev/null)"
   assert_eq "RS3 skills/ holding canary → skills_system_only FAIL" "$(check9 "$pf" skills_system_only | cut -d'|' -f1)" "FAIL"
-  rm -rf "$XHOME/skills/canary"
+  a1_fx_rm_tree "$XHOME/skills/canary"
 }
 
 # ---------- RF: the eight feature pins ----------
@@ -357,14 +357,14 @@ caseRN() {
     r.response.findings = [{ id: 'W1', severity: 'medium', path: '_shared/lib/checklist.cjs: someSymbolName', evidence: ev, fix: 'none' }];
     fs.writeFileSync(process.argv[2], JSON.stringify(r, null, 2) + '\n');
   " "$CASES/revise-symbol.result.json" "$TMP09/rn4.result.json" "$max"
-  rm -rf "$PHASE_DIR/xreview"
+  a1_fx_rm_tree "$PHASE_DIR/xreview"
   out="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov normalize "$TMP09/rn4.result.json" --phase pRN --gate "$GATE_PLAN" 2>/dev/null)"
   assert_json "RN4 a marker at the end of near-limit evidence is never kept by the symbol strip" "$out" \
     "(j.quarantined || []).map(q => q.id).join(',') + '/' + (j.findings_count === undefined ? '' : '')" "W1/"
 
   # RN5 — the measured `<file>:<symbol>` WITHOUT the space (live review on
   # ae6c281, case revise-symbol-nospace, verbatim): tracked file → kept.
-  rm -rf "$PHASE_DIR/xreview"
+  a1_fx_rm_tree "$PHASE_DIR/xreview"
   out="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov normalize "$CASES/revise-symbol-nospace.result.json" --phase pRN --gate "$GATE_PLAN" 2>/dev/null)"
   ff="$(ls "$PHASE_DIR/xreview/"*.findings.json 2>/dev/null | head -1)"; fj="$(cat "$ff" 2>/dev/null || echo '{}')"
   assert_json "RN5 all three no-space findings are kept on the tracked file" "$fj" \
@@ -376,7 +376,7 @@ caseRN() {
     r.response.findings[0].path = "_shared/roadmap-gate-check.md:section2";
     fs.writeFileSync(process.argv[2], JSON.stringify(r, null, 2) + "\n");
   ' "$CASES/revise-symbol-nospace.result.json" "$TMP09/rn6.result.json"
-  rm -rf "$PHASE_DIR/xreview"
+  a1_fx_rm_tree "$PHASE_DIR/xreview"
   out="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov normalize "$TMP09/rn6.result.json" --phase pRN --gate "$GATE_PLAN" 2>/dev/null)"
   assert_json "RN6 an untracked file part stays path_not_in_repo, path as Codex wrote it" "$out" \
     "(j.quarantined || []).map(q => q.id + ':' + q.reason + ':' + q.file).join(',')" "M13-01:path_not_in_repo:_shared/roadmap-gate-check.md:section2"
@@ -396,7 +396,7 @@ caseRH7() {
   [[ ! -e "$HOME/.a1-xprov/run-home-stale" ]] && ok "RH7 a run home older than the stale bound is swept" || bad "RH7 run-home-stale survived"
   [[ -d "$HOME/.a1-xprov/run-home-fresh" ]] && ok "RH7 a fresh run home (a run in flight) is kept" || bad "RH7 run-home-fresh was removed"
   [[ -L "$HOME/.a1-xprov/run-home-link" && -f "$TMP09/link-target/canary.txt" ]] && ok "RH7 a run-home-* symlink is neither followed nor removed" || bad "RH7 symlink or its target touched"
-  rm -rf "$HOME/.a1-xprov/run-home-fresh" "$HOME/.a1-xprov/run-home-link"
+  a1_fx_rm_tree "$HOME/.a1-xprov/run-home-fresh"; a1_fx_rm_tree "$HOME/.a1-xprov/run-home-link"
 
   # RH7b — every `xprov run` calls the same sweep first (team lead 2026-10-03)
   mkdir -p "$HOME/.a1-xprov/run-home-stale2"; chmod 700 "$HOME/.a1-xprov/run-home-stale2"
@@ -432,7 +432,7 @@ caseRH8() {
   FAKE_RUNNER_SKILLS_FILE="$skc" fake_runner_env
   HOME="$HOME" python3 "$TREE_VENDOR/runner.py" >/dev/null 2>&1
   assert_eq "RH8c control: with the caller's HOME the probe sees the canary" "$(cat "$skc" 2>/dev/null)" '["canary"]'
-  rm -rf "$HOME/.agents"
+  a1_fx_rm_tree "$HOME/.agents"
 }
 
 # ---------- RH9: the env allowlist — no XDG_*, TMPDIR kept ----------
@@ -491,7 +491,7 @@ caseSK() {
   ln -s /bin/sh "$XHOME/tmp/arg0/codex-arg0abc123/applypatch"
   pf="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov preflight 2>/dev/null)"
   assert_eq "SK4d an arg0-shaped link to another target → home_no_symlinks FAIL" "$(check9 "$pf" home_no_symlinks | cut -d'|' -f1)" "FAIL"
-  rm -rf "$XHOME/tmp"
+  a1_fx_rm_tree "$XHOME/tmp"
 
   prep9; snap9
   mkdir -p "$TMP09/x"; ln -s "$TMP09/x" "$XHOME/config.d"
@@ -505,7 +505,7 @@ caseSK() {
   pf="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov preflight 2>/dev/null)"
   assert_eq "SK6 a symlinked plugin → plugins_cache_empty FAIL" "$(check9 "$pf" plugins_cache_empty)" "FAIL|mkt/linked"
   assert_eq "SK6 …and home_no_symlinks FAIL" "$(check9 "$pf" home_no_symlinks | cut -d'|' -f1)" "FAIL"
-  rm -rf "$XHOME/plugins/cache/mkt"
+  a1_fx_rm_tree "$XHOME/plugins/cache/mkt"
   mkdir -p "$XHOME/sessions/2026"; ln -s "$TMP09/x" "$XHOME/sessions/2026/rollout-link.jsonl"
   pf="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov preflight 2>/dev/null)"
   assert_eq "SK7 a symlink under sessions/ → home_no_symlinks FAIL" "$(check9 "$pf" home_no_symlinks)" "FAIL|symlinks: sessions/2026/rollout-link.jsonl"
@@ -547,4 +547,4 @@ caseRFR() {
 caseRH; caseRH4; caseRH7; caseRH8; caseRH9; caseRH10; caseSK; caseRFR; caseRA1; caseRS; caseRF; caseRF4; caseRE1; caseRN
 unset A1_XPROV_CODEX_HOME
 export HOME="$SAVED_HOME_09"
-rm -rf "$TMP09"
+a1_fx_rm_tree "$TMP09"

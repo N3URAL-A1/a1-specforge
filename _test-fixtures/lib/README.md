@@ -13,11 +13,11 @@ proof wiped the sandbox's writable worktree mount).
 | `tmp.sh` | bash guard: `mk_workdir`, `mk_tmpfile`, `a1_fx_rm_tree`, `a1_fx_cleanup`, `a1_fx_child_env`, `a1_fx_require_guard`, `a1_fx_require_sandbox`. Source it; never execute it. |
 | `safe-tmp.cjs` | node twin: `mkWork(label)`, `rmTree(path)`, `childEnv()`. |
 | `lint-tests.sh` | the lint (8 rules) and the baseline/allowlist logic; `--helper-hash file:fn,...` prints the hash for an allowlist entry. |
-| `lint-baseline.txt` | accepted findings, only shrinks (`--shrink-baseline`). |
+| `lint-baseline.txt` | empty since Wave 4 (`BASELINE_MAX=0`); every finding fails. `--baseline-max N` exists for the self-test only (needs `--root`). |
 | `lint-allowlist.txt` | bin/ tooling with its own guard; fixed counter, helper hash per entry. |
 | `sandbox-counter-test.sh` | sandbox only: a broken `mktemp` must delete nothing with the guard (and does with `old-tmp.sh.frozen`). |
 | `allowlist-guard-test.sh` | sandbox only: the full evidence matrix for the guards of the bin scripts and their `mktemp` creation sites. |
-| `rm-dummy.sh`, `fs-root-dummy.cjs` | the root dummy: `a1_fx_install_rm_dummy <dir>` shadows `rm` (and a node preload shadows `fs.rmSync`) so that a root-like target (`/`, `//`, `/.`) is logged to `RM_LOG` and skipped, never deleted. Tests that hand `/` to a guard use it. |
+| `rm-dummy.sh`, `fs-root-dummy.cjs` | the root dummy: `a1_fx_install_rm_dummy <dir>` shadows `rm` (and a node preload shadows `fs.rmSync`) so that a target that resolves to `/` (`/`, `//`, `/.`, `/..`, a symlink to `/`) is logged to `RM_LOG` and skipped, never deleted (resolved with `cd -P` / `fs.realpathSync`; a child calling an absolute-path `rm` is not covered). Tests that hand `/` to a guard use it. |
 | `old-tmp.sh.frozen` | the pre-guard helper, kept only as the counter-test's baseline. Never scanned. |
 | `bounded.sh`, `vlock.sh` | unrelated helpers (bounded runs, verify lock). |
 

@@ -24,7 +24,7 @@ GATE38=plan-review-xprov
 
 make_tree; T38="$TREE"; T38_TOOLS="$TREE_TOOLS"
 
-prep38() { make_phase p38; rm -rf "$HOME/.a1-xprov"; git -C "$PHASE_REPO" remote add origin "$ORG38"; return 0; }
+prep38() { make_phase p38; a1_fx_rm_tree "$HOME/.a1-xprov"; git -C "$PHASE_REPO" remote add origin "$ORG38"; return 0; }
 cli38() { G_OUT="$(cd "$PHASE_REPO" && node "$TREE_TOOLS" xprov consent "$@" 2>"$TMP38/err.txt" </dev/null)"; G_RC=$?; G_ERR="$(cat "$TMP38/err.txt")"; }
 sim38() { SIM_OUT="$(node "$SIM38" "$1" 2>"$TMP38/sim.err")"; SIM_RC=$?; }
 ask38() { sim38 "{\"cmd\":\"ask\",\"tree\":\"$TREE\",\"root\":\"$PHASE_REPO\",\"kind\":\"decline\",\"phase\":\"p38\",\"tool_use\":\"${1:-toolu_d}\",\"session\":\"${2:-sess_1}\"}"; }
@@ -223,4 +223,4 @@ caseOD8() {
 }
 caseOD8
 
-rm -rf "$TMP38"
+a1_fx_rm_tree "$TMP38"

@@ -44,7 +44,7 @@ red52() {   # red52 <name> <scenario fn> <want> <json [[lib file, from, to], …
 }
 # prep52 [plan file] — fresh tree, phase repo p52 (own-org origin, permit, one ADR file), compliant home, empty owner store. Sets TREE*, PHASE_*, REPO52.
 prep52() {
-  rm -rf "$HOME/.a1-xprov"; rm -f "$COUNT52"
+  a1_fx_rm_tree "$HOME/.a1-xprov"; rm -f "$COUNT52"
   mktree52; make_phase p52 ${1:+"$1"}
   mkdir -p "$PHASE_REPO/docs/adr"; printf '# ADR\n\nBody of the decision with a Ü.\n' > "$PHASE_REPO/docs/adr/d52.md"
   ( cd "$PHASE_REPO" && git add -A && git commit -qm "fixture: adr" && git remote add origin "$ORG52" )
@@ -95,7 +95,7 @@ sc_marker52() {   # the claim stores the FULL plan hash although the text shows 
 sc_rebuild52() {   # the canonical question is allowed by the hook; the same question after a title edit is non-canonical
   plan52 "Short title"; prep52 "$TMP52/plan.src"; q52; cp "$TMP52/q.json" "$TMP52/q.orig"
   pay52 pre yes toolu_a; local first; first="$(dec52)"
-  rm -rf "$HOME/.a1-xprov/consent-markers"
+  a1_fx_rm_tree "$HOME/.a1-xprov/consent-markers"
   plan52 "Short titlf"; cp "$TMP52/plan.src" "$REPO52/.a1/phases/p52/PLAN.md"; cp "$TMP52/q.orig" "$TMP52/q.json"
   pay52 pre yes toolu_b; echo "$first|$(dec52)"
 }

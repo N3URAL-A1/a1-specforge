@@ -34,7 +34,7 @@
 #        evidence, dropping the reset turns R5a, R5e, R5f and flip07 red.
 
 mk_workdir TMP07 tmp07
-[[ -n "$TMP07" && -d "$TMP07" ]] || { echo "FAIL  part 07: mktemp -d failed" >&2; exit 1; }
+[[ -n "$TMP07" && -d "$TMP07" ]] || { echo "FAIL  part 07: mk_workdir failed" >&2; exit 1; }
 CHECK07="$SUITE/check-enforcement.sh"
 ADR_REL07="docs/adr/2026-09-24-cross-provider-review-gate.md"
 N07=0
@@ -235,4 +235,4 @@ assert_eq "R5j3 without the needs line the guard names the fixture jobs" "$(need
 sed 's/^    needs: .*/    needs: [fixtures-xprov]/' "$REPO_ROOT/.github/workflows/test.yml" > "$TMP07/wf/one-needs.yml"
 assert_eq "R5j4 a needs list without one fixture job names it" "$(needs07 "$TMP07/wf/one-needs.yml")" "missing: fixtures-rest"
 
-rm -rf "$TMP07"
+a1_fx_rm_tree "$TMP07"

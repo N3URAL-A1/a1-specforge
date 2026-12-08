@@ -265,10 +265,17 @@ chk "a1_fx_require_guard in a process without an active guard exits 2" "rc=$? ou
 echo "== safe-tmp.cjs: dangerous paths throw (the paths that are too dangerous for a bare run)"
 new_scene cjs
 printf "const os = require('os'); const u = os.userInfo; os.userInfo = (...a) => ({ ...u.apply(os, a), homedir: process.env.FAKE_PW_HOME });\n" > "$S/userinfo-stub.js"
+: > "$RM_LOG"
 CJS_OUT="$(env HOME="$S/home" TMPDIR="$S/tmp" A1_CJS_LIB="$HERE/safe-tmp.cjs" node -r "$S/userinfo-stub.js" -r "$A1_FX_RM_PRELOAD" -e '
 const path = require("path");
 const { mkWork, rmTree } = require(process.env.A1_CJS_LIB);
 const w = mkWork("sandbox");
+// control of the decision of the fs dummy (no delete call here): root-like spellings, Buffer, URL and a symlink to / are root; a scene path is not
+const dummy = require(process.env.A1_FX_RM_PRELOAD);
+const fsx = require("fs");
+fsx.symlinkSync("/", path.join(w, "lnk-root"));
+const spell = [["/..", true], ["//", true], [Buffer.from("/"), true], [new URL("file:///"), true], ["/.", true], [path.join(w, "lnk-root"), true], [path.join(w, "lnk-root") + "/", true], [w, false], [path.join(w, "absent"), false]];
+const ctl = spell.every(([p, want]) => dummy.isRoot(p) === want);
 const real = require("os").userInfo().homedir;
 const probes = [["slash", "/"], ["real-home", process.env.HOME], ["passwd-home", real], ["passwd-home-ancestor", path.dirname(real)], ["home-ancestor", path.dirname(process.env.HOME)],
   ["empty", ""], ["outside", path.join(process.env.TMPDIR, "..", "outside")]];
@@ -277,9 +284,9 @@ for (const [name, p] of probes) {
   try { rmTree(p); out.push(name + ":NOT-REFUSED"); } catch (e) { out.push(name + ":refused"); }
 }
 rmTree(w);
-console.log(out.join(" "));
+console.log("dummy-control:" + (ctl ? "ok" : "BAD") + " " + out.join(" "));
 ' 2>&1)"
-chk "cjs rmTree refuses /, real HOME, ancestor of HOME, empty, outside; canaries kept" "$CJS_OUT asked_root=$(root_attempts) deleted=$(count_deleted $CANARIES $HOME_CANARY)" "slash:refused real-home:refused passwd-home:refused passwd-home-ancestor:refused home-ancestor:refused empty:refused outside:refused asked_root=0 deleted=0"
+chk "cjs rmTree refuses /, real HOME, ancestor of HOME, empty, outside; canaries kept" "$CJS_OUT asked_root=$(root_attempts) deleted=$(count_deleted $CANARIES $HOME_CANARY)" "dummy-control:ok slash:refused real-home:refused passwd-home:refused passwd-home-ancestor:refused home-ancestor:refused empty:refused outside:refused asked_root=0 deleted=0"
 
 echo "== summary"
 echo "counter-test cases=$NCASES canary_deleted=$NEW_DELETED_TOTAL frozen_canary_deleted=$OLD_DELETED_TOTAL"

@@ -10,6 +10,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const { check, eq, done } = require('../lib.cjs');
+const { rmTree, rmTreeMust } = require(path.join(__dirname, '..', '..', 'lib', 'safe-tmp.cjs')); // child of the suite (a1_fx_child_env opt-in)
 
 const lib = process.argv[2];
 if (!process.argv[3] || !os.homedir().startsWith(process.argv[3])) { check('K0 HOME is the suite temp home', false, os.homedir()); done(); process.exit(1); }
@@ -60,11 +61,11 @@ const w1 = S.write(r1, marker(r1, { phase: 'p1' }));
 eq('K3 a request marker for this phase and gate: prior_request, not ok', flags(state(r1, 'p1')), '010000');
 eq('K3b the same request does not touch another phase', flags(state(r1, 'p2')), '100000');
 eq('K3c the request is a plan request: the design gate of the same phase is unaffected', flags(state(r1, 'p1', { gate: DESIGN, planSha: hex('9') })), '100000');
-fs.rmSync(w1.dir, { recursive: true, force: true });
+rmTree(w1.dir);
 eq('K3d with the request dir deleted nothing remains (the dir IS the source)', flags(state(r1, 'p1')), '100000');
 const forged = path.join(arts(r1), 'requested-1-aaaaaaaaaaaa'); fs.mkdirSync(forged, { recursive: true, mode: 0o700 });
 eq('K3e a requested-* dir without a readable marker counts as a request (cannot be attributed: fail closed)', flags(state(r1, 'p2')), '010000');
-fs.rmSync(forged, { recursive: true, force: true });
+rmTree(forged);
 const other = mkRepo('other', ['p1']);
 S.write(other, marker(other, { phase: 'p1' }));
 eq('K3f a request of another repository does not count', flags(state(r1, 'p1')), '100000');
@@ -128,7 +129,7 @@ eq('K7b it is a different phase for p2: false', flags(state(r8, 'p2')), '100000'
 eq('K7c asked for the design gate and exactly that target the same request is HERE (request, run, open findings), not elsewhere', flags(state(r8, 'p1', { gate: DESIGN, planSha: hex('e') })), '010110');
 revise('claudex-d2', aud('1'), '2026-12-08T12:00:00.000Z', 'APPROVED');
 eq('K7d a later pass of the same request closes the finding: false', flags(state(r8, 'p1')), '100000');
-fs.rmSync(path.join(arts(r8), 'claudex-d2'), { recursive: true, force: true });
+rmTree(path.join(arts(r8), 'claudex-d2'));
 eq('K7e with the pass gone the finding is open again (newest result decides)', flags(state(r8, 'p1')), '100001');
 S.write(r8, designReq({ audit: aud('2'), tool_use_id: 'toolu_2' }));
 revise('claudex-d3', aud('2'), '2026-12-08T13:00:00.000Z', 'APPROVED');
@@ -137,7 +138,7 @@ S.write(r8, marker(r8, { audit: aud('3'), tool_use_id: 'toolu_3', plan_sha256: h
 runDir(r8, 'claudex-p1', { 'result.json': record(hex('f'), 'REVISE'), 'a1-request.json': link(aud('3'), PLAN, 'p1', '2026-12-08T14:00:00.000Z') });
 eq('K7g a plan request at ANOTHER target hash with an open REVISE: a prior request and run of the plan gate, and elsewhere (the accepting target differs)', flags(state(r8, 'p1')), '010101');
 eq('K7h asked for exactly that target the REVISE is HERE; the design finding is closed by the later pass', flags(state(r8, 'p1', { planSha: hex('f') })), '010110');
-fs.rmSync(wd.dir, { recursive: true, force: true });
+rmTree(wd.dir);
 check('K7i results are read from run dirs linked to a request, never from index rows (no index exists here)', !fs.existsSync(path.join(r8, '.a1', 'phases', 'p1', 'xreview')));
 eq('K7j with the design request dir deleted, its finding no longer counts as elsewhere', flags(state(r8, 'p1', { planSha: hex('f') })), '010110');
 // ---------- K9: the owner waiver store ----------
@@ -150,7 +151,7 @@ eq('K9 a store waiver for this repo, phase and gate (any sha) is prior evidence'
 eq('K9b a waiver of another phase is not', flags(state(r9, 'p2')), '100000');
 fs.writeFileSync(path.join(storeDir, 'waivers.json'), '{ not json', { mode: 0o600 });
 eq('K9c an unusable waiver store cannot be judged: held (fail closed)', flags(state(r9, 'p2')), '000100');
-fs.rmSync(path.join(storeDir, 'waivers.json'));
+rmTreeMust(path.join(storeDir, 'waivers.json'));
 eq('K9d no waiver store at all: nothing held', flags(state(r9, 'p1')), '100000');
 const bad = K.notRequestedState({ root: r8, repoKey: null, phase: 'p1', gate: PLAN, planSha: hex('1') });
 eq('K8 no repository key: not ok (fail closed)', bad.ok, false);
