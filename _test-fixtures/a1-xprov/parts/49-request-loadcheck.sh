@@ -301,10 +301,10 @@ caseMUT() {
   red49 "LC2b same, the index row deleted" "scenSticky49 delidx" "1/null/plan_review_missing" "[$ok_all]"
   red49 "LC2c same, every request dir deleted" "scenSticky49 delreq" "1/null/plan_review_missing" "[$ok_all]"
   red49 "LC2d same, only the run dir left" "scenSticky49 delall" "1/null/plan_review_missing" "[$ok_all]"
-  red49 "LC3a [M request source dropped] a request dir alone" "scenSource49 request" "1/null/plan_review_missing" '[["'$S49'","const prior_request = priorRequest(o);","const prior_request = false;"]]'
+  red49 "LC3a [M request source dropped] a request dir alone" "scenSource49 request" "1/null/plan_review_missing" '[["'$S49'","const prior_request = req.named || req.unattributable;","const prior_request = false;"]]'
   red49 "LC3b [M request bound to the target hash] a request alone, PLAN.md edited" "scenSource49 requestedit" "1/null/plan_review_missing" '[["'$S49'","e.marker.gate === o.gate)","e.marker.gate === o.gate && RS.targetOf(e.marker).sha === o.planSha)"]]'
-  red49 "LC3c [M egress source dropped] an egress line alone" "scenSource49 egress" "1/null/plan_review_missing" '[["'$S49'","const prior_egress = priorEgress(o);","const prior_egress = false;"]]'
-  red49 "LC5 [M egress source dropped] legacy automatic run, then an edit" "scenLegacyAuto49" "1/null/plan_review_missing" '[["'$S49'","const prior_egress = priorEgress(o);","const prior_egress = false;"]]'
+  red49 "LC3c [M egress source dropped] an egress line alone" "scenSource49 egress" "1/null/plan_review_missing" '[["'$S49'","const prior_egress = egress.sent || egress.unreadable;","const prior_egress = false;"]]'
+  red49 "LC5 [M egress source dropped] legacy automatic run, then an edit" "scenLegacyAuto49" "1/null/plan_review_missing" '[["'$S49'","const prior_egress = egress.sent || egress.unreadable;","const prior_egress = false;"]]'
   red49 "LC3g [M waiver source dropped] a store waiver alone, then an edit" "scenSource49 waiver" "1/null/plan_review_missing" '[["'$S49'","|| priorWaiver(o);","|| false;"]]'
   red49 "LC3d [M run source dropped] a legacy run record alone" "scenSource49 run" "1/null/plan_review_missing" '[["'$S49'","scan.runs.some((r) => belongs(r, o, shas))","false"]]'
   red49 "LC3e [M index evidence dropped] an index row alone" "scenSource49 index" "1/null/plan_review_missing" '[["'$S49'","|| rows.some((r) => runRow(r, o.gate)) ||","|| false ||"]]'
