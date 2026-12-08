@@ -11,7 +11,9 @@
 # Why (incident 2026-12-06): a broken `mktemp` printed /home, a test lib set T=/home and its EXIT trap ran
 # `rm -rf "$T"`. This file never trusts what mktemp prints and never deletes by name pattern:
 #   - the suite root is created only below the realpath of ${TMPDIR:-/tmp}; TMPDIR itself must not be
-#     "/", empty, /home, /Users, /root or HOME (a proper ancestor of HOME is allowed: see _a1_fx_forbidden);
+#     "/", empty, /home, /Users, /root, the REAL home or an ancestor of it. The real home comes from the account
+#     database (getent passwd, macOS: dscl), never from $HOME, so a suite that fakes HOME cannot unprotect it. A
+#     fake HOME below TMPDIR (what the suite runner and the outer sandbox do) is fine and stays deletable;
 #   - every mk_workdir/mk_tmpfile result must resolve (realpath) strictly below the root, else exit 2;
 #   - the root holds a marker file ".a1-fx-root" ("pid=<PID>", "root=<realpath>"); every deletion
 #     (a1_fx_rm_tree, a1_fx_cleanup) needs the marker with the OWN pid, checked in the top-level shell.
@@ -19,6 +21,9 @@
 # Older detail: macOS (BSD) `mktemp -d` WITHOUT a path template ignores $TMPDIR and writes to the per-user
 # temp dir, where suites leaked ~15k dirs a day (fix suite-tmpdir-leak, 2026-10-20). Every site here passes
 # an explicit "<base>/..." template, which both BSD and GNU honour.
+#
+# Threat model: this guards against MISTAKES (a broken mktemp, an empty variable, a wrong path), not against a
+# hostile test that edits this file or its variables. The lint and review cover the second case only partly.
 #
 # One private root per suite process ("a1-fx-root.XXXXXX"); registration survives $(...) subshells because
 # mk_workdir only creates inside it. Call mk_workdir directly when you need the variable; a1_fx_rm_tree and
@@ -54,16 +59,27 @@ _a1_fx_canon() {
   if [[ "$d" == "/" ]]; then printf '/%s\n' "$b"; else printf '%s/%s\n' "$d" "$b"; fi
 }
 
-# _a1_fx_is_home <canonical-path> — 0 when the path is HOME (as set, as set at load time, or its physical form).
-_a1_fx_is_home() {
-  local p="${1:-}" h hr
-  [[ -n "$p" ]] || return 1
-  for h in "${HOME:-}" "${A1_FX_HOME0:-}"; do
-    [[ -n "$h" ]] || continue
-    while [[ "$h" == */ && "$h" != "/" ]]; do h="${h%/}"; done
-    hr="$(_a1_fx_real_dir "$h")" || hr=""
-    [[ "$h" == "$p" || "$hr" == "$p" ]] && return 0
-  done
+# _a1_fx_passwd_home — the REAL home of the current account from the account database (never from $HOME).
+# getent (Linux), dscl (macOS), `~user` expansion; only when all three fail (container with an unknown uid) HOME.
+_a1_fx_passwd_home() {
+  local u h=""
+  u="$(id -un 2>/dev/null)" || u=""
+  if command -v getent >/dev/null 2>&1; then h="$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6)"; fi
+  if [[ -z "$h" && -n "$u" ]] && command -v dscl >/dev/null 2>&1; then
+    h="$(dscl . -read "/Users/$u" NFSHomeDirectory 2>/dev/null | sed -n 's/^NFSHomeDirectory:[[:space:]]*//p' | head -n 1)"
+  fi
+  if [[ -z "$h" && -n "$u" ]]; then h="$(eval "printf '%s' ~$u" 2>/dev/null)"; case "$h" in "~"*) h="" ;; esac; fi
+  [[ -n "$h" ]] || h="${HOME:-}"
+  while [[ "$h" == */ && "$h" != "/" ]]; do h="${h%/}"; done
+  printf '%s' "$h"
+}
+
+# _a1_fx_real_home_or_above <canonical-path> — 0 when the path is the real home or an ancestor of it.
+_a1_fx_real_home_or_above() {
+  local p="${1:-}"
+  [[ -n "$p" && -n "${A1_FX_REAL_HOME:-}" ]] || return 1
+  case "$A1_FX_REAL_HOME/" in "$p"/*) return 0 ;; esac
+  case "${A1_FX_REAL_HOME_PHYS:-}/" in "$p"/*) return 0 ;; esac
   return 1
 }
 
@@ -73,12 +89,12 @@ _a1_fx_forbidden_basic() {
   return 1
 }
 
-# _a1_fx_forbidden <canonical-path> — 0 when this path may not be the scratch BASE: basic list or HOME itself.
-# A proper ancestor of HOME is allowed as a base on purpose: the suite runner and the outer sandbox put HOME below TMPDIR,
-# and nothing is ever deleted except strictly below the own root, so an ancestor base cannot reach HOME.
+# _a1_fx_forbidden <canonical-path> — 0 when this path may be neither a scratch base/root nor a deletion target:
+# basic list, the REAL home (account database, never $HOME) or any ancestor of it. A fake $HOME is not covered on
+# purpose: the suite runner and the outer sandbox put a fake HOME below TMPDIR, and it stays deletable below the root.
 _a1_fx_forbidden() {
   _a1_fx_forbidden_basic "${1:-}" && return 0
-  _a1_fx_is_home "$1"
+  _a1_fx_real_home_or_above "$1"
 }
 
 # _a1_fx_marker_ok — 0 when the own root carries a marker with the own pid and root path.
@@ -92,7 +108,8 @@ _a1_fx_marker_ok() {
 }
 
 # _a1_fx_top_level — 0 only in the top-level shell (the marker pid is the same inside a ( subshell )).
-_a1_fx_top_level() { [[ "${BASH_SUBSHELL:-0}" -eq 0 ]]; }
+# BASHPID (bash 4+) must also equal $$; bash 3.2 has no BASHPID, there BASH_SUBSHELL alone decides.
+_a1_fx_top_level() { [[ "${BASH_SUBSHELL:-0}" -eq 0 && "${BASHPID:-$$}" == "$$" ]]; }
 
 # _a1_fx_below_root <canonical-path> — 0 when the path lies strictly below the own root.
 _a1_fx_below_root() {
@@ -101,12 +118,14 @@ _a1_fx_below_root() {
 }
 
 # ---- root creation (every failure aborts the caller with exit 2, nothing is deleted)
-A1_FX_HOME0="${HOME:-}"
+A1_FX_REAL_HOME="$(_a1_fx_passwd_home)"
+A1_FX_REAL_HOME_PHYS="$(_a1_fx_real_dir "$A1_FX_REAL_HOME")" || A1_FX_REAL_HOME_PHYS=""
+[[ -n "$A1_FX_REAL_HOME" ]] || a1_fx_die "cannot determine the real home directory"
 a1_fx_base="${TMPDIR:-/tmp}"
 case "$a1_fx_base" in /*) ;; *) a1_fx_die "TMPDIR is not an absolute path: '$a1_fx_base'" ;; esac
 [[ -d "$a1_fx_base" && -w "$a1_fx_base" ]] || a1_fx_die "TMPDIR is not a writable directory: '$a1_fx_base'"
 a1_fx_base="$(_a1_fx_real_dir "$a1_fx_base")" || a1_fx_die "realpath of TMPDIR failed"
-_a1_fx_forbidden "$a1_fx_base" && a1_fx_die "TMPDIR resolves to '$a1_fx_base' (empty, /, an account dir or HOME): refusing"
+_a1_fx_forbidden "$a1_fx_base" && a1_fx_die "TMPDIR resolves to '$a1_fx_base' (empty, /, an account dir, the real home or an ancestor of it): refusing"
 
 A1_FX_ROOT="$(mktemp -d "$a1_fx_base/a1-fx-root.XXXXXX")" || a1_fx_die "mktemp for the suite root failed"
 [[ -n "$A1_FX_ROOT" && -d "$A1_FX_ROOT" && ! -L "$A1_FX_ROOT" ]] || a1_fx_die "suite root is empty, not a directory or a symlink: '$A1_FX_ROOT'"
@@ -117,9 +136,11 @@ case "$A1_FX_ROOT" in
   *) a1_fx_die "suite root '$a1_fx_raw_root' does not resolve directly below '$a1_fx_base'" ;;
 esac
 case "${A1_FX_ROOT#"$a1_fx_base"/}" in */*) a1_fx_die "suite root '$A1_FX_ROOT' is not a direct child of '$a1_fx_base'" ;; esac
-_a1_fx_forbidden "$A1_FX_ROOT" && a1_fx_die "suite root '$A1_FX_ROOT' is protected (HOME or an account dir)"
+_a1_fx_forbidden "$A1_FX_ROOT" && a1_fx_die "suite root '$A1_FX_ROOT' is protected (real home, an ancestor of it or an account dir)"
+# A fresh root is empty and carries no marker (a hostile mktemp may hand back an existing dir): never adopt it.
+[[ -z "$(ls -A "$A1_FX_ROOT" 2>/dev/null)" ]] || a1_fx_die "suite root '$A1_FX_ROOT' is not empty: refusing to adopt an existing directory"
 A1_FX_ROOT_PID="$$"
-printf 'pid=%s\nroot=%s\n' "$$" "$A1_FX_ROOT" > "$A1_FX_ROOT/.a1-fx-root" || a1_fx_die "cannot write the root marker in '$A1_FX_ROOT'"
+( set -C; printf 'pid=%s\nroot=%s\n' "$$" "$A1_FX_ROOT" > "$A1_FX_ROOT/.a1-fx-root" ) 2>/dev/null || a1_fx_die "cannot write the root marker in '$A1_FX_ROOT' (noclobber)"
 unset a1_fx_base a1_fx_raw_root
 
 # _a1_fx_make_writable <path> — suites plant read-only and mode-000 dirs: restore permissions with find (chmod -R
@@ -138,7 +159,7 @@ a1_fx_rm_tree() {
   _a1_fx_marker_ok || a1_fx_die "a1_fx_rm_tree: no active guard (root marker missing or foreign pid)"
   [[ -n "$p" ]] || a1_fx_die "a1_fx_rm_tree: empty path"
   c="$(_a1_fx_canon "$p")" || a1_fx_die "a1_fx_rm_tree: cannot resolve '$p'"
-  _a1_fx_forbidden_basic "$c" && a1_fx_die "a1_fx_rm_tree: refusing protected path '$c'"
+  _a1_fx_forbidden "$c" && a1_fx_die "a1_fx_rm_tree: refusing protected path '$c' (empty, /, account dir, real home or an ancestor)"
   _a1_fx_below_root "$c" || a1_fx_die "a1_fx_rm_tree: '$p' (-> '$c') is not strictly below the suite root '$A1_FX_ROOT'"
   [[ -e "$c" || -L "$c" ]] || return 0
   _a1_fx_make_writable "$c"
@@ -156,7 +177,7 @@ a1_fx_cleanup() {
   _a1_fx_marker_ok || return 0
   case "$A1_FX_ROOT" in */a1-fx-root.?*) ;; *) return 0 ;; esac
   [[ "$(_a1_fx_real_dir "$A1_FX_ROOT")" == "$A1_FX_ROOT" ]] || return 0
-  _a1_fx_forbidden_basic "$A1_FX_ROOT" && return 0
+  _a1_fx_forbidden "$A1_FX_ROOT" && return 0
   _a1_fx_make_writable "$A1_FX_ROOT"
   rm -rf -- "$A1_FX_ROOT" || true
   return 0
@@ -180,7 +201,7 @@ _a1_fx_mk_result() {
   [[ -n "$raw" ]] || a1_fx_die "$kind $label: mktemp printed nothing"
   [[ ! -L "$raw" ]] || a1_fx_die "$kind $label: mktemp result '$raw' is a symlink"
   c="$(_a1_fx_canon "$raw")" || a1_fx_die "$kind $label: cannot resolve '$raw'"
-  _a1_fx_forbidden_basic "$c" && a1_fx_die "$kind $label: mktemp result '$c' is protected (empty, / or an account dir)"
+  _a1_fx_forbidden "$c" && a1_fx_die "$kind $label: mktemp result '$c' is protected (empty, /, account dir, real home or an ancestor)"
   _a1_fx_below_root "$c" || a1_fx_die "$kind $label: mktemp result '$raw' (-> '$c') is not strictly below the suite root '$A1_FX_ROOT'"
   printf '%s\n' "$c"
 }

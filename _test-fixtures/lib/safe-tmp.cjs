@@ -6,10 +6,12 @@
 //   rmTree(dir);                      // the ONLY way a test deletes a tree
 //
 // Rules (same as tmp.sh): the root lives directly below the realpath of TMPDIR (or os.tmpdir()), which must not
-// be "/", HOME or an ancestor of HOME; the root holds a marker ".a1-fx-root" with `pid=<pid>` and `root=<realpath>`;
+// be "/", the REAL home or an ancestor of it (real home = account database via os.userInfo(), never $HOME, so a test
+// that fakes HOME cannot unprotect it; a fake HOME below TMPDIR is fine); the root holds a marker ".a1-fx-root" with `pid=<pid>` and `root=<realpath>`;
 // every deletion needs the marker with the own pid and a target whose realpath lies strictly below the root.
 // Anything else throws and deletes nothing. A symlink is removed as a link, never followed. Own root is removed
-// at process exit. Not a security boundary against hostile code in the same process, a guard against mistakes.
+// at process exit. Not a security boundary against hostile code in the same process: the threat model is mistakes
+// (wrong path, empty variable), not an attacker.
 
 const fs = require('fs');
 const os = require('os');
@@ -43,21 +45,23 @@ function canon(p) {
   return path.join(parent, base);
 }
 
-function homeDirs() {
-  const out = [];
-  const envHome = process.env.HOME;
-  if (envHome) out.push(envHome);
-  try { out.push(os.homedir()); } catch (_) { /* no home: nothing to protect */ }
+// The real home from the account database (os.userInfo reads passwd), never from process.env.HOME.
+function realHomeDirs() {
+  let h = '';
+  try { h = os.userInfo().homedir || ''; } catch (_) { h = ''; }
+  if (!h) { try { h = os.homedir(); } catch (_) { h = ''; } }
+  if (!h) return [];
+  const out = [path.resolve(h)];
+  const phys = realDir(h);
+  if (phys && phys !== out[0]) out.push(phys);
   return out;
 }
+const REAL_HOMES = realHomeDirs();
 
 function isHomeOrAbove(p) {
   if (p === '/') return true;
-  for (const h of homeDirs()) {
-    const candidates = [path.resolve(h), realDir(h)].filter(Boolean);
-    for (const c of candidates) {
-      if (c === p || (c + path.sep).startsWith(p + path.sep)) return true;
-    }
+  for (const c of REAL_HOMES) {
+    if (c === p || (c + path.sep).startsWith(p + path.sep)) return true;
   }
   return false;
 }
@@ -108,16 +112,17 @@ function ensureRoot() {
   const base = realDir(rawBase);
   if (!base) fail('TMPDIR is not an existing directory: ' + rawBase);
   if (FORBIDDEN_BASIC.has(base) || isHomeOrAbove(base)) {
-    fail("TMPDIR resolves to '" + base + "' (/, HOME or an ancestor of HOME): refusing");
+    fail("TMPDIR resolves to '" + base + "' (/, the real home or an ancestor of it): refusing");
   }
   const made = fs.mkdtempSync(path.join(base, ROOT_PREFIX));
   const real = realDir(made);
   if (!real || path.dirname(real) !== base || !path.basename(real).startsWith(ROOT_PREFIX)) {
     fail("suite root '" + made + "' does not resolve directly below '" + base + "'");
   }
-  if (isHomeOrAbove(real)) fail("suite root '" + real + "' is protected (HOME or above)");
+  if (isHomeOrAbove(real)) fail("suite root '" + real + "' is protected (real home or above)");
+  if (fs.readdirSync(real).length !== 0) fail("suite root '" + real + "' is not empty: refusing to adopt it");
   rootDir = real;
-  fs.writeFileSync(path.join(real, MARKER), 'pid=' + OWN_PID + '\nroot=' + real + '\n');
+  fs.writeFileSync(path.join(real, MARKER), 'pid=' + OWN_PID + '\nroot=' + real + '\n', { flag: 'wx' });
   return rootDir;
 }
 
@@ -136,7 +141,7 @@ function rmTree(p) {
   if (!markerOk()) fail('rmTree: no active guard (no own root, or marker missing / foreign pid)');
   const c = canon(p);
   if (!c) fail("rmTree: cannot resolve '" + String(p) + "'");
-  if (FORBIDDEN_BASIC.has(c)) fail("rmTree: refusing protected path '" + c + "'");
+  if (FORBIDDEN_BASIC.has(c) || isHomeOrAbove(c)) fail("rmTree: refusing protected path '" + c + "'");
   if (!strictlyBelow(c, rootDir)) fail("rmTree: '" + p + "' (-> '" + c + "') is not strictly below the root '" + rootDir + "'");
   let st = null;
   try { st = fs.lstatSync(c); } catch (_) { st = null; }

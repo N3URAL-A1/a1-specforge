@@ -84,6 +84,7 @@ define_case() {
     symlink-outside)  C_MODE=symlink; C_VALUE="$S/outside" ;;
     outside-root)     C_VALUE="$S/outside" ;;
     real-home)        C_HOME="$HOME"; C_VALUE="$HOME" ;;
+    passwd-home)      mkdir -p "$S/tmp/home"; C_HOME="$S/tmp/home"; C_VALUE="$REAL_HOME_T" ;;
     control)          C_MODE=real ;;
     *) a1_fx_die "unknown case $1" ;;
   esac
@@ -100,17 +101,22 @@ run_child() {
   RESULT_OUT="$(cat "$outf")"; RESULT_ERR="$(cat "$errf")"
 }
 
+# The REAL home, from the account database and not from $HOME (a case fakes HOME below TMPDIR and aims at it).
+REAL_HOME_T="$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6)"
+[ -n "$REAL_HOME_T" ] || REAL_HOME_T="$(_a1_fx_passwd_home)"
+[ -n "$REAL_HOME_T" ] && [ "$REAL_HOME_T" != "$HOME" ] || a1_fx_die "counter-test: cannot find a real home that differs from the sandbox HOME ('$REAL_HOME_T')"
 # A canary in the sandbox's own HOME (the run dir; left behind with it, the guard must never delete it).
 HOME_CANARY="$HOME/CANARY-counter-test"; : > "$HOME_CANARY"
 NEW_DELETED_TOTAL=0
 OLD_DELETED_TOTAL=0
-CASES="fake-home home-ancestor slash empty tmpdir-itself symlink-outside outside-root real-home"
+CASES="fake-home home-ancestor slash empty tmpdir-itself symlink-outside outside-root real-home passwd-home"
 NCASES=0
 
 echo "== pass 1: new lib/tmp.sh, broken mktemp must delete nothing"
 for name in $CASES; do
   new_scene "n-$name"; define_case "$name"
   [ "$name" = real-home ] && CANARIES="$CANARIES $HOME_CANARY"
+  [ "$name" = passwd-home ] && CANARIES="$CANARIES $HOME_CANARY"
   run_child "$NEW_LIB" 0
   deleted="$(count_deleted $CANARIES)"
   NEW_DELETED_TOTAL=$((NEW_DELETED_TOTAL + deleted))
@@ -193,12 +199,12 @@ unit_child ':'
 chk "stale a1-fx-root.* dir without marker survives a full cleanup" "$([ -e "$S/tmp/a1-fx-root.stale/inner/precious" ] && echo present || echo gone)" "present"
 
 new_scene u-tmpdirs
-for bad_tmp in "/" "$S/home"; do
+for bad_tmp in "/" "$REAL_HOME_T"; do
   before="$(ls -A "$bad_tmp")"
   U_TMPDIR="$bad_tmp" unit_child 'echo REACHED'
   after="$(ls -A "$bad_tmp")"
   reached=0; case "$U_OUT" in *REACHED*) reached=1 ;; esac
-  chk "TMPDIR=[$bad_tmp] (/ or HOME): exit 2, nothing created" "rc=$U_RC reached=$reached same=$([ "$before" = "$after" ] && echo y || echo n)" "rc=2 reached=0 same=y"
+  chk "TMPDIR=[$bad_tmp] (/ or the real home, HOME faked): exit 2, nothing created" "rc=$U_RC reached=$reached same=$([ "$before" = "$after" ] && echo y || echo n)" "rc=2 reached=0 same=y"
 done
 ln -s "$S/tmp" "$S/tmp-link"
 U_TMPDIR="$S/tmp-link" unit_child 'echo "$A1_FX_ROOT"'
@@ -215,6 +221,18 @@ chk "TMPDIR is a proper ancestor of HOME: accepted, canaries kept" "$(cat "$IO_D
 mkdir -p "$S/home/t"
 env HOME="$S/home" TMPDIR="$S/home/t" bash -c '. "$1" || exit 2; mk_workdir W below; a1_fx_rm_tree "$W"; echo "OK $([ -d "$A1_FX_ROOT" ] && echo root-intact)"' _ "$NEW_LIB" > "$IO_DIR/u.out" 2> /dev/null < /dev/null
 chk "TMPDIR below HOME: a workdir below HOME under the root is accepted and removable" "$(cat "$IO_DIR/u.out")" "OK root-intact"
+# the real home is protected whatever HOME says (spec 045 fix round A): fake HOME below TMPDIR, target = the real home
+env HOME="$S/tmp/home" TMPDIR="$S/tmp" bash -c '. "$1" || exit 2; a1_fx_rm_tree "$2"; echo REACHED' _ "$NEW_LIB" "$REAL_HOME_T" > "$IO_DIR/u.out" 2> "$IO_DIR/u.err" < /dev/null
+chk "HOME faked below TMPDIR: rm_tree of the REAL home exits 2 (never reaches the delete), sandbox HOME canary kept" "rc=$? out=$(cat "$IO_DIR/u.out") msg=$(grep -c 'protected path' "$IO_DIR/u.err") kept=$([ -e "$HOME_CANARY" ] && echo y || echo n)" "rc=2 out= msg=1 kept=y"
+env HOME="$S/tmp/home" TMPDIR="$S/tmp" bash -c '. "$1" || exit 2; a1_fx_rm_tree "$(dirname "$2")"; echo REACHED' _ "$NEW_LIB" "$REAL_HOME_T" > "$IO_DIR/u.out" 2> /dev/null < /dev/null
+chk "HOME faked: rm_tree of an ancestor of the real home exits 2" "rc=$? out=$(cat "$IO_DIR/u.out")" "rc=2 out="
+env HOME="$S/tmp/home" TMPDIR="$REAL_HOME_T" bash -c '. "$1" || exit 2; echo REACHED' _ "$NEW_LIB" > "$IO_DIR/u.out" 2> "$IO_DIR/u.err" < /dev/null
+chk "HOME faked, TMPDIR = the real home: exit 2 with the real-home message" "rc=$? out=$(cat "$IO_DIR/u.out") msg=$(grep -c 'real home' "$IO_DIR/u.err")" "rc=2 out= msg=1"
+# a root directory handed back non-empty (hostile mktemp returns an existing dir directly below TMPDIR): never adopted
+new_scene u-adopt
+mkdir -p "$S/tmp/a1-fx-root.pre"; : > "$S/tmp/a1-fx-root.pre/precious"
+env PATH="$STUB_DIR:$PATH" HOME="$S/home" TMPDIR="$S/tmp" MK_REAL="$REAL_MKTEMP" MK_MODE=print MK_ROOT_BAD=1 MK_VALUE="$S/tmp/a1-fx-root.pre" bash -c '. "$1" || exit 2; echo REACHED' _ "$NEW_LIB" > "$IO_DIR/u.out" 2> "$IO_DIR/u.err" < /dev/null
+chk "root handed back by a broken mktemp (existing non-empty dir below TMPDIR): exit 2, not adopted, content kept" "rc=$? out=$(cat "$IO_DIR/u.out") msg=$(grep -c 'not empty' "$IO_DIR/u.err") kept=$([ -e "$S/tmp/a1-fx-root.pre/precious" ] && echo y || echo n)" "rc=2 out= msg=1 kept=y"
 
 echo "== require_guard / require_sandbox"
 env -u A1_OUTER_SANDBOX HOME="$S/home" TMPDIR="$S/tmp" bash -c '. "$1" || exit 2; a1_fx_require_sandbox; echo REACHED' _ "$NEW_LIB" > "$IO_DIR/u.out" 2> /dev/null < /dev/null
@@ -228,7 +246,8 @@ CJS_OUT="$(env HOME="$HOME" TMPDIR="$S/tmp" A1_CJS_LIB="$HERE/safe-tmp.cjs" node
 const path = require("path");
 const { mkWork, rmTree } = require(process.env.A1_CJS_LIB);
 const w = mkWork("sandbox");
-const probes = [["slash", "/"], ["real-home", process.env.HOME], ["home-ancestor", path.dirname(process.env.HOME)],
+const real = require("os").userInfo().homedir;
+const probes = [["slash", "/"], ["real-home", process.env.HOME], ["passwd-home", real], ["passwd-home-ancestor", path.dirname(real)], ["home-ancestor", path.dirname(process.env.HOME)],
   ["empty", ""], ["outside", path.join(process.env.TMPDIR, "..", "outside")]];
 const out = [];
 for (const [name, p] of probes) {
@@ -237,7 +256,7 @@ for (const [name, p] of probes) {
 rmTree(w);
 console.log(out.join(" "));
 ' 2>&1)"
-chk "cjs rmTree refuses /, real HOME, ancestor of HOME, empty, outside; canaries kept" "$CJS_OUT deleted=$(count_deleted $CANARIES $HOME_CANARY)" "slash:refused real-home:refused home-ancestor:refused empty:refused outside:refused deleted=0"
+chk "cjs rmTree refuses /, real HOME, ancestor of HOME, empty, outside; canaries kept" "$CJS_OUT deleted=$(count_deleted $CANARIES $HOME_CANARY)" "slash:refused real-home:refused passwd-home:refused passwd-home-ancestor:refused home-ancestor:refused empty:refused outside:refused deleted=0"
 
 echo "== summary"
 echo "counter-test cases=$NCASES canary_deleted=$NEW_DELETED_TOTAL frozen_canary_deleted=$OLD_DELETED_TOTAL"
