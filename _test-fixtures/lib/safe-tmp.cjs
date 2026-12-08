@@ -199,6 +199,7 @@ function rmTree(p) {
   const c = canon(p);
   if (!c) fail("rmTree: cannot resolve '" + String(p) + "'");
   if (FORBIDDEN_BASIC.has(c) || isHomeOrAbove(c)) fail("rmTree: refusing protected path '" + c + "'");
+  if ((own && c === path.join(rootDir, MARKER)) || (inh && c === path.join(inh, MARKER))) fail("rmTree: refusing the root marker '" + c + "'");
   const okOwn = own && strictlyBelow(c, rootDir);
   const okInh = !!inh && strictlyBelow(c, inh);
   if (!okOwn && !okInh) fail("rmTree: '" + p + "' (-> '" + c + "') is not strictly below the root '" + (rootDir || inh) + "'");

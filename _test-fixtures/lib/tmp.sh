@@ -225,6 +225,9 @@ a1_fx_rm_tree() {
   [[ -n "$p" ]] || a1_fx_die "a1_fx_rm_tree: empty path"
   c="$(_a1_fx_canon "$p")" || a1_fx_die "a1_fx_rm_tree: cannot resolve '$p'"
   _a1_fx_forbidden "$c" && a1_fx_die "a1_fx_rm_tree: refusing protected path '$c' (empty, /, account dir, real home or an ancestor)"
+  # the marker of a root is never a target: without it the root would no longer be guarded
+  [[ "$own" -eq 1 && "$c" == "$A1_FX_ROOT/.a1-fx-root" ]] && a1_fx_die "a1_fx_rm_tree: refusing the root marker '$c'"
+  [[ "$inh" -eq 1 && "$c" == "$A1_FX_PARENT_ROOT/.a1-fx-root" ]] && a1_fx_die "a1_fx_rm_tree: refusing the root marker '$c'"
   if [[ "$own" -eq 1 ]] && _a1_fx_below_root "$c"; then :
   elif [[ "$inh" -eq 1 ]] && _a1_fx_below_root "$c" "$A1_FX_PARENT_ROOT"; then :
   else a1_fx_die "a1_fx_rm_tree: '$p' (-> '$c') is not strictly below the suite root '${A1_FX_ROOT:-}'"; fi
