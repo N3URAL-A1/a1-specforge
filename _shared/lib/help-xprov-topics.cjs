@@ -10,6 +10,14 @@
  */
 const XPROV_TOPICS_MAIN = Object.freeze({
   routing: `  Notice lines, one per case (print exactly one, then continue):
+  - \`codex_not_requested\` (spec 038: nobody asked for Codex for this target, the default): \`ℹ Cross-provider plan review not
+    applicable — Codex was not requested for this plan (gate plan-review-xprov); Claude-only review, continuing.\`
+  - No chat (headless, CI, subagent, intent run): \`ℹ Codex not requested (no chat): Claude-only review.\`
+  - No permit, asked nothing (print it after \`xprov recommend\`): \`ℹ Codex not requested: no Codex permit for this repository
+    (recommendation: <yes|no>); Claude-only review.\` When \`recommend\` is \`yes\`: \`ℹ Codex is recommended (<signals>) but this
+    repository has no permit: Claude-only review; ask for Codex in chat to start the permit question.\`
+  - Permit \`denied\` or a mismatch or broken permit state, nothing asked: \`ℹ Codex not requested: permit state <state>;
+    Claude-only review.\`
   - \`not_applicable\` / \`external_review_denied\`: \`ℹ Cross-provider plan review not applicable — the owner denied
     external review for this repository (gate plan-review-xprov); continuing.\`
   - \`codex_blocked_fallback\`: \`ℹ Cross-provider plan review not applicable — Codex answered BLOCKED twice (gate
@@ -21,6 +29,10 @@ const XPROV_TOPICS_MAIN = Object.freeze({
   - \`permit_state\` \`origin_changed\` or \`unbound_legacy\`: \`ℹ Codex review skipped: permit void (<permit_state>) — the
     owner should re-consent; Reinhard-only, continuing.\`
   Detail of each \`not_applicable\` reason (exit 1, any enforcement). Continue in every case, never halt:
+  - \`codex_not_requested\`: no claimed owner request for this repo, phase, gate and exact target hash. No Codex call happened.
+    Print the notice and treat the plan as ready with the Claude review only. The retro records \`verdict: not_applicable\`,
+    the reason \`codex_not_requested\` and the issue tag \`xprov_not_applicable\`. Older \`owner_declined\` rows (legacy) stay
+    accepted by \`xprov load-check\`; nothing offers them any more.
   - \`external_review_denied\`: the owner recorded that no external review applies to this repository (a chat No or \`xprov
     permit --deny\`, confirmed by the owner's store). Print the notice and treat the plan as ready; no Codex call
     happened. The retro records \`verdict: not_applicable\` and the issue tag \`xprov_not_applicable\`. A record the owner's
@@ -77,6 +89,9 @@ const XPROV_TOPICS_MAIN = Object.freeze({
   - **\`tripwire\`, \`secret_in_snapshot\`, \`secret_in_output\`, \`quarantined\`.** The result was discarded by design;
     XREVIEW.md carries a BLOCKER note. Treat as \`fail\` per the routing table — and read the note before re-running, the
     cause is in the checkout, not in the plan.
+  - **Request-only default (spec 038).** Without a claimed request the gate returns \`not_applicable\` / \`codex_not_requested\`
+    with no runner call. A plan that was requested, sent or run once stays unaccepted without a pass (owner-home sources, not the
+    index row): an edited PLAN.md or a deleted row ends as \`plan_review_missing\`, never as \`codex_not_requested\`.
   - **PLAN.md edited after a pass** (e.g. a manual touch-up). The pass entry's \`plan_sha256\` no longer matches;
     a1-execute's Load check reports \`plan_review_missing\`. Re-run Step 1 — do not hand-edit \`index.json\`.
   - **Delta review and exclusion (spec 016 FR-029, FR-030).** After a PASSED plan review a changed PLAN.md goes out as a

@@ -8,8 +8,11 @@ const CONSENT_HELP = `    consent question|ensure|record|revoke  --kind consent|
     consent question --kind consent|classification --phase <name>
                   (ask once per phase, spec 016 wave 5; xprov-consent-asked.cjs)
     consent question|ensure --kind waiver|allowlist, consent waive, consent allowlist
-    consent question|ensure --kind decline --phase <name>, consent decline --phase <name>
-                  (spec 028 FR-022..024: the owner declines Codex for one unrun plan-review-xprov target)
+    consent question|ensure --kind request --phase <name> [--doc <path>] [--spec-size <S|M|L>], consent request --phase <name> [--doc <path>]
+                  (spec 038 FR-006, FR-008: the owner asks for Codex on ONE target, the plan or one architecture document;
+                  a1-plan 04b and a1-execute 02-execute 2b-d ask it only in an interactive chat, with the recommendation)
+    legacy only: consent question|ensure --kind decline --phase <name>, consent decline --phase <name>
+                  (spec 028 FR-022..024; no workflow offers it any more, see the legacy note below)
           (--phase <name> | --scan <snap-basename>) [--repo <git-toplevel>]
                   (spec 016 FR-002, FR-003, FR-005, FR-007, FR-008; xprov-consent*.cjs)
                   The owner's yes to "may this repo go to Codex" as a chat answer,
@@ -83,7 +86,8 @@ const CONSENT_HELP = `    consent question|ensure|record|revoke  --kind consent|
                   gate that failed after the question changes the question: nothing
                   is written, a new question is needed. The consent to send never
                   implies a waiver. A waiver is not a pass.
-                  decline (spec 028 FR-022..024): question|ensure --kind decline --phase
+                  decline, a legacy path (spec 028 FR-022..024; since spec 038 no workflow offers it, Codex
+                  runs only on request): question|ensure --kind decline --phase
                   <name> puts ONE xprov-Decline question for the plan-review-xprov
                   target of the phase when it has no index row at the current PLAN.md
                   sha (else target_already_run, exit 1). The text names repo, phase,
@@ -99,7 +103,8 @@ const CONSENT_HELP = `    consent question|ensure|record|revoke  --kind consent|
                   the same sha: already_declined (exit 0, nothing written); a
                   new PLAN.md needs a new question. It never writes
                   .a1/xprov.json, the permit store or the waiver store, creates no
-                  waiver and sends nothing to Codex. design-review-xprov is not offered.
+                  waiver and sends nothing to Codex. design-review-xprov is not offered. Existing
+                  owner_declined rows stay readable and load-check keeps accepting them.
                   allowlist (wave 3, FR-014): question|ensure --kind allowlist --scan
                   <snap-basename> lists the hits of one secret scan (path, line, rule,
                   blob sha256, a fixed mask instead of an excerpt; the matched text is
@@ -155,29 +160,36 @@ const CONSENT_HELP = `    consent question|ensure|record|revoke  --kind consent|
 // spec 027 slice 5 (FR-028, D5): the consent and waiver text of a1-plan 04b, moved here and printed by `a1-tools xprov --help <topic>`.
 // Topic format: two-space indent, prose wrapped at 120, no prose line over 140; command lines are never wrapped.
 const XPROV_TOPICS_CONSENT = Object.freeze({
-  consent: `  3. **Ask once.** Only after the gate call returned \`reason: external_review_not_permitted\` and only if this session
-     can ask the owner (the AskUserQuestion tool exists; this is not a headless run, a CI run or a subagent) and this
-     phase has not asked yet, print the canonical question — never write it yourself:
+  consent: `  Codex runs only on request (spec 038). A workflow never asks the permit question by itself: the owner asks for Codex in chat.
+  3. **Request question.** Only in an interactive chat (the AskUserQuestion tool exists; this is not a headless run, a CI run or a
+     subagent) and in a repository whose permit state is \`allowed\`. a1-plan 04b and a1-execute 2b-d run \`xprov recommend\`, then
+     \`xprov consent question --kind request --phase <phase_name>\` (plus \`--doc <file>\` for an architecture document, and
+     \`--spec-size <S|M|L>\` in a1-plan when the spec names one). Put exactly the printed \`header\`, \`question\` and \`labels\` (No
+     label first, one question, no \`answers\` field) with AskUserQuestion; the plugin hook denies any other text and records the
+     answer. Never write the question yourself. The recommendation is a hint, never a yes. Then claim the yes with \`xprov consent
+     request --phase <phase_name>\` (same flags): exit 0 releases the gate call for that one target (3 spawns at most). Exit 1 (No, no
+     answer, expired, \`request_not_possible\`): do not ask again, do not retry; print \`ℹ Codex not requested for <file>: Claude-only
+     review.\` and continue Reinhard-only.
+  4. **No chat** (headless, CI, subagent, \`claude -p\`, intent run): no question and no runner call. Print one line — \`ℹ Codex not
+     requested (no chat): Claude-only review.\` — and continue with the \`not_applicable\` row of Step 2. An intent run (\`a1-tools
+     intent\`, headless child) allows none of \`xprov permit-check\`, \`xprov consent\` or \`xprov gate\`: a refusal of such a call by the
+     sandbox (exit 77, permission denied) is final. Do not retry it and do not look for another way; take this same branch.
+  5. **Permit question.** Ask it only when the owner asks for Codex in chat in a repository without a permit (\`absent\`,
+     \`origin_changed\`, \`unbound_legacy\`), once per phase, and only if this session can ask the owner. Print the canonical question —
+     never write it yourself:
        node <repo>/_shared/a1-tools.cjs xprov consent question --kind consent --phase <phase_name> > "$XREVIEW_DIR/consent-question.json"; RC=$?
        echo "xprov consent question exit=$RC"
-     Exit 0: put exactly the printed \`header\`, \`question\` and \`labels\` (No label first, one question, no \`answers\`
-     field) with AskUserQuestion. The plugin hook denies any other text. If the printed \`classification\` is \`customer\`,
-     do not ask: a1-ludwig-legal decides (rule \`xprov-codex.md\` step 4), continue Reinhard-only. Exit 1
-     (\`already_asked_this_scope\`, \`asked_store_unusable\`, \`asked_store_full\` …): do not ask, do not retry, do not run
-     \`consent revoke\` to ask again — the code refuses a second question in this phase. Continue Reinhard-only.
-  4. **Record the answer** right after AskUserQuestion returned:
+     Exit 0: put exactly the printed \`header\`, \`question\` and \`labels\` (No label first, one question, no \`answers\` field) with
+     AskUserQuestion. The plugin hook denies any other text. If the printed \`classification\` is \`customer\`, do not ask: a1-ludwig-legal
+     decides (rule \`xprov-codex.md\` step 4), continue Reinhard-only. Exit 1 (\`already_asked_this_scope\`, \`asked_store_unusable\`,
+     \`asked_store_full\` …): do not ask, do not retry, do not run \`consent revoke\` to ask again. Continue Reinhard-only.
+  6. **Record the answer** right after AskUserQuestion returned:
        node <repo>/_shared/a1-tools.cjs xprov consent record --kind consent > "$XREVIEW_DIR/consent-record.last-run.json"; RC=$?
        echo "xprov consent record exit=$RC"
-     Exit 0 with \`decision: yes\`: run Step 1 once more; the repository now has a permit. Exit 0 with \`decision: no\`: the
-     owner denied it (an owner-chat denial); Reinhard-only. Exit 1 (no answer reached the hook, a free-text answer, an
-     unanswered question): nothing is recorded and nothing goes to Codex; Reinhard-only. An unanswered question is not
-     repeated in this phase.
-  5. **Headless or no AskUserQuestion** (CI, subagent, \`claude -p\`): no question, no consent. Print one line — \`ℹ No
-     Codex permit and no chat to ask: Reinhard-only review.\` — and continue with the \`not_applicable\` row of Step 2. An
-     intent run (\`a1-tools intent\`, headless child) allows none of \`xprov permit-check\`, \`xprov consent\` or \`xprov
-     gate\`: a refusal of such a call by the sandbox (exit 77, permission denied) is final. Do not retry it and do not
-     look for another way; take this same branch (notice line, Reinhard-only, continue).
-  6. Never run a terminal-only owner command (\`xprov permit\`, \`xprov waive\`, \`xprov allowlist approve\`) and never write
+     Exit 0 with \`decision: yes\`: the repository now has a permit; go on with item 3. Exit 0 with \`decision: no\`: the owner denied it
+     (an owner-chat denial); Reinhard-only. Exit 1 (no answer reached the hook, a free-text answer, an unanswered question): nothing is
+     recorded and nothing goes to Codex; Reinhard-only. An unanswered question is not repeated in this phase.
+  7. Never run a terminal-only owner command (\`xprov permit\`, \`xprov waive\`, \`xprov allowlist approve\`) and never write
      \`.a1/xprov.json\` or \`~/.a1-xprov/\` yourself; the owner answers in chat, the commands above record it.`,
   waiver: `  A waiver is a decision, and it is the owner's: asked in chat, at most once per phase, only for a gate that failed. It
   is not a pass. Order: report first, then ask. Nothing here is executed on a guess; every command prints or checks what
