@@ -10,6 +10,17 @@
 //       naming its audit line, round - 1) produced a `fail-with-findings` run of that round. Anything else is null: no spawn.
 //   requestRefusal(root) -> null | { reason, detail }   Codex cannot run here at all: denied, no/void permit, customer without a legal record.
 //
+//   verifyRequestAudit(marker, key, auditFile?) -> { ok: true } | { ok: false, reason: 'request_unverified', detail }   (FR-023)
+//       The marker's `audit` names a line of the owner audit chain (verifyLineOf: in the chain, this repository key, action consent-request, not revoked) whose
+//       tool_use_id and session_id are the marker's. The line has a fixed key set (old chains stay valid), so phase, gate, target and question hash are bound
+//       through the marker the line is bound to: the marker is the only record of them, the line is its anchor.
+//   spawnRefusal(o, lines) -> null | { ok: false, reason, detail }   (FR-024, FR-026) the ONE rule set of the spawn, run inside the egress lock by `xprov run` (check and
+//       append are one critical section) and before the snapshot by the gate. o: { root, request, gate, phase, round, planPath?, indexPath?, sent?, auditFile? }, `lines` the
+//       verified egress chain (null: unreadable, judged by the append). request_unverified (no marker of this repository, audit does not verify, phase/gate differ, markers of one audit line disagree, an egress
+//       line of the request for another phase or gate), request_budget_spent (3 lines name the request; a further spawn of a request is only the one REVISE round 2 of THIS request
+//       or a retry after a spawn that completed nothing), request_target_changed (`sent` differs from the claimed target; a successor spawn: from the current PLAN.md).
+//   gateRefusal(ctx, asked, sent?) -> the same, for the gate (reads the egress chain itself); without `sent` only the identity of the request (marker, audit line, phase, gate).   spawnGuard(ctx, sent) -> the guard `appendEgress` calls under its lock.
+//
 // Reads the owner-home artifacts dir directly (xprov-request-store.list), never index rows alone. Request-scoped: no cache, no module state.
 // ---------------------------------------------------------------------------
 
@@ -20,6 +31,9 @@ const RR = require('./xprov-runrecord.cjs');
 const EG = require('./xprov-egress-audit.cjs');
 const REC = require('./xprov-recommend.cjs');
 const NP = require('./xprov-gate-nopermit.cjs');
+const AU = require('./xprov-audit.cjs');
+const DS = require('./xprov-design.cjs');
+const path = require('path');
 const { permitCheck, STATES } = require('./xprov-permit.cjs');
 
 const targetShaOf = (ctx) => {
@@ -64,7 +78,7 @@ function findRequest(ctx) {
   const exact = list.find((e) => exactHit(ctx, e, sha));
   const found = exact || successor(ctx, list, key);
   if (!found) return null;
-  return Object.freeze({ audit: found.marker.audit, file: found.file, marker: found.marker, via: exact ? 'exact' : 'successor' });
+  return Object.freeze({ audit: found.marker.audit, file: found.file, marker: found.marker, via: exact ? 'exact' : 'successor', sha });
 }
 
 /** Codex cannot run in this repository, whatever the owner is asked: { reason, detail } or null. */
@@ -75,6 +89,109 @@ function requestRefusal(root) {
   if (REC.customerBlock(root, C.commonDirOf(root)) !== null) return Object.freeze({ reason: X.REASONS.external_review_not_permitted, detail: 'customer repository without a recorded a1-ludwig-legal decision' });
   if (permit.ok === true) return null;
   return Object.freeze({ reason: X.REASONS.external_review_not_permitted, detail: NP.isNoPermit(permit) ? `no permit (${permit.state})` : `permit state ${permit.state}` });
+}
+
+// ---------- spawn-time bindings (wave 5) ----------
+
+const SPAWN_BUDGET = 3; // FR-026: round 1, at most one REVISE round 2, retries after codex_unavailable
+const refuse = (reason, detail) => Object.freeze({ ok: false, reason: X.REASONS[reason], detail });
+const unverified = (detail) => refuse('request_unverified', detail);
+const VERIFIED = Object.freeze({ ok: true });
+
+/** FR-023: the marker's audit line is in the owner chain, of this repository and action, and carries the marker's tool_use_id and session_id. */
+function verifyRequestAudit(marker, key, auditFile) {
+  const v = AU.verifyLineOf(marker.audit, key, AU.ACTION.CONSENT_REQUEST, auditFile);
+  const chain = AU.readChain(auditFile);
+  const idx = chain.state === AU.STATE.OK ? chain.shas.indexOf(marker.audit) : -1;
+  const line = idx < 0 ? null : chain.lines[idx];
+  if (v.state !== AU.STATE.OK || line === null) return unverified(v.why || 'the audit line of the request is not in the chain');
+  if (marker.repo !== key) return unverified('the request marker names another repository');
+  if (line.tool_use_id !== marker.tool_use_id || line.session_id !== marker.session_id) return unverified('the audit line of the request belongs to another consent answer');
+  return VERIFIED;
+}
+
+const sameTarget = (a, b) => a.gate === b.gate && a.phase === b.phase && JSON.stringify(RS.targetOf(a)) === JSON.stringify(RS.targetOf(b));
+
+/** The marker of the request in THIS repository, or a refusal. Several markers of one audit line (a copied dir) must agree on gate, phase and target. */
+function markerOfRequest(o, key) {
+  const siblings = RS.list(o.root).map((e) => e.marker).filter((m) => m !== null && m.audit === o.request && m.repo === key);
+  if (siblings.length === 0) return { refusal: unverified('no request marker of this repository names the audit line the spawn was released by') };
+  const agree = siblings.every((m) => sameTarget(m, siblings[0]));
+  return agree ? { marker: siblings[0] } : { refusal: unverified('request markers of one audit line disagree on gate, phase or target hash') };
+}
+
+const planShaNow = (planPath) => { const buf = planPath === undefined ? null : C.readNoFollow(planPath, X.MAX_RESULT_BYTES * 4); return buf === null ? null : C.sha256(buf); };
+
+/** The completed results of THIS request in the phase index (a pass or a REVISE row whose run dir carries the request link), oldest first. A failed or timed-out spawn leaves none. */
+function completedOf(c) {
+  const index = C.readIndex(c.indexPath);
+  const rows = index === null ? [] : index.filter((r) => r.gate === c.gate && (r.verdict === X.VERDICTS.PASS || r.verdict === X.VERDICTS.FAIL_WITH_FINDINGS) && RR.requestOf(r.result_path, c.root) === c.request);
+  return rows.sort((a, b) => Number(a.round) - Number(b.round));
+}
+
+/**
+ * Whether a request that has spawned before may spawn again (FR-026): (a) none of its spawns completed (an outage, a timeout, a refused run: a retry, inside the
+ * 3-spawn budget), or (b) plan gate: exactly one result of this request is on record and it is a REVISE (the one round 2). A pass closes the request. Without an
+ * index path (the lines alone are judged) it may.
+ */
+function reopened(o, design) {
+  if (o.indexPath === undefined) return true;
+  const done = completedOf({ indexPath: o.indexPath, gate: o.gate, root: o.root, request: o.request });
+  if (done.length === 0) return true;
+  return !design && done.length === 1 && done[0].verdict === X.VERDICTS.FAIL_WITH_FINDINGS;
+}
+
+/** Who the request is: its marker (this repository), a verified audit line, the phase and gate it was claimed for. null when it holds, else the refusal. */
+function identityRefusal(o, key) {
+  const found = markerOfRequest(o, key);
+  if (found.refusal) return found.refusal;
+  const m = found.marker;
+  const audit = verifyRequestAudit(m, key, o.auditFile);
+  if (!audit.ok) return audit;
+  if (m.phase !== o.phase || m.gate !== o.gate) return unverified('the request was claimed for another phase or gate');
+  return null;
+}
+
+/** See the header. Pure given the lines and the owner stores it reads. */
+function spawnRefusal(o, lines) {
+  const key = C.commonDirOf(o.root);
+  if (key === null) return unverified('not a git repository');
+  const who = identityRefusal(o, key);
+  if (who) return who;
+  const m = markerOfRequest(o, key).marker;
+  const mine = lines === null ? [] : lines.filter((l) => l.request === o.request); // null: the chain could not be read, the append refuses that
+  if (mine.some((l) => l.phase !== o.phase || l.gate !== o.gate)) return unverified('the request already released a spawn for another phase or gate');
+  if (mine.length >= SPAWN_BUDGET) return refuse('request_budget_spent', `the request has paid for ${mine.length} spawn(s) (limit ${SPAWN_BUDGET}); a new question is needed`);
+  const design = m.gate === X.GATE_IDS.DESIGN_REVIEW;
+  if (mine.length > 0 && !reopened(o, design)) return refuse('request_budget_spent', 'the request already has a completed result that is not a REVISE of this request (the one round 2); a new question is needed');
+  const expected = !design && mine.length > 0 ? planShaNow(o.planPath) : RS.targetOf(m).sha; // a successor of this request reviews the then-current PLAN.md
+  if (o.sent !== undefined && o.sent !== expected) return refuse('request_target_changed', 'the content to be sent differs from the target the owner asked for; PLAN.md or the document changed after the claim: a new question is needed');
+  return null;
+}
+
+/**
+ * The gate's checks. Before the snapshot (`sent` undefined) only the identity of the request: a forged or foreign request stops there, while a spent budget or a
+ * secret hit is reported by the step that finds it (snapshot first). With the hash of the copy about to be sent: the whole rule set, still before any spawn.
+ * Never throws for an unreadable egress chain (the append refuses that).
+ */
+function gateRefusal(ctx, asked, sent) {
+  const o = { root: ctx.root, request: asked.audit, gate: ctx.gate, phase: ctx.phase, round: ctx.round, planPath: ctx.planPath, indexPath: ctx.indexPath, sent };
+  if (sent === undefined) { const key = C.commonDirOf(ctx.root); return key === null ? unverified('not a git repository') : identityRefusal(o, key); }
+  const chain = EG.verifyEgress();
+  return spawnRefusal(o, chain.ok ? chain.lines : null);
+}
+
+/** sha256 the design gate sends: the body hash of the input copy. */
+function designSent(file) {
+  const buf = C.readNoFollow(file, X.MAX_RESULT_BYTES * 4);
+  return buf === null ? null : DS.bodyHash(buf.toString('utf8'));
+}
+
+/** The guard `xprov run` hands `appendEgress`: run under the egress lock with the verified chain. `ctx`: the run context; `planInputSha`: the hash of the plan input copy. */
+function spawnGuard(ctx, planInputSha) {
+  const design = ctx.gate === X.GATE_IDS.DESIGN_REVIEW;
+  const sent = design ? designSent(ctx.plan) : (ctx.sentSha || planInputSha);
+  return (lines) => spawnRefusal({ root: ctx.root, request: ctx.request, gate: ctx.gate, phase: ctx.phase, round: ctx.round, planPath: path.join(ctx.phaseDir, 'PLAN.md'), indexPath: path.join(ctx.phaseDir, 'xreview', 'index.json'), sent: sent === null ? '' : sent }, lines);
 }
 
 const NOT_REQUESTED_NOTICE = 'not_applicable — no owner request for Codex on this exact target (codex_not_requested); nothing was sent, the Claude review (Reinhard; Samuel on a security surface) is the review';
@@ -88,4 +205,4 @@ function notRequested(base, root) {
   });
 }
 
-module.exports = { NOT_REQUESTED_NOTICE, findRequest, requestRefusal, notRequested };
+module.exports = { NOT_REQUESTED_NOTICE, SPAWN_BUDGET, findRequest, requestRefusal, notRequested, verifyRequestAudit, spawnRefusal, gateRefusal, designSent, spawnGuard };

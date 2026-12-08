@@ -98,12 +98,13 @@ const { permitCheck } = require('./xprov-permit.cjs');
 const { homeSymlinks, skillsDirsProblem, resolveTool } = require('./xprov-preflight.cjs');
 const { SNAP_PREFIX, REPO_LOCAL_STRIP, gitMetaSha256, gitDirProblem, workTreeContentSha256, diffSha256, storedDiffSha, storedInputHashes, INPUTS_SUFFIX, INPUT_FILES, NONCE_FILE, statusSha256 } = require('./xprov-snapshot.cjs');
 const { readScanRecord } = require('./xprov-scan-records.cjs');
+const REQUEST_GATE = require('./xprov-request-gate.cjs'); // spec 038: spawn-time bindings of a claimed request
 const EGRESS = require('./xprov-egress-audit.cjs'); // audit F-001: the always-on egress line before every spawn
 
 const NO_LOG_FLAG = 'no-log';
 const FLAGS = Object.freeze({
   mode: 'str', snapshot: 'str', plan: 'str', phase: 'str', gate: 'str', wave: 'str', round: 'str', lane: 'str',
-  base: 'str', feedback: 'str', timeout: 'str', 'work-path': 'str', request: 'str', [NO_LOG_FLAG]: 'bool',
+  base: 'str', feedback: 'str', timeout: 'str', 'work-path': 'str', request: 'str', 'sent-sha': 'str', [NO_LOG_FLAG]: 'bool',
 });
 const DEFAULT_TIMEOUT_SECONDS = X.RUNNER_DEFAULT_TIMEOUT_SECONDS; // the runner's own default
 const SPAWN_GRACE_SECONDS = 60; // the runner kills its child at --timeout; a1 kills the runner a minute later
@@ -195,6 +196,7 @@ function resolveArgs(args) {
   if (flags.lane !== undefined && !LANE_RE.test(String(flags.lane))) usage(`--lane must match ${LANE_RE} (got ${JSON.stringify(String(flags.lane).slice(0, 80))})`);
   if (flags.feedback && !isFile(flags.feedback)) usage(`--feedback not found: ${flags.feedback}`);
   if (flags.request !== undefined && !/^[0-9a-f]{64}$/.test(String(flags.request))) usage('--request must be a lowercase sha256 (the consent-request audit line)');
+  if (flags['sent-sha'] !== undefined && !/^[0-9a-f]{64}$/.test(String(flags['sent-sha']))) usage('--sent-sha must be a lowercase sha256 (the content the gate sends)');
   const workPath = flags['work-path'] ? path.resolve(flags['work-path']) : root;
   if (!isDir(workPath)) usage(`--work-path is not a directory: ${workPath}`);
   return {
@@ -203,7 +205,7 @@ function resolveArgs(args) {
     round: flags.round === undefined ? 1 : parsePositive(flags.round, 'round'),
     lane: flags.lane === undefined ? null : flags.lane, base: flags.base || null,
     feedback: flags.feedback ? path.resolve(flags.feedback) : null,
-    timeout: flags.timeout === undefined ? DEFAULT_TIMEOUT_SECONDS : parsePositive(flags.timeout, 'timeout'), request: flags.request,
+    timeout: flags.timeout === undefined ? DEFAULT_TIMEOUT_SECONDS : parsePositive(flags.timeout, 'timeout'), request: flags.request, sentSha: flags['sent-sha'],
     noLog: flags[NO_LOG_FLAG] === true, ts: nowIso(),
   };
 }
@@ -808,10 +810,11 @@ function recordEgress(ctx) {
       commit: ctx.scan.commit || null, tree: ctx.scan.tree || null, content_sha256: ctx.scan.content_sha256 || null,
       input_sha256: inputs.plan, feedback_sha256: ctx.feedback ? inputs.feedback : null,
       diff_sha256: ctx.mode === 'inspect' ? ctx.diffSha || null : null, model_pinned: X.MODEL_PINNED,
-      ...(ctx.request === undefined ? {} : { request: ctx.request }),
+      ...(ctx.request === undefined ? {} : { request: ctx.request, guard: REQUEST_GATE.spawnGuard(ctx, inputs.plan) }), // spec 038 FR-023/024/026: checked under the egress lock
     });
     return null;
   } catch (e) {
+    if (e && e.refusal) return e.refusal; // the guard refused: nothing appended, no spawn
     return { reason: X.REASONS.preflight_failed, detail: `the egress audit line could not be written (${(e && e.reason) || 'error'}: ${String((e && e.message) || e).slice(0, 300)})` };
   }
 }

@@ -82,20 +82,24 @@ function readAll(fd, size) {
   return buf.toString('utf8', 0, off);
 }
 
-/** Reads the whole file through the open descriptor and returns the sha256 of the verified last line (null when empty);
+/** Reads the whole file through the open descriptor and returns the verified chain ({ lines, last });
  * throws egress_audit_broken, naming the reason and the way out, when the chain does not verify. */
-function verifiedTip(fd) {
+function verifiedChain(fd) {
   const size = fs.fstatSync(fd).size;
   if (size > MAX_BYTES) throw C.inputError(`chain too large (${size} bytes, bound ${MAX_BYTES}); ${WAY_OUT}`, 'egress_audit_broken');
   const v = verifyEgressText(readAll(fd, size));
   if (!v.ok) throw C.inputError(`chain broken: ${v.why}; ${WAY_OUT}`, 'egress_audit_broken');
-  return v.last === null ? null : sha256(v.last);
+  return v;
 }
+
+/** The refusal of a spawn guard (spec 038): thrown inside the lock, nothing appended; the caller reads `.refusal` = { reason, detail }. */
+function refusedBy(refusal) { return Object.assign(new Error(refusal.detail), { refusal }); }
 
 /**
  * Appends one chained line and returns it. Throws a typed input error (nothing appended) when the home tripwire holds, the
  * target is a symlink or not a regular file, or the existing chain is broken anywhere (incl. a partial last line), or the write fails.
- * `r`: { repo, gate, mode, phase, round, lane, commit, tree, content_sha256, input_sha256, feedback_sha256?, diff_sha256?, model_pinned, request?, now? }.
+ * `r`: { repo, gate, mode, phase, round, lane, commit, tree, content_sha256, input_sha256, feedback_sha256?, diff_sha256?, model_pinned, request?, guard?, now? }.
+ * `guard(lines)` (spec 038 FR-024, FR-026) runs under the lock on the verified chain; a non-null return `{ reason, detail }` refuses the append: the error carries `.refusal`.
  */
 function appendEgress(r) {
   OH.assertWritable();
@@ -103,12 +107,15 @@ function appendEgress(r) {
   return AUDIT.withLock(home, () => {
     const fd = openAppend(path.join(home, EGRESS_FILE));
     try {
+      const chain = verifiedChain(fd);
+      const refusal = typeof r.guard === 'function' ? r.guard(chain.lines) : null;
+      if (refusal) throw refusedBy(refusal);
       const line = {
         ts: r.now || new Date().toISOString(), repo: r.repo, gate: r.gate, mode: r.mode, phase: r.phase, round: r.round,
         lane: r.lane === undefined ? null : r.lane, commit: r.commit === undefined ? null : r.commit,
         tree: r.tree === undefined ? null : r.tree, content_sha256: r.content_sha256 === undefined ? null : r.content_sha256,
         input_sha256: r.input_sha256, feedback_sha256: r.feedback_sha256 === undefined ? null : r.feedback_sha256, diff_sha256: r.diff_sha256 === undefined ? null : r.diff_sha256, model_pinned: r.model_pinned,
-        ...(r.request === undefined ? {} : { [REQUEST_KEY]: r.request }), prev: verifiedTip(fd),
+        ...(r.request === undefined ? {} : { [REQUEST_KEY]: r.request }), prev: chain.last === null ? null : sha256(chain.last),
       };
       if (!validLine(line)) throw C.inputError('egress audit: line is off-format; nothing written', 'egress_audit_input');
       fs.fchmodSync(fd, FILE_MODE);

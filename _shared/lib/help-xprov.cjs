@@ -267,7 +267,7 @@ const XPROV_HELP = `  a1-tools xprov <sub> [flags]
                   secrets pass this layer and rely on gitleaks (blocking rows).
     run --mode review|inspect --snapshot <dir> --plan <abs PLAN.md> --phase <name>
         --gate <id> [--wave N] [--round N] [--lane <id>] [--base <sha>]
-        [--feedback <file>] [--timeout N] [--work-path <dir>] [--request <sha256>] [--no-log]
+        [--feedback <file>] [--timeout N] [--work-path <dir>] [--request <sha256>] [--sent-sha <sha256>] [--no-log]
                   (xprov-run.cjs, wave 5) exact runner argv, allowlisted env with
                   CODEX_HOME set to the dedicated home, tripwire (git status
                   baseline of checkout, work path and snapshot, .git/ metadata,
@@ -289,7 +289,10 @@ const XPROV_HELP = `  a1-tools xprov <sub> [flags]
                   resumed one replays rollout files the tripwire does not
                   cover; --feedback is review-only. Spec 038: --request <sha256> is the
                   consent-request audit line that released the spawn; the egress line
-                  carries it (the gate passes it, never type it by hand).
+                  carries it (the gate passes it, never type it by hand). Under the egress lock \`run\` checks the request:
+                  audit line in the chain, phase and gate, 3 spawns at most, and --sent-sha
+                  (hash of the content sent, default the plan copy) equal to the claimed target,
+                  else request_unverified / request_budget_spent / request_target_changed, no spawn.
                   Spec 014: --gate takes plan-review-xprov or design-review-xprov (else exit 2). After the permit check \`run\` binds the
                   snapshot to its scan record: a direct snap-* child of
                   ~/.a1-xprov/snapshots by realpath (the realpath is used from

@@ -303,6 +303,7 @@ function stepRun(ctx, snap, inputs) {
   if (ctx.timeout !== null) argv.push('--timeout', String(ctx.timeout));
   if (NO_LOG_FLAG) argv.push(`--${NO_LOG_FLAG}`); // one log entry per gate call: the driver's
   if (inputs.feedback) argv.push('--feedback', inputs.feedback);
+  if (ctx.sentSha) argv.push('--sent-sha', ctx.sentSha);
   if (ctx.request) argv.push('--request', ctx.request); // spec 038 FR-025: the egress line names the consent-request line that released the spawn
   const r = runSub(ctx, argv);
   if (r.status !== 0 || !r.json || typeof r.json.result_path !== 'string') {
@@ -452,6 +453,8 @@ function driveGate(ctx, state) {
   // spec 038 FR-001/FR-002/FR-010: no claimed owner request for this repo, phase, gate and target hash means no spawn and no a1 write
   const asked = RG.requestRefusal(ctx.root) === null ? RG.findRequest(ctx) : null;
   if (asked === null) { DL.cleanup(dl); return RG.notRequested(base, ctx.root); }
+  const early = RG.gateRefusal(ctx, asked); // spec 038 FR-023/FR-026: audit line, budget and round, before any snapshot
+  if (early) { DL.cleanup(dl); return fail('request-check', early.reason, early.detail); }
   const prior = ctx.isDesign ? null : priorRound(ctx); // usage errors surface before any side effect (exit 2 writes nothing)
   const dctx = dl ? Object.freeze({ ...ctx, deltaFile: dl.file }) : ctx;
   let snap = null;
@@ -473,7 +476,10 @@ function driveGate(ctx, state) {
     noteAllowlist(ctx, al);
     if (!snapped.ok) return (result = fail('snapshot', snapped.reason, snapped.detail, al));
     snap = snapped.snapshot;
-    const rv = R.reviewSteps(() => { state.runnerCalls += 1; const r1 = stepRun(runCtx, snap, snapped.inputs); return dl && r1.ok && !DL.stamp(r1.resultPath, dl, ctx.root) ? { ok: false, reason: X.REASONS.malformed, detail: 'the delta marker could not be written next to the run record' } : r1; }, // FR-030: the marker must exist before normalize reads the record
+    const sent = ctx.isDesign ? RG.designSent(snapped.inputs.plan) : sentPlanSha(dl, snap); // FR-024: what is about to be sent, not what the claim saw
+    const late = RG.gateRefusal(ctx, asked, sent === null ? '' : sent);
+    if (late) return (result = fail('request-check', late.reason, late.detail, al));
+    const rv = R.reviewSteps(() => { state.runnerCalls += 1; const r1 = stepRun(Object.freeze({ ...runCtx, sentSha: sent }), snap, snapped.inputs); return dl && r1.ok && !DL.stamp(r1.resultPath, dl, ctx.root) ? { ok: false, reason: X.REASONS.malformed, detail: 'the delta marker could not be written next to the run record' } : r1; }, // FR-030: the marker must exist before normalize reads the record
      (p) => stepNormalize(ctx, p, al));
     state.recovery = R.runnerRecovery(rv).reduce(addRecovery, state.recovery);
     const { ran, norm } = rv;
@@ -482,6 +488,7 @@ function driveGate(ctx, state) {
       if (ran.reason === X.REASONS.runner_failed && ran.outage) { const un = recordUnavailable(ctx, base, al, ran, sentPlanSha(dl, snap)); if (un) return (result = un); }
       return (result = fail('run', ran.reason, ran.detail, { ...al, run_porcelain: ran.porcelain || null }));
     }
+    if (!RR.writeRequestLink(ran.resultPath, { request: asked.audit, gate: ctx.gate, phase: ctx.phase, round: ctx.round }, ctx.root)) return (result = fail('run', X.REASONS.malformed, 'the request link could not be written next to the run record', { ...al, result_path: ran.resultPath })); // wave 6 reads the result of a spawn through it
     if (al.excluded.length && !RR.writeExcluded(ran.resultPath, al.excluded, ctx.root)) return (result = fail('run', X.REASONS.malformed, 'the excluded-files record could not be written next to the run record', { ...al, result_path: ran.resultPath }));
     if (al.approved_hits.length && !HC.writeApproved(ran.resultPath, al.approved_hits, ctx.root)) return (result = fail('run', X.REASONS.malformed, 'the approved-hits record could not be written next to the run record', { ...al, result_path: ran.resultPath }));
     if (!norm.ok) return (result = fail('normalize', norm.reason, norm.detail, { ...al, result_path: ran.resultPath }));
