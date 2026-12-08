@@ -18,21 +18,21 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
 # shellcheck source=scenarios.sh
 source "$HERE/scenarios.sh"
-PRE="$(g_mktemp w1k-pre)"; g_need_dir PRE "$PRE"
-trap 'rm -rf "$PRE"' EXIT
+. "$HERE/../../lib/tmp.sh" || exit 2
+mk_workdir PRE w1k-pre; g_need_dir PRE "$PRE"
 
 git -C "$REPO_ROOT" archive "$GOLDEN_COMMIT" | tar -x -C "$PRE"
 
 HEADER="# golden: commit $GOLDEN_COMMIT, captured by: bash _test-fixtures/a1-kritis-profile/golden/capture.sh"
 for entry in "${G_SCENARIOS[@]}"; do
   name="${entry%%:*}"; fn="${entry#*:}"
-  work="$(g_mktemp w1k-cap)"; g_need_dir work "$work"
+  mk_workdir work w1k-cap; g_need_dir work "$work"
   "$fn" "$PRE/_shared/a1-tools.cjs" "$work/$name"
   g_cleanup
   for ext in out err files; do
     { printf '%s\n' "$HEADER"; cat "$work/$name.$ext"; } >"$HERE/$name.$ext"
   done
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
   printf 'captured %s\n' "$name"
 done
 

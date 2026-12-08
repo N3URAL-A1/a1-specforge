@@ -5,7 +5,7 @@
 
 # frepo <label>: P = fresh git repo on `main` with src/a.txt, src/b.txt; SPY = spy marker path (absent until an entry runs)
 frepo() {
-  P="$WORK/$1"; SPY="$WORK/spy-$1"; rm -rf "${P:?}" "$SPY"
+  P="$WORK/$1"; SPY="$WORK/spy-$1"; a1_fx_rm_tree "${P:?}"; a1_fx_rm_tree "$SPY"
   mkdir -p "$P/src" "$P/.a1/verify"
   printf 'a\n' > "$P/src/a.txt"; printf 'b\n' > "$P/src/b.txt"
   git -C "$P" init -q -b main

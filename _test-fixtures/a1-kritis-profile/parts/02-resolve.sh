@@ -54,7 +54,7 @@ casePrecedenceFlag() {
   else
     bad "02 precedence: --profile flag did not win (out: $out)"
   fi
-  rm -rf "$repo"
+  a1_fx_rm_tree "$repo"
 }
 casePrecedenceFlag
 
@@ -71,7 +71,7 @@ casePrecedenceSpec() {
   else
     bad "02 precedence: spec frontmatter did not win (out: $out)"
   fi
-  rm -rf "$repo"
+  a1_fx_rm_tree "$repo"
 }
 casePrecedenceSpec
 
@@ -87,7 +87,7 @@ casePrecedenceIndex() {
   else
     bad "02 precedence: index.json did not win (out: $out)"
   fi
-  rm -rf "$repo"
+  a1_fx_rm_tree "$repo"
 }
 casePrecedenceIndex
 
@@ -102,7 +102,7 @@ casePrecedenceConstitution() {
   else
     bad "02 precedence: constitution marker case failed (out: $out)"
   fi
-  rm -rf "$repo"
+  a1_fx_rm_tree "$repo"
 }
 casePrecedenceConstitution
 
@@ -122,7 +122,7 @@ caseNullNoSource() {
   else
     bad "02 null case: got out=[$out] rc=$rc before=$before after=$after"
   fi
-  rm -rf "$repo"
+  a1_fx_rm_tree "$repo"
 }
 caseNullNoSource
 
@@ -137,7 +137,7 @@ caseFailClosedFlag() {
   else
     bad "02 fail-closed: unknown --profile flag value did not exit 1 as expected (rc=$rc)"
   fi
-  rm -rf "$repo"
+  a1_fx_rm_tree "$repo"
 }
 caseFailClosedFlag
 
@@ -153,7 +153,7 @@ caseFailClosedSpec() {
   else
     bad "02 fail-closed: unknown spec value case failed (rc=$rc, err: $(cat "$repo/err"))"
   fi
-  rm -rf "$repo"
+  a1_fx_rm_tree "$repo"
 }
 caseFailClosedSpec
 
@@ -169,7 +169,7 @@ caseFailClosedIndex() {
   else
     bad "02 fail-closed: unknown index.json value case failed (rc=$rc, err: $(cat "$repo/err"))"
   fi
-  rm -rf "$repo"
+  a1_fx_rm_tree "$repo"
 }
 caseFailClosedIndex
 
@@ -185,7 +185,7 @@ caseFailClosedConstitution() {
   else
     bad "02 fail-closed: unknown constitution value case failed (rc=$rc, err: $(cat "$repo/err"))"
   fi
-  rm -rf "$repo"
+  a1_fx_rm_tree "$repo"
 }
 caseFailClosedConstitution
 
@@ -201,7 +201,7 @@ caseFailClosedBrokenIndexWithProfile() {
   else
     bad "02 fail-closed: broken index.json-with-profile case failed (rc=$rc, err: $(cat "$repo/err"))"
   fi
-  rm -rf "$repo"
+  a1_fx_rm_tree "$repo"
 }
 caseFailClosedBrokenIndexWithProfile
 
@@ -217,7 +217,7 @@ caseBrokenIndexNoProfileStaysSilent() {
   else
     bad "02 silent-as-today: broken index.json-no-profile case failed (rc=$rc, out: $out)"
   fi
-  rm -rf "$repo"
+  a1_fx_rm_tree "$repo"
 }
 caseBrokenIndexNoProfileStaysSilent
 
@@ -241,7 +241,7 @@ caseNoHeuristics() {
   else
     bad "02 no heuristics case failed (rc=$rc, out: $out)"
   fi
-  rm -rf "$repo"
+  a1_fx_rm_tree "$repo"
 }
 caseNoHeuristics
 
@@ -261,7 +261,7 @@ caseSetIdempotent() {
   else
     bad "02 profile set idempotency case failed (rc1=$rc1 rc2=$rc2 h1=$h1 h2=$h2)"
   fi
-  rm -rf "$repo"
+  a1_fx_rm_tree "$repo"
 }
 caseSetIdempotent
 
@@ -279,7 +279,7 @@ caseSetUnknownName() {
   else
     bad "02 profile set unknown-name case failed (rc=$rc, before=$before after=$after)"
   fi
-  rm -rf "$repo"
+  a1_fx_rm_tree "$repo"
 }
 caseSetUnknownName
 
@@ -302,7 +302,7 @@ profile: kritis' "$repo/docs/product/ROADMAP.md" && rm -f "$repo/docs/product/RO
   else
     bad "02 product validate profile case failed (rc_ok=$rc_ok rc_bad=$rc_bad out_bad=$out_bad)"
   fi
-  rm -rf "$repo"
+  a1_fx_rm_tree "$repo"
 }
 caseProductValidateProfile
 
@@ -323,7 +323,7 @@ caseVaultLintUnchanged() {
   else
     bad "02 vault lint: finding count differs (no-profile: $cnt1, with-profile: $cnt2)"
   fi
-  rm -rf "$vault1" "$vault2"
+  a1_fx_rm_tree "$vault1"; a1_fx_rm_tree "$vault2"
 }
 caseVaultLintUnchanged
 
@@ -382,7 +382,7 @@ caseHostileSpecTraversal() {
   else
     bad "02 hostile: traversing --spec case failed (rc=$rc, target=${target:-<none>}, tree changed=$([[ "$before" == "$after" ]] && echo no || echo "yes: $(diff <(printf "%s\n" "$before") <(printf "%s\n" "$after") | tr "\n" " ")"))"
   fi
-  rm -rf "$repo"
+  a1_fx_rm_tree "$repo"
 }
 caseHostileSpecTraversal
 
@@ -435,7 +435,7 @@ caseHostileSpecInjectionShaped() {
     bad "02 hostile: injection-shaped --spec value case failed (rc=$rc, side effect: $(test -e /tmp/a1-kritis-pwned && echo yes || echo no))"
   fi
   rm -f /tmp/a1-kritis-pwned
-  rm -rf "$repo"
+  a1_fx_rm_tree "$repo"
 }
 caseHostileSpecInjectionShaped
 
@@ -468,7 +468,7 @@ caseHostileSpecSymlink() {
   else
     bad "02 hostile: symlinked --spec case failed (rc=$rc)"
   fi
-  rm -rf "$repo"
+  a1_fx_rm_tree "$repo"
 }
 caseHostileSpecSymlink
 

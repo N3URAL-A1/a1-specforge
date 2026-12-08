@@ -26,7 +26,7 @@ ok()  { echo "PASS  $1"; pass=$((pass + 1)); }
 bad() { echo "FAIL  $1"; fail=$((fail + 1)); }
 
 # copy_tree <dir>: fresh copy of the real skills/ and agents/ trees
-copy_tree() { rm -rf "${WORK:?}/$1"; mkdir -p "$WORK/$1"; cp -R "$REPO_ROOT/skills" "$REPO_ROOT/agents" "$WORK/$1/"; }
+copy_tree() { a1_fx_rm_tree "${WORK:?}/$1"; mkdir -p "$WORK/$1"; cp -R "$REPO_ROOT/skills" "$REPO_ROOT/agents" "$WORK/$1/"; }
 # edit <dir> <relative file> <js edit on s>: apply one planted change, fail loudly when it did not apply
 edit() {
   node -e '

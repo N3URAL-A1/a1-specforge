@@ -12,7 +12,7 @@ w_setup() {
   fmap <<'JSON'
 [{"id":"alpha","paths":["src/a.txt"]}]
 JSON
-  OUTSIDE="$WORK/$1-outside"; rm -rf "${OUTSIDE:?}"; mkdir -p "$OUTSIDE"
+  OUTSIDE="$WORK/$1-outside"; a1_fx_rm_tree "${OUTSIDE:?}"; mkdir -p "$OUTSIDE"
   printf -- '---\nverdict: PASS\n---\nvictim body\n' > "$OUTSIDE/victim.md"; cp "$OUTSIDE/victim.md" "$OUTSIDE/victim.orig"
 }
 w_unchanged() { cmp -s "$OUTSIDE/victim.md" "$OUTSIDE/victim.orig"; }

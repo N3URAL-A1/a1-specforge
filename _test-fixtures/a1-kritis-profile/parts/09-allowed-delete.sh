@@ -21,7 +21,7 @@ k_apply() {
 
 caseDeleteAfter() {
   local work apply allowed rc
-  work="$(g_mktemp w1k-del)"; g_need_dir work "$work"
+  mk_workdir work w1k-del; g_need_dir work "$work"
   apply="${K_APPLY_SCRIPT:-$HERE/golden/apply-prompts-allowed.cjs}"
   allowed="$work/allowed.tsv"
   printf '%s\n' 'alpha' 'ANCHOR' 'old one' '' 'old two' 'omega' >"$work/golden.txt"
@@ -45,7 +45,7 @@ caseDeleteAfter() {
   if k_apply "$apply" "$allowed" T.md "$work/golden.txt" "$work/current.txt" "$work" && cmp -s "$work/golden.applied" "$work/current.applied" && cmp -s "$work/current.applied" "$work/current.txt"; then
     ok "K3 a correct delete plus insert on a planted pair: the applied golden equals the planted current byte for byte"
   else bad "K3 a correct delete plus insert on a planted pair: applied golden differs ($(cat "$work/apply.err"))"; fi
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 caseDeleteAfter
 
@@ -53,7 +53,7 @@ caseDeleteAfter
 # own mutation redundant: the stripped file already differs from the raw golden).
 caseMutWithAllowance() {
   local work apply
-  work="$(g_mktemp w1k-k4)"; g_need_dir work "$work"
+  mk_workdir work w1k-k4; g_need_dir work "$work"
   apply="${K_APPLY_SCRIPT:-$HERE/golden/apply-prompts-allowed.cjs}"
   { cat "$REPO_ROOT/skills/a1-new-feature/workflows/02-specify.md"; printf '%s\n' '<!-- mutation: a stray line outside any profile block -->'; } >"$work/02-specify.mutated.md"
   node "$HERE/fixtures/strip-blocks.cjs" "$work/02-specify.mutated.md" >"$work/mutated.stripped"
@@ -65,6 +65,6 @@ caseMutWithAllowance() {
   else
     ok "K4 02-specify with a stray line outside any block does not equal the allowance-applied golden"
   fi
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 caseMutWithAllowance

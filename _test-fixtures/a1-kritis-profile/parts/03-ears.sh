@@ -45,7 +45,7 @@ caseEarsPositive() {
   else
     bad "E1 $name: exit=$rc checked=$checked findings=$findings (expected exit 0, checked=$expect_checked, 0 findings) — $(cat "$err")"
   fi
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 caseEarsPositive "bullet-shape-spec006" "spec-006-ears-tagged.md" 8
 caseEarsPositive "bare-shape" "bare-fr-shape.md" 2
@@ -67,7 +67,7 @@ caseSpec006Unmodified() {
   else
     bad "E2 spec-006 unmodified: exit=$rc checked=$checked no_tag=$no_tag_count (expected exit 1, checked=8, no_tag=8)"
   fi
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 caseSpec006Unmodified
 
@@ -86,7 +86,7 @@ caseStructureMismatch() {
   else
     bad "E3 structure mismatch: exit=$rc code=$code (expected exit 1, structure_mismatch)"
   fi
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 caseStructureMismatch
 
@@ -105,7 +105,7 @@ caseGermanForm() {
   else
     bad "E4 German EARS form: exit=$rc code=$code (expected exit 1, structure_mismatch)"
   fi
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 caseGermanForm
 
@@ -125,7 +125,7 @@ caseVagueWarnings() {
   else
     bad "E5 vague terms: exit=$rc findings=$findings warnings=$warnings (expected exit 0, 0 findings, >=1 warning)"
   fi
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 caseVagueWarnings
 
@@ -145,7 +145,7 @@ caseNoFrs() {
   else
     bad "E6a no_frs: exit=$rc checked=$checked code=$code (expected exit 1, checked=0, no_frs)"
   fi
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 caseNoFrs
 
@@ -162,7 +162,7 @@ caseMultipleShall() {
   else
     bad "E6b multiple_shall: exit=$rc code=$code (expected exit 1, multiple_shall)"
   fi
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 caseMultipleShall
 
@@ -180,7 +180,7 @@ caseTableRowsIgnored() {
   else
     bad "E6c table rows ignored: exit=$rc checked=$checked findings=$findings (expected exit 0, checked=1)"
   fi
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 caseTableRowsIgnored
 
@@ -198,7 +198,7 @@ caseNfrSectionRead() {
   else
     bad "E6d NFR section: exit=$rc checked=$checked findings=$findings (expected exit 0, checked=3)"
   fi
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 caseNfrSectionRead
 
@@ -249,7 +249,7 @@ caseHostile() {
   rc=$?
   if [[ "$rc" -eq 2 ]]; then ok "E7f 10,000-char --spec value: exit 2, no hang/crash"; else bad "E7f 10,000-char value: exit=$rc (expected 2)"; fi
 
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 caseHostile
 
@@ -283,7 +283,7 @@ caseUnparsedShapes() {
   else
     bad "E5 unparsed shapes: exit=$rc checked=$checked (distinct=$distinct) no_tag=[$no_tag]"
   fi
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 caseUnparsedShapes
 
@@ -307,7 +307,7 @@ caseUnparsedProseAndFences() {
   else
     bad "E5b prose/fences: exit=$rc checked=$checked no_tag=[$no_tag] (want 1, 3, FR-002,FR-003)"
   fi
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 
 # ---------- E5c (final review MINOR-1): wrapped FR lines stay findings ----------
@@ -328,7 +328,7 @@ caseUnparsedWrappedShapes() {
   else
     bad "E5c wrapped shapes: exit=$rc checked=$checked no_tag=[$no_tag] (want 1, 5, FR-002,FR-003,FR-004,FR-005)"
   fi
-  rm -rf "$work"
+  a1_fx_rm_tree "$work"
 }
 caseUnparsedProseAndFences
 caseUnparsedWrappedShapes

@@ -63,7 +63,7 @@ node -e '
 [[ "$(cat "$WORK/c3.txt")" == "true,true,true" ]] && ok "C3b with the keys the output differs from the plain run only in config_digest , the commit shas and the sha-named report copy (the digest does differ)" || bad "C3b $(cat "$WORK/c3.txt")"
 
 # D-dispatch: verify map / verify feature reach their lazy modules; usage names both; an absent module is not masked
-DSP="$WORK/dispatch"; rm -rf "${DSP:?}"; mkdir -p "$DSP"; cp -R "$LIBROOT/_shared" "$DSP/_shared"
+DSP="$WORK/dispatch"; a1_fx_rm_tree "${DSP:?}"; mkdir -p "$DSP"; cp -R "$LIBROOT/_shared" "$DSP/_shared"
 rm -f "$DSP/_shared/lib/verify-map-cli.cjs" "$DSP/_shared/lib/verify-feature-cli.cjs"
 (cd "$DSP" && node _shared/a1-tools.cjs verify map init >"$WORK/o" 2>"$WORK/e"); RC=$?; OUT="$(cat "$WORK/o")"
 [[ "$RC" -ne 0 && "$(cat "$WORK/e")" == *"Cannot find module"* && "$OUT" != *not_available* ]] && ok "D1 verify map with the module absent fails loudly (no dead not_available shim, PR #158 review)" || bad "D1 rc=$RC out=$OUT err=$(head -c 200 "$WORK/e")"
