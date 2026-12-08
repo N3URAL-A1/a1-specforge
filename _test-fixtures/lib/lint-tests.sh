@@ -3,25 +3,37 @@
 # Fails when a test file creates or deletes scratch dirs without going through lib/tmp.sh / lib/safe-tmp.cjs.
 #
 #   bash _test-fixtures/lib/lint-tests.sh [--paths PATH...] [--no-baseline | --baseline FILE]
-#                                         [--shrink-baseline | --write-baseline] [--verbose]
+#                                         [--shrink-baseline | --write-baseline] [--root DIR] [--verbose]
 #
 # Rules (rule id, what it flags):
-#   mktemp-d         `mktemp` with -d, -td, --directory ... (use mk_workdir)
-#   rm-rf-var        recursive `rm` (any flag order, -rf -fr -r -f -R --recursive) whose target holds a variable, is `{}`
-#                    (find -exec) or missing (xargs): use a1_fx_rm_tree
+#   rm-rf-var        recursive `rm` (any flag order and position, -rf -fr -r -f -R --recursive) whose target holds a
+#                    variable, is `{}` (find -exec) or missing (xargs): use a1_fx_rm_tree. Also an unreadable command
+#                    word (`$R -rf x`, `r""m -rf x`) followed by a recursive-force flag (fail closed).
 #   rm-rf-literal    recursive `rm` of a literal target (test payload text): allowed only with an inline marker
-#                    `# a1-fx-lint: allow <reason>` on the same line (the lint counts and lists the markers)
-#   rmsync           rmSync / fs.rm( / fsp.rm( / promises.rm( (use safe-tmp.cjs rmTree)
-#   entry-no-guard   a run*.sh under _test-fixtures/ without a line that sources lib/tmp.sh
+#                    `# a1-fx-lint: allow <reason>` in the COMMENT part of the same line, only in .sh files, and
+#                    never for a target with `~`, a glob, `..`, or (outside a quoted payload) a leading `/`. A rm
+#                    in a quoted string is payload data; after `-c`, eval or trap it counts as a command.
+#   find-delete      `find ... -delete`
+#   rmtree           rmtree( (python shutil.rmtree and friends)
+#   rmsync           rmSync / fs.rm( / fsp.rm( / promises.rm( / any `.rm(` call, a bare rm( call and a destructured
+#                    rm from fs in .js/.cjs/.mjs, rmdirSync and .rmdir( (use safe-tmp.cjs rmTree)
+#   mktemp-d         `mktemp` with -d, -td, --directory ... (use mk_workdir)
+#   entry-no-guard   a run*.sh under _test-fixtures/ without a command-start line `. .../lib/tmp.sh` or `source ...`
+# Matching works on logical lines (a trailing backslash joins the next line). A quote that stays open at the end of a
+# line is carried to the next line, and while a quote is open no comment is cut (fail closed). A trailing comment is cut
+# at an unquoted `#` (sh) or `//` (js); backtick counts as a quote.
 # Scope: _test-fixtures/** (.sh .bash .cjs .js .mjs) plus the nine named bin scripts. Never scanned: the frozen old
-# guard and the self-test case data (by name). The two guard implementations lib/tmp.sh and lib/safe-tmp.cjs are exempt
-# from the first four rules (they are the one place that deletes; reviewed). Comment lines and trailing comments are
-# ignored. A `rm` after git or a *git wrapper in the same command (git rm -r) is not a file deletion. The matcher below is the only matcher: it also produces the class count printed on the LINT-RAN line.
+# guard and the self-test case data (by name). The two guard implementations, anchored at the repo root
+# (_test-fixtures/lib/tmp.sh and _test-fixtures/lib/safe-tmp.cjs), are exempt from the deletion rules. A `rm` after
+# git or a *_git wrapper as the COMMAND word is not a file deletion. The matcher below is the only matcher: it also
+# produces the class count printed on the LINT-RAN line. Threat model: mistakes, not an attacker who edits the lint.
 #
 # Baseline: lint-baseline.txt holds one `file:rule:line text` entry per accepted finding (matched by text, so line moves do
 # not matter). A finding without an entry fails; an entry that matches nothing fails (the list can only shrink).
 # --shrink-baseline drops stale entries and refuses to add any; --write-baseline writes the first list (empty file only).
-# --paths limits the scan and the stale check to the given files/dirs and still prints the count.
+# --paths limits the scan and the stale check to the given files/dirs and still prints the count. --root DIR makes DIR the
+# repo root (self-test). NEVER put --baseline, --write-baseline or --shrink-baseline into a CI or verify call: the gate
+# call is plain `bash _test-fixtures/lib/lint-tests.sh`.
 # Exit: 0 clean, 1 findings or stale entries, 2 usage error. Bash 3.2 and BSD awk compatible. Must run from a snapshot
 # without .git (find, not git ls-files).
 set -u
@@ -37,7 +49,7 @@ VERBOSE=0
 PATHS=()
 BIN_FILES="affected-trace.sh ci-install-gitleaks.sh check-assert-deletions.sh install.sh install-specforge-alias.sh verify-install-sync.sh run-suites.sh run-suites-proc.sh run-suites-report.sh"
 
-usage() { echo "usage: lint-tests.sh [--paths PATH...] [--no-baseline | --baseline FILE] [--shrink-baseline | --write-baseline] [--verbose]" >&2; exit 2; }
+usage() { echo "usage: lint-tests.sh [--paths PATH...] [--no-baseline | --baseline FILE] [--shrink-baseline | --write-baseline] [--root DIR] [--verbose]" >&2; exit 2; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -46,6 +58,7 @@ while [ $# -gt 0 ]; do
     --baseline) [ $# -ge 2 ] || usage; BASELINE="$2"; shift 2 ;;
     --shrink-baseline) MODE=shrink; shift ;;
     --write-baseline) MODE=write; shift ;;
+    --root) [ $# -ge 2 ] || usage; REPO="$(cd "$2" && pwd -P)" || usage; shift 2 ;;
     --verbose) VERBOSE=1; shift ;;
     *) usage ;;
   esac
@@ -99,51 +112,84 @@ OUT=""; [ "$MODE" != check ] && OUT="$BASELINE.new.$$"
 awk -v repo="$REPO" -v basefile="$BASEFILE" -v full="$FULL" -v mode="$MODE" -v outfile="$OUT" \
     -v verbose="$VERBOSE" -v nfiles="$NFILES" '
 function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
-function stripq(t,   c) {
-  while (length(t) > 0) { c = substr(t, 1, 1); if (index(QCH, c) > 0) t = substr(t, 2); else break }
-  while (length(t) > 0) { c = substr(t, length(t), 1); if (index(QCH, c) > 0) t = substr(t, 1, length(t) - 1); else break }
-  return t
+# remove quote, escape, comma, bracket and backtick characters everywhere, so a split command word is rejoined
+function norm(t,   r, n, i, c) {
+  r = ""; n = length(t)
+  for (i = 1; i <= n; i++) { c = substr(t, i, 1); if (index(NCH, c) == 0) r = r c }
+  return r
 }
-# cut a trailing comment: "#" (sh) or "//" (js) outside quotes, at the start of a word
-function strip_comment(s, js,   i, n, c, q, prev) {
-  n = length(s); q = ""; prev = " "
+# cut a trailing comment ("#" in sh, "//" in js, outside quotes, at a word start) and keep the quote state q across lines
+function cut_comment(s, js,   i, n, c, prev) {
+  cmt = ""
+  n = length(s); prev = " "
   for (i = 1; i <= n; i++) {
     c = substr(s, i, 1)
-    if (q == SQ) { if (c == SQ) q = ""; prev = c; continue }
+    if (q == SQ && !js) { if (c == SQ) q = ""; prev = c; continue }
     if (c == "\\") { i++; prev = "x"; continue }
-    if (q == DQ) { if (c == DQ) q = ""; prev = c; continue }
-    if (c == SQ || c == DQ) { q = c; prev = c; continue }
-    if (!js && c == "#" && (prev == " " || prev == "\t" || i == 1)) return substr(s, 1, i - 1)
-    if (js && c == "/" && substr(s, i + 1, 1) == "/" && (prev == " " || prev == "\t" || i == 1)) return substr(s, 1, i - 1)
+    if (q != "") { if (c == q) q = ""; prev = c; continue }
+    if (c == SQ || c == DQ || c == BT) { q = c; prev = c; continue }
+    if (!js && c == "#" && (prev == " " || prev == "\t" || i == 1)) { cmt = substr(s, i + 1); return substr(s, 1, i - 1) }
+    if (js && c == "/" && substr(s, i + 1, 1) == "/" && (prev == " " || prev == "\t" || i == 1)) { cmt = substr(s, i + 2); return substr(s, 1, i - 1) }
     prev = c
   }
+  if (js) { if (q == SQ || q == DQ) q = "" } else { if (q == BT) q = "" }
   return s
 }
-# split into words; ; | & ( ) and backtick become a separator token ";"
-function tokenize(s,   i, n, c, cur) {
-  nt = 0; cur = ""; n = length(s)
+# words; ; | & ( ) are separators (token ";"); tq[k]=1 when word k starts inside or with a single/double quote
+function tokenize(s, q0,   i, n, c, cur, qs, first) {
+  nt = 0; cur = ""; qs = (q0 == BT ? "" : q0); n = length(s); first = 0
   for (i = 1; i <= n; i++) {
     c = substr(s, i, 1)
-    if (c == " " || c == "\t") { if (cur != "") { tk[++nt] = cur; cur = "" } }
-    else if (c == ";" || c == "|" || c == "&" || c == "(" || c == ")" || c == "`") {
+    if (c == " " || c == "\t") { if (cur != "") { tk[++nt] = cur; cur = "" } ; continue }
+    if (c == ";" || c == "|" || c == "&" || c == "(" || c == ")" || (c == BT && qs != SQ)) {
       if (cur != "") { tk[++nt] = cur; cur = "" }
-      tk[++nt] = ";"
-    } else cur = cur c
+      tk[++nt] = ";"; tq[nt] = 0
+      continue
+    }
+    if (cur == "") tq[nt + 1] = ((qs == SQ || qs == DQ) || c == SQ || c == DQ) ? 1 : 0
+    if (c == "\\") { cur = cur c substr(s, i + 1, 1); i++; continue }
+    if (qs == "") { if (c == SQ || c == DQ) qs = c }
+    else if (c == qs) qs = ""
+    cur = cur c
   }
   if (cur != "") tk[++nt] = cur
 }
 function basename_of(t,   n, parts) { if (index(t, "/") > 0) { n = split(t, parts, "/"); return parts[n] } return t }
-# true when an earlier word of the same command is git or a *git wrapper (git -C d rm -r, mg_git d rm -r): not a file rm
-function after_git(i,   k, w) {
-  for (k = i - 1; k >= 1 && tk[k] != ";"; k--) { w = basename_of(stripq(tk[k])); if (w ~ /git$/) return 1 }
-  return 0
-}
 function is_rec_flag(f,   rest) {
   if (f == "--recursive") return 1
   if (substr(f, 1, 1) != "-" || substr(f, 2, 1) == "-") return 0
   rest = substr(f, 2)
   if (rest !~ /^[A-Za-z]+$/) return 0
   return (index(rest, "r") > 0 || index(rest, "R") > 0)
+}
+function is_recforce_flag(f,   rest) {
+  if (f == "--recursive") return 1
+  if (substr(f, 1, 1) != "-" || substr(f, 2, 1) == "-") return 0
+  rest = substr(f, 2)
+  if (rest !~ /^[A-Za-z]+$/) return 0
+  return ((index(rest, "r") > 0 || index(rest, "R") > 0) && index(rest, "f") > 0)
+}
+# the command word of the command that holds token i is git or a *_git wrapper (git -C d rm -r, mg_git d rm -r)
+function after_git(i,   k, st, cw) {
+  k = i - 1
+  while (k >= 1 && tk[k] != ";") k--
+  st = k + 1
+  while (st < i && norm(tk[st]) ~ /^[A-Za-z_][A-Za-z0-9_]*=/) st++
+  if (st >= i) return 0
+  cw = basename_of(norm(tk[st]))
+  return (cw == "git" || cw ~ /_git$/)
+}
+# only assignments (X=1) stand between the last separator and token i
+function cmd_position(i,   k) {
+  k = i - 1
+  while (k >= 1 && tk[k] != ";") { if (norm(tk[k]) !~ /^[A-Za-z_][A-Za-z0-9_]*=/) return 0; k-- }
+  return 1
+}
+# rm text inside a quoted string that is not run (no -c, eval, trap, shell word before it) is payload data
+function in_data(i,   k, w) {
+  if (!tq[i]) return 0
+  for (k = 1; k < i; k++) { w = norm(tk[k]); if (w == "-c" || w == "eval" || w == "trap" || w == "bash" || w == "sh" || w == "zsh" || w == "ssh") return 0 }
+  return 1
 }
 function emit(rule, ln, text,   key) {
   cls++
@@ -153,8 +199,12 @@ function emit(rule, ln, text,   key) {
   nw_new++
   print "FINDING " rel ":" ln " " rule " " text
 }
+function flush_pending() {
+  if (cont) { cont = 0; handle(acc, acc_ln) }
+}
 function finish_file() {
   if (cur_file == "") return
+  flush_pending()
   if (is_entry && !guard_seen) emit("entry-no-guard", 1, "(no line sources lib/tmp.sh)")
 }
 function start_file(   n, parts, base) {
@@ -164,10 +214,10 @@ function start_file(   n, parts, base) {
   if (index(rel, repo "/") == 1) rel = substr(rel, length(repo) + 2)
   scanned[rel] = 1
   js = (rel ~ /\.(cjs|js|mjs)$/)
-  exempt = (rel ~ /(^|\/)_test-fixtures\/lib\/(tmp\.sh|safe-tmp\.cjs)$/)
+  exempt = (rel == "_test-fixtures/lib/tmp.sh" || rel == "_test-fixtures/lib/safe-tmp.cjs")
   n = split(rel, parts, "/"); base = parts[n]
-  is_entry = (base ~ /^run.*\.sh$/ && index("/" rel, "/_test-fixtures/") > 0)
-  guard_seen = 0
+  is_entry = (base ~ /^run.*\.sh$/ && index(rel, "_test-fixtures/") == 1)
+  guard_seen = 0; q = ""; cont = 0; acc = ""; rm_imported = 0
 }
 function load_baseline(   line, p1, p2, rule, path, text, key) {
   if (basefile == "") return
@@ -184,60 +234,90 @@ function load_baseline(   line, p1, p2, rule, path, text, key) {
   }
   close(basefile)
 }
+# one logical line
+function handle(raw, ln,   txt, code, q0, need, allow_reason, p, i, j, nm, f, dyn, ntg, rec, dd, lit_bad, lead, ok, hit, k, tr, nc) {
+  txt = trim(raw)
+  if (txt == "") return
+  if (q == "") {
+    if (txt ~ /^#/) return
+    if (js && (txt ~ /^\/\// || txt ~ /^\*/ || txt ~ /^\/\*/)) return
+  }
+  q0 = q; cmt = ""; code = raw
+  need = (q != "" || index(raw, SQ) > 0 || index(raw, DQ) > 0 || index(raw, BT) > 0 || index(raw, js ? "//" : "#") > 0)
+  if (need) code = cut_comment(raw, js)
+  allow_reason = ""
+  p = index(cmt, "a1-fx-lint: allow ")
+  if (p > 0) allow_reason = trim(substr(cmt, p + length("a1-fx-lint: allow ")))
+  tr = code; sub(/^[ \t]+/, "", tr)
+  if (is_entry && tr ~ RE_SRC) guard_seen = 1
+  if (exempt) return
+  nc = norm(code)
+  if (index(nc, "rm") == 0 && index(nc, "mktemp") == 0 && index(nc, "tmp.sh") == 0 && index(nc, "find") == 0 && index(nc, "-r") == 0 && index(nc, "-R") == 0 && index(nc, "--recursive") == 0) return
+  tokenize(code, q0)
+  for (i = 1; i <= nt; i++) {
+    nm = basename_of(norm(tk[i]))
+    if (nm == "rm" && !after_git(i)) {
+      dd = 0; rec = 0; ntg = 0; dyn = 0; lit_bad = 0; lead = 0
+      for (j = i + 1; j <= nt && tk[j] != ";"; j++) {
+        f = norm(tk[j])
+        if (!dd && f == "--") { dd = 1; continue }
+        if (!dd && length(f) > 1 && substr(f, 1, 1) == "-") { if (is_rec_flag(f)) rec = 1; continue }
+        if (tk[j] == "+" || tk[j] == "\\" || tk[j] == "\\;") continue
+        ntg++
+        if (index(tk[j], "$") > 0 || index(tk[j], "{}") > 0) dyn = 1
+        if (f ~ /^~/ || index(f, "*") > 0 || index(f, "?") > 0 || index(f, "..") > 0) lit_bad = 1
+        if (substr(f, 1, 1) == "/") lead = 1
+      }
+      if (rec) {
+        if (ntg == 0) dyn = 1
+        if (dyn) emit("rm-rf-var", ln, txt)
+        else {
+          ok = (allow_reason != "" && !js && !lit_bad)
+          if (ok && lead && !in_data(i)) ok = 0
+          if (ok) { nallow++; print "LINT-ALLOW " rel ":" ln " " allow_reason }
+          else emit("rm-rf-literal", ln, txt)
+        }
+      }
+    } else if (nm == "mktemp") {
+      for (j = i + 1; j <= nt && tk[j] != ";"; j++) {
+        f = norm(tk[j])
+        if (f == "--directory" || (substr(f, 1, 1) == "-" && substr(f, 2, 1) != "-" && f ~ /^-[A-Za-z]+$/ && index(f, "d") > 0)) { emit("mktemp-d", ln, txt); break }
+      }
+    } else if (nm == "find") {
+      for (j = i + 1; j <= nt && tk[j] != ";"; j++) if (norm(tk[j]) == "-delete") { emit("find-delete", ln, txt); break }
+    } else if (substr(nm, 1, 1) == "$" && cmd_position(i)) {
+      for (j = i + 1; j <= nt && tk[j] != ";"; j++) if (is_recforce_flag(norm(tk[j]))) { emit("rm-rf-var", ln, txt); break }
+    }
+  }
+  hit = (code ~ RE_RMS1 || code ~ RE_RMS2 || code ~ RE_RMDOT || code ~ RE_RMDIR)
+  if (js && code ~ RE_DESTR && index(code, "fs") > 0 && (index(code, "require") > 0 || index(code, "from") > 0)) { rm_imported = 1; hit = 1 }
+  if (!hit && js && rm_imported && code ~ RE_RMBARE) hit = 1
+  if (hit) emit("rmsync", ln, txt)
+  if (code ~ RE_RMTREE) emit("rm" "tree", ln, txt)
+}
 BEGIN {
-  SQ = sprintf("%c", 39); DQ = "\""; QCH = "\\" SQ DQ
+  SQ = sprintf("%c", 39); DQ = "\""; BT = "`"; NCH = "\\" SQ DQ BT ",[]"
   RE_RMS1 = "(^|[^A-Za-z0-9_])" "rm" "Sync" "([^A-Za-z0-9_]|$)"
   RE_RMS2 = "(^|[^A-Za-z0-9_])(fs|fsp|promises)[.]" "rm" "[ \t]*[(]"
-  cls = 0; exc = 0; nw_new = 0; nallow = 0; nw = 0; nbl = 0; nentries = 0; cur_file = ""
+  RE_RMDOT = "[.]" "rm" "[ \t]*[(]"
+  RE_RMBARE = "(^|[^A-Za-z0-9_.])" "rm" "[ \t]*[(]"
+  RE_RMDIR = "(" "rmdir" "Sync|[.]" "rmdir" "[ \t]*[(])"
+  RE_DESTR = "[{]([^}]*[^A-Za-z0-9_])?" "rm" "(Sync)?([^A-Za-z0-9_][^}]*)?[}]"
+  RE_RMTREE = "(^|[^A-Za-z0-9_])" "rm" "tree" "([^A-Za-z0-9_]|$)"
+  RE_SRC = "^(source|[.])[ \t]+[\"" SQ "]?(.*[^A-Za-z0-9_])?(lib/|lib[\"" SQ "][ \t]*&&[ \t]*pwd[)][\"" SQ "]?/)tmp[.]sh"
+  cls = 0; exc = 0; nw_new = 0; nallow = 0; nw = 0; nbl = 0; nentries = 0; cur_file = ""; q = ""; cont = 0
   load_baseline()
 }
 FNR == 1 { start_file() }
 {
-  raw = $0
-  sub(/\r$/, "", raw)
-  txt = trim(raw)
-  if (txt == "") next
-  if (txt ~ /^#/) next
-  if (js && (txt ~ /^\/\// || txt ~ /^\*/ || txt ~ /^\/\*/)) next
-  if (index(raw, "rm") == 0 && index(raw, "mktemp") == 0 && index(raw, "tmp.sh") == 0) next
-  allow_reason = ""
-  p = index(raw, "a1-fx-lint: allow ")
-  if (p > 0) allow_reason = trim(substr(raw, p + length("a1-fx-lint: allow ")))
-  code = strip_comment(raw, js)
-  if (is_entry && code ~ /(^|[^A-Za-z0-9_])(source|\.)[ \t]+.*tmp\.sh/) guard_seen = 1
-  if (exempt) next
-  tokenize(code)
-  for (i = 1; i <= nt; i++) {
-    name = basename_of(stripq(tk[i]))
-    if (name == "rm" && !after_git(i)) {
-      j = i + 1; rec = 0
-      while (j <= nt && tk[j] != ";") {
-        f = stripq(tk[j])
-        if (f == "--") { j++; break }
-        if (substr(f, 1, 1) != "-") break
-        if (is_rec_flag(f)) rec = 1
-        j++
-      }
-      if (rec) {
-        dyn = 0; ntg = 0
-        while (j <= nt && tk[j] != ";") {
-          t = tk[j]
-          if (t != "+" && t != "\\") { ntg++; if (index(t, "$") > 0 || index(t, "{}") > 0) dyn = 1 }
-          j++
-        }
-        if (ntg == 0) dyn = 1
-        if (dyn) emit("rm-rf-var", FNR, txt)
-        else if (allow_reason != "") { nallow++; print "LINT-ALLOW " rel ":" FNR " " allow_reason }
-        else emit("rm-rf-literal", FNR, txt)
-      }
-    } else if (name == "mktemp") {
-      for (j = i + 1; j <= nt && tk[j] != ";"; j++) {
-        f = stripq(tk[j])
-        if (f == "--directory" || (substr(f, 1, 1) == "-" && substr(f, 2, 1) != "-" && f ~ /^-[A-Za-z]+$/ && index(f, "d") > 0)) { emit("mktemp-d", FNR, txt); break }
-      }
-    }
+  line = $0
+  sub(/\r$/, "", line)
+  if (cont) { line = acc " " trim(line); lnum = acc_ln } else lnum = FNR
+  if (!js && substr(line, length(line), 1) == "\\" && !(!cont && q == "" && trim(line) ~ /^#/)) {
+    acc = substr(line, 1, length(line) - 1); acc_ln = lnum; cont = 1; next
   }
-  if (code ~ RE_RMS1 || code ~ RE_RMS2) emit("rmsync", FNR, txt)
+  cont = 0
+  handle(line, lnum)
 }
 END {
   finish_file()
@@ -268,7 +348,7 @@ END {
     close(outfile)
     print "LINT-WRITE entries=" nw
   }
-  print "LINT-RAN files=" nfiles " rules=5 class_count=" cls
+  print "LINT-RAN files=" nfiles " rules=7 class_count=" cls
   print "LINT-DETAIL excepted=" exc " new=" nw_new " stale=" stale " allow_markers=" nallow " baseline_entries=" nentries
   exit ((nw_new > 0 || stale > 0) ? 1 : 0)
 }' ${FILES[@]+"${FILES[@]}"}

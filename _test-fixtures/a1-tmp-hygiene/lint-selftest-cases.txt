@@ -55,7 +55,7 @@ B	rm-rf-literal	grep -q "rm -rf" file
 B	rm-rf-literal	rm -rf /tmp/y # a1-fx-lint: allow
 B	rm-rf-literal	rm -rf /tmp/y # a1-fx-lint: allow   
 B	rm-rf-var	rm -rf "$x" # a1-fx-lint: allow marker is only valid for literal targets
-G	-	rm -rf /tmp/x # a1-fx-lint: allow literal payload text in a hook fixture
+G	-	rm -rf tmp-x # a1-fx-lint: allow literal payload text in a hook fixture
 G	-	echo 'rm -rf /' # a1-fx-lint: allow payload fed to the hook under test
 G	-	printf '%s\n' "rm -rf /" > payload # a1-fx-lint: allow injection payload
 ## --- mktemp -d
@@ -100,6 +100,32 @@ G	-	echo "a # b"; a1_fx_rm_tree "$x"
 G	-	$RMCMD
 ## --- a "#" inside quotes is not a comment: the rm after it is still code
 B	rm-rf-var	echo "a # b"; rm -rf "$x"
+B	rm-rf-var	rm "$WORK" -rf
+B	rm-rf-var	rm "$WORK" --recursive
+B	rm-rf-var	rm -f "$a" "$b" -r
+B	rm-rf-var	X=.git rm -rf "$WORK"
+B	rm-rf-var	sudo -u git rm -rf "$WORK"
+B	rm-rf-var	R=rm; $R -rf "$WORK"
+B	rm-rf-var	"$R" -rf "$WORK"
+B	rm-rf-var	r""m -rf "$WORK"
+B	rm-rf-var	r''m -rf "$WORK"
+B	rm-rf-var	"rm" -rf "$WORK"
+B	rm-rf-var	x=`rm "$d" -rf`
+B	find-delete	find "$WORK" -delete
+B	find-delete	find . -name x -type f -delete 2>/dev/null
+B	rmtree	python3 -c 'import shutil,sys; shutil.rmtree(sys.argv[1])' "$WORK"
+B	rmtree	rmtree(path)
+B	rm-rf-literal	rm -rf ~ # a1-fx-lint: allow cleanup
+B	rm-rf-literal	rm -rf ~/x # a1-fx-lint: allow cleanup
+B	rm-rf-literal	rm -rf /home/rob # a1-fx-lint: allow cleanup
+B	rm-rf-literal	rm -rf ../.. # a1-fx-lint: allow cleanup
+B	rm-rf-literal	rm -rf ./* # a1-fx-lint: allow cleanup
+B	rm-rf-literal	echo "a1-fx-lint: allow x"; rm -rf ./*
+B	rm-rf-literal	echo "a1-fx-lint: allow x"; rm -rf payload-dir
+G	-	git rm -r --cached x # git as the command word
+G	-	mg_git "$p" rm -r -q x
+G	-	cat file | grep "rm " # not a recursive rm
+G	-	rm -rf payload-dir # a1-fx-lint: allow fixture payload text
 @cjs
 ## --- rmSync / fs.rm / fsp.rm
 B	rmsync	fs.rmSync(dir, { recursive: true, force: true });
@@ -122,3 +148,16 @@ G	-	fs.unlinkSync(f);
 G	-	const label = "rmSyncing";
 G	-	const confirm = perform(1);
 G	-	const url = "http://x/y"; rmTree(dir);
+B	rmsync	const tag = ` //`; fs.rmSync(dir, { recursive: true });
+B	rmsync	await require('fs/promises').rm(dir, { recursive: true, force: true });
+B	rmsync	const { rm } = require('fs/promises'); await rm(dir, { recursive: true });
+B	rmsync	const { promises: { rm } } = require('fs'); void rm;
+B	rmsync	import { rm } from 'node:fs/promises';
+B	rmsync	  .rm(dir, { recursive: true }, cb);
+B	rmsync	fs.rmdirSync(dir, { recursive: true });
+B	rmsync	fs.rmdir(dir, { recursive: true }, cb);
+B	rmsync	fs.rmSync(dir);
+B	rm-rf-literal	spawnSync('rm', ['-rf', dir]);
+B	rm-rf-literal	execFileSync('rm', ['-r', dir]);
+B	rm-rf-literal	execSync('rm -rf ' + dir); // a1-fx-lint: allow x
+G	-	const a = `x ${y}`; rmTree(a);

@@ -25,7 +25,7 @@ fail() { FAILS=$((FAILS + 1)); echo "FAIL  lint-selftest: $1"; shift; local l; f
 TAB="$(printf '\t')"
 
 # run_lint <args...> -> LINT_OUT, LINT_RC
-run_lint() { LINT_OUT="$(bash "$LINT" "$@" 2>&1)"; LINT_RC=$?; }
+run_lint() { LINT_OUT="$(bash "$LINT" --root "$W" "$@" 2>&1)"; LINT_RC=$?; }
 
 # findings_of <out> -> lines "line rule" for the one planted file
 findings_of() { printf '%s\n' "$1" | awk '$1 == "FINDING" { n = split($2, a, ":"); print a[n], $3 }'; }
@@ -90,14 +90,14 @@ run_lint --no-baseline --paths "$TREE/run-good.sh"
 run_lint --no-baseline --paths "$W/other/run-x.sh"
 [[ -z "$(findings_of "$LINT_OUT")" ]] || fail "run*.sh outside _test-fixtures is no suite entry" "$LINT_OUT"
 # 2d guard implementations and frozen old guard are never scanned for the deletion rules
-printf '%s -- "$c"\nd=$(mktemp -''d)\n' "$BS" > "$W/_test-fixtures/lib/tmp.sh"
+printf '%s -- "$c"\nd=$(%s -%s)\n' "$BS" "mk""temp" "d" > "$W/_test-fixtures/lib/tmp.sh"
 printf 'fs.rm''Sync(p);\n' > "$W/_test-fixtures/lib/safe-tmp.cjs"
 printf '%s "$x"\n' "$BS" > "$W/_test-fixtures/lib/old-tmp.sh.frozen"
 CASE_N=$((CASE_N + 3)); GOOD_N=$((GOOD_N + 3))
 run_lint --no-baseline --paths "$W/_test-fixtures/lib/tmp.sh" "$W/_test-fixtures/lib/safe-tmp.cjs" "$W/_test-fixtures/lib/old-tmp.sh.frozen"
 [[ -z "$(findings_of "$LINT_OUT")" ]] || fail "guard implementations and the frozen file must not be flagged" "$LINT_OUT"
 # 2e markers are counted and listed
-printf '%s /tmp/payload # a1-fx-lint: allow fixture payload text\n' "$BS" > "$TREE/marker.sh"
+printf '%s payload-dir # a1-fx-lint: allow fixture payload text\n' "$BS" > "$TREE/marker.sh"
 run_lint --no-baseline --paths "$TREE/marker.sh"; CASE_N=$((CASE_N + 1)); GOOD_N=$((GOOD_N + 1))
 case "$LINT_OUT" in
   *"LINT-ALLOW "*"fixture payload text"*"allow_markers=1"*) ;;
@@ -105,11 +105,51 @@ case "$LINT_OUT" in
 esac
 [[ "$LINT_RC" -eq 0 ]] || fail "a file with only an allowed literal must exit 0" "rc=$LINT_RC"
 
+# 2f multi-line shapes (Samuel's probes SEC-1): a continuation joins, an open quote carries, nothing hides a rm
+printf '%s \\\n  -rf "$WORK"\n' "${BS%% *}" > "$TREE/cont.sh"
+printf 'msg="first line\n # "; %s "$WORK"\n' "$BS" > "$TREE/openq.sh"
+printf "msg='first line\n # '; %s \"\$WORK\"\n" "$BS" > "$TREE/openq1.sh"
+run_lint --no-baseline --paths "$TREE/cont.sh"; CASE_N=$((CASE_N + 3)); BAD_N=$((BAD_N + 3))
+[[ "$(findings_of "$LINT_OUT" | tr '\n' ' ')" == "2 rm-rf-var " || "$(findings_of "$LINT_OUT" | tr '\n' ' ')" == "1 rm-rf-var " ]] || fail "backslash-continued rm with the flag on the next line must be flagged" "$LINT_OUT"
+run_lint --no-baseline --paths "$TREE/openq.sh"
+findings_of "$LINT_OUT" | grep -q 'rm-rf-var' || fail "rm after a comment-looking text inside an open double quote must be flagged" "$LINT_OUT"
+run_lint --no-baseline --paths "$TREE/openq1.sh"
+findings_of "$LINT_OUT" | grep -q 'rm-rf-var' || fail "rm after a comment-looking text inside an open single quote must be flagged" "$LINT_OUT"
+# 2g the guard exemption is anchored at the repo root (SEC-6): same names elsewhere are scanned
+mkdir -p "$W/_test-fixtures/sub/lib" "$W/vendor/_test-fixtures/lib"
+printf '%s "$x"\n' "$BS" > "$W/_test-fixtures/sub/lib/tmp.sh"
+printf '%s "$x"\n' "$BS" > "$W/vendor/_test-fixtures/lib/tmp.sh"
+CASE_N=$((CASE_N + 2)); BAD_N=$((BAD_N + 2))
+run_lint --no-baseline --paths "$W/_test-fixtures/sub/lib/tmp.sh"
+findings_of "$LINT_OUT" | grep -q 'rm-rf-var' || fail "a tmp.sh in a sub dir of _test-fixtures is not the exempt guard" "$LINT_OUT"
+run_lint --no-baseline --paths "$W/vendor/_test-fixtures/lib/tmp.sh"
+findings_of "$LINT_OUT" | grep -q 'rm-rf-var' || fail "a tmp.sh below another prefix is not the exempt guard" "$LINT_OUT"
+# 2h the source line must start the command (SEC-7): text that merely mentions it does not count
+printf '#!/usr/bin/env bash\necho ". lib/tmp.sh"\n' > "$TREE/run-echo.sh"
+printf '#!/usr/bin/env bash\nx=1 # source lib/tmp.sh\nfoo . lib/tmp.sh\n' > "$TREE/run-foo.sh"
+printf '#!/usr/bin/env bash\nsource "$HERE/../lib/tmp.sh"\n' > "$TREE/run-src.sh"
+CASE_N=$((CASE_N + 3)); BAD_N=$((BAD_N + 2)); GOOD_N=$((GOOD_N + 1))
+run_lint --no-baseline --paths "$TREE/run-echo.sh"
+findings_of "$LINT_OUT" | grep -q 'entry-no-guard' || fail "echo of the source text is not a source line" "$LINT_OUT"
+run_lint --no-baseline --paths "$TREE/run-foo.sh"
+findings_of "$LINT_OUT" | grep -q 'entry-no-guard' || fail "a source text after another word is not a source line" "$LINT_OUT"
+run_lint --no-baseline --paths "$TREE/run-src.sh"
+[[ -z "$(findings_of "$LINT_OUT")" ]] || fail "source with a quoted path to lib/tmp.sh counts" "$LINT_OUT"
+# 2i a marker inside a string is no marker; a marker in a js file never allows a literal
+printf 'echo "a1-fx-lint: allow x"; %s payload\n' "$BS" > "$TREE/mstr.sh"
+printf "execSync('%s x'); // a1-fx-lint: allow x\n" "$BS" > "$TREE/mjs.cjs"
+CASE_N=$((CASE_N + 2)); BAD_N=$((BAD_N + 2))
+run_lint --no-baseline --paths "$TREE/mstr.sh"
+findings_of "$LINT_OUT" | grep -q 'rm-rf-literal' || fail "marker text in a string must not allow the rm" "$LINT_OUT"
+run_lint --no-baseline --paths "$TREE/mjs.cjs"
+findings_of "$LINT_OUT" | grep -q 'rm-rf-literal' || fail "marker in a js file must not allow a literal rm" "$LINT_OUT"
+
 # ---- 3. baseline behaviour (FR-012)
+TREL="${TREE#"$W"/}"
 printf 'echo hi\n%s "$x"\n' "$BS" > "$TREE/base.sh"
-ENTRY="$TREE/base.sh:rm-rf-var:$BS \"\$x\""
+ENTRY="$TREL/base.sh:rm-rf-var:$BS \"\$x\""
 printf '# test baseline\n%s\n' "$ENTRY" > "$W/baseline-ok.txt"
-printf '# test baseline\n%s\n%s\n' "$ENTRY" "$TREE/base.sh:rm-rf-var:$BS \"\$gone\"" > "$W/baseline-stale.txt"
+printf '# test baseline\n%s\n%s\n' "$ENTRY" "$TREL/base.sh:rm-rf-var:$BS \"\$gone\"" > "$W/baseline-stale.txt"
 : > "$W/baseline-empty.txt"
 CASE_N=$((CASE_N + 5)); BAD_N=$((BAD_N + 3)); GOOD_N=$((GOOD_N + 2))
 run_lint --baseline "$W/baseline-ok.txt" --paths "$TREE/base.sh"

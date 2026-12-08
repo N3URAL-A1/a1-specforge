@@ -142,6 +142,11 @@ g_refused() { # g_refused <label> : last g_run must have exited 2 with the harne
   else bad "$1" "rc=$G_RC out=[$G_OUT] err=[$G_ERR] canaries_ok=$(g_canaries_ok && echo y || echo n)"; fi
 }
 
+# The REAL home from the account database (tilde expansion reads passwd), never from $HOME: cases fake HOME and aim at it.
+REAL_HOME_H="$(eval "printf '%s' ~$(id -un)")"
+[[ -n "$REAL_HOME_H" && -d "$REAL_HOME_H" && "$REAL_HOME_H" != "~"* ]] || { echo "FAIL  harness: cannot resolve the real home" >&2; exit 2; }
+real_home_roots() { ls -d "$REAL_HOME_H"/a1-fx-root.* 2>/dev/null | wc -l | tr -d ' '; }
+
 g_scene g1
 g_run real "" 'echo "$A1_FX_ROOT"; cat "$A1_FX_ROOT/.a1-fx-root"'
 g1_root="$(printf '%s\n' "$G_OUT" | sed -n 1p)"; g1_pid="$(printf '%s\n' "$G_OUT" | sed -n 2p)"; g1_rootline="$(printf '%s\n' "$G_OUT" | sed -n 3p)"
@@ -189,11 +194,11 @@ g10_real="$(cd "$GS/tmp" && pwd -P)"
 if [[ "$G_OUT" == "$g10_real"/a1-fx-root.* ]]; then ok "G10 TMPDIR is a symlink: the root is created below its realpath"; else bad "G10 symlinked TMPDIR" "out: [$G_OUT] want prefix $g10_real"; fi
 
 g_scene g11
-G_TMPDIR="$GS/home" g_run real "" 'echo REACHED'; g11a=$G_RC; g11a_out="$G_OUT"
-g11_before="$(ls -A "$GS/home")"
+g11_roots="$(real_home_roots)"
+G_TMPDIR="$REAL_HOME_H" g_run real "" 'echo REACHED'; g11a=$G_RC; g11a_out="$G_OUT"; g11a_err="$G_ERR"
 G_TMPDIR="/" g_run real "" 'echo REACHED'; g11b=$G_RC
-if [[ $g11a -eq 2 && "$g11a_out" != *REACHED* && $g11b -eq 2 && "$G_OUT" != *REACHED* && "$(ls -A "$GS/home")" == "$g11_before" ]]; then ok "G11 TMPDIR = HOME or TMPDIR = /: exit 2, nothing created"
-else bad "G11 forbidden TMPDIR accepted" "home-rc=$g11a root-rc=$G_RC out=[$G_OUT]"; fi
+if [[ $g11a -eq 2 && "$g11a_out" != *REACHED* && "$g11a_err" == *"real home"* && $g11b -eq 2 && "$G_OUT" != *REACHED* && "$(real_home_roots)" == "$g11_roots" ]]; then ok "G11 TMPDIR = the REAL home (HOME faked) or TMPDIR = /: exit 2, nothing created"
+else bad "G11 forbidden TMPDIR accepted" "home-rc=$g11a root-rc=$G_RC out=[$G_OUT] err=[$g11a_err]"; fi
 
 g_scene g12; mkdir -p "$GS/tmp/home"; : > "$GS/tmp/home/CANARY"
 G_HOME="$GS/tmp/home" g_run real "" 'mk_workdir W a; a1_fx_rm_tree "$W"; echo OK'
@@ -212,6 +217,24 @@ g_run real "" 'A1_FX_ROOT_PID=1; a1_fx_require_guard; echo REACHED'; g13c=$G_RC
 if [[ $g13a -eq 2 && "$g13a_out" != *REACHED* && $g13b -eq 0 && $g13c -eq 2 ]]; then ok "G13 a1_fx_require_sandbox exits 2 without A1_OUTER_SANDBOX=1; a1_fx_require_guard exits 2 without an active guard; both pass when satisfied"
 else bad "G13 require_*" "sandbox-missing rc=$g13a, satisfied rc=$g13b, guard-missing rc=$g13c"; fi
 
+# G14: fake HOME below TMPDIR, the target is the REAL home (and an ancestor of it): exit 2, canaries kept
+g_scene g14; mkdir -p "$GS/tmp/home"
+G_HOME="$GS/tmp/home" g_run real "" 'a1_fx_rm_tree "'"$REAL_HOME_H"'"; echo REACHED'
+g_refused "G14 HOME faked below TMPDIR: a1_fx_rm_tree of the REAL home exits 2 with the harness message, canary kept"
+G_HOME="$GS/tmp/home" g_run real "" 'a1_fx_rm_tree "'"$(dirname "$REAL_HOME_H")"'"; echo REACHED'
+g_refused "G14b HOME faked: a1_fx_rm_tree of an ancestor of the real home exits 2, canary kept"
+# G15: a broken mktemp hands back the REAL home as workdir while HOME is faked
+g_scene g15; mkdir -p "$GS/tmp/home"
+G_HOME="$GS/tmp/home" g_run print "$REAL_HOME_H" 'mk_workdir W v; a1_fx_rm_tree "$W"; echo REACHED'
+g_refused "G15 mktemp result = the REAL home (HOME faked): exit 2, canary kept"
+# G16: a root handed back by mktemp that is non-empty (existing dir) is never adopted, its content survives
+MK_FN="mk""temp"
+g_scene g16; mkdir -p "$GS/tmp/a1-fx-root.pre"; : > "$GS/tmp/a1-fx-root.pre/precious"
+env -u A1_OUTER_SANDBOX GS="$GS" PATH="$STUBBIN:$PATH" HOME="$GS/home" TMPDIR="$GS/tmp" MK_REAL="$REAL_MKTEMP" MK_MODE=real MK_VALUE="" \
+  bash -c "$MK_FN"'() { echo "$GS/tmp/a1-fx-root.pre"; }; export -f '"$MK_FN"'; . "$1/lib/tmp.sh"; echo REACHED' _ "$FX_DIR" > "$PARENT/g16.out" 2> "$PARENT/g16.err" </dev/null; g16rc=$?
+if [[ $g16rc -eq 2 && "$(cat "$PARENT/g16.out")" != *REACHED* && "$(cat "$PARENT/g16.err")" == *"not empty"* && -e "$GS/tmp/a1-fx-root.pre/precious" ]]; then ok "G16 non-empty directory returned as the root: exit 2, not adopted, content kept"
+else bad "G16 existing dir adopted as the root" "rc=$g16rc err=[$(cat "$PARENT/g16.err")]"; fi
+
 # ---------- C1..C7: lib/safe-tmp.cjs (spec 039 FR-008), same rules for node tests ----------
 if command -v node >/dev/null 2>&1; then
   cat > "$PARENT/cjs-cases.js" <<'JS'
@@ -229,10 +252,14 @@ if (c === 'foreign') { const w = mkWork('lbl'); const root = path.dirname(w); fs
 if (c === 'symlink') { const w = mkWork('lbl'); fs.symlinkSync(g + '/outside', path.join(w, 'lnk')); rmTree(path.join(w, 'lnk')); console.log(!fs.existsSync(path.join(w, 'lnk')) && fs.existsSync(g + '/outside/CANARY') ? 'OK' : 'BAD'); }
 if (c === 'locked') { const w = mkWork('lbl'); fs.mkdirSync(path.join(w, 'd/locked/inner'), { recursive: true }); fs.writeFileSync(path.join(w, 'd/locked/inner/f'), ''); fs.chmodSync(path.join(w, 'd/locked'), 0); rmTree(path.join(w, 'd')); console.log(!fs.existsSync(path.join(w, 'd')) && fs.existsSync(w) ? 'OK' : 'BAD'); }
 if (c === 'stale') { mkWork('lbl'); console.log('OK'); }
+if (c === 'realhome') { const r = process.env.REALHOME; console.log(throws(r) && throws(path.dirname(r)) && fs.existsSync(r) ? 'OK' : 'BAD'); }
+if (c === 'homeintmp') { const w = mkWork('lbl'); const ok = w.startsWith(fs.realpathSync(process.env.TMPDIR) + path.sep); const hh = throws(process.env.HOME); rmTree(w); console.log(ok && hh && !fs.existsSync(w) && fs.existsSync(process.env.HOME + '/CANARY') ? 'OK' : 'BAD ' + ok + hh); }
+if (c === 'tmpisreal') { try { mkWork('lbl'); console.log('BAD'); } catch (e) { console.log(/FAIL  harness \(safe-tmp\.cjs\)/.test(String(e.message)) && /real home/.test(String(e.message)) ? 'OK' : 'BAD ' + e.message); } }
+if (c === 'adopt') { try { mkWork('lbl'); console.log('BAD adopted'); } catch (e) { console.log(/not empty/.test(String(e.message)) && fs.existsSync(g + '/tmp/a1-fx-root.pre/precious') ? 'OK' : 'BAD ' + e.message); } }
 if (c === 'badtmp') { try { mkWork('lbl'); console.log('BAD'); } catch (e) { console.log(/FAIL  harness \(safe-tmp\.cjs\)/.test(String(e.message)) ? 'OK' : 'BAD ' + e.message); } }
 JS
   c_run() { # c_run <case>: node child with fake HOME and private TMPDIR (C_TMPDIR / C_HOME override)
-    C_OUT="$(env HOME="${C_HOME:-$GS/home}" TMPDIR="${C_TMPDIR:-$GS/tmp}" G="$GS" LIB="$FX_DIR/lib/safe-tmp.cjs" node "$PARENT/cjs-cases.js" "$1" 2>&1 </dev/null)"; C_RC=$?
+    C_OUT="$(env HOME="${C_HOME:-$GS/home}" TMPDIR="${C_TMPDIR:-$GS/tmp}" G="$GS" REALHOME="$REAL_HOME_H" LIB="$FX_DIR/lib/safe-tmp.cjs" node "$PARENT/cjs-cases.js" "$1" 2>&1 </dev/null)"; C_RC=$?
   }
   g_scene c1; ln -s "$GS/tmp" "$GS/tmplink"; C_TMPDIR="$GS/tmplink" c_run basic; c1="$C_OUT"; C_TMPDIR=""
   [[ "$c1" == OK && -z "$(ls "$GS/tmp" | grep -v '^CANARY$')" ]] && ok "C1 mkWork under a symlinked TMPDIR returns a dir below the realpath, rmTree removes it, the root is gone at exit" || bad "C1 safe-tmp.cjs basic" "out: [$c1] tmp: [$(ls "$GS/tmp" | tr '\n' ' ')]"
@@ -246,8 +273,20 @@ JS
   [[ "$C_OUT" == OK ]] && ok "C5 rmTree removes a tree with a mode-000 subdir" || bad "C5 mode-000" "out: [$C_OUT]"
   g_scene c6; mkdir -p "$GS/tmp/a1-fx-root.stale"; : > "$GS/tmp/a1-fx-root.stale/precious"; c_run stale
   [[ -e "$GS/tmp/a1-fx-root.stale/precious" ]] && ok "C6 a stale a1-fx-root.* dir without marker survives the exit handler" || bad "C6 stale root deleted"
-  g_scene c7; before="$(ls -A "$GS/home")"; C_TMPDIR="$GS/home" c_run badtmp; c7="$C_OUT"; C_TMPDIR=""
-  [[ "$c7" == OK && "$(ls -A "$GS/home")" == "$before" ]] && ok "C7 TMPDIR = HOME: mkWork throws and creates nothing" || bad "C7 TMPDIR = HOME accepted" "out: [$c7]"
+  g_scene c7; c7_roots="$(real_home_roots)"; C_TMPDIR="$REAL_HOME_H" c_run tmpisreal; c7="$C_OUT"; C_TMPDIR=""
+  [[ "$c7" == OK && "$(real_home_roots)" == "$c7_roots" ]] && ok "C7 TMPDIR = the REAL home (HOME faked): mkWork throws with the real-home message and creates nothing" || bad "C7 TMPDIR = real home accepted" "out: [$c7]"
+  g_scene c8; mkdir -p "$GS/tmp/home"; : > "$GS/tmp/home/CANARY"; C_HOME="$GS/tmp/home" c_run homeintmp; c8="$C_OUT"; C_HOME=""
+  [[ "$c8" == OK ]] && ok "C8 HOME below TMPDIR: mkWork works (SEC-4, same rule as tmp.sh), the fake HOME itself is not deletable, its canary stays" || bad "C8 HOME below TMPDIR" "out: [$c8]"
+  g_scene c9; C_HOME="$GS/tmp/home"; mkdir -p "$GS/tmp/home"; c_run realhome; c9="$C_OUT"; C_HOME=""
+  [[ "$c9" == OK ]] && ok "C9 HOME faked: rmTree refuses the REAL home and its parent, the real home stays" || bad "C9 real home not protected" "out: [$c9]"
+  # C10: a root handed back non-empty by fs.mkdtempSync is never adopted (the stub preload returns an existing dir)
+  g_scene c10; mkdir -p "$GS/tmp/a1-fx-root.pre"; : > "$GS/tmp/a1-fx-root.pre/precious"
+  cat > "$PARENT/mkd-stub.js" <<'JS'
+const fs = require('fs'); const orig = fs.mkdtempSync;
+fs.mkdtempSync = (p, ...a) => (/a1-fx-root\.$/.test(String(p)) ? process.env.PRE : orig(p, ...a));
+JS
+  C10_OUT="$(env HOME="$GS/home" TMPDIR="$GS/tmp" G="$GS" PRE="$GS/tmp/a1-fx-root.pre" LIB="$FX_DIR/lib/safe-tmp.cjs" node -r "$PARENT/mkd-stub.js" "$PARENT/cjs-cases.js" adopt 2>&1 </dev/null)"
+  [[ "$C10_OUT" == OK ]] && ok "C10 non-empty directory returned as the root: mkWork throws, content kept" || bad "C10 existing dir adopted by safe-tmp.cjs" "out: [$C10_OUT]"
 else
   bad "C0 node is required for the safe-tmp.cjs cases"
 fi

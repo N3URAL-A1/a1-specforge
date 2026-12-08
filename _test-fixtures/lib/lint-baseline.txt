@@ -43,13 +43,15 @@ _test-fixtures/a1-inline-arrays/run-tests.sh:entry-no-guard:(no line sources lib
 _test-fixtures/a1-intent/cases/03-signature.sh:rm-rf-var:rm -rf "$FHOME/.a1-intents"
 _test-fixtures/a1-intent/cases/03-signature.sh:rm-rf-var:rm -rf "$FHOME/.a1-intents"
 _test-fixtures/a1-intent/cases/05b-child-seal.sh:rm-rf-var:rm -rf "$dest"
-_test-fixtures/a1-intent/cases/05b-child-seal.sh:rmsync:fs.rmSync(file, { force: true }); fs.writeFileSync(file, JSON.stringify(doc), { mode: 0o600 });' \
+_test-fixtures/a1-intent/cases/05b-child-seal.sh:rmsync:fs.rmSync(file, { force: true }); fs.writeFileSync(file, JSON.stringify(doc), { mode: 0o600 });'  "$FHOME/.a1-intents/executor.lock" "$1" "$2" "$patch" "$FHOME" "$VAULT"
 _test-fixtures/a1-intent/cases/05b-child-seal.sh:rm-rf-var:rm -rf "$h7_copy"
-_test-fixtures/a1-intent/cases/05b-child-seal.sh:rm-rf-var:'chmod -R u+w "$SEAL_DIR"; rm -rf "$SEAL_DIR"'
+_test-fixtures/a1-intent/cases/05b-child-seal.sh:rm-rf-var:g2_case "5b-G2g a removed seal dir -> sandbox_invalid seal_missing [FR-040]" seal_missing  'chmod -R u+w "$SEAL_DIR"; rm -rf "$SEAL_DIR"'
+_test-fixtures/a1-intent/cases/05b-child-seal.sh:rm-rf-var:# (rm -rf "$WORK") cannot remove them and every run leaves a dir in $TMPDIR.
 _test-fixtures/a1-intent/cases/05c-hardening.sh:rm-rf-var:rm -rf "$ZB_P/intents"
 _test-fixtures/a1-intent/cases/06-run.sh:rm-rf-var:rm -rf "$W6_STUB"
 _test-fixtures/a1-intent/cases/06-run.sh:rm-rf-var:rm -rf "$W6_STUB"
 _test-fixtures/a1-intent/cases/06a-entry.sh:rmsync:fs.rmSync(file);
+_test-fixtures/a1-intent/cases/06a-entry.sh:rmsync:fs.rmdirSync(dir);
 _test-fixtures/a1-intent/cases/06a-entry.sh:rmsync:const r = seal({ afterLstat: (rel) => { if (rel === "README.md") { fs.rmSync(path.join(src, rel)); fs.symlinkSync(process.argv[5], path.join(src, rel)); } } });
 _test-fixtures/a1-intent/cases/06a-entry.sh:rmsync:const put = (mm) => { fs.rmSync(M); fs.writeFileSync(M, JSON.stringify(mm), { mode: 0o600 }); };
 _test-fixtures/a1-intent/cases/06b-review.sh:rm-rf-var:rm -rf "$FHOME/.a1-intents/runs/$W6_ID"
@@ -91,8 +93,7 @@ _test-fixtures/a1-kritis-profile/parts/01-golden.sh:rm-rf-var:rm -rf "$work"
 _test-fixtures/a1-kritis-profile/parts/01-golden.sh:rm-rf-var:rm -rf "$work"
 _test-fixtures/a1-kritis-profile/parts/01-golden.sh:rm-rf-var:rm -rf "$work"
 _test-fixtures/a1-kritis-profile/parts/01-golden.sh:rm-rf-var:rm -rf "$work"
-_test-fixtures/a1-kritis-profile/parts/01-golden.sh:rm-rf-literal:'; rm -rf / #' \
-_test-fixtures/a1-kritis-profile/parts/01-golden.sh:rm-rf-var:if [[ "$injection_out" == "tail" ]] && ! grep -q 'pwned\|rm -rf\|<script>' "$work/injection.err"; then
+_test-fixtures/a1-kritis-profile/parts/01-golden.sh:rm-rf-var:printf '%s\n'  '<!-- a1-profile:kritis -->'  '**KRITIS profile only** — skip this block unless the run profile is `kritis`.'  '; rm -rf / #'  '$(echo pwned)'  '<script>alert(1)</script>'  '<!-- /a1-profile:kritis -->'  'tail' >"$work/injection.md"
 _test-fixtures/a1-kritis-profile/parts/01-golden.sh:rm-rf-var:rm -rf "$work"
 _test-fixtures/a1-kritis-profile/parts/02-resolve.sh:rm-rf-var:rm -rf "$repo"
 _test-fixtures/a1-kritis-profile/parts/02-resolve.sh:rm-rf-var:rm -rf "$repo"
@@ -161,7 +162,7 @@ _test-fixtures/a1-lib-units/cases/reuse-hash.cjs:rmsync:fs.rmSync(path.join(repo
 _test-fixtures/a1-lib-units/cases/s-path-text.cjs:rmsync:fs.rmSync(WORK, { recursive: true, force: true });
 _test-fixtures/a1-lib-units/cases/trusted-log.cjs:rmsync:fs.rmSync(emptyIdx, { force: true });
 _test-fixtures/a1-lib-units/cases/vault-product-hook.cjs:rmsync:fs.rmSync(path.join(product, 'ROADMAP.md'));
-_test-fixtures/a1-lib-units/cases/xprov-design.cjs:rm-rf-literal:eq('D5 hostile spans are inert text', D.pathsIn('`rm -rf /` `$(id)/x.js` `a;b/c` `a|b.js` `"q"/x.js`'), []);
+_test-fixtures/a1-lib-units/cases/xprov-design.cjs:rm-rf-var:eq('D5 hostile spans are inert text', D.pathsIn('`rm -rf /` `$(id)/x.js` `a;b/c` `a|b.js` `"q"/x.js`'), []);
 _test-fixtures/a1-lib-units/run-tests.sh:mktemp-d:SUITE_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/a1-lib-units.XXXXXX")"
 _test-fixtures/a1-lib-units/run-tests.sh:rm-rf-var:trap 'rm -rf "$SUITE_ROOT"' EXIT
 _test-fixtures/a1-lib-units/run-tests.sh:entry-no-guard:(no line sources lib/tmp.sh)
@@ -173,6 +174,7 @@ _test-fixtures/a1-plan-major-coverage/mutate.sh:mktemp-d:TMP="$(mktemp -d "${TMP
 _test-fixtures/a1-plan-major-coverage/mutate.sh:rm-rf-var:trap 'rm -rf "$TMP"' EXIT
 _test-fixtures/a1-pr-merge-check/cases-runner.sh:rm-rf-var:P="$WORK/$1"; rm -rf "${P:?}"; mkdir -p "$P/src" "$P/.a1" "$P/bin" "$P/_test-fixtures"
 _test-fixtures/a1-pr-merge-check/run-tests.sh:rm-rf-var:P="$WORK/$1"; rm -rf "${P:?}"; mkdir -p "$P/src" "$P/.a1"
+_test-fixtures/a1-pr-review/cases-close-block.sh:find-delete:find "$CBT" -name PWNED -delete
 _test-fixtures/a1-pr-review/cases-retro-step.sh:rm-rf-var:rm -rf "$RST/tmpd"; mkdir -p "$RST/tmpd"
 _test-fixtures/a1-pr-review/cases-review-record.sh:rm-rf-var:local s="$RVB/sub-$$"; rm -rf "$s"; mkdir -p "$s"; git -C "$s" init -q -b main 2>/dev/null; echo '{}' > "$s/findings.json"; rvc_git "$s" add -A; rvc_git "$s" commit -q -m s
 _test-fixtures/a1-pr-review/cases-review-record.sh:rm-rf-var:local wt="$RVB/wt-$1"; rm -rf "$wt"; mkdir -p "$wt"
@@ -207,6 +209,7 @@ _test-fixtures/a1-suite-runner/parts/19-lock-wait.sh:rm-rf-var:( sleep "$2"; rm 
 _test-fixtures/a1-test-fidelity/run-tests.sh:rm-rf-var:rm -rf "${R:?}/.github"; mkdir -p "$R/.github/workflows"
 _test-fixtures/a1-tmp-hygiene/run-tests.sh:mktemp-d:PARENT="$(mktemp -d "${TMPDIR:-/tmp}/a1-tmp-hygiene.XXXXXX")" || exit 2
 _test-fixtures/a1-tmp-hygiene/run-tests.sh:rm-rf-var:cleanup_parent() { chmod -R u+w "$PARENT" 2>/dev/null; rm -rf "$PARENT"; }
+_test-fixtures/a1-tmp-hygiene/run-tests.sh:entry-no-guard:(no line sources lib/tmp.sh)
 _test-fixtures/a1-ux-studio/parts/02-run.sh:rm-rf-var:rm -rf "$R_VAULT/project/demo"
 _test-fixtures/a1-ux-studio/parts/02-run.sh:rm-rf-var:rm -rf "$R_VAULT/project/demo"; ln -s "$R_OUT2" "$R_VAULT/project/demo"
 _test-fixtures/a1-ux-studio/parts/03-gate.sh:rm-rf-literal:INJ='<!-- gate-record:end --> $(touch '"$GT_ROOT"'/PWNED) `touch '"$GT_ROOT"'/PWNED2`; rm -rf /'
@@ -257,6 +260,14 @@ _test-fixtures/a1-vault-fallback/run-tests.sh:rm-rf-var:bad "$label golden heade
 _test-fixtures/a1-vault-fallback/run-tests.sh:rm-rf-var:rm -rf "$work"
 _test-fixtures/a1-vault-fallback/run-tests.sh:rm-rf-var:rm -rf "$home" "$repo"
 _test-fixtures/a1-vault-fallback/run-tests.sh:rm-rf-var:rm -rf "$home" "$repo" "$vault"
+_test-fixtures/a1-vault-fallback/run-tests.sh:mktemp-d:bad_planted='x="$(mk''temp -d)"
+_test-fixtures/a1-vault-fallback/run-tests.sh:mktemp-d:z="$(mk''temp -d -t)"
+_test-fixtures/a1-vault-fallback/run-tests.sh:mktemp-d:mk''temp -d
+_test-fixtures/a1-vault-fallback/run-tests.sh:mktemp-d:u=$(mk''temp -d 2>/dev/null)
+_test-fixtures/a1-vault-fallback/run-tests.sh:mktemp-d:v=$(mk''temp -d > "$f")
+_test-fixtures/a1-vault-fallback/run-tests.sh:mktemp-d:w=$(mk''temp --directory)'
+_test-fixtures/a1-vault-fallback/run-tests.sh:mktemp-d:good_planted='x="$(mk''temp -d "${TMPDIR:-/tmp}/a.XXXXXX")"
+_test-fixtures/a1-vault-fallback/run-tests.sh:mktemp-d:q="$(mk''temp -d "$R/y.XXXXXX" 2>/dev/null)"'
 _test-fixtures/a1-verify/cases-affected-map.sh:rm-rf-var:newproj "$1"; rm -rf "$P/src"
 _test-fixtures/a1-verify/cases-affected-map.sh:rm-rf-var:local d="$1"; rm -rf "${d:?}"; mkdir -p "$d"
 _test-fixtures/a1-verify/cases-affected-map.sh:rm-rf-var:AMCOPY="$WORK/am5b-copy"; rm -rf "${AMCOPY:?}"; mkdir -p "$AMCOPY"; git -C "$P" archive HEAD | tar -x -C "$AMCOPY"
@@ -303,7 +314,7 @@ _test-fixtures/a1-workflow-lint/run-tests.sh:rm-rf-var:rm -rf "${work:?}"
 _test-fixtures/a1-worktree/cases-gatelog.sh:rm-rf-var:wg_setup g7; wg_log s028; rm -rf "$WG_WT"
 _test-fixtures/a1-worktree/run-tests.sh:rm-rf-var:rm -rf "$WORK"
 _test-fixtures/a1-xprov/parts/03-hardening.sh:rm-rf-literal:CANARY="$canary" synth3 approved "r.response.findings = [{id:'X1', severity:'low', path: '; touch ' + process.env.CANARY + ' ; rm -rf /', evidence:'inert?', fix:'none'}];" "$TMP03/r28-inj.result.json"
-_test-fixtures/a1-xprov/parts/03-hardening.sh:rm-rf-literal:assert_json "R28b '; rm -rf /' path → quarantined path_not_in_repo, verdict fail/quarantined, path (instruction-shaped, spec 014 SEC-1) listed as the fixed placeholder, never as text" "$N_OUT" \
+_test-fixtures/a1-xprov/parts/03-hardening.sh:rm-rf-literal:assert_json "R28b '; rm -rf /' path → quarantined path_not_in_repo, verdict fail/quarantined, path (instruction-shaped, spec 014 SEC-1) listed as the fixed placeholder, never as text" "$N_OUT"  "j.reason + '/' + j.quarantined[0].reason + '/' + j.quarantined[0].file + '/' + j.quarantined[0].marker"  "quarantined/path_not_in_repo/[redacted: instruction-shaped]/rm "
 _test-fixtures/a1-xprov/parts/05-run.sh:rm-rf-var:rm -rf "$(jget "$U_OUT" 'j.artifacts_run_dir')"
 _test-fixtures/a1-xprov/parts/05-run.sh:rm-rf-var:rm -rf "$(jget "$U_OUT" 'j.artifacts_run_dir')"
 _test-fixtures/a1-xprov/parts/06-gate.sh:rm-rf-var:case_with_sha approved "$approved_sha" "$TMP06/hostile-model.result.json" 'evil<model>|;rm -rf'
@@ -401,13 +412,14 @@ _test-fixtures/a1-xprov/parts/25-consent-hook.sh:rm-rf-var:rm -rf "$REPO25/.a1-r
 _test-fixtures/a1-xprov/parts/25-consent-hook.sh:rm-rf-var:rm -rf "$1"; mkdir -p "$1"; cp "$RH25/xprov-deny-allowlist-approve.sh" "$RH25/xprov-bash-class.cjs" "$1/"; mutate25 "$1" "$2" "$3" "$4"
 _test-fixtures/a1-xprov/parts/25-consent-hook.sh:rm-rf-var:rm -rf "$TMP25"
 _test-fixtures/a1-xprov/parts/26-no-permit-wiring.sh:rm-rf-var:rm -rf "$STORE26"
-_test-fixtures/a1-xprov/parts/26-no-permit-wiring.sh:rm-rf-literal:for ph in '../../etc' '$(touch '"$TMP26"'/pwned26)' '; rm -rf /' '`id`' "$big" '' 'a/b'; do
-_test-fixtures/a1-xprov/parts/26-no-permit-wiring.sh:rm-rf-literal:for ph in '../../etc' '$(touch '"$TMP26"'/pwned26b)' '; rm -rf /' '`id`' "$big" 'a/b'; do
+_test-fixtures/a1-xprov/parts/26-no-permit-wiring.sh:rm-rf-var:for ph in '../../etc' '$(touch '"$TMP26"'/pwned26)' '; rm -rf /' '`id`' "$big" '' 'a/b'; do
+_test-fixtures/a1-xprov/parts/26-no-permit-wiring.sh:rm-rf-var:for ph in '../../etc' '$(touch '"$TMP26"'/pwned26b)' '; rm -rf /' '`id`' "$big" 'a/b'; do
 _test-fixtures/a1-xprov/parts/26-no-permit-wiring.sh:rm-rf-var:rm -rf "$TMP26"
 _test-fixtures/a1-xprov/parts/27-scope.sh:rm-rf-literal:sc_hostile "injection ; rm -rf /" '; rm -rf /' 'false#false#none'
 _test-fixtures/a1-xprov/parts/27-scope.sh:rm-rf-literal:sc_hostile "injection ; rm -rf /" '; rm -rf /' 'false#false#none'
 _test-fixtures/a1-xprov/parts/27-scope.sh:rm-rf-var:rm -rf "$SC_CWD" "$SC_ERRF" "$SC_WORK" "$SC_REPO"
 _test-fixtures/a1-xprov/parts/29-recovery.sh:rm-rf-var:rm -rf "$STORE29"; write_permit "$PHASE_REPO" fixture record/2026-09-24-fixture.md
+_test-fixtures/a1-xprov/parts/29-recovery.sh:find-delete:find "$STORE29/artifacts" -name a1-blocked.json -delete 2>/dev/null
 _test-fixtures/a1-xprov/parts/29-recovery.sh:rm-rf-var:local bare="$TMP29/bare.git"; rm -rf "$bare"; git init -q --bare "$bare"
 _test-fixtures/a1-xprov/parts/29-recovery.sh:rm-rf-var:local dir="$TMP29/sshstub"; rm -rf "$dir"; mkdir -p "$dir"; rm -f "$TMP29/ssh-log"
 _test-fixtures/a1-xprov/parts/29-recovery.sh:rm-rf-var:rm -rf "$HOME/.codex/plugins"
