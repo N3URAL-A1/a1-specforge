@@ -1,0 +1,124 @@
+## Planted lines for lint-selftest.sh (spec 039, FR-010). One case per line: KIND<TAB>RULE<TAB>TEXT.
+## KIND B = the lint must flag the line with exactly RULE; G = the lint must not flag it (RULE is -). @sh / @cjs start a section.
+## This file is data: the lint never scans it (excluded by name, and it is not a .sh file).
+@sh
+## --- rm -rf with a variable target: quoting variants and flag spellings
+B	rm-rf-var	rm -rf "$x"
+B	rm-rf-var	rm -rf $x
+B	rm-rf-var	rm -rf "${x}"
+B	rm-rf-var	rm -rf '$x'
+B	rm-rf-var	rm -fr "$x"
+B	rm-rf-var	rm -r -f "$x"
+B	rm-rf-var	rm -Rf "$x"
+B	rm-rf-var	rm --recursive --force "$x"
+B	rm-rf-var	rm -rfv "$x"
+B	rm-rf-var	rm -vrf "$x"
+B	rm-rf-var	rm -rf -- "$x"
+B	rm-rf-var	rm -r "$x"
+B	rm-rf-var	/bin/rm -rf "$x"
+B	rm-rf-var	\rm -rf "$x"
+B	rm-rf-var	command rm -rf "$x"
+B	rm-rf-var	sudo rm -rf "$x"
+B	rm-rf-var	rm -rf "$x" # trailing comment
+B	rm-rf-var	rm -rf "$A1_FX_ROOT"
+B	rm-rf-var	rm -rf "$WORK"/*
+B	rm-rf-var	echo done && rm -rf "$x" || true
+B	rm-rf-var	[ -d "$d" ] && rm -rf "$d"
+B	rm-rf-var	cd "$d"; rm -rf "$sub"
+B	rm-rf-var	y=$(rm -rf "$d")
+B	rm-rf-var	y=`rm -rf "$d"`
+## --- inside traps, bash -c, loops, find -exec, xargs
+B	rm-rf-var	trap 'rm -rf "$T"' EXIT
+B	rm-rf-var	trap "rm -rf $T" EXIT
+B	rm-rf-var	bash -c 'rm -rf "$1"' _ "$d"
+B	rm-rf-var	bash -c "rm -rf \"$d\""
+B	rm-rf-var	for d in a b c; do rm -rf "$d"; done
+B	rm-rf-var	while read -r d; do rm -rf "$d"; done < list
+B	rm-rf-var	find "$d" -mindepth 1 -exec rm -rf {} +
+B	rm-rf-var	find . -name x -exec rm -rf {} \;
+B	rm-rf-var	ls | xargs rm -rf
+B	rm-rf-var	printf '%s\n' "$d" | xargs -0 rm -rf --
+B	rm-rf-var	xargs -n1 rm -r
+## --- here-doc: the body is scanned like code
+G	-	cat > "$f" <<'EOF'
+G	-	echo hello from the here-doc
+B	rm-rf-var	  rm -rf "$x"
+G	-	EOF
+## --- rm -rf with a literal target needs the marker
+B	rm-rf-literal	rm -rf /tmp/x
+B	rm-rf-literal	rm -rf /
+B	rm-rf-literal	echo 'rm -rf /'
+B	rm-rf-literal	printf 'rm -rf /\n' > payload
+B	rm-rf-literal	cat > hook.sh <<< "rm -rf /"
+B	rm-rf-literal	rm -r build
+B	rm-rf-literal	grep -q "rm -rf" file
+B	rm-rf-literal	rm -rf /tmp/y # a1-fx-lint: allow
+B	rm-rf-literal	rm -rf /tmp/y # a1-fx-lint: allow   
+B	rm-rf-var	rm -rf "$x" # a1-fx-lint: allow marker is only valid for literal targets
+G	-	rm -rf /tmp/x # a1-fx-lint: allow literal payload text in a hook fixture
+G	-	echo 'rm -rf /' # a1-fx-lint: allow payload fed to the hook under test
+G	-	printf '%s\n' "rm -rf /" > payload # a1-fx-lint: allow injection payload
+## --- mktemp -d
+B	mktemp-d	d=$(mktemp -d)
+B	mktemp-d	d="$(mktemp -d "${TMPDIR:-/tmp}/x.XXXXXX")"
+B	mktemp-d	mktemp -d -t x
+B	mktemp-d	mktemp -td x
+B	mktemp-d	mktemp --directory
+B	mktemp-d	mktemp -p /tmp -d
+B	mktemp-d	bash -c 'mktemp -d'
+B	mktemp-d	for i in 1 2; do mktemp -d; done
+B	mktemp-d	x=`mktemp -d`
+B	mktemp-d	d=$(mktemp "$base/x.XXXXXX" -d)
+## --- good lines: guarded API, non-recursive rm, comments, look-alikes
+G	-	a1_fx_rm_tree "$x"
+G	-	a1_fx_rm_tree "$W/sub" || true
+G	-	mk_workdir W label
+G	-	mk_tmpfile F label
+G	-	rm -f "$x"
+G	-	rm "$x"
+G	-	rm -f -- "$x"
+G	-	rm -v "$x"
+G	-	rmdir "$d"
+G	-	git rm -r --cached x
+G	-	git -C "$d" rm -r --cached x
+G	-	mg_git "$p" rm -r -q --cached .a1
+B	rm-rf-var	git add x; rm -rf "$x"
+G	-	command -v rm
+G	-	which rm >/dev/null
+G	-	echo "rm"
+G	-	echo format perform
+G	-	perform_task "$x"
+G	-	ln -s "$x" "$y"
+G	-	mktemp "$A1_FX_ROOT/f.XXXXXX"
+G	-	d=$(mktemp)
+G	-	# rm -rf "$x"
+G	-	    # indented comment: rm -rf "$x" and mktemp -d
+G	-	echo ok # rm -rf "$x"
+G	-	x=1 # d=$(mktemp -d)
+G	-	a1_fx_rm_tree "$x"  # not rm -rf "$x"
+G	-	echo "a # b"; a1_fx_rm_tree "$x"
+G	-	$RMCMD
+## --- a "#" inside quotes is not a comment: the rm after it is still code
+B	rm-rf-var	echo "a # b"; rm -rf "$x"
+@cjs
+## --- rmSync / fs.rm / fsp.rm
+B	rmsync	fs.rmSync(dir, { recursive: true, force: true });
+B	rmsync	fsp.rm(dir, { recursive: true });
+B	rmsync	await fs.promises.rm(dir);
+B	rmsync	const { rmSync } = require('fs');
+B	rmsync	require('fs').rmSync(p, opts);
+B	rmsync	try { fs.rmSync(x); } catch (e) {}
+B	rmsync	fs.rm(dir, cb);
+B	rmsync	rmSync(p);
+B	rmsync	const rm = (p) => fs.rmSync(p);
+B	rm-rf-literal	execSync('rm -rf ' + dir);
+G	-	// fs.rmSync(dir);
+G	-	const x = 1; // fs.rmSync(dir);
+G	-	 * fs.rmSync in a block comment
+G	-	/* fs.rmSync(x) */
+G	-	rmTree(dir);
+G	-	mkWork('label');
+G	-	fs.unlinkSync(f);
+G	-	const label = "rmSyncing";
+G	-	const confirm = perform(1);
+G	-	const url = "http://x/y"; rmTree(dir);

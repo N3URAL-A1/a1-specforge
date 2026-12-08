@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# Self-test of the matcher in _test-fixtures/lib/lint-tests.sh (spec 039-specforge-test-guard, FR-010).
+# Plants good and bad lines (lint-selftest-cases.txt plus the special cases below), runs the real lint on them and
+# checks: every bad line is flagged with the expected rule id, no good line is flagged.
+# Prints `LINT-SELFTEST cases=<n> bad=<n> good=<n>`, exit 0 only when everything matched.
+# Hosted by the suite a1-tmp-hygiene (run-tests.sh calls it); also runnable alone:
+#   bash _test-fixtures/a1-tmp-hygiene/lint-selftest.sh
+# Red-making change: make the lint skip `xargs` or here-doc lines, or flag a comment line: a case below goes red.
+set -u
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+LINT="$HERE/../lib/lint-tests.sh"
+CASES="$HERE/lint-selftest-cases.txt"
+. "$HERE/../lib/tmp.sh" || exit 2
+
+[[ -f "$LINT" ]] || { echo "FAIL  harness (lint-selftest): lint missing: $LINT" >&2; echo "LINT-SELFTEST cases=0 bad=0 good=0"; exit 2; }
+[[ -f "$CASES" ]] || { echo "FAIL  harness (lint-selftest): case data missing: $CASES" >&2; exit 2; }
+
+mk_workdir W lint-selftest
+TREE="$W/_test-fixtures/zz"
+mkdir -p "$TREE" "$W/_test-fixtures/lib" "$W/other"
+
+CASE_N=0; BAD_N=0; GOOD_N=0; FAILS=0
+fail() { FAILS=$((FAILS + 1)); echo "FAIL  lint-selftest: $1"; shift; local l; for l in "$@"; do echo "      $l"; done; }
+TAB="$(printf '\t')"
+
+# run_lint <args...> -> LINT_OUT, LINT_RC
+run_lint() { LINT_OUT="$(bash "$LINT" "$@" 2>&1)"; LINT_RC=$?; }
+
+# findings_of <out> -> lines "line rule" for the one planted file
+findings_of() { printf '%s\n' "$1" | awk '$1 == "FINDING" { n = split($2, a, ":"); print a[n], $3 }'; }
+
+# ---- 1. data-driven cases: one planted file per section
+SECTION=""; FILE=""; LN=0
+EXPECT_FILE="$W/expect.txt"; : > "$EXPECT_FILE"
+flush_section() {
+  [[ -n "$SECTION" ]] || return 0
+  run_lint --no-baseline --paths "$FILE"
+  local got; got="$(findings_of "$LINT_OUT")"
+  local n kind rule line
+  while IFS= read -r line; do
+    [[ -n "$line" ]] || continue
+    n="${line%% *}"; kind="${line#* }"; rule="${kind#* }"; kind="${kind%% *}"
+    if [[ "$kind" == "B" ]]; then
+      if printf '%s\n' "$got" | grep -qx "$n $rule"; then :; else fail "$SECTION line $n: bad line not flagged as $rule" "$(sed -n "${n}p" "$FILE")"; fi
+    else
+      if printf '%s\n' "$got" | grep -q "^$n "; then fail "$SECTION line $n: good line flagged" "$(sed -n "${n}p" "$FILE")" "got: $(printf '%s\n' "$got" | grep "^$n ")"; fi
+    fi
+  done < "$EXPECT_FILE"
+  : > "$EXPECT_FILE"
+}
+while IFS= read -r line || [[ -n "$line" ]]; do
+  case "$line" in
+    '##'*|'') continue ;;
+    '@'*) flush_section; SECTION="${line#@}"; LN=0
+          case "$SECTION" in sh) FILE="$TREE/cases-sh.sh" ;; cjs) FILE="$TREE/cases-cjs.cjs" ;; *) echo "FAIL  harness: unknown section $SECTION" >&2; exit 2 ;; esac
+          : > "$FILE"; continue ;;
+  esac
+  kind="${line%%"$TAB"*}"; rest="${line#*"$TAB"}"; rule="${rest%%"$TAB"*}"; text="${rest#*"$TAB"}"
+  LN=$((LN + 1)); CASE_N=$((CASE_N + 1))
+  printf '%s\n' "$text" >> "$FILE"
+  printf '%s %s %s\n' "$LN" "$kind" "$rule" >> "$EXPECT_FILE"
+  if [[ "$kind" == "B" ]]; then BAD_N=$((BAD_N + 1)); else GOOD_N=$((GOOD_N + 1)); fi
+done < "$CASES"
+flush_section
+
+# ---- 2. special cases (file shapes the line data cannot express)
+BS='rm -''rf'   # split so that this file holds no deletion literal itself
+
+# 2a CRLF: both bad lines flagged, the CR does not hide the second one
+printf '%s "$a"\r\n%s "$b"\r\n' "$BS" "$BS" > "$TREE/crlf.sh"
+run_lint --no-baseline --paths "$TREE/crlf.sh"; CASE_N=$((CASE_N + 2)); BAD_N=$((BAD_N + 2))
+[[ "$(findings_of "$LINT_OUT" | tr '\n' ' ')" == "1 rm-rf-var 2 rm-rf-var " ]] || fail "CRLF file: both lines must be flagged" "$LINT_OUT"
+# 2b no trailing newline: the last line is still read
+printf 'echo first\n%s "$a"' "$BS" > "$TREE/nonl.sh"
+run_lint --no-baseline --paths "$TREE/nonl.sh"; CASE_N=$((CASE_N + 1)); BAD_N=$((BAD_N + 1))
+[[ "$(findings_of "$LINT_OUT" | tr '\n' ' ')" == "2 rm-rf-var " ]] || fail "file without trailing newline: last line must be flagged" "$LINT_OUT"
+# 2c entry script: run*.sh under _test-fixtures must source the guard
+printf '#!/usr/bin/env bash\necho no guard here\n' > "$TREE/run-bad.sh"
+printf '#!/usr/bin/env bash\n. "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/tmp.sh" || exit 2\necho ok\n' > "$TREE/run-good.sh"
+printf '#!/usr/bin/env bash\n# . lib/tmp.sh (only a comment)\necho x\n' > "$TREE/run-comment.sh"
+printf '#!/usr/bin/env bash\necho not a suite\n' > "$W/other/run-x.sh"
+CASE_N=$((CASE_N + 4)); BAD_N=$((BAD_N + 2)); GOOD_N=$((GOOD_N + 2))
+run_lint --no-baseline --paths "$TREE/run-bad.sh"
+[[ "$(findings_of "$LINT_OUT" | tr '\n' ' ')" == "1 entry-no-guard " ]] || fail "run*.sh without the guard must be flagged" "$LINT_OUT"
+run_lint --no-baseline --paths "$TREE/run-comment.sh"
+[[ "$(findings_of "$LINT_OUT" | tr '\n' ' ')" == "1 entry-no-guard " ]] || fail "a comment that names tmp.sh is not a source line" "$LINT_OUT"
+run_lint --no-baseline --paths "$TREE/run-good.sh"
+[[ -z "$(findings_of "$LINT_OUT")" ]] || fail "run*.sh that sources the guard must not be flagged" "$LINT_OUT"
+run_lint --no-baseline --paths "$W/other/run-x.sh"
+[[ -z "$(findings_of "$LINT_OUT")" ]] || fail "run*.sh outside _test-fixtures is no suite entry" "$LINT_OUT"
+# 2d guard implementations and frozen old guard are never scanned for the deletion rules
+printf '%s -- "$c"\nd=$(mktemp -''d)\n' "$BS" > "$W/_test-fixtures/lib/tmp.sh"
+printf 'fs.rm''Sync(p);\n' > "$W/_test-fixtures/lib/safe-tmp.cjs"
+printf '%s "$x"\n' "$BS" > "$W/_test-fixtures/lib/old-tmp.sh.frozen"
+CASE_N=$((CASE_N + 3)); GOOD_N=$((GOOD_N + 3))
+run_lint --no-baseline --paths "$W/_test-fixtures/lib/tmp.sh" "$W/_test-fixtures/lib/safe-tmp.cjs" "$W/_test-fixtures/lib/old-tmp.sh.frozen"
+[[ -z "$(findings_of "$LINT_OUT")" ]] || fail "guard implementations and the frozen file must not be flagged" "$LINT_OUT"
+# 2e markers are counted and listed
+printf '%s /tmp/payload # a1-fx-lint: allow fixture payload text\n' "$BS" > "$TREE/marker.sh"
+run_lint --no-baseline --paths "$TREE/marker.sh"; CASE_N=$((CASE_N + 1)); GOOD_N=$((GOOD_N + 1))
+case "$LINT_OUT" in
+  *"LINT-ALLOW "*"fixture payload text"*"allow_markers=1"*) ;;
+  *) fail "marker must be counted and listed (allow_markers=1, LINT-ALLOW line)" "$LINT_OUT" ;;
+esac
+[[ "$LINT_RC" -eq 0 ]] || fail "a file with only an allowed literal must exit 0" "rc=$LINT_RC"
+
+# ---- 3. baseline behaviour (FR-012)
+printf 'echo hi\n%s "$x"\n' "$BS" > "$TREE/base.sh"
+ENTRY="$TREE/base.sh:rm-rf-var:$BS \"\$x\""
+printf '# test baseline\n%s\n' "$ENTRY" > "$W/baseline-ok.txt"
+printf '# test baseline\n%s\n%s\n' "$ENTRY" "$TREE/base.sh:rm-rf-var:$BS \"\$gone\"" > "$W/baseline-stale.txt"
+: > "$W/baseline-empty.txt"
+CASE_N=$((CASE_N + 5)); BAD_N=$((BAD_N + 3)); GOOD_N=$((GOOD_N + 2))
+run_lint --baseline "$W/baseline-ok.txt" --paths "$TREE/base.sh"
+if [[ "$LINT_RC" -eq 0 && "$LINT_OUT" == *"excepted=1 new=0 stale=0"* ]]; then :; else fail "finding on the baseline list: excepted, exit 0" "rc=$LINT_RC" "$LINT_OUT"; fi
+run_lint --baseline "$W/baseline-empty.txt" --paths "$TREE/base.sh"
+if [[ "$LINT_RC" -eq 1 && "$LINT_OUT" == *"new=1"* ]]; then :; else fail "finding off the list: exit 1" "rc=$LINT_RC" "$LINT_OUT"; fi
+run_lint --baseline "$W/baseline-stale.txt" --paths "$TREE/base.sh"
+if [[ "$LINT_RC" -eq 1 && "$LINT_OUT" == *"stale=1"* ]]; then :; else fail "entry that no longer matches: exit 1" "rc=$LINT_RC" "$LINT_OUT"; fi
+cp "$W/baseline-stale.txt" "$W/baseline-shrink.txt"
+run_lint --baseline "$W/baseline-shrink.txt" --shrink-baseline --paths "$TREE/base.sh"
+if [[ "$LINT_RC" -eq 0 && "$(grep -c "rm-rf-var" "$W/baseline-shrink.txt")" -eq 1 && "$(grep -c 'gone' "$W/baseline-shrink.txt")" -eq 0 ]]; then :; else fail "--shrink-baseline drops the stale entry and keeps the live one" "rc=$LINT_RC" "$LINT_OUT"; fi
+cp "$W/baseline-empty.txt" "$W/baseline-noadd.txt"
+run_lint --baseline "$W/baseline-noadd.txt" --shrink-baseline --paths "$TREE/base.sh"
+if [[ "$LINT_RC" -eq 1 && ! -s "$W/baseline-noadd.txt" ]]; then :; else fail "--shrink-baseline never adds an entry (exit 1, file unchanged)" "rc=$LINT_RC" "$LINT_OUT"; fi
+
+echo "LINT-SELFTEST cases=$CASE_N bad=$BAD_N good=$GOOD_N"
+if [[ "$FAILS" -eq 0 ]]; then echo "lint-selftest: all $CASE_N cases matched"; exit 0; fi
+echo "lint-selftest: $FAILS failure(s)"
+exit 1

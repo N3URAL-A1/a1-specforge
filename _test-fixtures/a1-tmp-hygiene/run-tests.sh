@@ -252,5 +252,16 @@ else
   bad "C0 node is required for the safe-tmp.cjs cases"
 fi
 
+# ---------- L1: self-test of the lint matcher (FR-010), hosted here (spec 039 FR-020b) ----------
+if [[ -f "$SUITE_DIR/lint-selftest.sh" ]]; then
+  lint_out="$(bash "$SUITE_DIR/lint-selftest.sh" 2>&1 </dev/null)"; lint_rc=$?
+  lint_line="$(printf '%s\n' "$lint_out" | grep '^LINT-SELFTEST ' | tail -1)"
+  echo "$lint_line"
+  if [[ $lint_rc -eq 0 && "$lint_line" =~ ^LINT-SELFTEST\ cases=[1-9][0-9]*\ bad=[1-9][0-9]*\ good=[1-9][0-9]*$ ]]; then ok "L1 lint self-test: every planted bad line flagged, no good line flagged"
+  else bad "L1 lint self-test failed (rc=$lint_rc)" "$(printf '%s\n' "$lint_out" | head -12)"; fi
+else
+  bad "L1 lint-selftest.sh missing"
+fi
+
 echo "a1-tmp-hygiene: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]
