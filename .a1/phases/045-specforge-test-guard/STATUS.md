@@ -548,3 +548,14 @@ Count: 5 real findings (rows 1-5; row 9 is a related defect), 0 further suites w
 - MINOR-4: `BASELINE_MAX=144` in lint-tests.sh; a baseline of 145 lines is red (`LINT-BASELINE-COUNT`), selftest cases added (mutant without the check: red).
 - MINOR-5: `rmTree` returns true (removed) / false (absent); new `rmTreeMust` throws for an absent path. Used at feature-close.cjs (2 sites), reuse-hash.cjs, vault-product-hook.cjs; tick-lib.cjs:53 already tests `existsSync` first. a1-lib-units 979/0.
 - NIT pilot-mutation workdir argument: not done (callers not checked).
+
+## Wave 4 (xprov migration, baseline 0, hardening)
+
+- Merge of origin/main (044, #191): 6f7bbc5. Baseline re-measured on the post-044 state: 144 + 29 new/changed 044 lines, all migrated.
+- Migration: all a1-xprov parts, run-tests.sh (suite root via `mk_workdir`, `TMPDIR=$A1_FX_ROOT`, child opt-in `a1_fx_child_env`, `FXLIB_CJS`), shards b/c (source the guard, no `exec`; harness check on the call lines adapted), xprov-*.cjs (rmTree / rmTreeMust, allow-data marker). Payload text `rm -rf` lives in `RMX`/`RMF` variables with the allow marker.
+- Lint: `--no-baseline` and plain run both `LINT-RAN files=434 rules=8 class_count=0`; baseline empty, `BASELINE_MAX=0`; `LINT-DETAIL excepted=0 new=0 stale=0 allow_markers=39 baseline_entries=0 allowlist_entries=8 allowlist_used=8`. Selftest `LINT-SELFTEST cases=258 bad=189 good=68` (new: `rm -rf /..`, `/../`, `rm -r -f /..` with marker; `--baseline-max` without `--root` refused).
+- Suite counts before (pre-migration clone 6f7bbc5) / after: a1-xprov a 1754+1 fail (EV14, known sandbox-red) / 1755+0 (EV14 green in this run, not touched); b 1812/0 / 1812/0; c 1437/0 / 1437/0; a1-lib-units 1154/0 / 1154/0. Totals equal.
+- Fixes found by the first after-run (all in the harness, not in guarded code): `TMPDIR` must be below the guard root for the RQ4 path check; harness check for the b/c call lines; one payload quote in 24-chat-waiver.
+- Hardening (Reinhard round 2): dummies resolve the path (`cd -P`/`pwd -P`, `fs.realpathSync`; Buffer, URL, rmdir/unlink, callback and promise forms); chmod/find pre-step uses `find -P -xdev` (tmp.sh, run-suites-proc.sh) and a no-follow fchmod in `safe-tmp.cjs makeWritable`; do-not-copy comment in allowlist-guard-test.sh; CONVENTIONS wording narrowed (child process with an absolute-path rm not covered). Counter test 69/0, allowlist test 118/0, a1-tmp-hygiene 83/0 (sandbox, HEAD 6f7bbc5 and 65 changed files before and after).
+- Spec 039 (Vault) updated: FR-004, 008, 009, 012, 013, 019 text, new FR-022 (child opt-in) and FR-023 (root dummy), subshell edge case, child-process decision.
+- Open: full all-suites comparison (`testlib/run-all.sh`) not run (memory); only the xprov suites and the three guard suites were compared.
