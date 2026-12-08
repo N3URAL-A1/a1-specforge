@@ -19,13 +19,14 @@
 //
 //   request({ root, phase, doc?, specSize?, now? }) -> { ok: true, state: 'requested' | reason: 'already_claimed', ... } | { ok: false, reason, detail }
 //       The claim (spec 038 FR-008, wave 3). Under the owner-store lock: (0) a request already claimed for this repo, phase, gate and target hash
-//       answers `already_claimed` (ok, nothing written, a fresh yes is not spent: one request, one 3-spawn budget per target); (1) the recorded
+//       and still able to spawn answers `already_claimed` (ok, nothing written, a fresh yes is not spent: one request, one 3-spawn budget per target); (1) the recorded
 //       canonical yes for exactly this question hash is consumed once (`claimDecision`); (2) the `consent-request` audit line is appended;
 //       (3) a1-requested.json goes into a new `requested-*` run dir (xprov-request-store.cjs, `audit` = sha256 of that line); (4) the index row
 //       { accepted: 'owner_requested' } points at it. A failure after step 2 leaves the audit line without a marker (detectable, never the
 //       reverse; the yes is spent: ask again). No yes (none, No, another question): `request_not_confirmed`, nothing written.
-//       The audit line format has a fixed key set (verifyAudit): repo key, action and the tool_use_id / session_id of the yes identify the claim;
-//       phase, gate, target hash and question hash live in the marker the line is bound to by `audit`.
+//       The audit line carries phase, gate, target hash, question hash and doc (optional keys of the consent-request action only, xprov-audit.cjs
+//       SCOPE_KEYS); the gate compares them with the marker field by field. Only a request that can still release a spawn counts as claimed (firstClaim):
+//       an expired (24 h), spent or closed one gives way to a new question, a new yes and a new marker with its own budget.
 //
 // The question is the ask only: it records and claims nothing and sends nothing. The yes is recorded by the plugin hook from the real tool
 // result; `request()` is the claim. Request-scoped: clock and paths are parameters, no module state.
@@ -45,6 +46,8 @@ const DS = require('./xprov-design.cjs');
 const Q = require('./xprov-consent-question.cjs');
 const T = require('./xprov-consent-targets.cjs');
 const REC = require('./xprov-recommend.cjs');
+const RG = require('./xprov-request-gate.cjs');
+const EG = require('./xprov-egress-audit.cjs');
 const { parseWaves } = require('./lane-split.cjs');
 
 const KIND = 'request';
@@ -69,7 +72,7 @@ const exposure = () => require('./xprov-permit.cjs').EXPOSURE_SENTENCE;
 
 /** The recommendation line: `Empfehlung: ja (Signale: a, b)` / `Empfehlung: nein (keine Signale)`. */
 function recommendationLine(rec) {
-  const word = rec.recommend === 'yes' || rec.recommend === 'ja' ? 'ja' : 'nein';
+  const word = rec.recommend === 'yes' ? 'ja' : 'nein';
   return `Empfehlung: ${word} (${rec.signals.length > 0 ? `Signale: ${rec.signals.join(', ')}` : 'keine Signale'})`;
 }
 
@@ -159,11 +162,18 @@ const headOf = (root) => {
   return out === null ? null : out.trim();
 };
 
-/** The earlier claimed request for exactly this repository, phase, gate and target hash, or null. A dir with an invalid marker never matches. */
-function firstClaim(root, b) {
+/**
+ * The earlier claimed request for exactly this repository, phase, gate and target hash that can STILL release a spawn, or null (F2): one that expired
+ * (24 h, no spawn yet), spent its budget or was closed by a pass is no claim any more, so a new question and a new yes may follow. A dir with an invalid
+ * marker never matches. An unreadable egress chain keeps the claim (fail closed: nothing new is written on a chain nobody can judge).
+ */
+function firstClaim(root, b, now) {
   const sha = b.gate === GATE_DESIGN ? b.docSha : b.planSha;
-  return RS.list(root).find((e) => e.marker !== null && e.marker.repo === b.key && e.marker.phase === b.phase
-    && RS.targetOf(e.marker).gate === b.gate && RS.targetOf(e.marker).sha === sha && RS.targetOf(e.marker).doc === b.doc) || null;
+  const same = RS.list(root).filter((e) => e.marker !== null && e.marker.repo === b.key && e.marker.phase === b.phase
+    && RS.targetOf(e.marker).gate === b.gate && RS.targetOf(e.marker).sha === sha && RS.targetOf(e.marker).doc === b.doc);
+  const chain = EG.verifyEgress();
+  const o = (e) => ({ root, gate: b.gate, phase: b.phase, request: e.marker.audit, indexPath: b.phaseCtx.indexPath, now });
+  return same.find((e) => !chain.ok || RG.lifeRefusal(o(e), e.marker, chain.lines) === null) || null;
 }
 
 const claimedResult = (e, reason) => Object.freeze({ ok: true, reason, state: 'requested', gate: e.marker.gate, phase: e.marker.phase, marker_path: e.file, audit: e.marker.audit });
@@ -199,15 +209,18 @@ function writeRecords(b, marker, ts) {
   }
 }
 
+/** The scope of the consent-request audit line (F3): phase, gate, target hash, question hash and document, the same values the marker is written with. */
+const scopeOfClaim = (b) => Object.freeze({ phase: b.phase, gate: b.gate, target_sha256: b.gate === GATE_DESIGN ? b.docSha : b.planSha, question_hash: b.question.hash, doc: b.doc === undefined ? null : b.doc });
+
 /** Inside the owner-store lock only. `b` is the built question (outside the lock) with `root`. */
 function requestLocked(o, b) {
-  const earlier = firstClaim(o.root, b);
+  const earlier = firstClaim(o.root, b, o.now);
   if (earlier !== null) return claimedResult(earlier, 'already_claimed');
   const claim = R.claimDecision({ repo: b.key, kind: KIND, hash: b.question.hash, now: o.now }, { reason: 'request_not_confirmed', detail: 'the owner did not confirm the request' });
   if (!claim.ok) return refuse('request_not_confirmed', `the owner's yes is not recorded for this question (${claim.reason}); nothing written`);
   const m = claim.marker;
   let line;
-  try { line = AU.appendAudit({ repo: b.key, action: AU.ACTION.CONSENT_REQUEST, now: o.now, tool_use_id: m.tool_use_id, session_id: m.session_id, permission_mode: m.answer.permission_mode }); } catch (e) {
+  try { line = AU.appendAudit({ repo: b.key, action: AU.ACTION.CONSENT_REQUEST, now: o.now, tool_use_id: m.tool_use_id, session_id: m.session_id, permission_mode: m.answer.permission_mode, scope: scopeOfClaim(b) }); } catch (e) {
     return refuse(e.reason || 'audit_failed', `${R.errReason(e)}; nothing written (the marker is used: answer the question again)`);
   }
   const ts = o.now || nowIso();

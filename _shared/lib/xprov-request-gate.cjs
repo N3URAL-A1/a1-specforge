@@ -12,8 +12,9 @@
 //
 //   verifyRequestAudit(marker, key, auditFile?) -> { ok: true } | { ok: false, reason: 'request_unverified', detail }   (FR-023)
 //       The marker's `audit` names a line of the owner audit chain (verifyLineOf: in the chain, this repository key, action consent-request, not revoked) whose
-//       tool_use_id and session_id are the marker's. The line has a fixed key set (old chains stay valid), so phase, gate, target and question hash are bound
-//       through the marker the line is bound to: the marker is the only record of them, the line is its anchor.
+//       tool_use_id, session_id, phase, gate, target hash, question hash and doc equal the marker's field by field (F3): a marker rewritten for another target,
+//       phase or gate by hand no longer matches its line and is `request_unverified`.
+//   lifeRefusal(o, m, lines) -> null | the refusal   the request can still release a spawn: not expired (24 h, no spawn yet), inside the 3-spawn budget, not closed by a pass.
 //   spawnRefusal(o, lines) -> null | { ok: false, reason, detail }   (FR-024, FR-026) the ONE rule set of the spawn, run inside the egress lock by `xprov run` (check and
 //       append are one critical section) and before the snapshot by the gate. o: { root, request, gate, phase, round, planPath?, indexPath?, sent?, auditFile?, now? }, `lines` the
 //       verified egress chain (null: unreadable, judged by the append). request_unverified (no marker of this repository, audit does not verify, phase/gate differ, markers of one audit line disagree, an egress
@@ -33,6 +34,7 @@ const REC = require('./xprov-recommend.cjs');
 const NP = require('./xprov-gate-nopermit.cjs');
 const AU = require('./xprov-audit.cjs');
 const DS = require('./xprov-design.cjs');
+const DL = require('./xprov-delta.cjs');
 const path = require('path');
 const { permitCheck, STATES } = require('./xprov-permit.cjs');
 
@@ -54,20 +56,28 @@ function spawnedAt(lines, e, ctx, key, round) {
   return lines.some((l) => l.request === e.marker.audit && l.phase === ctx.phase && l.gate === ctx.gate && l.round === round && C.commonDirOf(l.repo) === key);
 }
 
-/** A recorded REVISE of the previous round for this gate in the phase index (pointer) whose run record is a completed REVISE. */
-function reviseRecorded(ctx, round) {
+/** A recorded REVISE of the previous round for this gate in the phase index (pointer) whose run record is a completed REVISE of THIS request (`audit`, its run link; SEC-2). */
+function reviseRecorded(ctx, round, audit) {
   const index = C.readIndex(ctx.indexPath);
   if (index === null) return false;
-  return index.some((r) => r.gate === ctx.gate && Number(r.round) === round && r.verdict === X.VERDICTS.FAIL_WITH_FINDINGS
+  return index.some((r) => r.gate === ctx.gate && Number(r.round) === round && r.verdict === X.VERDICTS.FAIL_WITH_FINDINGS && RR.requestOf(r.result_path, ctx.root) === audit
     && (() => { const rec = RR.runRecord(r.result_path, ctx.root); return rec !== null && rec.status === 'completed' && rec.response && rec.response.verdict === 'REVISE'; })());
 }
 
 function successor(ctx, list, key) {
-  if (ctx.isDesign || !(ctx.round > 1) || !reviseRecorded(ctx, ctx.round - 1)) return null;
+  if (ctx.isDesign || !(ctx.round > 1)) return null;
   const chain = EG.verifyEgress();
   if (!chain.ok) return null;
-  const hit = list.find((e) => spawnedAt(chain.lines, e, ctx, key, ctx.round - 1));
+  const hit = list.find((e) => reviseRecorded(ctx, ctx.round - 1, e.marker.audit) && spawnedAt(chain.lines, e, ctx, key, ctx.round - 1));
   return hit || null;
+}
+
+/** Among the exact hits the one that can still release a spawn (F2: an expired or spent request of the same target gives way to a newer one); else the first, so the refusal names it. */
+function pickExact(ctx, hits) {
+  if (hits.length < 2) return hits[0];
+  const chain = EG.verifyEgress();
+  const live = chain.ok ? hits.find((e) => lifeRefusal({ root: ctx.root, gate: ctx.gate, phase: ctx.phase, request: e.marker.audit, indexPath: ctx.indexPath, now: ctx.now }, e.marker, chain.lines) === null) : undefined;
+  return live || hits[0];
 }
 
 function findRequest(ctx) {
@@ -75,7 +85,7 @@ function findRequest(ctx) {
   const sha = targetShaOf(ctx);
   if (key === null || typeof sha !== 'string') return null;
   const list = candidates(ctx, key);
-  const exact = list.find((e) => exactHit(ctx, e, sha));
+  const exact = pickExact(ctx, list.filter((e) => exactHit(ctx, e, sha)));
   const found = exact || successor(ctx, list, key);
   if (!found) return null;
   return Object.freeze({ audit: found.marker.audit, file: found.file, marker: found.marker, via: exact ? 'exact' : 'successor', sha });
@@ -99,15 +109,19 @@ const refuse = (reason, detail) => Object.freeze({ ok: false, reason: X.REASONS[
 const unverified = (detail) => refuse('request_unverified', detail);
 const VERIFIED = Object.freeze({ ok: true });
 
-/** FR-023: the marker's audit line is in the owner chain, of this repository and action, and carries the marker's tool_use_id and session_id. */
+/** The scope the marker claims, in the shape of the audit line's extra keys. */
+const scopeOfMarker = (m) => { const t = RS.targetOf(m); return { phase: m.phase, gate: m.gate, target_sha256: t.sha, question_hash: m.question_hash, doc: t.doc === undefined ? null : t.doc }; };
+
+/** FR-023: the marker's audit line is in the owner chain, of this repository and action, and carries the marker's tool_use_id, session_id, phase, gate, target and question hash. */
 function verifyRequestAudit(marker, key, auditFile) {
   const v = AU.verifyLineOf(marker.audit, key, AU.ACTION.CONSENT_REQUEST, auditFile);
-  const chain = AU.readChain(auditFile);
-  const idx = chain.state === AU.STATE.OK ? chain.shas.indexOf(marker.audit) : -1;
-  const line = idx < 0 ? null : chain.lines[idx];
+  const line = AU.lineOf(marker.audit, key, AU.ACTION.CONSENT_REQUEST, auditFile);
   if (v.state !== AU.STATE.OK || line === null) return unverified(v.why || 'the audit line of the request is not in the chain');
   if (marker.repo !== key) return unverified('the request marker names another repository');
   if (line.tool_use_id !== marker.tool_use_id || line.session_id !== marker.session_id) return unverified('the audit line of the request belongs to another consent answer');
+  const want = scopeOfMarker(marker);
+  const differs = AU.SCOPE_KEYS.filter((k) => line[k] !== want[k]);
+  if (differs.length > 0) return unverified(`the audit line of the request does not carry the marker's ${differs.join(', ')} (a marker rewritten for another target, phase or gate, or a line without a scope)`);
   return VERIFIED;
 }
 
@@ -162,6 +176,15 @@ function identityRefusal(o, key) {
   return null;
 }
 
+/** See the header: expired (first spawn only), spent budget, closed by a pass. `lines`: the verified egress chain; `o`: { root, gate, phase, request, indexPath?, now? }. */
+function lifeRefusal(o, m, lines) {
+  const mine = lines.filter((l) => l.request === o.request);
+  if (mine.length >= SPAWN_BUDGET) return refuse('request_budget_spent', `the request has paid for ${mine.length} spawn(s) (limit ${SPAWN_BUDGET}); a new question is needed`);
+  if (mine.length === 0 && !claimLive(m, nowMs(o))) return refuse('request_expired', `the request was claimed at ${C.clip(m.claimed_at, 40)}, more than 24 hours before its first spawn; a new question and claim are needed`);
+  if (mine.length > 0 && !reopened(o, m.gate === X.GATE_IDS.DESIGN_REVIEW)) return refuse('request_budget_spent', 'the request already has a completed result that is not a REVISE of this request (the one round 2); a new question is needed');
+  return null;
+}
+
 /** See the header. Pure given the lines and the owner stores it reads. */
 function spawnRefusal(o, lines) {
   const key = C.commonDirOf(o.root);
@@ -171,10 +194,9 @@ function spawnRefusal(o, lines) {
   const m = markerOfRequest(o, key).marker;
   const mine = lines === null ? [] : lines.filter((l) => l.request === o.request); // null: the chain could not be read, the append refuses that
   if (mine.some((l) => l.phase !== o.phase || l.gate !== o.gate)) return unverified('the request already released a spawn for another phase or gate');
-  if (mine.length >= SPAWN_BUDGET) return refuse('request_budget_spent', `the request has paid for ${mine.length} spawn(s) (limit ${SPAWN_BUDGET}); a new question is needed`);
-  if (mine.length === 0 && !claimLive(m, nowMs(o))) return refuse('request_expired', `the request was claimed at ${C.clip(m.claimed_at, 40)}, more than 24 hours before its first spawn; a new question and claim are needed`);
+  const gone = lifeRefusal(o, m, lines === null ? [] : lines);
+  if (gone) return gone;
   const design = m.gate === X.GATE_IDS.DESIGN_REVIEW;
-  if (mine.length > 0 && !reopened(o, design)) return refuse('request_budget_spent', 'the request already has a completed result that is not a REVISE of this request (the one round 2); a new question is needed');
   const expected = !design && mine.length > 0 ? planShaNow(o.planPath) : RS.targetOf(m).sha; // a successor of this request reviews the then-current PLAN.md
   if (o.sent !== undefined && o.sent !== expected) return refuse('request_target_changed', 'the content to be sent differs from the target the owner asked for; PLAN.md or the document changed after the claim: a new question is needed');
   return null;
@@ -198,12 +220,26 @@ function designSent(file) {
   return buf === null ? null : DS.bodyHash(buf.toString('utf8'));
 }
 
+/**
+ * The plan sha `xprov run` is about to send, computed from the scan-bound input copy (F1), never taken from the caller. A full plan: the hash of the copy.
+ * A delta copy (a passed review exists, only the changed sections go out): `claimed` (--sent-sha) is only a CLAIM of the full PLAN.md it was cut from and
+ * counts when the delta rebuilt here from the current PLAN.md and the phase index is byte-equal to the copy; else '' (never equals a target: refused).
+ */
+function planSent(ctx, planInputSha) {
+  if (ctx.sentSha === undefined || ctx.sentSha === planInputSha) return planInputSha;
+  const dl = DL.prepare({ root: ctx.root, indexPath: path.join(ctx.phaseDir, 'xreview', 'index.json'), planPath: path.join(ctx.phaseDir, 'PLAN.md') });
+  try { return dl && dl.kind === 'delta' && dl.sha256 === planInputSha && dl.planSha === ctx.sentSha ? dl.planSha : ''; } finally { DL.cleanup(dl); }
+}
+
 /** The guard `xprov run` hands `appendEgress`: run under the egress lock with the verified chain. `ctx`: the run context; `planInputSha`: the hash of the plan input copy. */
 function spawnGuard(ctx, planInputSha) {
   const design = ctx.gate === X.GATE_IDS.DESIGN_REVIEW;
-  const sent = design ? designSent(ctx.plan) : (ctx.sentSha || planInputSha);
+  const sent = design ? designSent(ctx.plan) : planSent(ctx, planInputSha);
   return (lines) => spawnRefusal({ root: ctx.root, request: ctx.request, gate: ctx.gate, phase: ctx.phase, round: ctx.round, planPath: path.join(ctx.phaseDir, 'PLAN.md'), indexPath: path.join(ctx.phaseDir, 'xreview', 'index.json'), sent: sent === null ? '' : sent, now: ctx.now }, lines);
 }
+
+/** `xprov run` without --request: the stdout of the refusal (exit 1, nothing written, no runner). */
+const noRequestRefusal = () => Object.freeze({ ok: false, reason: X.REASONS.request_not_confirmed, reason_detail: 'xprov run sends to Codex only for a claimed owner request: give --request <audit line of the consent-request>; nothing was sent', result_path: null, artifacts_run_dir: null, baseline_delta: [] });
 
 const NOT_REQUESTED_NOTICE = 'not_applicable — no owner request for Codex on this exact target (codex_not_requested); nothing was sent, the Claude review (Reinhard; Samuel on a security surface) is the review';
 
@@ -216,4 +252,4 @@ function notRequested(base, root) {
   });
 }
 
-module.exports = { NOT_REQUESTED_NOTICE, SPAWN_BUDGET, REQUEST_TTL_MS, claimLive, targetShaOf, findRequest, requestRefusal, notRequested, verifyRequestAudit, spawnRefusal, gateRefusal, designSent, spawnGuard };
+module.exports = { noRequestRefusal, lifeRefusal, NOT_REQUESTED_NOTICE, SPAWN_BUDGET, REQUEST_TTL_MS, claimLive, targetShaOf, findRequest, requestRefusal, notRequested, verifyRequestAudit, spawnRefusal, gateRefusal, designSent, spawnGuard };

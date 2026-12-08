@@ -77,15 +77,20 @@ function runRow(r, gate) {
 
 const indexRows = (o) => C.readIndex(o.indexPath || path.join(o.root, '.a1', 'phases', o.phase, 'xreview', 'index.json')) || [];
 
-/** A request marker of this repository key, phase and gate, or an unattributable dir. */
-function priorRequest(o) {
-  return RS.list(o.root).some((e) => e.marker === null || (e.marker.repo === o.repoKey && e.marker.phase === o.phase && e.marker.gate === o.gate));
+/** A request marker of this repository key, this phase and gate (`named`), or a dir whose marker cannot be read (`unattributable`: counted as a request, fail closed). */
+function requestState(o) {
+  const list = RS.list(o.root);
+  return Object.freeze({
+    named: list.some((e) => e.marker !== null && e.marker.repo === o.repoKey && e.marker.phase === o.phase && e.marker.gate === o.gate),
+    unattributable: list.some((e) => e.marker === null),
+  });
 }
 
-function priorEgress(o) {
+/** Egress lines for this phase and gate (`sent`), or a chain that cannot be judged (`unreadable`: counted as sent, fail closed). */
+function egressState(o) {
   const chain = EG.verifyEgress();
-  if (!chain.ok) return true;
-  return chain.lines.some((l) => l.phase === o.phase && l.gate === o.gate && (C.commonDirOf(l.repo) === o.repoKey || l.repo === o.root));
+  if (!chain.ok) return Object.freeze({ sent: false, unreadable: true });
+  return Object.freeze({ sent: chain.lines.some((l) => l.phase === o.phase && l.gate === o.gate && (C.commonDirOf(l.repo) === o.repoKey || l.repo === o.root)), unreadable: false });
 }
 
 /** A waiver of the owner store for this repository, phase and gate (any sha): a blocking review failed here, so a later edit must not fall back. An unusable store cannot be judged. */
@@ -143,18 +148,21 @@ function openElsewhere(runs, o) {
 
 /** See the header. */
 function notRequestedState(o) {
-  const closed = (extra) => Object.freeze({ ok: false, prior_request: true, prior_egress: false, prior_run: false, open_findings_here: false, open_findings_elsewhere_in_phase: false, ...extra });
+  const closed = (extra) => Object.freeze({ ok: false, prior_request: true, prior_egress: false, prior_run: false, open_findings_here: false, open_findings_elsewhere_in_phase: false, request_unattributable: false, egress_unreadable: false, ...extra });
   if (typeof o.repoKey !== 'string' || o.repoKey === '' || !SHA_RE.test(String(o.planSha))) return closed({});
   const rows = indexRows(o);
   const scan = scanRuns(o.root);
   const shas = new Set([o.planSha, ...rows.filter((r) => runRow(r, o.gate) && SHA_RE.test(String(r.plan_sha256))).map((r) => r.plan_sha256)]);
-  const prior_request = priorRequest(o);
-  const prior_egress = priorEgress(o);
+  const req = requestState(o);
+  const egress = egressState(o);
+  const prior_request = req.named || req.unattributable;
+  const prior_egress = egress.sent || egress.unreadable;
   const prior_run = !scan.ok || scan.runs.some((r) => belongs(r, o, shas)) || rows.some((r) => runRow(r, o.gate)) || priorWaiver(o);
   const open_findings_here = openHere(scan.runs, rows, o);
   return Object.freeze({
     ok: !prior_request && !prior_egress && !prior_run && !open_findings_here,
     prior_request, prior_egress, prior_run, open_findings_here, open_findings_elsewhere_in_phase: openElsewhere(scan.runs, o),
+    request_unattributable: req.unattributable && !req.named, egress_unreadable: egress.unreadable,
   });
 }
 
@@ -163,7 +171,7 @@ function trace(o) {
   try {
     const r = observe({
       repoRoot: o.root, agent: EXTERNAL_AGENT, skill: o.skill, phase: o.phase, type: 'gap', severity: 'minor', pattern: 'xprov_not_applicable', provider: 'codex',
-      msg: `${o.gate} plan: not_applicable (${X.REASONS.codex_not_requested}): no owner request for Codex on this target`,
+      msg: `${o.gate} ${o.gate === X.GATE_IDS.DESIGN_REVIEW ? 'document' : 'plan'}: not_applicable (${X.REASONS.codex_not_requested}): no owner request for Codex on this target`,
       gate: o.gate, reason: X.REASONS.codex_not_requested, priorRequest: o.state.prior_request, priorEgress: o.state.prior_egress,
       openFindingsElsewhere: o.state.open_findings_elsewhere_in_phase,
     });
@@ -175,7 +183,11 @@ function trace(o) {
 
 /** What holds the plan back, for the load-check detail line ('' when nothing). */
 function heldBy(state) {
-  const held = [['a request for it was claimed', state.prior_request], ['Codex was sent it', state.prior_egress], ['a run record exists', state.prior_run], ['an open fail-with-findings is on record', state.open_findings_here]];
+  const held = [
+    ['a request for it was claimed', state.prior_request && !state.request_unattributable], ['a request directory in the owner artifacts cannot be read (treated as a request for it)', state.request_unattributable],
+    ['Codex was sent it', state.prior_egress && !state.egress_unreadable], ['the egress audit chain cannot be read (treated as sent)', state.egress_unreadable],
+    ['a run record exists', state.prior_run], ['an open fail-with-findings is on record', state.open_findings_here],
+  ];
   return held.filter((h) => h[1]).map((h) => h[0]).join('; ');
 }
 

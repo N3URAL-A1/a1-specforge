@@ -41,6 +41,9 @@ const LOCK_POLL_MS = 25;
 const FUTURE_SKEW_MS = 5000; // a lock stamped further ahead than this is not a live holder's (clock skew stays below it); local-FS assumption: lock mtimes come from this machine's clock
 const FIELD_MAX_CHARS = 200;
 const LINE_KEYS = Object.freeze(['ts', 'repo', 'action', 'tool_use_id', 'session_id', 'permission_mode', 'prev']);
+// spec 038 FR-008/FR-023: ONLY a `consent-request` line carries these five extra keys (all or none; a line from before the extras stays a valid chain
+// link). They bind the line to its target: phase, gate, target hash (PLAN.md sha256 / doc_body_sha256), question hash and the document (null for a plan).
+const SCOPE_KEYS = Object.freeze(['phase', 'gate', 'target_sha256', 'question_hash', 'doc']);
 const STATE = Object.freeze({ OK: 'ok', MISSING: 'missing', BROKEN: 'broken' });
 // Actions that stand for a permit or a denial of a repository. `permit-check` calls the audit `ok` only when the
 // chain holds AND the store entry names (`audit: <sha>`) a line that is the LAST of these for the repository and
@@ -69,10 +72,20 @@ const nullableString = (v) => v === null || (typeof v === 'string' && v.length <
 /** The sha256 a store entry keeps as `audit`: that of the exact text of the line as written. */
 const lineSha = (line) => sha256(JSON.stringify(line));
 
+/** The extra keys of a `consent-request` line are well-formed (a sha or a bounded string each); true when the line has none. */
+function validScope(o) {
+  const extra = SCOPE_KEYS.filter((k) => k in o);
+  if (extra.length === 0) return true;
+  return o.action === ACTION.CONSENT_REQUEST && extra.length === SCOPE_KEYS.length
+    && typeof o.phase === 'string' && o.phase !== '' && nullableString(o.phase) && typeof o.gate === 'string' && o.gate !== '' && nullableString(o.gate)
+    && SHA_RE.test(o.target_sha256) && SHA_RE.test(o.question_hash) && nullableString(o.doc);
+}
+
 function validLine(o) {
   if (!C.isPlainObject(o)) return false;
   const keys = Object.keys(o);
-  if (keys.length !== LINE_KEYS.length || !LINE_KEYS.every((k) => keys.includes(k))) return false;
+  if (!LINE_KEYS.every((k) => keys.includes(k)) || keys.length !== LINE_KEYS.length + keys.filter((k) => SCOPE_KEYS.includes(k)).length) return false;
+  if (!validScope(o)) return false;
   return typeof o.ts === 'string' && o.ts !== '' && typeof o.repo === 'string' && o.repo !== ''
     && typeof o.action === 'string' && ACTION_RE.test(o.action)
     && nullableString(o.tool_use_id) && nullableString(o.session_id) && nullableString(o.permission_mode)
@@ -155,6 +168,14 @@ function verifyLineOf(sha, repoKey, action, file) {
   if (line.repo !== repoKey || line.action !== action) return verdict(STATE.BROKEN, 'the audit line of the store entry is for another repository or action');
   const revoked = chain.lines.slice(idx + 1).some((l) => l.repo === repoKey && l.action === ACTION.CONSENT_REVOKE);
   return revoked ? verdict(STATE.BROKEN, 'a later revoke of this repository supersedes the audit line of the store entry') : verdict(STATE.OK);
+}
+
+/** The chain line `sha` names (this repository key and action), or null: no chain, no such line, another repository or action. */
+function lineOf(sha, repoKey, action, file) {
+  const chain = readChain(file);
+  const idx = chain.state === STATE.OK && typeof sha === 'string' && SHA_RE.test(sha) ? chain.shas.indexOf(sha) : -1;
+  const line = idx < 0 ? null : chain.lines[idx];
+  return line !== null && line.repo === repoKey && line.action === action ? line : null;
 }
 
 /** The 0700 owner home (created when absent); `what` names the file in the refusal when the home is not a real directory. */
@@ -264,10 +285,17 @@ function withStoreLock(body) {
 
 const field = (v) => (v === undefined || v === null ? null : String(v).slice(0, FIELD_MAX_CHARS));
 
+/** The extra keys of a consent-request line from `o.scope` (a copy; phase, gate, target_sha256, question_hash, doc); a typed input error for any other action. */
+function scopeOf(o) {
+  if (o.action !== ACTION.CONSENT_REQUEST) throw C.inputError('audit: a scope belongs to a consent-request line only; nothing written', 'audit_input');
+  const sc = o.scope;
+  return Object.freeze({ phase: field(sc.phase), gate: field(sc.gate), target_sha256: sc.target_sha256, question_hash: sc.question_hash, doc: field(sc.doc) });
+}
+
 /**
  * Appends one chained line and returns it. Throws a typed input error (nothing appended) when the
  * home tripwire holds, the existing chain is broken (an edited log is never extended), or the file cannot be written.
- * `o`: { repo, action, now?, tool_use_id?, session_id?, permission_mode? }.
+ * `o`: { repo, action, now?, tool_use_id?, session_id?, permission_mode?, scope? } (`scope` only for consent-request: { phase, gate, target_sha256, question_hash, doc }).
  */
 function appendAudit(o) {
   OH.assertWritable();
@@ -281,6 +309,7 @@ function appendAudit(o) {
     const line = {
       ts: o.now || new Date().toISOString(), repo: o.repo, action: o.action,
       tool_use_id: field(o.tool_use_id), session_id: field(o.session_id), permission_mode: field(o.permission_mode),
+      ...(o.scope === undefined ? {} : scopeOf(o)),
       prev: chain.state === STATE.OK ? chain.tip : null,
     };
     if (!validLine(line)) throw C.inputError('audit: line is off-format; nothing written', 'audit_input');
@@ -294,4 +323,4 @@ function appendAudit(o) {
   });
 }
 
-module.exports = { AUDIT_FILE, LOCK_FILE, STORE_LOCK_FILE, EGRESS_LOCK_FILE, ensureHome, LINE_KEYS, STATE, ACTION, GRANT_ACTIONS, auditPath, readChain, verifyAudit, verifyLineOf, appendAudit, lineSha, withLock, withStoreLock, takeoverStale };
+module.exports = { SCOPE_KEYS, lineOf, AUDIT_FILE, LOCK_FILE, STORE_LOCK_FILE, EGRESS_LOCK_FILE, ensureHome, LINE_KEYS, STATE, ACTION, GRANT_ACTIONS, auditPath, readChain, verifyAudit, verifyLineOf, appendAudit, lineSha, withLock, withStoreLock, takeoverStale };

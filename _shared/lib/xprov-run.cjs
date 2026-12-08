@@ -810,7 +810,7 @@ function recordEgress(ctx) {
       commit: ctx.scan.commit || null, tree: ctx.scan.tree || null, content_sha256: ctx.scan.content_sha256 || null,
       input_sha256: inputs.plan, feedback_sha256: ctx.feedback ? inputs.feedback : null,
       diff_sha256: ctx.mode === 'inspect' ? ctx.diffSha || null : null, model_pinned: X.MODEL_PINNED,
-      ...(ctx.request === undefined ? {} : { request: ctx.request, guard: REQUEST_GATE.spawnGuard(ctx, inputs.plan) }), // spec 038 FR-023/024/026: checked under the egress lock
+      request: ctx.request, guard: REQUEST_GATE.spawnGuard(ctx, inputs.plan), // spec 038 FR-023/024/026: checked under the egress lock; every run carries a request (cmdXprovRun refuses one without)
     });
     return null;
   } catch (e) {
@@ -882,6 +882,7 @@ function cmdXprovRun(args) {
   const ctx0 = resolveArgs(args);
   // Order (Samuel W5 re-check): usage → permit → pin → notes. A repository without
   // permission receives NO a1 write, not even the repo-local XREVIEW note.
+  if (ctx0.request === undefined) return emit(ctx0, REQUEST_GATE.noRequestRefusal(), X.EXIT_FAIL); // spec 038 F1: no spawn, no write, without the audit line of an owner request
   const permit = permitCheck({ repoRoot: ctx0.root });
   if (!permit.ok) {
     process.stderr.write(`xprov run: ${permit.detail || permit.reason}\n`);

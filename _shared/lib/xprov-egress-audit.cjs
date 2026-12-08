@@ -196,10 +196,12 @@ function verifyEgressLocked(file) {
   }
 }
 
-/** Whether the `request` of an egress line names a valid `consent-request` audit line of the repository the line was spawned for. */
+/** Whether the `request` of an egress line names a valid `consent-request` audit line of the repository the line was spawned for, whose phase and gate are the line's (F3). */
 function resolves(line, auditFile) {
   const key = C.commonDirOf(line.repo);
-  return key !== null && AUDIT.verifyLineOf(line.request, key, AUDIT.ACTION.CONSENT_REQUEST, auditFile).state === AUDIT.STATE.OK;
+  if (key === null || AUDIT.verifyLineOf(line.request, key, AUDIT.ACTION.CONSENT_REQUEST, auditFile).state !== AUDIT.STATE.OK) return false;
+  const asked = AUDIT.lineOf(line.request, key, AUDIT.ACTION.CONSENT_REQUEST, auditFile);
+  return asked !== null && asked.phase === line.phase && asked.gate === line.gate;
 }
 
 /** 1-based numbers of the lines at or after the first line carrying a `request` that carry none or one that does not resolve
@@ -230,7 +232,7 @@ function cmdXprovEgressVerify(args) {
   const checked = v.checked !== false;
   const note = v.lock_note ? `; ${v.lock_note}` : '';
   const bad = withRequests && v.ok ? unresolvedRequests(v.lines, AUDIT.auditPath()) : [];
-  const reqWhy = bad.length > 0 ? `${bad.map((n) => `line ${n}`).join(', ')}: no request, or one that does not resolve to a consent-request audit line` : null;
+  const reqWhy = bad.length > 0 ? `${bad.map((n) => `line ${n}`).join(', ')}: no request, or one that does not resolve to a consent-request audit line of the same phase and gate` : null;
   const ok = v.ok && bad.length === 0;
   const why = v.ok ? reqWhy : v.why;
   process.stderr.write(`xprov egress-verify: ${ok ? `chain ok, ${v.lines.length} line(s)` : `${checked && v.ok === false ? 'BROKEN' : checked ? 'REQUESTS UNRESOLVED' : 'NOT CHECKED'}: ${why}`} (${file}${note})\n`);
