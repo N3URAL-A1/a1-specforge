@@ -6,7 +6,7 @@
 //   decide(payload, o?) -> { action, reason?, detail?, ... }       o: { now? }
 //     PreToolUse  AskUserQuestion    -> 'allow' (not a consent question: nothing recorded) | 'opened' (canonical consent question, marker
 //                                       written) | 'deny' (reason: consent_non_canonical | consent_multiple_questions | consent_answers |
-//                                       consent_unresolvable | marker_pending | bad_payload)
+//                                       consent_unresolvable | consent_wrong_repo | marker_pending | bad_payload)
 //     PostToolUse AskUserQuestion    -> 'ignored' (no open marker for this tool_use_id: any other question) | 'recorded' (decision yes|no, the
 //                                       marker now holds the owner's answer) | 'refused' (reason)
 //     PreToolUse  Edit|Write|NotebookEdit|MultiEdit -> 'allow' | 'deny' (reason: store_path | settings_forgery | bad_payload)
@@ -36,6 +36,7 @@ const L = require('./xprov-consent-ludwig.cjs');
 const W = require('./xprov-consent-waive.cjs');
 const AL = require('./xprov-consent-allowlist.cjs');
 const DC = require('./xprov-consent-decline.cjs');
+const RQ = require('./xprov-consent-request.cjs');
 const P = require('./xprov-hook-paths.cjs');
 
 const ASK = 'AskUserQuestion';
@@ -73,6 +74,11 @@ function rebuild(kind, text) {
       const s = DC.scopeFromText(text);
       const b = s ? DC.buildFor({ root, phase: s.phase }) : null;
       return b && b.ok ? { kind, key: b.key, q: b.question } : deny('consent_unresolvable', 'no unrun plan-review target for the phase this question names');
+    }
+    if (kind === 'request') {
+      const s = RQ.scopeFromText(text); // Phase:, Gate:, Dokument:, Spec-Größe: lines; a missing required line is null (spec 038 FR-007)
+      const b = s ? RQ.buildFor({ root, phase: s.phase, doc: s.doc, specSize: s.specSize }) : null; // target hash and recommendation are recomputed here
+      return b && b.ok ? { kind, key: b.key, q: b.question } : deny('consent_unresolvable', 'no request target (plan or architecture document) with a usable Phase/Gate/Dokument/Spec-Größe scope for this question');
     }
     if (kind === 'allowlist') {
       const s = AL.scopeFromText(text);
@@ -114,6 +120,7 @@ function preAsk(payload, o) {
   if (!plain(payload.tool_use_id) || !plain(payload.session_id)) return deny('bad_payload', 'the payload has no usable tool_use_id and session_id');
   const built = rebuild(kind, String(q.question));
   if (built.action === 'deny') return built;
+  if (kind === 'request' && !RQ.cwdMatches(payload.cwd, built.key)) return deny('consent_wrong_repo', 'a request question is put only from a session inside the repository it names (FR-028); the session cwd is in another repository');
   if (!isCanonical(q, built.q)) return deny('consent_non_canonical', `the question is not byte-equal to the one \`a1-tools xprov consent question --kind ${kind}\` prints; ask it exactly as printed`);
   const open = { repo: built.key, key: built.key, kind, hash: built.q.hash, originSha: built.q.originSha, toolUseId: payload.tool_use_id, sessionId: payload.session_id, now: o && o.now };
   // ask once per phase (W5-1): consent and classification are put only after `consent question` recorded the ask; one entry opens one marker

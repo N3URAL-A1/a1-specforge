@@ -12,6 +12,7 @@
 // Wave 2 registers `consent` (header xprov-Freigabe) and `classification` (xprov-Einstufung).
 // Wave 3 adds `waiver` (xprov-Waiver) and `allowlist` (xprov-Allowlist) by adding entries to KINDS; nothing else changes.
 // Spec 028 W6 adds `decline` (xprov-Decline): the owner says no Codex for one unrun plan-review target.
+// Spec 038 W2 adds `request` (xprov-Anfrage): the owner asks for Codex on exactly one plan or architecture document.
 //
 // Texts are German (the owner reads them), one question, two labels, no markup beyond plain text.
 // Every value taken from the repository (name, path, origin) is cleaned of control, line-break and
@@ -117,6 +118,12 @@ const KINDS = Object.freeze({
     labels: Object.freeze({ no: 'Nein, Codex-Prüfung wie vorgesehen', yes: 'Ja, für dieses Ziel nichts an Codex senden' }),
     descriptions: Object.freeze({ no: 'Die Codex-Prüfung läuft wie vorgesehen.', yes: 'Für dieses Ziel (PLAN.md-sha) wird nichts an Codex gesendet; es prüft nur Claude.' }),
   }),
+  // Spec 038 FR-006: the owner asks for Codex on one target; built by its own module from the phase / document state (`ctx.request`).
+  request: Object.freeze({
+    header: 'xprov-Anfrage', build: (ctx) => require('./xprov-consent-request.cjs').buildText(ctx),
+    labels: Object.freeze({ no: 'Nein, nur die Claude-Prüfung', yes: 'Ja, Codex für dieses Ziel prüfen lassen' }),
+    descriptions: Object.freeze({ no: 'Nichts geht an Codex; es prüft nur Claude (Reinhard, bei Sicherheitsfläche Samuel).', yes: 'Codex prüft genau dieses Ziel (Inhalts-Hash), höchstens 3 Läufe.' }),
+  }),
 });
 
 /** The kind definition, or null for an unknown name (own properties only: `__proto__`, `constructor` are unknown). */
@@ -149,4 +156,4 @@ function decisionOf(kind, label) {
   return def !== null && typeof label === 'string' && label === def.labels.yes ? 'yes' : 'no';
 }
 
-module.exports = { KINDS, VALUE_MAX_CHARS, kindDef, kindNames, repoContext, buildQuestion, hashOf, decisionOf, clean };
+module.exports = { KINDS, VALUE_MAX_CHARS, CLASS_TEXT, kindDef, kindNames, repoContext, buildQuestion, hashOf, decisionOf, clean };

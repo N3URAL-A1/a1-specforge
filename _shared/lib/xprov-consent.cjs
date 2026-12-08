@@ -19,6 +19,7 @@
 //   waive --phase <name>    one waiver record per LISTED target (by owner-chat), against a matching owner yes
 //   question|ensure --kind decline --phase <name>   the xprov-Decline question for the unrun plan-review-xprov target of the phase (spec 028 FR-022)
 //   decline --phase <name>   marker + index row owner_declined against a matching owner yes; writes no xprov.json, permit or waiver (FR-023, FR-024)
+//   question|ensure --kind request --phase <name> [--doc <path>] [--spec-size <S|M|L>]   the xprov-Anfrage question: Codex for the plan (no --doc) or one architecture document (spec 038 FR-006)
 //   allowlist --scan <snap-basename>                    one hit approval per listed hit (hit-approvals.json, never the blob-approval store), against a matching owner yes
 // Exit contract: 0 ok · 1 refused (stdout JSON names `reason`) · 2 usage error.
 // The answer is NEVER an argument: it comes from the marker the plugin hook wrote from the real tool result.
@@ -36,16 +37,17 @@ const L = require('./xprov-consent-ludwig.cjs');
 const W = require('./xprov-consent-waive.cjs');
 const A = require('./xprov-consent-allowlist.cjs');
 const D = require('./xprov-consent-decline.cjs');
+const RQ = require('./xprov-consent-request.cjs');
 const AK = require('./xprov-consent-asked.cjs');
 
 const ECHO_MAX = 80;
-const SCOPED = Object.freeze({ waiver: W, allowlist: A, decline: D }); // kinds whose question is built from the phase / scan state (wave 3; decline: spec 028 FR-022)
+const SCOPED = Object.freeze({ waiver: W, allowlist: A, decline: D, request: RQ }); // kinds whose question is built from the phase / scan state (wave 3; decline: spec 028 FR-022; request: spec 038 FR-006)
 const KINDLESS = Object.freeze(['revoke', 'waive', 'allowlist', 'decline']); // subcommands whose kind is fixed by the subcommand itself
 const RECORD_KINDS = Object.freeze(['consent', 'classification']);
 const usage = (msg) => C.usageExit('consent', msg);
 const shown = (v) => JSON.stringify(String(v).slice(0, ECHO_MAX));
 
-const SCOPE_FLAGS = { phase: 'string', scan: 'string' };
+const SCOPE_FLAGS = { phase: 'string', scan: 'string', doc: 'string', 'spec-size': 'string' };
 const FLAGS = Object.freeze({
   question: { kind: 'string', repo: 'string', 'ludwig-record': 'string', run: 'string', ...SCOPE_FLAGS },
   ensure: { kind: 'string', repo: 'string', 'ludwig-record': 'string', ...SCOPE_FLAGS },
@@ -56,16 +58,17 @@ const FLAGS = Object.freeze({
   decline: { repo: 'string', phase: 'string' },
 });
 
-/** The text of a wrong phase / scan flag combination, or null. */
+/** The text of a wrong phase / scan / doc flag combination, or null. */
 function scopeFlagProblem(sub, flags) {
   const kind = sub === 'waive' ? 'waiver' : (sub === 'allowlist' || sub === 'decline' ? sub : flags.kind);
   const has = (n) => flags[n] !== undefined;
   const asksOnce = sub === 'question' && AK.ASK_KINDS.includes(kind); // spec 016 wave 5: --phase <name> | --run <id> scope the one ask
   if (has('run') && !asksOnce) return '--run belongs to `question --kind consent|classification`';
+  if ((has('doc') || has('spec-size')) && kind !== 'request') return '--doc and --spec-size belong to --kind request';
   if (asksOnce) return has('scan') ? '--scan belongs to --kind waiver|allowlist' : null;
   if (kind === 'waiver') return !has('phase') ? '--phase <name> is required' : (has('scan') ? '--scan belongs to --kind allowlist' : null);
   if (kind === 'allowlist') return !has('scan') ? '--scan <snap-basename> is required' : (has('phase') ? '--phase belongs to --kind waiver' : null);
-  if (kind === 'decline') return !has('phase') ? '--phase <name> is required' : (has('scan') ? '--scan belongs to --kind allowlist' : null);
+  if (kind === 'decline' || kind === 'request') return !has('phase') ? '--phase <name> is required' : (has('scan') ? '--scan belongs to --kind allowlist' : null);
   return has('phase') || has('scan') ? '--phase and --scan belong to --kind waiver|allowlist' : null;
 }
 
@@ -106,7 +109,7 @@ function facts(root, ludwigRecord) {
 /** The built question of a waiver / allowlist kind ({ ok: true, key, question, ... }), or null after a refusal printed as JSON (exit 1). Throws typed input errors (exit 2). */
 function scopedBuild(kind, a, sub) {
   const base = { root: a.root };
-  const r = SCOPED[kind].buildFor({ ...base, phase: a.flags.phase, scan: a.flags.scan });
+  const r = SCOPED[kind].buildFor({ ...base, phase: a.flags.phase, scan: a.flags.scan, doc: a.flags.doc, specSize: a.flags['spec-size'] });
   if (r.ok) return r;
   process.stderr.write(`consent ${sub}: ${r.detail}\n`);
   return C.emitJson({ ok: false, reason: r.reason, detail: r.detail }, xprov.EXIT_FAIL, false);
