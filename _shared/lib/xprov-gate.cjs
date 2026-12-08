@@ -71,6 +71,7 @@ const AC = require('./xprov-accept.cjs');
 const { guardRefusal, readTypedLine, writeGuardedStore } = require('./xprov-approve.cjs');
 const NZ = require('./xprov-normalize.cjs');
 const RG = require('./xprov-request-gate.cjs');
+const STK = require('./xprov-request-sticky.cjs');
 const { appendXreviewNote } = NZ;
 const { dispositionsPath, priorRound, writeFeedback } = require('./xprov-feedback.cjs');
 // Owned by run (one header text, one flag name): the `--no-log` flag keeps `run`
@@ -398,6 +399,14 @@ function recordNotApplicable(ctx, base, permit) {
   return result;
 }
 
+/** spec 038 FR-029: no claimed request, no spawn. The outcome leaves one observation line with the sticky booleans; a trace that cannot be written fails the call. */
+function notRequestedResult(ctx, base) {
+  const out = RG.notRequested(base, ctx.root);
+  const o = { root: ctx.root, repoKey: C.commonDirOf(ctx.root), phase: ctx.phase, gate: ctx.gate, planSha: RG.targetShaOf(ctx), skill: obsSkill(ctx) };
+  const t = STK.trace({ ...o, state: STK.notRequestedState(o) });
+  return t.ok ? out : Object.freeze({ ...out, verdict: X.VERDICTS.FAIL, reason: X.REASONS.malformed, step: 'observe', reason_detail: `the observation line of ${X.REASONS.codex_not_requested} could not be written (${t.why})` });
+}
+
 /** Runs the chain; returns a frozen stdout report (never throws for a failing
  * step — only usage errors throw A1_INPUT before anything is created). */
 function gate(o) {
@@ -452,7 +461,7 @@ function driveGate(ctx, state) {
   if (!ctx.isDesign && ctx.round > X.ROUND_CAP) { DL.cleanup(dl); const r = fail('round', X.REASONS.round_cap, `round ${ctx.round} > cap ${X.ROUND_CAP}`); state.logged = true; appendLog(ctx, r, 'none', state); return r; }
   // spec 038 FR-001/FR-002/FR-010: no claimed owner request for this repo, phase, gate and target hash means no spawn and no a1 write
   const asked = RG.requestRefusal(ctx.root) === null ? RG.findRequest(ctx) : null;
-  if (asked === null) { DL.cleanup(dl); return RG.notRequested(base, ctx.root); }
+  if (asked === null) { DL.cleanup(dl); return notRequestedResult(ctx, base); }
   const early = RG.gateRefusal(ctx, asked); // spec 038 FR-023/FR-026: audit line, budget and round, before any snapshot
   if (early) { DL.cleanup(dl); return fail('request-check', early.reason, early.detail); }
   const prior = ctx.isDesign ? null : priorRound(ctx); // usage errors surface before any side effect (exit 2 writes nothing)
@@ -613,14 +622,17 @@ function loadCheck(o) {
   const waiver = newest !== null && newest.plan_sha256 === planSha ? null : WV.planWaiver(store, { repo: C.commonDirOf(ctx.root), phase: ctx.phase, plan_sha256: planSha });
   // spec 016 FR-026 / FR-025: twice BLOCKED, or round_cap closed by dispositions; a1's marker in the run dir is the proof, the index row only points at it
   const side = newest === null && waiver === null ? AC.planSideRecord(index, gate, planSha, ctx.root, fs.readFileSync(ctx.planPath, 'utf8')) : null;
-  const accepted = newest !== null && newest.plan_sha256 === planSha ? 'pass' : (waiver ? 'waiver' : (side ? side.accepted : null));
+  const existing = newest !== null && newest.plan_sha256 === planSha ? 'pass' : (waiver ? 'waiver' : (side ? side.accepted : null));
+  // spec 038 FR-003/FR-005: after every existing accepted value was tried, and only in a permitted repository: nobody asked and nothing ran
+  const nr = existing === null && !moved && np.permit.ok === true ? STK.accept({ root: ctx.root, repoKey: C.commonDirOf(ctx.root), phase: ctx.phase, gate, planSha, indexPath: ctx.indexPath, skill: 'a1-execute' }) : null;
+  const accepted = existing !== null ? existing : (nr !== null && nr.accepted ? AC.NOT_REQUESTED : null);
   const ok = accepted !== null && !moved;
   return Object.freeze({
     ok, gate, enforcement, phase: ctx.phase, plan_sha256: planSha, accepted,
     matched_entry: accepted === 'pass' && newest ? newest : (side ? side.entry : null), carried_from: side && side.carried_from ? side.carried_from : null, matched_waiver: accepted === 'waiver' ? waiver : null,
     newest_pass: newest ? { ts: newest.ts, plan_sha256: newest.plan_sha256, round: newest.round } : null,
     reason: ok ? null : (moved ? X.REASONS.plan_changed : X.REASONS.plan_review_missing),
-    detail: ok ? null : (moved ? movedDetail : loadCheckDetail(newest, planSha, store)),
+    detail: ok ? null : (moved ? movedDetail : `${loadCheckDetail(newest, planSha, store)}${nr !== null && nr.why ? `; ${nr.why}` : ''}`),
   });
 }
 

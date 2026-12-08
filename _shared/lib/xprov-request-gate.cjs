@@ -205,4 +205,4 @@ function notRequested(base, root) {
   });
 }
 
-module.exports = { NOT_REQUESTED_NOTICE, SPAWN_BUDGET, findRequest, requestRefusal, notRequested, verifyRequestAudit, spawnRefusal, gateRefusal, designSent, spawnGuard };
+module.exports = { NOT_REQUESTED_NOTICE, SPAWN_BUDGET, targetShaOf, findRequest, requestRefusal, notRequested, verifyRequestAudit, spawnRefusal, gateRefusal, designSent, spawnGuard };
