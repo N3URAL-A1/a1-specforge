@@ -342,8 +342,11 @@ function isSourcePath(p) {
   return !(/\.md$/i.test(p) || p.startsWith('docs/') || p.startsWith('.a1/'));
 }
 
+/** Working-tree changed paths. A failed `git status` (rc != 0, timeout, broken index, redirected .git) is NOT a clean tree: it throws tree_status_failed (exit 2), so no tree_clean true and no cache entry or reuse can follow. */
 function statusPaths(project) {
-  const parts = splitNul(vb.gitPinned(project, ['status', '--porcelain=v1', '-z', '--untracked-files=all'], { userExcludes: true })) || [];
+  const raw = vb.gitPinned(project, ['status', '--porcelain=v1', '-z', '--untracked-files=all'], { userExcludes: true });
+  if (raw === null) throw new VerifyError('tree_status_failed', 'git status failed in the project (broken index, unreadable or redirected .git, timeout); the cleanliness of the tree cannot be told, so nothing is reused or cached');
+  const parts = splitNul(raw);
   const out = [];
   for (let i = 0; i < parts.length; i++) {
     out.push(parts[i].slice(3));

@@ -377,3 +377,27 @@ IFS=, read -r -a XT_GOT <<< "$XT_OUT"
 [[ "${XT_GOT[1]:-}" == base_unresolved:* ]] && ok "TX2 a file that already exists (EEXIST): VerifyError base_unresolved (${XT_GOT[1]})" || bad "TX2 $XT_OUT"
 [[ "${XT_GOT[2]:-}" == "wrapper_unavailable:not valid UTF-8" ]] && ok "TX3 an entry name 'bad\\xffn' (not UTF-8): refused with a clear VerifyError" || bad "TX3 $XT_OUT"
 [[ "${XT_GOT[3]:-}" == wrapper_unavailable:* ]] && ok "TX4 a directory entry where a file already exists (ENOTDIR/EEXIST): VerifyError (${XT_GOT[3]})" || bad "TX4 $XT_OUT"
+
+# ---------- fail-closed `git status`: a failed status is exit 2 tree_status_failed, never tree_clean true, never a cache entry ----------
+# Red-making change: `|| []` after the status read (a failed status looks like a clean tree) -> TC1..TC4 red.
+tc_repo() { # $1 = dir; a plain repo with one passing command
+  rm -rf "${1:?}"; mkdir -p "$1/.a1" "$1/bin"; git -C "$1" init -q -b main
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$1/bin/ok"; chmod +x "$1/bin/ok"
+  printf '{"commands":[{"id":"a","argv":["./bin/ok"]}]}\n' > "$1/.a1/verify.json"
+  g "$1" add -A; g "$1" commit -q -m base
+}
+TC1="$WORK/tc1"; tc_repo "$TC1"; printf 'garbage' > "$TC1/.git/index"
+vrun "$TC1"
+check "TC1 a garbage .git/index: exit 2 tree_status_failed" 2 'j.error' "tree_status_failed"
+[[ ! -e "$TC1/.a1/verify-cache" ]] && ok "TC1b no cache entry written" || bad "TC1b cache dir exists: $(ls "$TC1/.a1/verify-cache")"
+TC2="$WORK/tc2"; tc_repo "$TC2"; mv "$TC2/.git" "$WORK/tc2-gitdir"; printf 'garbage' > "$WORK/tc2-gitdir/index"; printf 'gitdir: %s/tc2-gitdir\n' "$WORK" > "$TC2/.git"
+vrun "$TC2"
+check "TC2 a .git file redirecting to a gitdir with a broken index: exit 2 tree_status_failed" 2 'j.error' "tree_status_failed"
+TC2B="$WORK/tc2b"; tc_repo "$TC2B"; mv "$TC2B/.git" "$WORK/tc2b-gitdir"; printf 'gitdir: %s/nope-invalid\n' "$WORK" > "$TC2B/.git"
+vrun "$TC2B"
+check "TC2b a .git file to an invalid gitdir (no repo at all, head null): tree_clean is never true" 0 'j.tree_clean!==true' "true"
+[[ ! -e "$TC2B/.a1/verify-cache" ]] && ok "TC2c no cache entry for the project without a usable repo" || bad "TC2c cache dir exists"
+TC3="$WORK/tc3"; tc_repo "$TC3"; vrun "$TC3"
+check "TC3 control: the same repo with a sound index runs and is tree_clean true" 0 'j.tree_clean' "true"
+printf 'garbage' > "$TC3/.git/index"; vrun "$TC3"
+check "TC4 a cache entry exists, then the index is broken: exit 2, no reuse (fresh result is never served)" 2 'j.error' "tree_status_failed"
