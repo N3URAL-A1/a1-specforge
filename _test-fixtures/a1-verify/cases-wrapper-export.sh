@@ -84,10 +84,9 @@ no_evil && ok "TB1b the replaced head wrapper never ran" || bad "TB1b evil ran"
 
 # ---------- the export itself ----------
 # TE1: $0 of the wrapper is outside the snapshot; each spawn has its own export, removed after the spawn
-modeof() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 path_wrapper() {
   printf 'x\n' > "$P/bin/readme.txt"
-  printf '#!/usr/bin/env bash\nm() { stat -c %%a "$1" 2>/dev/null || stat -f %%Lp "$1"; }\necho "$0|$(pwd -P)|$(m "$(dirname "$0")")|$(m "$0")|$(m "$(dirname "$0")/readme.txt")" >> "${A1_FX_PATHLOG:?}"\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n' > "$P/bin/wrap"; chmod +x "$P/bin/wrap"
+  printf '#!/usr/bin/env bash\nm() { node -e "process.stdout.write((require(\\\"fs\\\").statSync(process.argv[1]).mode & 0o777).toString(8))" "$1"; }\necho "$0|$(pwd -P)|$(m "$(dirname "$0")")|$(m "$0")|$(m "$(dirname "$0")/readme.txt")" >> "${A1_FX_PATHLOG:?}"\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n' > "$P/bin/wrap"; chmod +x "$P/bin/wrap"
 }
 WCS_HOOK="wl_stubs; path_wrapper" wcs te1 "{\"wrapper\":$WAP,\"commands\":$CMDS}"; unset WCS_HOOK
 export A1_FX_PATHLOG="$WORK/pathlog-te1"; : > "$A1_FX_PATHLOG"
