@@ -156,9 +156,37 @@ const MODE_EXEC_FILE = 0o755;
 const MODE_PLAIN_FILE = 0o644;
 const TREE_ENTRY_RE = /^(\d+) (\w+) ([0-9a-f]+) +(\d+|-)\t([^]*)$/;
 
-/** stdout of a git call under the pinned env (no global or system config, no replace objects), or null on failure. Tree reads of the verify code use this. */
-function gitPinned(project, args) {
-  const r = spawnSync('git', ['-C', project, ...args], { shell: false, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: GIT_MAX_BUFFER, env: verifyGitEnv(project), timeout: ARCHIVE_TIMEOUT_MS });
+/**
+ * The user's real global ignore file, read OUTSIDE the worktree: `core.excludesFile` of the user's global config (run with cwd outside
+ * any repo, GIT_* dropped, so no repo-local config can answer), else $XDG_CONFIG_HOME/git/ignore, else ~/.config/git/ignore.
+ * Returns '/dev/null' when it is unreadable or absent. Never taken from the repo-local config.
+ */
+function globalExcludesFile() {
+  const env = {};
+  for (const [k, v] of Object.entries(process.env)) if (!/^GIT_/.test(k)) env[k] = v;
+  const home = env.HOME || os.homedir();
+  const r = spawnSync('git', ['config', '--global', '--get', 'core.excludesFile'], { shell: false, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], cwd: os.tmpdir(), env, timeout: ARCHIVE_TIMEOUT_MS });
+  const configured = r.status === 0 ? r.stdout.trim() : '';
+  const xdg = path.join(env.XDG_CONFIG_HOME || path.join(home, '.config'), 'git', 'ignore');
+  const expanded = configured.startsWith('~/') ? path.join(home, configured.slice(2)) : configured;
+  const file = configured !== '' && path.isAbsolute(expanded) ? expanded : xdg;
+  try { return fs.statSync(file).isFile() ? file : '/dev/null'; } catch (_e) { return '/dev/null'; }
+}
+
+/**
+ * stdout of a git call under the pinned env (no global or system config, no replace objects, core.fsmonitor=false,
+ * core.hooksPath=/dev/null, core.excludesFile=/dev/null), or null on failure. Export and snapshot tree reads use this.
+ * `opts.userExcludes`: set core.excludesFile to the user's global ignore file instead (the status call; see globalExcludesFile).
+ */
+function gitPinned(project, args, opts = {}) {
+  const env = verifyGitEnv(project);
+  if (opts.userExcludes === true) {
+    const n = Number(env.GIT_CONFIG_COUNT);
+    env[`GIT_CONFIG_KEY_${n}`] = 'core.excludesFile';
+    env[`GIT_CONFIG_VALUE_${n}`] = globalExcludesFile();
+    env.GIT_CONFIG_COUNT = String(n + 1);
+  }
+  const r = spawnSync('git', ['-C', project, ...args], { shell: false, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: GIT_MAX_BUFFER, env, timeout: ARCHIVE_TIMEOUT_MS });
   return r.status === 0 ? r.stdout : null;
 }
 
@@ -182,6 +210,7 @@ function readBlobs(project, ids, sizes, fail) {
     const head = nl < 0 ? [] : out.toString('latin1', at, nl).split(' ');
     if (head.length !== 3 || head[0] !== id || head[1] !== 'blob') throw fail(`unexpected cat-file answer for ${id}`);
     const size = Number(head[2]);
+    if (size !== sizes[blobs.length]) throw fail(`blob ${id} has ${size} bytes, the tree listing says ${sizes[blobs.length]}`);
     blobs.push(out.subarray(nl + 1, nl + 1 + size));
     at = nl + 1 + size + 1;
   }
@@ -192,15 +221,27 @@ function readBlobs(project, ids, sizes, fail) {
  * Writes the tree `treeish` (for example `<sha>:<prefix><dir>`, or `<sha>:` for the root) into the existing empty directory `dest`
  * WITHOUT git archive: `ls-tree -r -l -z` lists it and every blob is written raw from `cat-file --batch`, so no repo-local attribute
  * (export-ignore, export-subst, eol) and no filter.<x>.smudge applies or runs. Modes come from the tree: 100755 -> 0755, other files 0644
- * (the umask applies, as it did with tar), symlinks are symlinks (written last), a gitlink is an empty directory. Entry paths with
- * `..`, `.git` or empty segments are refused. All git calls use the pinned env.
+ * (the process umask applies to the mode passed to open, e.g. 0644 -> 0640 under umask 027; tar applied the same umask), symlinks are symlinks (written last), a gitlink is an empty directory. Entry paths with
+ * `..`, `.git` or empty segments are refused. The git reads of the export use the pinned env. Every fs failure is a VerifyError(reason); a path that is not valid UTF-8 is refused.
  * @param {string} reason VerifyError reason for a git or write failure
  */
 function exportTree(project, treeish, dest, reason) {
   const fail = (msg) => new VerifyError(reason, `${msg} (exporting ${treeish.slice(0, 80)})`);
   const r = spawnSync('git', ['-C', project, 'ls-tree', '-r', '-l', '-z', '--full-tree', treeish], { shell: false, maxBuffer: GIT_MAX_BUFFER, env: verifyGitEnv(project), timeout: ARCHIVE_TIMEOUT_MS });
   if (r.status !== 0) throw fail('git ls-tree failed (object missing in a shallow clone? run: git fetch --unshallow)');
-  const entries = r.stdout.toString('utf8').split('\0').filter((x) => x !== '').map((rec) => {
+  const records = [];
+  for (let at = 0; at < r.stdout.length;) {
+    let end = r.stdout.indexOf(0, at);
+    if (end < 0) end = r.stdout.length;
+    if (end > at) {
+      const buf = r.stdout.subarray(at, end);
+      const text = buf.toString('utf8');
+      if (!Buffer.from(text, 'utf8').equals(buf)) throw fail(`a tree entry name is not valid UTF-8 (${JSON.stringify(buf.toString('latin1').slice(0, 80))}); refusing to write it`);
+      records.push(text);
+    }
+    at = end + 1;
+  }
+  const entries = records.map((rec) => {
     const m = TREE_ENTRY_RE.exec(rec);
     if (!m) throw fail('unreadable tree entry');
     return { mode: m[1], type: m[2], id: m[3], size: m[4] === '-' ? 0 : Number(m[4]), rel: safeEntryPath(m[5]) };
@@ -208,7 +249,10 @@ function exportTree(project, treeish, dest, reason) {
   const blobs = entries.filter((e) => e.type === 'blob');
   const bad = blobs.find((e) => !['100644', '100755', '120000'].includes(e.mode));
   if (bad) throw fail(`unsupported mode ${bad.mode}`);
-  entries.filter((e) => e.type === 'commit').forEach((e) => fs.mkdirSync(path.join(dest, e.rel), { recursive: true }));
+  const wrote = (what, rel, fn) => {
+    try { return fn(); } catch (e) { throw e instanceof VerifyError ? e : fail(`cannot ${what} ${JSON.stringify(rel.slice(0, 120))}: ${e.code || e.message}`); }
+  };
+  entries.filter((e) => e.type === 'commit').forEach((e) => wrote('create the directory', e.rel, () => fs.mkdirSync(path.join(dest, e.rel), { recursive: true })));
   const links = [];
   for (let i = 0; i < blobs.length;) {
     let j = i;
@@ -218,13 +262,13 @@ function exportTree(project, treeish, dest, reason) {
     const data = readBlobs(project, part.map((e) => e.id), part.map((e) => e.size), fail);
     part.forEach((e, k) => {
       const full = path.join(dest, e.rel);
-      fs.mkdirSync(path.dirname(full), { recursive: true });
-      if (e.mode === '120000') links.push({ full, text: data[k].toString('utf8') });
-      else fs.writeFileSync(full, data[k], { flag: 'wx', mode: e.mode === '100755' ? MODE_EXEC_FILE : MODE_PLAIN_FILE });
+      wrote('create the directory of', e.rel, () => fs.mkdirSync(path.dirname(full), { recursive: true }));
+      if (e.mode === '120000') links.push({ full, rel: e.rel, text: data[k].toString('utf8') });
+      else wrote('write', e.rel, () => fs.writeFileSync(full, data[k], { flag: 'wx', mode: e.mode === '100755' ? MODE_EXEC_FILE : MODE_PLAIN_FILE }));
     });
     i = j;
   }
-  links.forEach((l) => fs.symlinkSync(l.text, l.full));
+  links.forEach((l) => wrote('create the symlink', l.rel, () => fs.symlinkSync(l.text, l.full)));
 }
 
 /** Writes the project tree of `sha` (the project folder below the git root, see --show-prefix) into a fresh guarded temp dir (a1-fx-verify-<label>-*); returns the dir. Caller removes it. */

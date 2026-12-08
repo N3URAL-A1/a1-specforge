@@ -343,7 +343,7 @@ function isSourcePath(p) {
 }
 
 function statusPaths(project) {
-  const parts = splitNul(vb.gitPinned(project, ['status', '--porcelain=v1', '-z', '--untracked-files=all'])) || [];
+  const parts = splitNul(vb.gitPinned(project, ['status', '--porcelain=v1', '-z', '--untracked-files=all'], { userExcludes: true })) || [];
   const out = [];
   for (let i = 0; i < parts.length; i++) {
     out.push(parts[i].slice(3));

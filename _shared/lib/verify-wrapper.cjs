@@ -267,7 +267,7 @@ function linkLeaves(inside, text, linkSet) {
 }
 
 /**
- * Before the first spawn (a git-only check, pinned env): every used `dir` must be a real directory tree at the commit `sha` the
+ * Before the first spawn (a git-only check; its tree reads use the pinned env): every used `dir` must be a real directory tree at the commit `sha` the
  * wrapper is exported from (missing, a file or a symlink is bad_config naming wrapper.dir), no symlink inside it may leave it or
  * traverse another symlink (wrapper_unavailable), and no wrapper may name a project file at its entry position outside the token form:
  * argv[1] behind a bare interpreter that is a file of the project root (`bash wrap.sh`) is bad_config.

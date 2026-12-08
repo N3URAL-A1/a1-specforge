@@ -335,3 +335,45 @@ tf3_via() { mkdir -p "$P/bin/sub"; printf 'd\n' > "$P/bin/f"; ln -s sub "$P/bin/
 WCS_HOOK="wl_stubs; tf3_via" wcs tf3g "{\"wrapper\":$WAP,\"commands\":[$CMD_A]}"; unset WCS_HOOK; wcommit_head
 vrun "$P" --base main
 check "TF3g a target that passes through a symlinked directory (d -> sub, l -> d/../f): wrapper_unavailable" 2 'j.error' "wrapper_unavailable"
+
+# ---------- statusPaths: the user's global ignore (XDG ignore or core.excludesFile) counts, repo-local config never does ----------
+# Red-making change: statusPaths without { userExcludes: true } -> TS1/TS2 red (an untracked file the user ignores globally makes the tree dirty).
+ts_run() { # $1 = HOME for the call; prints "<paths>"
+  env -u GIT_DIR HOME="$1" XDG_CONFIG_HOME="$1/.config" node -e '
+    const r=require(process.argv[1]+"/_shared/lib/verify-run.cjs"); process.stdout.write(JSON.stringify(r.statusPaths(process.argv[2])));' "$REPO_ROOT" "$TS_REPO" 2>&1
+}
+TS_REPO="$WORK/ts-repo"; rm -rf "${TS_REPO:?}"; mkdir -p "$TS_REPO"; git -C "$TS_REPO" init -q -b main; printf 'x\n' > "$TS_REPO/a.txt"; g "$TS_REPO" add -A; g "$TS_REPO" commit -q -m b
+printf 'secret\n' > "$TS_REPO/ignored.log"
+TS_H1="$WORK/ts-home1"; rm -rf "${TS_H1:?}"; mkdir -p "$TS_H1/.config/git"; printf '*.log\n' > "$TS_H1/.config/git/ignore"
+[[ "$(ts_run "$TS_H1")" == "[]" ]] && ok "TS1 an untracked file ignored only by the user's XDG git/ignore does not make the tree dirty" || bad "TS1 $(ts_run "$TS_H1")"
+TS_H2="$WORK/ts-home2"; rm -rf "${TS_H2:?}"; mkdir -p "$TS_H2"; printf '*.log\n' > "$TS_H2/myignore"; printf '[core]\n\texcludesFile = %s/myignore\n' "$TS_H2" > "$TS_H2/.gitconfig"
+[[ "$(ts_run "$TS_H2")" == "[]" ]] && ok "TS2 the same with core.excludesFile in the user's global config" || bad "TS2 $(ts_run "$TS_H2")"
+TS_H3="$WORK/ts-home3"; rm -rf "${TS_H3:?}"; mkdir -p "$TS_H3"
+[[ "$(ts_run "$TS_H3")" == '["ignored.log"]' ]] && ok "TS3 without any global ignore the untracked file is reported" || bad "TS3 $(ts_run "$TS_H3")"
+printf '*.log\n' > "$WORK/ts-local-ignore"; git -C "$TS_REPO" config core.excludesFile "$WORK/ts-local-ignore"
+[[ "$(ts_run "$TS_H3")" == '["ignored.log"]' ]] && ok "TS4 a repo-local core.excludesFile is NOT honoured (only the user's global ignore is)" || bad "TS4 $(ts_run "$TS_H3")"
+rm -f "$WORK/ts-proof"; printf '#!/bin/sh\necho ran >> %s\n' "$WORK/ts-proof" > "$WORK/ts-fsm"; chmod +x "$WORK/ts-fsm"
+git -C "$TS_REPO" config core.fsmonitor "$WORK/ts-fsm"; git -C "$TS_REPO" config core.hooksPath "$WORK/ts-hooks"
+ts_run "$TS_H3" > /dev/null
+[[ ! -e "$WORK/ts-proof" ]] && ok "TS5 a repo-local core.fsmonitor command never runs during statusPaths" || bad "TS5 fsmonitor ran"
+
+# ---------- exportTree: fs failures and odd names are VerifyErrors with the given reason ----------
+XT="$WORK/xt-repo"; rm -rf "${XT:?}"; mkdir -p "$XT"; git -C "$XT" init -q -b main
+printf 'a\n' > "$XT/f"; g "$XT" add -A; g "$XT" commit -q -m b
+XT_BLOB="$(g "$XT" rev-parse HEAD:f)"
+XT_OUT="$(node -e '
+  const vb=require(process.argv[1]+"/_shared/lib/verify-base.cjs"), fs=require("fs"), path=require("path"), cp=require("child_process");
+  const [,, repo, work, blob]=process.argv;
+  const tree=(entries)=>cp.execSync("git -C "+repo+" mktree -z",{input:Buffer.concat(entries.map((e)=>Buffer.concat([Buffer.from("100644 blob "+blob+"\t"),Buffer.from(e),Buffer.from([0])]))),encoding:"utf8"}).trim();
+  const run=(t,dest,reason)=>{ try { vb.exportTree(repo,t,dest,reason); return "ok"; } catch(e){ return (e.constructor.name==="VerifyError"?e.reason:"RAW:"+e.constructor.name)+":"+(/ENOENT|EEXIST|EACCES|EROFS|ENOTDIR|not valid UTF-8|unreadable/.exec(e.message)||[""])[0]; } };
+  const out=[];
+  const d1=fs.mkdtempSync(path.join(work,"d1-")); fs.chmodSync(d1,0o500); out.push(run(tree(["x"]),d1,"wrapper_unavailable")); fs.chmodSync(d1,0o700);
+  const d2=fs.mkdtempSync(path.join(work,"d2-")); fs.writeFileSync(path.join(d2,"x"),"pre"); out.push(run(tree(["x"]),d2,"base_unresolved"));
+  const d3=fs.mkdtempSync(path.join(work,"d3-")); out.push(run(tree([Buffer.from([0x62,0x61,0x64,0xff,0x6e])]),d3,"wrapper_unavailable"));
+  const d4=fs.mkdtempSync(path.join(work,"d4-")); fs.writeFileSync(path.join(d4,"dir"),"file"); out.push(run(cp.execSync("git -C "+repo+" mktree",{input:"040000 tree "+tree(["y"])+"\tdir\n",encoding:"utf8"}).trim(),d4,"wrapper_unavailable"));
+  process.stdout.write(out.join(","));' "$REPO_ROOT" "$XT" "$WORK" "$XT_BLOB" 2>&1)"
+IFS=, read -r -a XT_GOT <<< "$XT_OUT"
+[[ "${XT_GOT[0]:-}" == wrapper_unavailable:* ]] && ok "TX1 a read-only target: VerifyError wrapper_unavailable (${XT_GOT[0]})" || bad "TX1 $XT_OUT"
+[[ "${XT_GOT[1]:-}" == base_unresolved:* ]] && ok "TX2 a file that already exists (EEXIST): VerifyError base_unresolved (${XT_GOT[1]})" || bad "TX2 $XT_OUT"
+[[ "${XT_GOT[2]:-}" == "wrapper_unavailable:not valid UTF-8" ]] && ok "TX3 an entry name 'bad\\xffn' (not UTF-8): refused with a clear VerifyError" || bad "TX3 $XT_OUT"
+[[ "${XT_GOT[3]:-}" == wrapper_unavailable:* ]] && ok "TX4 a directory entry where a file already exists (ENOTDIR/EEXIST): VerifyError (${XT_GOT[3]})" || bad "TX4 $XT_OUT"
