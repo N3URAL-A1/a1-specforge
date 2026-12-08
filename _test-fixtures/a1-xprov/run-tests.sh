@@ -408,6 +408,21 @@ permit_lib() {
   ' "$1" "$2"
 }
 
+# xp_grant_request <repo> <phase> [<doc>] — a REAL claimed request for the gate of the phase (plan) or the architecture document (spec 038 FR-008):
+# opens the request question and records the owner yes through fake/consent-sim.cjs (the real PostToolUse shape), then runs `xprov consent request`
+# of the current TREE copy from <repo>. A failure is a FAIL line and a non-zero return. Harmless before the gate asks for a request.
+xp_grant_request() {
+  local repo="$1" phase="$2" doc="${3:-}" extra="" tu="toolu_grant_$RANDOM$RANDOM" out
+  [[ -n "$doc" ]] && extra=",\"doc\":\"$doc\""
+  local base="\"tree\":\"$TREE\",\"root\":\"$repo\",\"kind\":\"request\",\"phase\":\"$phase\"$extra"
+  node "$FAKE/consent-sim.cjs" "{\"cmd\":\"ask\",$base,\"tool_use\":\"$tu\",\"session\":\"sess_grant\"}" >/dev/null 2>&1 \
+    && node "$FAKE/consent-sim.cjs" "{\"cmd\":\"answer\",$base,\"mode\":\"yes\",\"tool_use\":\"$tu\",\"session\":\"sess_grant\",\"template\":\"$CASES/consent/post-tool-use.answers.template.json\"}" >/dev/null 2>&1 \
+    || { bad "xp_grant_request: the simulated yes was not recorded for $phase"; return 1; }
+  out="$(cd "$repo" && node "$TREE_TOOLS" xprov consent request --phase "$phase" ${doc:+--doc "$doc"} 2>&1)" \
+    || { bad "xp_grant_request: xprov consent request failed for $phase: ${out:0:200}"; return 1; }
+  return 0
+}
+
 # ---------- parts, in NN order ----------
 shopt -s nullglob
 parts=("$SUITE"/parts/*.sh)
