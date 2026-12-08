@@ -46,9 +46,17 @@ mw_ci_pr mw5
 printf '# changed\n' >> "$P/bin/wrap"; g "$P" commit -q -am "head changes only the guarded wrapper"
 ce "$WORK/ci-green.json"
 expect "MW5 ci_evidence configured, only the wrapper file changed: no shortcut, why wrapper_files_changed; the local run stopped before the first spawn (marker not written)" "no|false|wrapper_files_changed|fail" "$(ran)|$(js 'j.ci_evidence.used')|$(why)|$(js 'j.suites.verdict')"
-expect "MW5b merge-check exit 1 with the suite cause wrapper_files_changed" "1|true" "$RC|$(js 'JSON.stringify(j.reasons).includes("wrapper_files_changed")')"
-expect "MW6 suites.wrapper_files carries paths, a fingerprint and dispositioned false; nothing ran bare" "bin/wrap|true|false|0" "$(js 'j.suites.wrapper_files.paths.join()')|$(js 'typeof j.suites.wrapper_files.fingerprint==="string"&&j.suites.wrapper_files.fingerprint.length>0')|$(js 'j.suites.wrapper_files.dispositioned')|$(wc -l < "$A1_FX_CLOG" | tr -d ' ')"
+expect "MW5b merge-check exit 1; the reasons name wrapper_files_changed (the local run's cause)" "1|true" "$RC|$(js 'JSON.stringify(j.reasons).includes("wrapper_files_changed")')"
+expect "MW6 suites.wrapper_files = {paths bin/wrap, a non-empty fingerprint, dispositioned false}; the command log is empty (no command was started)" "bin/wrap|true|false|0" "$(js 'j.suites.wrapper_files.paths.join()')|$(js 'typeof j.suites.wrapper_files.fingerprint==="string"&&j.suites.wrapper_files.fingerprint.length>0')|$(js 'j.suites.wrapper_files.dispositioned')|$(wc -l < "$A1_FX_CLOG" | tr -d ' ')"
 mw_ci_pr mw7
 printf 'x\n' > "$P/docs.txt"; g "$P" add -A; g "$P" commit -q -m "head changes only a file outside the wrapper"
 ce "$WORK/ci-green.json"
 expect "MW7 control: a change outside the wrapper's guard paths keeps the CI shortcut" "no|true|ok" "$(ran)|$(js 'j.ci_evidence.used')|$(why)"
+
+# MW8: decide()'s catch branch: an absolute symlink among the guarded files at the merge-base makes the guard set unreadable; decide() answers
+# wrapper_files_changed (never a shortcut) and the local run then fails with the real error: exit 2 wrapper_unavailable.
+# Red-making change: the catch in wrapperFilesDiffer returns false -> why ok, exit 0.
+mw_ci_link_hook() { mw_ci_hook "$1"; rm "$1/bin/wrap"; ln -s /bin/true "$1/bin/wrap"; }
+mw_logs mw8; BASE_HOOK=mw_ci_link_hook new_pr mw8 0 0; BASE_HOOK=
+ce "$WORK/ci-green.json"
+expect "MW8 absolute symlink as the base wrapper, CI green: decide() takes no shortcut, the local run fails exit 2 wrapper_unavailable, no command started" "2|wrapper_unavailable|no" "$RC|$(js 'j.error')|$(ran)"

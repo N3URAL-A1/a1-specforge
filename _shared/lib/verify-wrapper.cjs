@@ -252,23 +252,33 @@ function expectedTree(project, sha, p) {
   return { files, links };
 }
 
-/** What the snapshot directory really holds at `rel` and below (lstat, no symlink followed): Map path -> "mode id". */
-function actualTree(dir, rel, hexLen, out) {
+/** "mode id" of what the snapshot directory really holds at `rel` (lstat, no symlink followed), or undefined when nothing is there. */
+function actualEntry(dir, rel, hexLen) {
+  const full = path.join(dir, rel);
   let st;
-  try { st = fs.lstatSync(path.join(dir, rel)); } catch (e) { if (e.code === 'ENOENT') return out; throw e; }
-  if (st.isSymbolicLink()) out.set(rel, `${SYMLINK_MODE} ${blobId(Buffer.from(fs.readlinkSync(path.join(dir, rel))), hexLen)}`);
-  else if (st.isFile()) out.set(rel, `${(st.mode & 0o111) !== 0 ? '100755' : '100644'} ${blobId(fs.readFileSync(path.join(dir, rel)), hexLen)}`);
-  else if (st.isDirectory()) fs.readdirSync(path.join(dir, rel)).sort().forEach((n) => actualTree(dir, `${rel}/${n}`, hexLen, out));
-  else out.set(rel, 'special');
-  return out;
+  try { st = fs.lstatSync(full); } catch (e) { if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return undefined; throw e; }
+  if (st.isSymbolicLink()) return `${SYMLINK_MODE} ${blobId(Buffer.from(fs.readlinkSync(full)), hexLen)}`;
+  if (st.isFile()) return `${(st.mode & 0o111) !== 0 ? '100755' : '100644'} ${blobId(fs.readFileSync(full), hexLen)}`;
+  return 'special';
+}
+
+/** A gitlink path is an empty directory in a snapshot (git archive); anything else there is a change. */
+function gitlinkIntact(dir, rel) {
+  try {
+    const st = fs.lstatSync(path.join(dir, rel));
+    return st.isDirectory() && fs.readdirSync(path.join(dir, rel)).length === 0;
+  } catch (e) { if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return true; throw e; }
 }
 
 /**
- * Review round 1 (MAJOR S): a payload can write into the snapshot it runs in, so a guarded wrapper file may be replaced between
- * two spawns of the same snapshot (first run, retry, next command). Returns a checker `check(dir)` that re-verifies every
- * effective guard path in the snapshot `dir` against the commit `sha` the snapshot was taken from (lstat, mode class and content
- * id of every file, symlink text, no extra and no missing file below a guarded directory) and throws wrapper_unavailable on any
- * difference. Called before EVERY spawn of a wrapped command; nothing is spawned after a mismatch. The commit side is read once.
+ * Review rounds 1 and 2 (MAJOR S): a payload can write into the snapshot it runs in, so a guarded wrapper file may be replaced
+ * between two spawns of the same snapshot (first run, retry, next command). Returns a checker `check(dir)` that re-verifies, in
+ * the snapshot `dir`, every file the commit `sha` holds at or below each effective guard path (lstat: mode class, content id,
+ * symlink text; a missing file is a change) and throws wrapper_unavailable on any difference. Files that are EXTRA in the
+ * snapshot (wrapper-written logs, __pycache__, markers) do not count; so a NEW module planted by a test is not seen at run time
+ * (the PR-added ones are, before the first spawn). A gitlink path must stay an empty directory. Any read error (EACCES and the
+ * like) is wrapper_unavailable as well. Called before EVERY spawn of a wrapped command; nothing is spawned after a mismatch.
+ * The commit side is read once.
  * @param {string} project
  * @param {string} sha the commit the snapshot holds
  * @param {string[]} paths effective guard paths
@@ -276,17 +286,20 @@ function actualTree(dir, rel, hexLen, out) {
  */
 function guardChecker(project, sha, paths) {
   let expected = null;
+  const fail = (what) => new VerifyError('wrapper_unavailable', `the guarded wrapper file ${quote(what)} was changed by the wrapper or a test inside the snapshot (it no longer matches the commit); nothing was started`);
   return (dir) => {
     if (expected === null) {
       const hexLen = (gitRaw(project, ['rev-parse', '--verify', `${sha}^{commit}`]) || '').trim().length;
-      expected = { hexLen, byPath: paths.map((p) => [p, expectedTree(project, sha, p)]) };
+      expected = { hexLen, byPath: paths.map((p) => expectedTree(project, sha, p)) };
     }
-    for (const [p, exp] of expected.byPath) {
-      const got = actualTree(dir, p, expected.hexLen, new Map());
-      exp.links.forEach((l) => { for (const k of [...got.keys()]) if (k === l || k.startsWith(`${l}/`)) got.delete(k); });
-      const names = [...new Set([...exp.files.keys(), ...got.keys()])].sort();
-      const diff = names.find((n) => exp.files.get(n) !== got.get(n));
-      if (diff !== undefined) throw new VerifyError('wrapper_unavailable', `the guarded wrapper file ${quote(diff)} no longer matches the commit inside the snapshot (a test changed it); nothing was started`);
+    try {
+      for (const exp of expected.byPath) {
+        for (const [name, want] of exp.files) if (actualEntry(dir, name, expected.hexLen) !== want) throw fail(name);
+        for (const l of exp.links) if (!gitlinkIntact(dir, l)) throw fail(l);
+      }
+    } catch (e) {
+      if (e instanceof VerifyError) throw e;
+      throw new VerifyError('wrapper_unavailable', `cannot re-verify the guarded wrapper files in the snapshot (${e.code || 'read error'}); nothing was started`);
     }
   };
 }
