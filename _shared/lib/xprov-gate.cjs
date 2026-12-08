@@ -70,6 +70,7 @@ const DS = require('./xprov-design.cjs');
 const AC = require('./xprov-accept.cjs');
 const { guardRefusal, readTypedLine, writeGuardedStore } = require('./xprov-approve.cjs');
 const NZ = require('./xprov-normalize.cjs');
+const RG = require('./xprov-request-gate.cjs');
 const { appendXreviewNote } = NZ;
 const { dispositionsPath, priorRound, writeFeedback } = require('./xprov-feedback.cjs');
 // Owned by run (one header text, one flag name): the `--no-log` flag keeps `run`
@@ -302,6 +303,7 @@ function stepRun(ctx, snap, inputs) {
   if (ctx.timeout !== null) argv.push('--timeout', String(ctx.timeout));
   if (NO_LOG_FLAG) argv.push(`--${NO_LOG_FLAG}`); // one log entry per gate call: the driver's
   if (inputs.feedback) argv.push('--feedback', inputs.feedback);
+  if (ctx.request) argv.push('--request', ctx.request); // spec 038 FR-025: the egress line names the consent-request line that released the spawn
   const r = runSub(ctx, argv);
   if (r.status !== 0 || !r.json || typeof r.json.result_path !== 'string') {
     return { ok: false, reason: (r.json && r.json.reason) || X.REASONS.runner_failed, detail: (r.json && r.json.reason_detail) || r.stderr || `run exited ${r.status}`, porcelain: (r.json && r.json.porcelain) || null, outage: (r.json && typeof r.json.outage_cause === 'string') ? r.json.outage_cause : null };
@@ -447,6 +449,9 @@ function driveGate(ctx, state) {
   const dl = ctx.isDesign ? null : DL.prepare(ctx); // FR-030: after a passed plan review only the changed sections go out; a cosmetic edit sends nothing
   if (dl && dl.kind === 'cosmetic') { const r = DL.passResult(base, dl); state.logged = true; appendLog(ctx, r, 'none', state); return r; }
   if (!ctx.isDesign && ctx.round > X.ROUND_CAP) { DL.cleanup(dl); const r = fail('round', X.REASONS.round_cap, `round ${ctx.round} > cap ${X.ROUND_CAP}`); state.logged = true; appendLog(ctx, r, 'none', state); return r; }
+  // spec 038 FR-001/FR-002/FR-010: no claimed owner request for this repo, phase, gate and target hash means no spawn and no a1 write
+  const asked = RG.requestRefusal(ctx.root) === null ? RG.findRequest(ctx) : null;
+  if (asked === null) { DL.cleanup(dl); return RG.notRequested(base, ctx.root); }
   const prior = ctx.isDesign ? null : priorRound(ctx); // usage errors surface before any side effect (exit 2 writes nothing)
   const dctx = dl ? Object.freeze({ ...ctx, deltaFile: dl.file }) : ctx;
   let snap = null;
@@ -463,7 +468,7 @@ function driveGate(ctx, state) {
     const sb = R.snapshotWithBase(ctx, (b) => stepSnapshot(b === ctx.base ? dctx : Object.freeze({ ...dctx, base: b }), feedback));
     state.recovery = addRecovery(state.recovery, sb.recovery);
     const snapped = sb.snapped;
-    const runCtx = sb.base === ctx.base ? ctx : Object.freeze({ ...ctx, base: sb.base });
+    const runCtx = Object.freeze({ ...ctx, request: asked.audit, ...(sb.base === ctx.base ? {} : { base: sb.base }) });
     const al = snapped.ok ? Object.freeze({ ...snapped.allowlist, gitleaks: snapped.gitleaks }) : snapped.allowlist;
     noteAllowlist(ctx, al);
     if (!snapped.ok) return (result = fail('snapshot', snapped.reason, snapped.detail, al));
@@ -526,6 +531,7 @@ function sentPlanSha(dl, snap) {
 /** The stderr notice line of a not_applicable result. */
 function notApplicableNotice(r) {
   if (r.reason === X.REASONS.codex_blocked_fallback) return R.BLOCKED_NOTICE;
+  if (r.reason === X.REASONS.codex_not_requested) return RG.NOT_REQUESTED_NOTICE;
   return r.reason === X.REASONS.codex_unavailable ? AC.UNAVAILABLE_NOTICE : noticeOf(r.permit_state);
 }
 

@@ -118,4 +118,4 @@ function cmdXprovRecommend(args) {
   }
 }
 
-module.exports = { SIGNAL, BLOCKED, WAVES_THRESHOLD, signalsOf, recommend, cmdXprovRecommend };
+module.exports = { SIGNAL, BLOCKED, WAVES_THRESHOLD, signalsOf, customerBlock, recommend, cmdXprovRecommend };
