@@ -51,6 +51,7 @@
 //       expanded; NFC + lower case) AND by device + inode of every existing ancestor (a macOS firmlink such as
 //       /System/Volumes/Data/Users/<u>/.a1-xprov is no symlink). When the store directory does not exist yet, an ancestor named `.a1-xprov`
 //       (case-insensitive) whose parent is the home directory (inode) is guarded too.
+//       Also (spec 038 FR-011): every file named a1-requested.json and everything below a `requested-<ms>-<hex>` dir, any directory (with a `hint`).
 //       Also (spec 024): every file named gate-record.json, and everything under <owner home>/.a1-ux-studio/ (the ux-studio gate store), same string and
 //       inode judgement; the gate-record.json deny is GLOBAL (any repo, any directory: a project file of that name is denied too); the result carries a `hint` for the deny text. Tier 0: a Bash write of either stays outside this hook.
 // settingsForgery(file, cwd, tool, input) -> { forged: true, why } | { forged: false }       the class rule above.
@@ -72,6 +73,12 @@ const GATE_RECORD_NAME = 'gate-record.json';
 const UX_HINT = 'only `ux-gate.cjs run` writes gate-record.json and only `ux-gate.cjs accept`, run by the owner at a terminal, writes the gate store; fix the result and run the gate again';
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
 const OWN_REPO_ROOT = realish(path.resolve(__dirname, '..', '..')); // the checkout this module lives in (not a name field of an editable file)
+
+// spec 038 FR-011: the Codex request records. The store directory already covers them in production; these two name rules hold anywhere
+// (a copied or planted record outside the store is denied too). `requested-<ms>-<hex>` is the run dir scheme of xprov-request-store.cjs.
+const REQUESTED_MARKER_NAME = 'a1-requested.json';
+const REQUESTED_DIR_RE = /^requested-\d+-[0-9a-f]{6,}$/;
+const REQUEST_HINT = 'only `xprov consent request` writes a request record, from the owner\'s recorded answer';
 
 const fold = (p) => String(p).normalize('NFC').toLowerCase();
 
@@ -166,6 +173,8 @@ function guardedPath(file, cwd) {
   for (const f of forms(file, cwd).map(fold)) {
     if (roots.some((r) => isUnder(f, r))) return { guarded: true, why: 'the owner store directory (~/.a1-xprov)' };
     if (path.basename(f) === 'xprov.json' && path.basename(path.dirname(f)) === '.a1') return { guarded: true, why: '.a1/xprov.json (the repository permit file)' };
+    if (path.basename(f) === REQUESTED_MARKER_NAME) return { guarded: true, why: 'an a1-requested.json (a Codex request record)', hint: REQUEST_HINT };
+    if (f.split('/').some((seg) => REQUESTED_DIR_RE.test(seg))) return { guarded: true, why: 'a requested-* run dir (a Codex request record)', hint: REQUEST_HINT };
   }
   return uxGuardedPath(file, cwd);
 }
