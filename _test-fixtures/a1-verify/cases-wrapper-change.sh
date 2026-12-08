@@ -7,14 +7,14 @@ wl_stubs() { wlstub ok 0; wlstub ok2 0; }
 wcs() { WSETUP_HOOK="${WCS_HOOK:-wl_stubs}" wsetup "$1" "$2"; export A1_FX_CLOG="$WORK/clog-$1"; : > "$A1_FX_CLOG"; }
 CMD_A='{"id":"a","argv":["./bin/ok"]}'
 CMD_B='{"id":"b","argv":["./bin/ok2"]}'
-W2AP='{"argv":["./bin/wrap2"],"guard_paths":[]}'
+W2AP='{"dir":"bin","argv":["{wrapper_dir}/wrap2"]}'
 
 # ---------- FR-007: head changes a base-declared wrapper ----------
 wcs wc1 "{\"commands\":[{\"id\":\"a\",\"argv\":[\"./bin/ok\"],\"wrapper\":$WAP}]}"
 whead "{\"commands\":[{\"id\":\"a\",\"argv\":[\"./bin/ok\"],\"wrapper\":$W2AP}]}"
 vrun "$P" --base main
 check "WC1 head swaps a per-command wrapper: exit 1 verify_config_changed, field commands" 1 'j.reason+"/"+j.config_changed.fields.join()' "verify_config_changed/commands"
-[[ "$(wlog)" == "base|./bin/wrap -- ./bin/ok;head|./bin/wrap -- ./bin/ok;" ]] && ok "WC1b both sides ran the base wrapper; wrap2 never acted" || bad "WC1b log: $(wlog)"
+[[ "$(wlog)" == "base|wrap -- ./bin/ok;head|wrap -- ./bin/ok;" ]] && ok "WC1b both sides ran the base wrapper; wrap2 never acted" || bad "WC1b log: $(wlog)"
 WC1FP="$(js 'j.config_changed.fingerprint')"
 wdisp "$WC1FP"
 vrun "$P" --base main
@@ -56,7 +56,7 @@ wcs wc3 ""
 whead "{\"wrapper\":$WAP,\"commands\":[$CMD_A]}"
 vrun "$P" --base main
 check "WC3 bootstrap_no_base_config: base_side base_skipped_bootstrap, base_pass_count 0, exit 1 verify_config_first" 1 'j.base_side+"/"+j.base_pass_count+"/"+j.reason' "base_skipped_bootstrap/0/verify_config_first"
-[[ "$(wlog)" == "head|./bin/wrap -- ./bin/ok;" && "$(clog)" == "ok;" ]] && ok "WC3b no base invocation; the head side ran once, wrapped with the head wrapper" || bad "WC3b wlog=$(wlog) clog=$(clog)"
+[[ "$(wlog)" == "head|wrap -- ./bin/ok;" && "$(clog)" == "ok;" ]] && ok "WC3b no base invocation; the head side ran once, wrapped with the head wrapper" || bad "WC3b wlog=$(wlog) clog=$(clog)"
 check "WC3c nothing about the skipped base counts as a comparison (no pre_existing_red, base cache none)" 1 'j.pre_existing_red.length+"/"+j.cache.base' "0/none"
 wdisp "$(js 'j.config_changed.fingerprint')"
 vrun "$P" --base main
@@ -67,28 +67,28 @@ wcs wc4 "{\"commands\":[$CMD_A]}"
 whead "{\"wrapper\":$WAP,\"commands\":[$CMD_A]}"
 vrun "$P" --base main
 check "WC4 bootstrap_branch_head_wrapper: base_side base_skipped_bootstrap, exit 1 verify_config_changed" 1 'j.base_side+"/"+j.reason+"/"+j.config_changed.fields.join()' "base_skipped_bootstrap/verify_config_changed/wrapper"
-[[ "$(wlog)" == "head|./bin/wrap -- ./bin/ok;" && "$(clog)" == "ok;" ]] && ok "WC4b the bare base command never ran; head ran once through the head wrapper" || bad "WC4b wlog=$(wlog) clog=$(clog)"
+[[ "$(wlog)" == "head|wrap -- ./bin/ok;" && "$(clog)" == "ok;" ]] && ok "WC4b the bare base command never ran; head ran once through the head wrapper" || bad "WC4b wlog=$(wlog) clog=$(clog)"
 
 # bootstrap_with_command_change: head also changes the command set; both reported, the skip still applies
 wcs wc5 "{\"commands\":[$CMD_A]}"
 whead "{\"wrapper\":$WAP,\"commands\":[$CMD_A,$CMD_B]}"
 vrun "$P" --base main
 check "WC5 bootstrap_with_command_change: both fields reported, skip applies" 1 'j.base_side+"/"+j.config_changed.fields.join()' "base_skipped_bootstrap/commands,wrapper"
-[[ "$(wlog)" == "head|./bin/wrap -- ./bin/ok;head|./bin/wrap -- ./bin/ok2;" ]] && ok "WC5b head side wrapped, no base invocation" || bad "WC5b log: $(wlog)"
+[[ "$(wlog)" == "head|wrap -- ./bin/ok;head|wrap -- ./bin/ok2;" ]] && ok "WC5b head side wrapped, no base invocation" || bad "WC5b log: $(wlog)"
 
 # base_w1_head_w2_runs_w1: the exception never applies when the base declares a wrapper
 wcs wc6 "{\"wrapper\":$WAP,\"commands\":[$CMD_A]}"
 whead "{\"wrapper\":$W2AP,\"commands\":[$CMD_A]}"
 vrun "$P" --base main
 check "WC6 base_w1_head_w2_runs_w1: verify_config_changed (field wrapper), base side ran (no base_side marker)" 1 'j.reason+"/"+j.config_changed.fields.join()+"/"+j.base_side' "verify_config_changed/wrapper/undefined"
-[[ "$(wlog)" == "base|./bin/wrap -- ./bin/ok;head|./bin/wrap -- ./bin/ok;" ]] && ok "WC6b W1 on base and head, W2 never acted" || bad "WC6b log: $(wlog)"
+[[ "$(wlog)" == "base|wrap -- ./bin/ok;head|wrap -- ./bin/ok;" ]] && ok "WC6b W1 on base and head, W2 never acted" || bad "WC6b log: $(wlog)"
 
 # per-command-only base wrapper, head adds a top-level one: the exception stays off
 wcs wc7 "{\"commands\":[{\"id\":\"a\",\"argv\":[\"./bin/ok\"],\"wrapper\":$WAP}]}"
 whead "{\"wrapper\":$W2AP,\"commands\":[{\"id\":\"a\",\"argv\":[\"./bin/ok\"],\"wrapper\":$WAP}]}"
 vrun "$P" --base main
 check "WC7 per-command wrapper at base, top-level added at head: no bootstrap, base side ran" 1 'j.reason+"/"+j.base_side' "verify_config_changed/undefined"
-[[ "$(wlog)" == "base|./bin/wrap -- ./bin/ok;head|./bin/wrap -- ./bin/ok;" ]] && ok "WC7b the base declaration governs both sides" || bad "WC7b log: $(wlog)"
+[[ "$(wlog)" == "base|wrap -- ./bin/ok;head|wrap -- ./bin/ok;" ]] && ok "WC7b the base declaration governs both sides" || bad "WC7b log: $(wlog)"
 
 # a base wrapper without any command set: the head commands have no base wrapper to run under -> refused, nothing runs
 wcs wc8 "{\"wrapper\":$WAP}"

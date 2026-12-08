@@ -7,8 +7,8 @@ dis() { (cd "$P" && node "$TOOLS" disposition "$@" >"$WORK/dis.out" 2>"$WORK/dis
 mb_logs() { export A1_FX_WLOG="$WORK/mb-wlog-$1" A1_FX_CLOG="$WORK/mb-clog-$1"; : > "$A1_FX_WLOG"; : > "$A1_FX_CLOG"; }
 mb_base() { mkdir -p "$1/bin"; printf '#!/usr/bin/env bash\necho ran >> "${A1_FX_CLOG:?}"\n' > "$1/bin/mark.sh"; printf '{"commands":[{"id":"unit","argv":["bash","suite.sh"]},{"id":"marker","argv":["bash","bin/mark.sh"]}]}\n' > "$1/.a1/verify.json"; }
 mb_add_wrapper() { # head commit: the wrapper script plus the verify.json that declares it
-  printf '#!/usr/bin/env bash\necho "$0 $*" >> "${A1_FX_WLOG:?}"\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n' > "$P/bin/wrap"; chmod +x "$P/bin/wrap"
-  printf '{"wrapper":{"argv":["./bin/wrap"],"guard_paths":["bin/wrap"]},"commands":[{"id":"unit","argv":["bash","suite.sh"]},{"id":"marker","argv":["bash","bin/mark.sh"]}]}\n' > "$P/.a1/verify.json"
+  printf '#!/usr/bin/env bash\necho "${0##*/} $*" >> "${A1_FX_WLOG:?}"\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n' > "$P/bin/wrap"; chmod +x "$P/bin/wrap"
+  printf '{"wrapper":{"dir":"bin","argv":["{wrapper_dir}/wrap"],"guard_paths":["bin/wrap"]},"commands":[{"id":"unit","argv":["bash","suite.sh"]},{"id":"marker","argv":["bash","bin/mark.sh"]}]}\n' > "$P/.a1/verify.json"
   g "$P" add -A; g "$P" commit -q -m "head: declare the wrapper"
 }
 

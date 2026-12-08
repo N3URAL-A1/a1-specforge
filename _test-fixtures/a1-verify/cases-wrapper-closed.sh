@@ -66,7 +66,7 @@ vrun "$P"
 check "CL2x wrapper exit 1: an ordinary red (command_failed), not a wrapper reason" 1 'j.verdict+"/"+j.reason' "fail/command_failed"
 
 # wrapper_missing_in_snapshot: the declared wrapper file is not in the tree
-wcs cl3 "{\"wrapper\":{\"argv\":[\"./bin/no-such-wrapper\"]},\"commands\":$CMDS}"
+wcs cl3 "{\"wrapper\":{\"dir\":\"bin\",\"argv\":[\"{wrapper_dir}/no-such-wrapper\"]},\"commands\":$CMDS}"
 vrun "$P" --base main
 check "CL3 wrapper_missing_in_snapshot: exit 2 wrapper_unavailable (never the bare command)" 2 'j.error' "wrapper_unavailable"
 [[ -z "$(clog)" ]] && ok "CL3b no command ran bare" || bad "CL3b clog=$(clog)"
