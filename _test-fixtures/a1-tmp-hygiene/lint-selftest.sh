@@ -162,6 +162,33 @@ findings_of "$LINT_OUT" | grep -q 'rm-rf-var' || fail "allow-data never allows a
 run_lint --no-baseline --paths "$TREE/dblock-noreason.sh"
 findings_of "$LINT_OUT" | grep -q 'mktemp-d' || fail "allow-data without a reason is no marker" "$LINT_OUT"
 
+# 2l data block marker in js (`// a1-fx-lint: allow-data <reason>`): a finding is allowed only when it vanishes with every string
+# literal blanked (pure string content: a name list, an injection payload under test); code, a string given to a process or an
+# evaluator, a marker without a reason and a marker for another statement stay findings
+RMS="rm""Sync"
+printf '// a1-fx-lint: allow-data names under test\nconst names = [%s%s%s, %srm -rf x%s];\n' "'" "$RMS" "'" '"' '"' > "$TREE/jd-ok.cjs"
+printf '// a1-fx-lint: allow-data names under test\nfs.%s(p, { recursive: true });\n' "$RMS" > "$TREE/jd-code.cjs"
+printf '// a1-fx-lint: allow-data payload\nexec%s(%srm -rf x%s);\n' "Sync" "'" "'" > "$TREE/jd-exec.cjs"
+printf '// a1-fx-lint: allow-data\nconst names = [%s%s%s];\n' "'" "$RMS" "'" > "$TREE/jd-noreason.cjs"
+printf '// a1-fx-lint: allow-data names under test\nconst a = 1;\nconst names = [%s%s%s];\n' "'" "$RMS" "'" > "$TREE/jd-next.cjs"
+printf 'const names = [%s%s%s];\n' "'" "$RMS" "'" > "$TREE/jd-nomark.cjs"
+printf '// a1-fx-lint: allow-data mixed\nconst names = [%s%s%s]; fs.%s(p);\n' "'" "$RMS" "'" "$RMS" > "$TREE/jd-mixed.cjs"
+CASE_N=$((CASE_N + 7)); BAD_N=$((BAD_N + 6)); GOOD_N=$((GOOD_N + 1))
+run_lint --no-baseline --paths "$TREE/jd-ok.cjs"
+[[ -z "$(findings_of "$LINT_OUT")" ]] || fail "js allow-data: a name list and a payload text inside strings are allowed" "$LINT_OUT"
+run_lint --no-baseline --paths "$TREE/jd-code.cjs"
+findings_of "$LINT_OUT" | grep -q 'rmsync' || fail "js allow-data never allows code" "$LINT_OUT"
+run_lint --no-baseline --paths "$TREE/jd-exec.cjs"
+findings_of "$LINT_OUT" | grep -q 'rm-rf-literal' || fail "js allow-data never allows a string given to exec" "$LINT_OUT"
+run_lint --no-baseline --paths "$TREE/jd-noreason.cjs"
+findings_of "$LINT_OUT" | grep -q 'rmsync' || fail "js allow-data without a reason is no marker" "$LINT_OUT"
+run_lint --no-baseline --paths "$TREE/jd-next.cjs"
+findings_of "$LINT_OUT" | grep -q 'rmsync' || fail "js allow-data covers only the next statement" "$LINT_OUT"
+run_lint --no-baseline --paths "$TREE/jd-nomark.cjs"
+findings_of "$LINT_OUT" | grep -q 'rmsync' || fail "the same js line without the marker is flagged" "$LINT_OUT"
+run_lint --no-baseline --paths "$TREE/jd-mixed.cjs"
+findings_of "$LINT_OUT" | grep -q 'rmsync' || fail "js allow-data on a line with string data AND code stays a finding" "$LINT_OUT"
+
 # 2k allowlist (owner decision 2026-12-08): exactly ALLOWLIST_COUNT entries (read from lint-tests.sh, so a reviewed change of the
 # counter needs no edit here), each with path, rule, text, own guard, reason (TAB separated); an allowed finding is not a
 # violation; a stale entry, a missing field, one entry too many or too few is red

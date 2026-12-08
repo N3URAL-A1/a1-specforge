@@ -25,6 +25,7 @@ for (const v of [42, null, undefined, ['$(x)'], { a: ';' }]) {
 }
 
 // G3 — assertNoShellMetachar names the label and quotes the value.
+// a1-fx-lint: allow-data injection payload text under test, only asserted on, never run
 throws('G3 assert refuses injection-shaped input', () => G.assertNoShellMetachar('main; rm -rf /', '--base'), /^--base contains disallowed shell metacharacters: "main; rm -rf \/"$/);
 throws('G3 assert refuses command substitution', () => G.assertNoShellMetachar('$(touch PWNED)', 'slug'), /^slug contains/);
 noThrow('G3 assert accepts a clean ref', () => G.assertNoShellMetachar('feature/x-1', '--base'));

@@ -429,3 +429,42 @@ NOT entered, guard cannot do it, reported and left in the baseline: `bin/run-sui
 | bin/affected-trace.sh (4), bin/ci-install-gitleaks.sh (2) | 6 | only `${X:?}` / `-n -d` guards, `/` and HOME not refused | add a path guard in the scripts, then allowlist |
 
 Classes 3 and 4 are now empty. Baseline: 492 (after block A) -> 171 entries now, whole tree including xprov (Wave 4): xprov findings = 171 - 27 = 144.
+
+## Round 3 (2026-12-08): bin path guards, js data marker, node -e and child-process evaluation
+
+**Incident, fixed in the test.** While proving the new bin guards (defect re-inserted in `bin/*.sh`), `allowlist-guard-test.sh` used the REAL home from `getent` as a deletion target. In the outer sandbox the worktree is a writable bind mount below that home, so the defective guard ("no home check") deleted the working tree and the worktree admin dir `.git/worktrees/045-specforge-test-guard` (commits and branch were safe: they live in the read-only shared object store). Repaired by re-creating `HEAD`, `gitdir`, `commondir` and the `.git` file and `git checkout -f`; status was clean at `9906e4c`, the uncommitted bin edits came from a backup. Fix: the test never touches the real home any more; the child shells get a `getent` shim whose answer is a fake account home inside the scene (`$S/realhome`), so the guards ask the account database as before. Lesson for every self-proof in this sandbox: a defect that can reach HOME can reach the bind-mounted worktree; keep every deletion target inside the scene.
+
+**1. The four bin scripts fix their own guards** (behaviour otherwise unchanged; commit ebb4fc7):
+- `bin/run-suites-proc.sh`: new `rs_rm_below <root> <dir>`; `rs_lock_drop_dir` first calls new `rs_lock_dir_ok` (not `/`, not home or above, and the dir holds only lock files, so a decoy `pid`/`runner` in an ordinary dir is never removed).
+- `bin/run-suites.sh`: `rs_cleanup` (root `${TMPDIR:-/tmp}`, keeps the `a1-suite-??????` name pattern) and `rs_remove_slot_dir` (root `RS_TMP`, `..` now resolved) call `rs_rm_below`; the `chmod u+rwx` of read-only trees moved into the helper, after the checks.
+- `bin/affected-trace.sh` (`at_rm_below`, root `${TMPDIR:-/tmp}`, two call sites) and `bin/ci-install-gitleaks.sh` (`gl_rm_below`, EXIT trap): same helper.
+- Helper: `cd -P`/`pwd -P` of root and target, refuses empty, `/`, symlink, not-a-dir, root itself, anything not strictly below the root, the home (HOME and the account database) and every directory above it; a refusal prints one line on stderr and removes nothing. Bash 3.2 clean by construction (no arrays, `mapfile`, `[[`, `${x,,}`, `printf -v`, `&>>`; checked by grep over the added lines, no bash 3.2 binary on this host).
+- `lib/allowlist-guard-test.sh` now 93 passed, 0 failed (was 21): each guard copy, `rs_cleanup`, `rs_remove_slot_dir`, `rs_lock_drop_dir`; the former GAP cases are hard checks. Defects re-inserted in the scripts turn it red: no below-root check 14 red, no home check 9 red, no foreign-entry check 3 red. Before the fix the same cases were the reported GAPs (`..`, decoy files, `${X:?}` only, `-n -d` only).
+- Allowlist (fixed counter 2 -> 4, reviewed here): the three helper lines `rm -rf "$t"` (one per script) and the `RS_TMP` `mktemp -d` (716). The old `rm -rf "$RS_TMP"` entry is gone with its line. The `mktemp -d` creation sites in affected-trace (2), ci-install-gitleaks (1) and `run-suites-proc.sh:598` stay in the baseline (their only deleters are the guarded helpers). `lint-selftest.sh` reads the counter from `lint-tests.sh`, so a reviewed counter change needs no test edit.
+- Suites: a1-suite-runner 696 passed, 3 failed (X3, X4, WD5b, the known sandbox flakes; same as before), a1-ci-audit 1161/0, a1-tmp-hygiene 54/0.
+
+**CI evidence (risk R-c).** `bin/run-suites.sh` and `bin/run-suites-proc.sh` are listed in `.a1/verify.json` `ci_evidence.unchanged`. This change edits both files, so it can invalidate the recorded CI evidence and trigger a fresh CI run; nothing was changed in `.a1/verify.json`.
+
+**2. node -e snippets (9 sites, all left unchanged).** None can create the deleted path with `mkWork` in the snippet: 05b-child-seal:214 removes a lock file the shell built under the fixture HOME; 06a-entry:120 (file), :453 (`rmdirSync` of a run dir under the fixture HOME that the test is about), :504 (file swapped between lstat and read), :534 (manifest file) likewise; a1-verify cases-lock:23 removes the lock dir the shell made (runs detached, `setTimeout`); cases-runner-path:150 and cases-wrapper-export:254 remove a snapshot dir created by the library under test (`extractSnapshot`), outside the node process's own root, so `rmTree` would refuse. The path is the thing under test in each. Option for the owner: the four file-only removals (05b:214, 06a:120/504/534) would be `fs.unlinkSync`, which cannot delete a tree; not done (it would be a swap of a lint-flagged call, not a root fix).
+
+**3. js data marker.** `// a1-fx-lint: allow-data <reason>` on the line before a statement in `.cjs/.js/.mjs`. A finding is allowed only when the line has no finding after the content of every string literal is blanked (probe run of the same detection), the line has no exec/spawn/fork/eval/system/popen/Function, and a reason is given; code, mixed lines and a marker for another statement stay findings. Self-test 194 -> 208 cases, red first (7 new cases; without the feature the data case is red, without blanking the data case is red, without the exec refusal the exec case is red). Used for trace.cjs:71 (name list), feature-close.cjs:224, git-safe.cjs:28 (2 findings). Suites equal: a1-lib-units 979/0, a1-intent 1131/0. tick-lib.cjs (2) and intent-worktree.cjs (2) stay: the targets lie under the fixture HOME that the shell harness creates and hands in via `HOME`/argv; the cjs process cannot own that root (`rmTree` refuses it), and tick-lib runs as a stub child process. Needs a harness change (hand a root in), reported.
+
+**4. Evaluated only, nothing changed.**
+- `a1-feature-verify/fixture-run.sh:14` (`rm -rf "${P:?}"`): separate process (`bash fixture-run.sh ... "$FXW" plain`), target under the caller's work dir, so `a1_fx_rm_tree` refuses it (child process, as designed). The `rm` is needed: cases-config calls it twice with mode `plain` on the same dir. Options: give each call a unique project dir (`proj-$MODE-$$`; paths may reach the golden output, so this needs the golden run to confirm), or the caller removes `$FXW/proj-*` before the second call with `a1_fx_rm_tree`.
+- `a1-suite-runner/parts/06-lock.sh:342` (stub `rs_dir_age() { rm -rf "$g"; ...}` inside `bash -c`): the deletion only simulates "the guard vanished while its age was read". `mv "$g" "$g.vanished"` gives `rs_guard_live` the same observable and deletes nothing; the parent's `a1_fx_rm_tree "$W_K5J"` cleans up. Small and safe, but a change to a test stub, so left for the owner.
+
+**Residual sites, current state (non-xprov, 19 findings; baseline 163 entries, xprov 144 for Wave 4).**
+
+| Site | Class | Cause | Next step |
+|---|---|---|---|
+| a1-feature-verify/fixture-run.sh:14 | 2 | separate process, needed twice on the same dir | unique dir per call or caller-side removal (see 4) |
+| a1-intent/cases/05b-child-seal.sh:214 | 2 | `fs.rmSync` of a shell-made file in `node -e` | unlinkSync (owner) |
+| a1-intent/cases/05b-child-seal.sh:1167 | 2 | `rm -rf` in a string run in a child by `g2_case` | child-aware helper |
+| a1-intent/cases/06a-entry.sh:120,504,534 (3) | 2 | file removal in `node -e` | unlinkSync (owner) |
+| a1-intent/cases/06a-entry.sh:453 | 2 | `rmdirSync` of the run dir under test | stays |
+| a1-suite-runner/parts/06-lock.sh:342 | 2 | stub in a `bash -c` child | `mv` instead of `rm` (see 4) |
+| a1-verify/cases-lock.sh:23, cases-runner-path.sh:150, cases-wrapper-export.sh:254 (3) | 2 | removal of a path made by the shell or the library under test | stays |
+| a1-intent/stub/tick-lib.cjs:51,77 (2), a1-lib-units/cases/intent-worktree.cjs:138,148 (2) | 5 | targets under the harness HOME | harness hands a root in |
+| bin/affected-trace.sh:53,97, bin/ci-install-gitleaks.sh:46, bin/run-suites-proc.sh:598 (4) | 6 | `mktemp -d` creation sites; the deleters are guarded and allowlisted | allowlist later (counter 4 -> 8) or leave in the baseline |
+
+Classes 1, 3, 4 empty; trace.cjs, feature-close.cjs and git-safe.cjs are done.

@@ -221,6 +221,7 @@ const stepResult = (j, name) => (j.steps.find((s) => s.step === name) || {}).res
 // FC12 hostile and malformed arguments exit 2.
 {
   const t = build('fc12');
+  // a1-fx-lint: allow-data injection payload text under test (argv strings), only asserted on, never run
   const bad = [['--by', '../x', '--pr', '7'], ['--by', SPEC_ID, '--pr', '0'], ['--by', SPEC_ID, '--pr', '12345678'], ['--by', SPEC_ID, '--pr', '7; rm -rf x'], ['--by', SPEC_ID], ['--cleanup-only', '--by', SPEC_ID], ['--cleanup-only', '--check-only'], [...ARGS, '--worktree', '../../etc'], [...ARGS, 'extra']];
   const rcs = bad.map((a) => close(t, a).rc);
   eq('FC12 every bad argument list exits 2', rcs, bad.map(() => 2));

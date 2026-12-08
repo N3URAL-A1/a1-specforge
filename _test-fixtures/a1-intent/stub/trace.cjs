@@ -68,6 +68,7 @@ if (out) {
     fdPaths.delete(fd);
     return origClose.call(this, fd);
   };
+  // a1-fx-lint: allow-data names of the fs methods the stub wraps, strings only
   for (const name of ['writeFileSync', 'appendFileSync', 'renameSync', 'unlinkSync', 'rmSync', 'mkdirSync', 'copyFileSync']) {
     wrap(fs, name, () => 'write');
   }

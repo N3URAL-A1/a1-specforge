@@ -175,6 +175,18 @@ function tokenize(s, q0,   i, n, c, cur, qs, first) {
   }
   if (cur != "") tk[++nt] = cur
 }
+# the line with the CONTENT of every string literal (single, double or backtick quote; q0 carried in) replaced by spaces; the quotes stay
+function blank_strings(s, q0,   i, n, c, qq, r) {
+  r = ""; qq = q0; n = length(s)
+  for (i = 1; i <= n; i++) {
+    c = substr(s, i, 1)
+    if (c == "\\") { r = r (qq != "" ? "  " : c substr(s, i + 1, 1)); i++; continue }
+    if (qq != "") { if (c == qq) { qq = ""; r = r c } else r = r " "; continue }
+    if (c == SQ || c == DQ || c == BT) { qq = c; r = r c; continue }
+    r = r c
+  }
+  return r
+}
 function basename_of(t,   n, parts) { if (index(t, "/") > 0) { n = split(t, parts, "/"); return parts[n] } return t }
 function is_rec_flag(f,   rest) {
   if (f == "--recursive") return 1
@@ -213,6 +225,7 @@ function in_data(i,   k, w) {
   return 1
 }
 function emit(rule, ln, text,   key) {
+  if (probe) { probe_n++; return }
   key = rel SUBSEP rule SUBSEP text
   if ((key in al) && alu[key] < al[key]) { alu[key]++; alused++; if (verbose) print "ALLOWED " rel ":" ln " " rule " " text; return }
   cls++
@@ -268,7 +281,7 @@ function load_baseline(   line, p1, p2, rule, path, text, key) {
   close(basefile)
 }
 # one logical line
-function handle(raw, ln,   txt, code, lead_bad, q0, need, allow_reason, p, i, j, nm, f, dyn, ntg, rec, dd, lit_bad, lead, ok, hit, k, tr, nc) {
+function handle(raw, ln,   txt, code, q0, need, allow_reason, p, tr, nc, keep, bl_code) {
   txt = trim(raw)
   if (txt == "") return
   if (q == "") {
@@ -278,7 +291,13 @@ function handle(raw, ln,   txt, code, lead_bad, q0, need, allow_reason, p, i, j,
       if (p > 0 && !js && trim(substr(txt, p + 23)) != "") data_pending = trim(substr(txt, p + 23))
       return
     }
-    if (js && (txt ~ /^\/\// || txt ~ /^\*/ || txt ~ /^\/\*/)) return
+    if (js && txt ~ /^\/\//) {
+      # data-block marker for js: applies to the NEXT statement; allows a finding only when it vanishes with the string contents blanked
+      p = index(txt, "a1-fx-lint: allow-data ")
+      if (p > 0 && trim(substr(txt, p + 23)) != "") data_pending = trim(substr(txt, p + 23))
+      return
+    }
+    if (js && (txt ~ /^\*/ || txt ~ /^\/\*/)) return
   }
   if (q == "") { datablk = data_pending; data_pending = "" }
   q0 = q; cmt = ""; code = raw
@@ -292,6 +311,20 @@ function handle(raw, ln,   txt, code, lead_bad, q0, need, allow_reason, p, i, j,
   if (exempt) return
   nc = norm(code)
   if (index(nc, "rm") == 0 && index(nc, "mktemp") == 0 && index(nc, "tmp.sh") == 0 && index(nc, "find") == 0 && index(nc, "-r") == 0 && index(nc, "-R") == 0 && index(nc, "--recursive") == 0) return
+  if (js && datablk != "") {
+    probe = 1; probe_n = 0; analyze(code, q0, ln, txt, allow_reason)
+    if (probe_n > 0) {
+      keep = rm_imported; probe_n = 0; bl_code = blank_strings(code, q0); analyze(bl_code, q0, ln, txt, allow_reason); rm_imported = keep
+      probe = 0
+      # a string handed to a process or an evaluator is code in disguise: never data
+      if (probe_n == 0 && bl_code !~ /(exec|spawn|fork|eval|system|popen|Function)/) { nallow++; print "LINT-ALLOW " rel ":" ln " " datablk; return }
+    }
+    probe = 0
+  }
+  analyze(code, q0, ln, txt, allow_reason)
+}
+# the detection for one logical line (code without its trailing comment); in probe mode it only counts findings (probe_n)
+function analyze(code, q0, ln, txt, allow_reason,   i, j, nm, f, dyn, ntg, rec, dd, lit_bad, lead, ok, hit, lead_bad) {
   tokenize(code, q0)
   for (i = 1; i <= nt; i++) {
     nm = basename_of(norm(tk[i]))
@@ -347,7 +380,7 @@ BEGIN {
   RE_DESTR = "[{]([^}]*[^A-Za-z0-9_])?" "rm" "(Sync)?([^A-Za-z0-9_][^}]*)?[}]"
   RE_RMTREE = "(^|[^A-Za-z0-9_])" "rm" "tree" "([^A-Za-z0-9_]|$)"
   RE_SRC = "^(source|[.])[ \t]+[\"" SQ "]?(.*[^A-Za-z0-9_])?(lib/|lib[\"" SQ "][ \t]*&&[ \t]*pwd[)][\"" SQ "]?/)tmp[.]sh"
-  cls = 0; exc = 0; nw_new = 0; nallow = 0; nw = 0; nbl = 0; nentries = 0; nal = 0; alused = 0; cur_file = ""; q = ""; cont = 0
+  cls = 0; exc = 0; nw_new = 0; nallow = 0; nw = 0; nbl = 0; nentries = 0; nal = 0; alused = 0; cur_file = ""; q = ""; cont = 0; probe = 0; probe_n = 0
   load_allowlist()
   load_baseline()
 }

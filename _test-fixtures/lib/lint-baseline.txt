@@ -9,10 +9,6 @@ _test-fixtures/a1-intent/cases/06a-entry.sh:rmsync:const r = seal({ afterLstat: 
 _test-fixtures/a1-intent/cases/06a-entry.sh:rmsync:const put = (mm) => { fs.rmSync(M); fs.writeFileSync(M, JSON.stringify(mm), { mode: 0o600 }); };
 _test-fixtures/a1-intent/stub/tick-lib.cjs:rmsync:fs.rmSync(orig);
 _test-fixtures/a1-intent/stub/tick-lib.cjs:rmsync:fs.rmSync(path.join(home, '.a1-intents', 'runs', `${path.basename(entry.file, '.md')}.applying`), { force: true });
-_test-fixtures/a1-intent/stub/trace.cjs:rmsync:for (const name of ['writeFileSync', 'appendFileSync', 'renameSync', 'unlinkSync', 'rmSync', 'mkdirSync', 'copyFileSync']) {
-_test-fixtures/a1-lib-units/cases/feature-close.cjs:rm-rf-literal:const bad = [['--by', '../x', '--pr', '7'], ['--by', SPEC_ID, '--pr', '0'], ['--by', SPEC_ID, '--pr', '12345678'], ['--by', SPEC_ID, '--pr', '7; rm -rf x'], ['--by', SPEC_ID], ['--cleanup-only', '--by', SPEC_ID], ['--cleanup-only', '--check-only'], [...ARGS, '--worktree', '../../etc'], [...ARGS, 'extra']];
-_test-fixtures/a1-lib-units/cases/git-safe.cjs:rm-rf-literal:throws('G3 assert refuses injection-shaped input', () => G.assertNoShellMetachar('main; rm -rf /', '--base'), /^--base contains disallowed shell metacharacters: "main; rm -rf \/"$/);
-_test-fixtures/a1-lib-units/cases/git-safe.cjs:rm-rf-var:throws('G3 assert refuses injection-shaped input', () => G.assertNoShellMetachar('main; rm -rf /', '--base'), /^--base contains disallowed shell metacharacters: "main; rm -rf \/"$/);
 _test-fixtures/a1-lib-units/cases/intent-worktree.cjs:rmsync:fs.rmSync(registry, { force: true });
 _test-fixtures/a1-lib-units/cases/intent-worktree.cjs:rmsync:fs.rmSync(registry, { force: true });
 _test-fixtures/a1-lib-units/cases/xprov-design.cjs:rm-rf-var:eq('D5 hostile spans are inert text', D.pathsIn('`rm -rf /` `$(id)/x.js` `a;b/c` `a|b.js` `"q"/x.js`'), []);
