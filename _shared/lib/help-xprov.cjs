@@ -490,6 +490,21 @@ ${CONSENT_HELP}
                   both of --plan/--base, --head without --base, a --base that is not
                   a commit sha or HEAD, an unreadable --plan. Callers run
                   xprov gate --gate design-review-xprov --doc <path> once per path.
+    recommend --phase <name> [--doc <path>] [--spec-size <S|M|L>]
+                  (spec 038 FR-012, xprov-recommend.cjs) Not a gate: no Codex call,
+                  no LLM, no network, nothing written. Prints
+                  {recommend: yes|no, signals, possible, blocked_reason} (plus
+                  size: unknown when --spec-size is missing), byte-identical on two
+                  runs over the same state. yes = at least one signal:
+                  architecture_doc (PLAN.md names a docs/adr/** or
+                  docs/architecture/** file; with --doc: names that file),
+                  size_l (--spec-size L), waves_ge_6 (6 or more waves),
+                  security_surface (the path tokens of PLAN.md plus --doc, run
+                  through the scope classifier). A denied repository or a customer
+                  repository without a stored a1-ludwig-legal record gets no and
+                  possible false; a repository without a permit gets the computed
+                  signals and possible false. The output is a hint for the
+                  owner question and never counts as a yes. Usage errors exit 2.
     dispose --phase <name> --gate plan-review-xprov
                   (spec 016 FR-025, xprov-dispose.cjs) Round 2 ended REVISE without a
                   BLOCKER (round_cap). The agent writes
