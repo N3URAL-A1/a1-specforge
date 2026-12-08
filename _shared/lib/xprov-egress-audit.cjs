@@ -6,7 +6,9 @@
 //
 //   <owner home>/.a1-xprov/egress-audit.jsonl   (file mode 0600, directory as the other owner stores)
 //     one JSON object per line: { ts, repo, gate, mode, phase, round, lane, commit, tree, content_sha256, input_sha256,
-//                                 feedback_sha256, diff_sha256, model_pinned, prev }
+//                                 feedback_sha256, diff_sha256, model_pinned, [request], prev }
+//     `request` (spec 038, optional): the 64-hex lineSha of the `consent-request` line of consent-audit.jsonl that released the spawn.
+//     A line without it stays valid (the automatic era and every gate not yet wired); `xprov egress-verify --requests` judges it.
 //     `prev` = sha256 (hex) of the previous line's exact text, null on the first line.
 //
 // One line per `spawnRunner` call, written BEFORE the spawn (audit before effect: a failed append refuses the spawn).
@@ -36,6 +38,7 @@ const WAY_OUT = 'nothing written. Check with xprov egress-verify, then move the 
 const INCOMPLETE = 'the last line is incomplete';
 const SHA_RE = /^[0-9a-f]{64}$/;
 const GIT_ID_RE = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/; // sha1 or sha256 object id
+const REQUEST_KEY = 'request';
 const LINE_KEYS = Object.freeze(['ts', 'repo', 'gate', 'mode', 'phase', 'round', 'lane', 'commit', 'tree', 'content_sha256', 'input_sha256', 'feedback_sha256', 'diff_sha256', 'model_pinned', 'prev']);
 
 const egressPath = () => path.join(X.xprovHome(), EGRESS_FILE);
@@ -47,7 +50,9 @@ const nullableGitId = (v) => v === null || (typeof v === 'string' && GIT_ID_RE.t
 function validLine(o) {
   if (!C.isPlainObject(o)) return false;
   const keys = Object.keys(o);
-  if (keys.length !== LINE_KEYS.length || !LINE_KEYS.every((k) => keys.includes(k))) return false;
+  const hasRequest = keys.includes(REQUEST_KEY);
+  if (keys.length !== LINE_KEYS.length + (hasRequest ? 1 : 0) || !LINE_KEYS.every((k) => keys.includes(k))) return false;
+  if (hasRequest && !(typeof o.request === 'string' && SHA_RE.test(o.request))) return false;
   return typeof o.ts === 'string' && typeof o.repo === 'string' && typeof o.gate === 'string' && typeof o.mode === 'string'
     && typeof o.phase === 'string' && Number.isInteger(o.round) && nullableText(o.lane) && nullableGitId(o.commit)
     && nullableGitId(o.tree) && nullableSha(o.content_sha256) && nullableSha(o.feedback_sha256)
@@ -90,7 +95,7 @@ function verifiedTip(fd) {
 /**
  * Appends one chained line and returns it. Throws a typed input error (nothing appended) when the home tripwire holds, the
  * target is a symlink or not a regular file, or the existing chain is broken anywhere (incl. a partial last line), or the write fails.
- * `r`: { repo, gate, mode, phase, round, lane, commit, tree, content_sha256, input_sha256, feedback_sha256?, diff_sha256?, model_pinned, now? }.
+ * `r`: { repo, gate, mode, phase, round, lane, commit, tree, content_sha256, input_sha256, feedback_sha256?, diff_sha256?, model_pinned, request?, now? }.
  */
 function appendEgress(r) {
   OH.assertWritable();
@@ -102,7 +107,8 @@ function appendEgress(r) {
         ts: r.now || new Date().toISOString(), repo: r.repo, gate: r.gate, mode: r.mode, phase: r.phase, round: r.round,
         lane: r.lane === undefined ? null : r.lane, commit: r.commit === undefined ? null : r.commit,
         tree: r.tree === undefined ? null : r.tree, content_sha256: r.content_sha256 === undefined ? null : r.content_sha256,
-        input_sha256: r.input_sha256, feedback_sha256: r.feedback_sha256 === undefined ? null : r.feedback_sha256, diff_sha256: r.diff_sha256 === undefined ? null : r.diff_sha256, model_pinned: r.model_pinned, prev: verifiedTip(fd),
+        input_sha256: r.input_sha256, feedback_sha256: r.feedback_sha256 === undefined ? null : r.feedback_sha256, diff_sha256: r.diff_sha256 === undefined ? null : r.diff_sha256, model_pinned: r.model_pinned,
+        ...(r.request === undefined ? {} : { [REQUEST_KEY]: r.request }), prev: verifiedTip(fd),
       };
       if (!validLine(line)) throw C.inputError('egress audit: line is off-format; nothing written', 'egress_audit_input');
       fs.fchmodSync(fd, FILE_MODE);
@@ -183,16 +189,46 @@ function verifyEgressLocked(file) {
   }
 }
 
-/** `xprov egress-verify`: never writes the audit, takes only the egress lock; exit 0 when the chain holds (or the file is absent),
- * 1 with the reason when it is broken or could not be checked. */
+/** Whether the `request` of an egress line names a valid `consent-request` audit line of the repository the line was spawned for. */
+function resolves(line, auditFile) {
+  const key = C.commonDirOf(line.repo);
+  return key !== null && AUDIT.verifyLineOf(line.request, key, AUDIT.ACTION.CONSENT_REQUEST, auditFile).state === AUDIT.STATE.OK;
+}
+
+/** 1-based numbers of the lines at or after the first line carrying a `request` that carry none or one that does not resolve
+ * (FR-027). Older lines come from the automatic era and are ignored. Pure given the lines and the audit file. */
+function unresolvedRequests(lines, auditFile) {
+  const first = lines.findIndex((l) => REQUEST_KEY in l);
+  if (first < 0) return Object.freeze([]);
+  const memo = new Map();
+  const ok = (l) => {
+    const k = `${l.repo}\n${l.request}`;
+    if (!memo.has(k)) memo.set(k, resolves(l, auditFile));
+    return memo.get(k);
+  };
+  const bad = [];
+  for (let i = first; i < lines.length; i++) if (!(typeof lines[i].request === 'string' && ok(lines[i]))) bad.push(i + 1);
+  return Object.freeze(bad);
+}
+
+/** `xprov egress-verify [--requests]`: never writes the audit, takes only the egress lock; exit 0 when the chain holds (or the file is
+ * absent), 1 with the reason when it is broken or could not be checked. With `--requests` (spec 038 FR-027) a held chain must also
+ * resolve every request from the first request-carrying line on; stdout then carries `requests: { bad: [line numbers] }`. */
 function cmdXprovEgressVerify(args) {
-  if (args && args.length) return C.usageExit('egress-verify', `takes no argument (got ${JSON.stringify(String(args[0]).slice(0, 80))})`);
+  const list = args || [];
+  if (list.length > 1 || (list.length === 1 && list[0] !== '--requests')) return C.usageExit('egress-verify', `takes no argument but --requests (got ${JSON.stringify(list.map((a) => String(a).slice(0, 80)))})`);
+  const withRequests = list.length === 1;
   const file = egressPath();
   const v = verifyEgressLocked(file);
   const checked = v.checked !== false;
   const note = v.lock_note ? `; ${v.lock_note}` : '';
-  process.stderr.write(`xprov egress-verify: ${v.ok ? `chain ok, ${v.lines.length} line(s)` : `${checked ? 'BROKEN' : 'NOT CHECKED'}: ${v.why}`} (${file}${note})\n`);
-  return C.emitJson({ ok: v.ok, checked, locked: v.locked === true, lines: v.lines.length, reason: v.why, file }, v.ok ? X.EXIT_PASS : X.EXIT_FAIL, false);
+  const bad = withRequests && v.ok ? unresolvedRequests(v.lines, AUDIT.auditPath()) : [];
+  const reqWhy = bad.length > 0 ? `${bad.map((n) => `line ${n}`).join(', ')}: no request, or one that does not resolve to a consent-request audit line` : null;
+  const ok = v.ok && bad.length === 0;
+  const why = v.ok ? reqWhy : v.why;
+  process.stderr.write(`xprov egress-verify: ${ok ? `chain ok, ${v.lines.length} line(s)` : `${checked && v.ok === false ? 'BROKEN' : checked ? 'REQUESTS UNRESOLVED' : 'NOT CHECKED'}: ${why}`} (${file}${note})\n`);
+  const report = { ok, checked, locked: v.locked === true, lines: v.lines.length, reason: why, file, ...(withRequests ? { requests: { bad } } : {}) };
+  return C.emitJson(report, ok ? X.EXIT_PASS : X.EXIT_FAIL, false);
 }
 
-module.exports = { cmdXprovEgressVerify, EGRESS_FILE, LOCK_FILE, LINE_KEYS, egressPath, appendEgress, verifyEgress };
+module.exports = { cmdXprovEgressVerify, EGRESS_FILE, LOCK_FILE, LINE_KEYS, REQUEST_KEY, egressPath, appendEgress, verifyEgress, unresolvedRequests };
