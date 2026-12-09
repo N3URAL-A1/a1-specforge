@@ -1,3 +1,59 @@
 #!/usr/bin/env bash
-# Part 55 — spec 041 (feature 051), shard d: guard modules (binding, Vodafone check). Sourced by run-tests.sh. Filled in wave 2.
-# Wave 0 stub (no assertions yet): the part file exists so the shard list XP_SHARD_D resolves; the wave named above fills it.
+# Part 55 — spec 041 (feature 051) wave 2: the guard modules of the Oskar route, shard d. Sourced by run-tests.sh.
+# The target binding (xprov-oskar-binding.cjs, FR-008) and the Vodafone check (xprov-vodafone.cjs, FR-006) are tested alone, through
+# fake/oskar/guard-checks.cjs on the tree copy of make_oskar_tree, against a fixture repo (own-org origin, permit, PLAN.md, one ADR) and the
+# fixture hubs of fake/oskar/hubs. The consent question class (2C) is tested in the a1-owner suite (cases/consent-answer.sh).
+# Expectations are literals written from the FR text. Mutant arms run ONE production change on a tree copy (a missed anchor is a FAIL).
+#   G1  every check of guard-checks.cjs passes on the tree copy (binding: keys, plan/design shape, hash, frozen, diff per key, 12-char prefix,
+#       real buildFor; Vodafone: once, twice, conflict, other cluster, body only, no frontmatter, missing, unreadable, worktree)   [FR-006, FR-008]
+#   G2  mutant arms: prefix-only compare, whole-file scan (body counts), missing hub accepted, conflict ignored, worktree folder name used
+#       — each turns its named check red
+
+mk_workdir TMP55 "a1x55"
+[[ -n "$TMP55" && -d "$TMP55" ]] || { echo "FAIL  part 55: mk_workdir failed" >&2; fail=$((fail + 1)); return 0 2>/dev/null || exit 1; }
+SAVED_HOME_55="$HOME"
+export HOME="$TMP55/home"; mkdir -p "$HOME"
+ORG55=https://github.com/N3URAL-A1/fixture.git
+GC55="$XP_OSKAR_DIR/guard-checks.cjs"
+
+make_oskar_tree; T55="$TREE"
+make_phase p55; REPO55="$(cd "$PHASE_REPO" && pwd -P)"
+mkdir -p "$REPO55/docs/adr"; printf '# ADR\n\nBody of the decision.\n' > "$REPO55/docs/adr/d55.md"
+git -C "$REPO55" add -A && git -C "$REPO55" commit -qm "fixture: adr"
+git -C "$REPO55" remote add origin "$ORG55"
+write_permit "$REPO55" fixture record/2026-09-24-fixture.md
+STATUS55_BEFORE="$(git -C "$REPO55" status --porcelain)"
+
+run_guard55() { # <tree> — sets G55_OUT, G55_RC
+  G55_OUT="$(A1_FX_ROOT="$A1_FX_ROOT" A1_XP_HUBS="$XP_OSKAR_DIR/hubs" node "$GC55" "$1" "$REPO55" p55 docs/adr/d55.md 2>&1)"; G55_RC=$?
+}
+
+# --- G1 ---
+run_guard55 "$T55"
+G55_PASS="$(printf '%s\n' "$G55_OUT" | grep -c '^PASS  ')"; G55_FAIL="$(printf '%s\n' "$G55_OUT" | grep -c '^FAIL  ')"
+assert_rc "G1 the guard checks exit 0 on the tree copy" 0 "$G55_RC" "$(printf '%s\n' "$G55_OUT" | grep '^FAIL' | head -n 3)"
+[[ "$G55_PASS" -ge 40 && "$G55_FAIL" -eq 0 ]] && ok "G1 $G55_PASS guard checks passed, 0 failed (at least 40 ran)" || bad "G1 guard checks: $G55_PASS passed, $G55_FAIL failed (want >= 40 and 0)"
+while IFS= read -r l55; do [[ "$l55" == FAIL* ]] && bad "G1 ${l55#FAIL  }"; done <<< "$G55_OUT"
+assert_eq "G1 the fixture repo is as before after the checks (PLAN.md, document and origin restored)" "$(git -C "$REPO55" status --porcelain)" "$STATUS55_BEFORE"
+assert_eq "G1 the fixture origin is restored" "$(git -C "$REPO55" config --get remote.origin.url)" "$ORG55"
+assert_eq "G1 the fixture repo has no worktree left behind" "$(git -C "$REPO55" worktree list | wc -l | tr -d ' ')" "1"
+
+# --- G2: mutant arms ---
+mut55() { # <arm-name> <tree-relative-file> <anchor> <replacement> <name of the check that must go red>
+  make_oskar_tree
+  xp_mutant_arm "$1" "$TREE/$2" "$3" "$4" || return 0
+  run_guard55 "$TREE"
+  case "$G55_OUT" in *"FAIL  $5"*) ok "G2 mutant $1: the check '$5' goes red" ;; *) bad "G2 mutant $1: the check '$5' did not go red (rc $G55_RC)" ;; esac
+  [[ "$G55_RC" -ne 0 ]] && ok "G2 mutant $1: the guard checks exit non-zero" || bad "G2 mutant $1: the guard checks still exit 0"
+}
+mut55 "binding compares only the 12-character prefix" _shared/lib/xprov-oskar-binding.cjs 'a[k] !== b[k]' 'String(a[k]).slice(0, 12) !== String(b[k]).slice(0, 12)' \
+  "binding: two targets that share the 12-character hash prefix but differ in the full sha are reported different"
+mut55 "vodafone scans the whole hub, body included" _shared/lib/xprov-vodafone.cjs 'const block = frontmatterOf(hub.text);' 'const block = hub.text.split(/\r?\n/);' \
+  "vodafone: a hub naming cluster: vodafone only in its body is accepted (frontmatter only)"
+mut55 "vodafone accepts a missing hub" _shared/lib/xprov-vodafone.cjs "return { detail: e && e.code === 'ENOENT' ? 'hub_missing' : 'hub_unreadable' };" "return e && e.code === 'ENOENT' ? { text: '---\ncluster: tooling\n---\n' } : { detail: 'hub_unreadable' };" \
+  "vodafone: a missing hub is vodafone_repo / hub_missing"
+mut55 "vodafone ignores conflicting values" _shared/lib/xprov-vodafone.cjs "if (new Set(values).size > 1) return refusal('hub_conflict');" "" \
+  "vodafone: a hub with conflicting cluster values is vodafone_repo / hub_conflict"
+mut55 "vodafone uses the worktree folder name" _shared/lib/xprov-vodafone.cjs 'const name = path.basename(path.dirname(key));' 'const name = path.basename(root);' \
+  "vodafone: a linked worktree looks up the hub of the MAIN checkout directory (decision D-10), not its own folder name"
+export HOME="$SAVED_HOME_55"
