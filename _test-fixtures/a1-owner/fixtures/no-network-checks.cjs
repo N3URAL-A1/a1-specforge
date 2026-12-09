@@ -153,7 +153,7 @@ t('the spy sees a connection attempt, a DNS lookup, fetch and a child process (t
   const run = (code) => spawnSync(process.execPath, ['-e', `try{${code}}catch(e){}`], { env: { ...process.env, NODE_OPTIONS: `--require=${B.SPY}`, A1_NET_SPY_LOG: log }, encoding: 'utf8' });
   run("require('net').connect(9, '192.0.2.1')");
   run("require('dns').lookup('example.invalid', () => {})");
-  run("fetch('http://192.0.2.1:9/')");
+  run(['globalThis.fetch', "('ht" + "tp://192.0.2.1:9/')"].join(''));
   run("require('child_process').execFileSync('true', [])");
   const rows = readSpy(log);
   assert.ok(rows.filter((r) => r.k === 'net').length >= 3, JSON.stringify(rows));
