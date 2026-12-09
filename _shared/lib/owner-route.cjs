@@ -15,8 +15,9 @@
 // The host check comes first: on any other host no process is started.
 //
 // O-1: the ONLY processes started are the two read-only probes, `tmux has-session -t =orchestrator` and
-// `tmux list-panes -t =orchestrator -F '#{pane_pid} #{pane_current_command}'`, through execFileSync with an argument array (no
-// shell). Never a command that types into a pane, never any other tmux subcommand (the `=` prefix makes the session name an exact match).
+// `tmux list-panes -s -t =orchestrator -F '#{pane_pid} #{pane_current_command}'` (-s: every pane of the whole session), through
+// execFileSync with an argument array (no shell), the fixed tmux binary list and the clean environment of owner-proctree
+// (`{ PATH: '/usr/bin:/bin' }`: no caller PATH, no TMUX, no TMUX_TMPDIR). Never a command that types into a pane, never any other tmux subcommand (the `=` prefix makes the session name an exact match).
 // D-1: `-S <A1_OWNER_TMUX_SOCKET>` is used ONLY when the loaded owner-home module exports TEST_MODE === true (the
 // fixture copy); there, a missing socket variable fails closed to dialog and never reaches the default tmux server.
 // Outside test mode the variable is ignored. No module state; `env` is read, never written.
@@ -43,10 +44,15 @@ function socketArgs(env) {
   return { ok: true, args: ['-S', sock] };
 }
 
-/** Runs tmux with an argument array. Returns { ok: true, out } or { ok: false, reason }. */
-function tmux(args) {
+/**
+ * Runs tmux with an argument array: the fixed binary list and the clean environment of owner-proctree (no caller PATH, no TMUX,
+ * no TMUX_TMPDIR). Returns { ok: true, out } or { ok: false, reason }.
+ */
+function tmux(args, env) {
+  const bin = proctree.tmuxBinary(env);
+  if (bin === null) return { ok: false, reason: 'tmux_missing' };
   try {
-    const out = execFileSync('tmux', args, { stdio: ['ignore', 'pipe', 'ignore'], timeout: PROBE_TIMEOUT_MS, encoding: 'utf8', windowsHide: true });
+    const out = execFileSync(bin, args, { env: proctree.tmuxEnv(env), stdio: ['ignore', 'pipe', 'ignore'], timeout: PROBE_TIMEOUT_MS, encoding: 'utf8', windowsHide: true });
     return { ok: true, out };
   } catch (e) {
     if (e && e.code === 'ENOENT') return { ok: false, reason: 'tmux_missing' };
@@ -85,9 +91,9 @@ function probe(env) {
   if (e.A1_HOST_ID !== HOST_ID) return dialog('host_not_aiserver');
   const sock = socketArgs(e);
   if (!sock.ok) return dialog('no_test_socket');
-  const has = tmux([...sock.args, 'has-session', '-t', SESSION_TARGET]);
+  const has = tmux([...sock.args, 'has-session', '-t', SESSION_TARGET], e);
   if (!has.ok) return dialog(has.reason);
-  const panes = tmux([...sock.args, 'list-panes', '-t', SESSION_TARGET, '-F', PANE_FORMAT]);
+  const panes = tmux([...sock.args, 'list-panes', '-s', '-t', SESSION_TARGET, '-F', PANE_FORMAT], e);
   if (!panes.ok) return dialog(panes.reason === 'no_session' ? 'probe_failed' : panes.reason);
   const list = parsePanes(panes.out);
   if (list === null || list.length === 0 || !list.every((p) => p.command === PANE_COMMAND)) return dialog('pane_not_claude');
@@ -97,4 +103,4 @@ function probe(env) {
   return { route: 'oskar', reason: 'ok' };
 }
 
-module.exports = { HOST_ID, SESSION_TARGET, PANE_COMMAND, probe };
+module.exports = { HOST_ID, SESSION_TARGET, PANE_COMMAND, probe, socketArgs };

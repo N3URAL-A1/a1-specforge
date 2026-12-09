@@ -2,6 +2,7 @@
 # Fake orchestrator for the a1-owner suite (spec 040 FR-004). Source it after lib/tmp.sh; do not execute it.
 #
 #   owner_fake_orch_start [session-name] [pane-command-name]   defaults: orchestrator, claude
+#   owner_fake_orch_add_window                                 a second window (current) with the same pane command
 #   owner_fake_orch_stop
 #
 # start: a private tmux server on its own socket A1_OWNER_TMUX_SOCKET (exported) below the suite root, one detached
@@ -31,6 +32,7 @@ owner_fake_orch_start() {
     cp "$(command -v bash)" "$OWNER_ORCH_DIR/bin/$cmdname" || return 2
     pane_cmd="$OWNER_ORCH_DIR/bin/$cmdname -c 'read -t $ORCH_FAKE_SLEEP_SECONDS _unused'"
   fi
+  OWNER_ORCH_PANE_CMD="$pane_cmd"
   A1_OWNER_TMUX_SOCKET="$OWNER_ORCH_DIR/tmux.sock"; export A1_OWNER_TMUX_SOCKET
   env -u TMUX tmux -S "$A1_OWNER_TMUX_SOCKET" -f /dev/null new-session -d -s "$session" \
     "$pane_cmd" || { echo "FAIL  fake-orchestrator: tmux new-session failed" >&2; return 2; }
@@ -41,6 +43,18 @@ owner_fake_orch_start() {
     sleep 0.1
   done
   echo "FAIL  fake-orchestrator: the pane command never became '$cmdname'" >&2; return 2
+}
+
+# owner_fake_orch_add_window — a second window (the new CURRENT one) in the session of the running fake orchestrator, same pane command.
+owner_fake_orch_add_window() {
+  [[ -n "${A1_OWNER_TMUX_SOCKET:-}" && -n "${OWNER_ORCH_PANE_CMD:-}" ]] || return 2
+  env -u TMUX tmux -S "$A1_OWNER_TMUX_SOCKET" new-window -t '=orchestrator:' "$OWNER_ORCH_PANE_CMD" || return 2
+  local i
+  for i in $(seq 1 $ORCH_FAKE_WAIT_TRIES); do
+    [[ "$(env -u TMUX tmux -S "$A1_OWNER_TMUX_SOCKET" list-panes -s -t '=orchestrator' -F '#{pane_current_command}' 2>/dev/null | sort -u)" == "claude" ]] && return 0
+    sleep 0.1
+  done
+  return 2
 }
 
 owner_fake_orch_stop() {

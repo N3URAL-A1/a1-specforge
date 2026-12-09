@@ -14,13 +14,17 @@
 //   - tmux is an absolute path from a fixed list, never found through the caller's PATH;
 //   - the child environment holds a fixed PATH only: no TMUX and no TMUX_TMPDIR, so a session cannot point the probe
 //     at a tmux server of its own;
-//   - the private socket `-S <A1_OWNER_TMUX_SOCKET>` is used ONLY when the loaded owner-home module exports
-//     TEST_MODE === true (decision D-1); outside test mode the variable is ignored.
+//   - the private socket `-S <A1_OWNER_TMUX_SOCKET>` and the binary override A1_OWNER_TMUX_BIN (an absolute path; the
+//     fixtures use it for a logging shim) are used ONLY when the loaded owner-home module exports TEST_MODE === true
+//     (decision D-1); outside test mode both variables are ignored.
+// The probe lists the panes of the WHOLE session (`list-panes -s`), not only of its current window. owner-route.cjs reuses
+// tmuxBinary() and tmuxEnv() for its own two read-only probes.
 // Residual (documented, same-uid): a session that starts a tmux server on the default socket while no real
 // `orchestrator` session exists could name its own session so. Not closable without a daemon or a kernel boundary.
 // ---------------------------------------------------------------------------
 
 const fs = require('fs');
+const path = require('path');
 const { execFileSync } = require('child_process');
 const OH = require('./xprov-owner-home.cjs');
 
@@ -39,7 +43,7 @@ const isTestMode = () => OH.TEST_MODE === true;
 /** The tmux argument array. The private socket only in test mode. */
 function tmuxArgs(env) {
   const sock = env && typeof env.A1_OWNER_TMUX_SOCKET === 'string' ? env.A1_OWNER_TMUX_SOCKET : '';
-  const base = ['list-panes', '-t', SESSION_TARGET, '-F', '#{pane_pid}'];
+  const base = ['list-panes', '-s', '-t', SESSION_TARGET, '-F', '#{pane_pid}'];
   return isTestMode() && sock !== '' ? ['-S', sock, ...base] : base;
 }
 
@@ -48,7 +52,10 @@ function tmuxEnv(_callerEnv) {
   return { PATH: CHILD_PATH };
 }
 
-function tmuxBinary() {
+/** The tmux binary: the fixed list; in test mode an absolute A1_OWNER_TMUX_BIN replaces it (fixture shim). Null when none exists. */
+function tmuxBinary(env) {
+  const override = env && typeof env.A1_OWNER_TMUX_BIN === 'string' ? env.A1_OWNER_TMUX_BIN : '';
+  if (isTestMode() && override !== '') return path.isAbsolute(override) ? override : null;
   return TMUX_CANDIDATES.find((p) => { try { return fs.statSync(p).isFile(); } catch (_e) { return false; } }) || null;
 }
 
@@ -123,7 +130,7 @@ function walkUp(start, panePids, readParent) {
 }
 
 function listPanePids() {
-  const bin = tmuxBinary();
+  const bin = tmuxBinary(process.env);
   if (bin === null) return null;
   try {
     const out = execFileSync(bin, tmuxArgs(process.env), {
@@ -142,4 +149,4 @@ function inOrchestratorTree() {
   return { ok: true, pane_pid: hit.matched_pid, matched_pid: hit.matched_pid };
 }
 
-module.exports = { inOrchestratorTree, tmuxArgs, tmuxEnv, parsePanePids, parsePpid, readPpid, parseStartTime, readStartTime, walkUp };
+module.exports = { inOrchestratorTree, tmuxArgs, tmuxEnv, tmuxBinary, parsePanePids, parsePpid, readPpid, parseStartTime, readStartTime, walkUp };

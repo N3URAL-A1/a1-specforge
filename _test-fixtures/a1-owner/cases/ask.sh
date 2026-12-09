@@ -10,7 +10,7 @@ owner_fake_orch_start orchestrator claude || bad "ask: fake orchestrator did not
 ask_tmux_shim
 ask_scene happy; ask_pin
 export A1_HOST_ID=aiserver
-OUT="$(PATH="$ASK_SHIM_BIN:$PATH" node "$OWNER_TOOLS" owner ask --question "$Q" --option "Postgres" --option "SQLite" --recommended "Postgres" --session sess-1 --repo /x/repo 2>"$ASK_STATE.err")"; RC=$?
+OUT="$(A1_OWNER_TMUX_BIN="$ASK_SHIM_BIN/tmux" node "$OWNER_TOOLS" owner ask --question "$Q" --option "Postgres" --option "SQLite" --recommended "Postgres" --session sess-1 --repo /x/repo 2>"$ASK_STATE.err")"; RC=$?
 assert_rc "ask with two options and a recommendation on aiserver with a running orchestrator" 0 "$RC" "$OUT"
 QID="$(ask_qid_of "$OUT")"
 [[ "$QID" =~ ^[0-9a-f]{32}$ ]] && ok "ask prints the marker [owner-question:<qid>] with a 128-bit qid" || bad "ask: no marker in: $OUT"

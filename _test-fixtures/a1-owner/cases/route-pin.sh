@@ -40,6 +40,13 @@ rp_route "old pin without pane pid and start time" dialog
 ask_scene rp-mode; ask_pin; chmod 644 "$ASK_STATE/pin.json"
 rp_route "pin file readable by others (unsafe)" dialog
 
+# m3: the pinned pane sits in window 0, a second window is the current one: the whole session is inspected.
+ask_scene rp-window; owner_fake_orch_add_window || bad "route-pin: the second window did not start"
+ask_pin --target '=orchestrator:0'
+rp_route "the pin names a pane of a non-current window" oskar
+owner_fake_orch_stop; owner_fake_orch_start orchestrator claude || bad "route-pin: fake orchestrator did not restart"
+SOCK_OSKAR="$A1_OWNER_TMUX_SOCKET"
+
 # Forged: a session named orchestrator on a SECOND private socket, started by an outside process; Oskar's pin is not its pane.
 ask_scene rp-forge; ask_pin
 SAVED_STATE="$A1_OWNER_TMUX_SOCKET"; unset A1_OWNER_TMUX_SOCKET   # the second start must not stop Oskar's server

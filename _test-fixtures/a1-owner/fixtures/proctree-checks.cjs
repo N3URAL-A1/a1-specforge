@@ -37,10 +37,10 @@ t('the sandbox has a private orchestrator socket below the suite root', () => {
 t('tmux args: test mode adds the private socket; the live module ignores A1_OWNER_TMUX_SOCKET', () => {
   const env = { A1_OWNER_TMUX_SOCKET: SOCK };
   assert.strictEqual(OH.TEST_MODE, true);
-  assert.deepStrictEqual(P.tmuxArgs(env), ['-S', SOCK, 'list-panes', '-t', '=orchestrator', '-F', '#{pane_pid}']);
+  assert.deepStrictEqual(P.tmuxArgs(env), ['-S', SOCK, 'list-panes', '-s', '-t', '=orchestrator', '-F', '#{pane_pid}']);
   assert.strictEqual(LIVE_P.tmuxArgs(env).includes('-S'), false);
-  assert.deepStrictEqual(LIVE_P.tmuxArgs(env), ['list-panes', '-t', '=orchestrator', '-F', '#{pane_pid}']);
-  assert.deepStrictEqual(P.tmuxArgs({}), ['list-panes', '-t', '=orchestrator', '-F', '#{pane_pid}']);
+  assert.deepStrictEqual(LIVE_P.tmuxArgs(env), ['list-panes', '-s', '-t', '=orchestrator', '-F', '#{pane_pid}']);
+  assert.deepStrictEqual(P.tmuxArgs({}), ['list-panes', '-s', '-t', '=orchestrator', '-F', '#{pane_pid}']);
 });
 
 t('the child environment carries no TMUX, TMUX_TMPDIR or caller PATH', () => {
@@ -106,6 +106,25 @@ t('negative: the same call from outside the pane tree is not in tree', () => {
   const o = JSON.parse(r);
   assert.strictEqual(o.ok, false, r);
   assert.strictEqual(o.reason, 'not_oskar');
+});
+
+t('m3: a process in a pane of a NON-current window of the session is in tree (list-panes -s covers the whole session)', () => {
+  const work = mkWork('pt-win');
+  tmux('new-window', '-t', '=orchestrator:', 'read -t 60 _x');   // window 1 becomes current; the CLI runs in window 0
+  assert.strictEqual(tmux('display-message', '-p', '-t', '=orchestrator:', '#{window_index}').trim(), '1');
+  const out = runInPane(work, `node ${probeJs(work)}`);
+  assert.ok(out, 'no pane output');
+  const line = JSON.parse(out.split('\n')[0]);
+  assert.strictEqual(line.ok, true, out);
+});
+
+t('m4: the tmux binary is the fixed list; A1_OWNER_TMUX_BIN counts in test mode only, as an absolute path', () => {
+  const env = { A1_OWNER_TMUX_BIN: '/opt/shim/tmux' };
+  assert.strictEqual(P.tmuxBinary(env), '/opt/shim/tmux');
+  assert.strictEqual(P.tmuxBinary({ A1_OWNER_TMUX_BIN: 'tmux' }), null);   // a relative name would be a PATH lookup: refused
+  assert.notStrictEqual(LIVE_P.tmuxBinary(env), '/opt/shim/tmux');
+  assert.ok(LIVE_P.tmuxBinary(env) === null || ['/usr/bin/tmux', '/usr/local/bin/tmux', '/opt/homebrew/bin/tmux', '/bin/tmux'].includes(LIVE_P.tmuxBinary(env)));
+  assert.ok(['/usr/bin/tmux', '/usr/local/bin/tmux', '/opt/homebrew/bin/tmux', '/bin/tmux'].includes(P.tmuxBinary({})), String(P.tmuxBinary({})));
 });
 
 t('fail closed: no session named orchestrator, no server, an unreadable socket', () => {

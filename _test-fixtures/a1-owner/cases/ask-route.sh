@@ -69,30 +69,46 @@ owner_fake_orch_stop
 owner_fake_orch_start orchestrator claude || bad "route: fake orchestrator did not start"
 ask_tmux_shim
 ask_scene hostshim; ask_pin
-PATH="$ASK_SHIM_BIN:$PATH" A1_HOST_ID=mac node "$OWNER_TOOLS" owner "${ARGS[@]}" >/dev/null 2>&1
+A1_OWNER_TMUX_BIN="$ASK_SHIM_BIN/tmux" A1_HOST_ID=mac node "$OWNER_TOOLS" owner "${ARGS[@]}" >/dev/null 2>&1
 [[ ! -s "$ASK_TMUX_LOG" ]] && ok "a foreign host id starts no tmux process" || bad "tmux was called on a foreign host: $(cat "$ASK_TMUX_LOG")"
-PATH="$ASK_SHIM_BIN:$PATH" A1_HOST_ID=aiserver node "$OWNER_TOOLS" owner "${ARGS[@]}" >/dev/null 2>&1
+A1_OWNER_TMUX_BIN="$ASK_SHIM_BIN/tmux" A1_HOST_ID=aiserver node "$OWNER_TOOLS" owner "${ARGS[@]}" >/dev/null 2>&1
 grep -q '^-S .* has-session -t =orchestrator$' "$ASK_TMUX_LOG" && ok "the probe is has-session -t =orchestrator on the private socket" || bad "has-session call not found: $(cat "$ASK_TMUX_LOG")"
-grep -q "list-panes -t =orchestrator -F #{pane_pid} #{pane_current_command}" "$ASK_TMUX_LOG" && ok "the probe is list-panes -t =orchestrator -F '#{pane_pid} #{pane_current_command}'" || bad "list-panes call not found: $(cat "$ASK_TMUX_LOG")"
+grep -q "list-panes -s -t =orchestrator -F #{pane_pid} #{pane_current_command}" "$ASK_TMUX_LOG" && ok "the probe is list-panes -s -t =orchestrator -F '#{pane_pid} #{pane_current_command}'" || bad "list-panes call not found: $(cat "$ASK_TMUX_LOG")"
 owner_fake_orch_stop
 
-# 9. D-1: a production-mode tree (real owner-home module, no TEST_MODE) ignores A1_OWNER_TMUX_SOCKET.
+# 9. D-1: a production-mode tree (real owner-home module, no TEST_MODE) ignores A1_OWNER_TMUX_SOCKET and A1_OWNER_TMUX_BIN. Nothing
+#    here runs a probe: in production mode it would reach the default tmux server of the user, which a test never does.
 owner_fake_orch_start orchestrator claude || bad "route: fake orchestrator did not start"
 ask_tmux_shim --no-exec
 mk_workdir PROD prodtree
 mkdir -p "$PROD"; cp -R "$REPO_ROOT/_shared" "$PROD/_shared"
 [[ "$(node -p "require(process.argv[1]).TEST_MODE === true" "$PROD/_shared/lib/xprov-owner-home.cjs")" == "false" ]] && ok "the production tree copy is not in test mode" || bad "the production tree copy exports TEST_MODE"
-PATH="$ASK_SHIM_BIN:$PATH" node -e 'require(process.argv[1]).probe({ A1_HOST_ID: "aiserver", A1_OWNER_TMUX_SOCKET: process.env.A1_OWNER_TMUX_SOCKET })' "$PROD/_shared/lib/owner-route.cjs" >/dev/null 2>&1
-grep -q -- '-S' "$ASK_TMUX_LOG" && bad "production mode honoured A1_OWNER_TMUX_SOCKET: $(cat "$ASK_TMUX_LOG")" || ok "outside test mode the tmux socket variable is ignored (no -S in any call)"
+PROD_SOCK_ARGS="$(node -e 'const r=require(process.argv[1]);console.log(JSON.stringify(r.socketArgs({ A1_OWNER_TMUX_SOCKET: process.env.A1_OWNER_TMUX_SOCKET })))' "$PROD/_shared/lib/owner-route.cjs")"
+[[ "$PROD_SOCK_ARGS" == '{"ok":true,"args":[]}' ]] && ok "outside test mode the tmux socket variable is ignored (no -S argument)" || bad "production mode honoured A1_OWNER_TMUX_SOCKET: $PROD_SOCK_ARGS"
+PROD_BIN="$(A1_OWNER_TMUX_BIN="$ASK_SHIM_BIN/tmux" node -p 'require(process.argv[1]).tmuxBinary(process.env)' "$PROD/_shared/lib/owner-proctree.cjs")"
+[[ "$PROD_BIN" != "$ASK_SHIM_BIN/tmux" && "$PROD_BIN" == /* ]] && ok "outside test mode A1_OWNER_TMUX_BIN is ignored (binary: $PROD_BIN)" || bad "production mode honoured A1_OWNER_TMUX_BIN: $PROD_BIN"
+TEST_SOCK_ARGS="$(node -e 'const r=require(process.argv[1]);console.log(JSON.stringify(r.socketArgs({ A1_OWNER_TMUX_SOCKET: "/x/s.sock" })))' "$LIB/owner-route.cjs")"
+[[ "$TEST_SOCK_ARGS" == '{"ok":true,"args":["-S","/x/s.sock"]}' ]] && ok "control: the test-mode tree adds -S" || bad "test mode socketArgs: $TEST_SOCK_ARGS"
 owner_fake_orch_stop
 
 # 10. test mode without a socket variable fails closed to dialog (never the user's tmux)
 ask_tmux_shim --no-exec
 ask_scene nosocket; ask_pin
 unset A1_OWNER_TMUX_SOCKET
-PATH="$ASK_SHIM_BIN:$PATH" A1_HOST_ID=aiserver node "$OWNER_TOOLS" owner "${ARGS[@]}" >/dev/null 2>&1; RC=$?
+A1_OWNER_TMUX_BIN="$ASK_SHIM_BIN/tmux" A1_HOST_ID=aiserver node "$OWNER_TOOLS" owner "${ARGS[@]}" >/dev/null 2>&1; RC=$?
 assert_rc "test mode without A1_OWNER_TMUX_SOCKET gives dialog" 3 "$RC"
 [[ ! -s "$ASK_TMUX_LOG" ]] && ok "test mode without a socket runs no tmux at all (the user's tmux is never reached)" || bad "tmux ran without a socket: $(cat "$ASK_TMUX_LOG")"
+
+# 10b. m4: the route probes run with the fixed environment (no caller PATH, no TMUX, no TMUX_TMPDIR), like the lineage probe
+owner_fake_orch_start orchestrator claude || bad "route: fake orchestrator did not start"
+ask_tmux_shim
+ENVLOG="$(dirname "$ASK_TMUX_LOG")/env.log"
+printf '#!/usr/bin/env bash\nenv | grep -E "^(PATH|TMUX|TMUX_TMPDIR|ZZ_CALLER)=" | sort >> %q\nprintf "%%s\\n" "$*" >> %q\nexec %q "$@"\n' "$ENVLOG" "$ASK_TMUX_LOG" "$(command -v tmux)" > "$ASK_SHIM_BIN/tmux"
+ask_scene envprobe; ask_pin
+A1_OWNER_TMUX_BIN="$ASK_SHIM_BIN/tmux" A1_HOST_ID=aiserver TMUX=/evil/sock,1,0 TMUX_TMPDIR=/evil ZZ_CALLER=1 PATH="/evil/bin:$PATH" node "$OWNER_TOOLS" owner "${ARGS[@]}" >/dev/null 2>&1
+if [[ "$(sort -u "$ENVLOG" | tr '\n' ' ')" == "PATH=/usr/bin:/bin " ]]; then ok "the route probes run with PATH=/usr/bin:/bin and no TMUX, TMUX_TMPDIR or caller variable"
+else bad "route probe environment: $(sort -u "$ENVLOG" | tr '\n' ' ')"; fi
+owner_fake_orch_stop
 
 # 11. execFileSync with an argument array only
 grep -q "execFileSync" "$LIB/owner-route.cjs" && ok "owner-route uses execFileSync" || bad "owner-route does not use execFileSync"

@@ -19,7 +19,7 @@ refused() { refused_args "$1" "${BASE[@]}" "${@:2}"; }   # <name> <ask args...> 
 refused_args() { # <name> <complete ask args>
   local name="$1"; shift
   ask_scene dialogonly; ask_pin
-  PATH="$ASK_SHIM_BIN:$PATH" ask_run "$@"
+  A1_OWNER_TMUX_BIN="$ASK_SHIM_BIN/tmux" ask_run "$@"
   assert_rc "$name" 4 "$OWNER_RC" "$OWNER_OUT $OWNER_ERR"
   case "$OWNER_OUT$OWNER_ERR" in *dialog_only*) ok "$name: reason dialog_only" ;; *) bad "$name: no dialog_only in: $OWNER_OUT $OWNER_ERR" ;; esac
   case "$OWNER_OUT" in *"[owner-question:"*|*"route=oskar"*) bad "$name: printed an oskar block" ;; *) ok "$name: no marker, no route=oskar" ;; esac
@@ -45,7 +45,7 @@ repeated() { # <flag> <first value> <second value> [extra args before the pair]
   local flag="$1" v1="$2" v2="$3" L="$1 $2 then $3"
   ask_scene "twice-${flag#--}-${v1//[^a-zA-Z]/}"; ask_pin
   : > "$ASK_TMUX_LOG"
-  PATH="$ASK_SHIM_BIN:$PATH" ask_run "${BASE[@]}" "$flag" "$v1" "$flag" "$v2"
+  A1_OWNER_TMUX_BIN="$ASK_SHIM_BIN/tmux" ask_run "${BASE[@]}" "$flag" "$v1" "$flag" "$v2"
   assert_rc "repeated $L is a usage error" 2 "$OWNER_RC" "$OWNER_OUT $OWNER_ERR"
   case "$OWNER_OUT$OWNER_ERR" in *"given twice"*) ok "repeated $L: reason 'given twice'" ;; *) bad "repeated $L: no 'given twice' in: $OWNER_OUT $OWNER_ERR" ;; esac
   case "$OWNER_OUT" in *"[owner-question:"*|*"route=oskar"*) bad "repeated $L: printed an oskar block" ;; *) ok "repeated $L: no marker, no route=oskar" ;; esac

@@ -58,8 +58,10 @@ function scan(file, source) {
   const cpDestructure = src.match(/const\s*\{([^}]*)\}\s*=\s*require\(\s*['"](?:node:)?child_process['"]\s*\)/);
   if (/child_process/.test(src)) {
     if (cpDestructure === null || cpDestructure[1].split(',').map((s) => s.trim()).filter(Boolean).join() !== 'execFileSync') v.push('child_process import is not exactly { execFileSync }');
-    for (const m of src.matchAll(/execFileSync\s*\(\s*([^,)]*)/g)) if (!['\'tmux\'', 'bin'].includes(m[1].trim())) v.push(`execFileSync of ${m[1].trim()}`);
-    if (file === 'owner-proctree.cjs' && !/function tmuxBinary\(\)[\s\S]*TMUX_CANDIDATES/.test(src)) v.push('execFileSync binary not from the fixed candidate list');
+    for (const m of src.matchAll(/execFileSync\s*\(\s*([^,)]*)/g)) if (m[1].trim() !== 'bin') v.push(`execFileSync of ${m[1].trim()} (a bare name is a PATH lookup)`);
+    if (file === 'owner-proctree.cjs' && !/function tmuxBinary\(\w*\)[\s\S]*TMUX_CANDIDATES/.test(src)) v.push('execFileSync binary not from the fixed candidate list');
+    if (file === 'owner-route.cjs' && !/proctree\.tmuxBinary\(/.test(src)) v.push('route probe binary not from the fixed candidate list of owner-proctree');
+    if (file === 'owner-route.cjs' && !/env:\s*proctree\.tmuxEnv\(/.test(src)) v.push('route probe environment is not the fixed one of owner-proctree');
     const subs = [...src.matchAll(/['"]([a-z]+(?:-[a-z]+)+)['"]/g)].map((m) => m[1]).filter((s) => TMUX_READ_ONLY.includes(s));
     if (subs.length === 0) v.push('no tmux read-only subcommand found beside execFileSync');
   }
@@ -99,9 +101,14 @@ for (const [name, line] of PLANTED) {
   t(`static scan control: a planted ${name} is reported`, () => assert.notDeepStrictEqual(scan('owner-text.cjs', `'use strict';\n${line}\n`), []));
 }
 t('static scan control: child_process other than { execFileSync } is reported in a spawn module', () => {
-  assert.notDeepStrictEqual(scan('owner-route.cjs', "const { execFileSync, spawn } = require('child_process');\nexecFileSync('tmux', ['has-session']);\n"), []);
+  assert.notDeepStrictEqual(scan('owner-route.cjs', "const { execFileSync, spawn } = require('child_process');\nexecFileSync(bin, ['has-session']);\n"), []);
   assert.notDeepStrictEqual(scan('owner-route.cjs', "const { execFileSync } = require('child_process');\nexecFileSync('sh', ['has-session']);\n"), []);
-  assert.deepStrictEqual(scan('owner-route.cjs', "const { execFileSync } = require('child_process');\nexecFileSync('tmux', ['has-session', 'list-panes']);\n"), []);
+  const ROUTE_OK = "const { execFileSync } = require('child_process');\nconst bin = proctree.tmuxBinary(e);\nexecFileSync(bin, ['has-session', 'list-panes'], { env: proctree.tmuxEnv(e) });\n";
+  assert.deepStrictEqual(scan('owner-route.cjs', ROUTE_OK), []);
+  // m4: the route probe must use the fixed binary list and the clean environment of owner-proctree
+  assert.notDeepStrictEqual(scan('owner-route.cjs', "const { execFileSync } = require('child_process');\nexecFileSync('tmux', ['has-session', 'list-panes']);\n"), []);
+  assert.notDeepStrictEqual(scan('owner-route.cjs', ROUTE_OK.replace('proctree.tmuxBinary(e)', "'tmux'")), []);
+  assert.notDeepStrictEqual(scan('owner-route.cjs', ROUTE_OK.replace('{ env: proctree.tmuxEnv(e) }', '{ env: process.env }')), []);
 });
 t('static scan control: a send-keys mention in a comment is not a finding, in code it is', () => {
   assert.deepStrictEqual(scan('owner-text.cjs', "// tmux send-keys is never used\nconst x = 1;\n"), []);

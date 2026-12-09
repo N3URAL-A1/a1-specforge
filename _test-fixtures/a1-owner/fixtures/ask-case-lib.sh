@@ -5,7 +5,8 @@
 #   ask_scene <label>     fresh state dir below the suite root in A1_OWNER_STATE_DIR (not created); sets ASK_STATE
 #   ask_files             number of regular files below ASK_STATE (0 when the dir does not exist)
 #   ask_rec <qid> <field> a field of the question record (via node)
-#   ask_tmux_shim         PATH shim that logs every tmux call to ASK_TMUX_LOG, then runs the real tmux
+#   ask_tmux_shim         tmux shim that logs every tmux call to ASK_TMUX_LOG, then runs the real tmux; callers pass it as
+#                         A1_OWNER_TMUX_BIN="$ASK_SHIM_BIN/tmux" (the probes ignore the caller PATH; test mode only)
 #   ask_case_end          standalone mode: prints the results and exits with the status; harness mode: returns
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/case-lib.sh" || exit 2
 
@@ -65,7 +66,7 @@ ask_rec() { node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[
 # Marker qid of a printed block (first line carrying [owner-question:<qid>]).
 ask_qid_of() { printf '%s\n' "$1" | sed -n 's/.*\[owner-question:\([0-9a-f]\{32\}\)\].*/\1/p' | head -1; }
 
-# A PATH shim named tmux that appends its argument vector to ASK_TMUX_LOG and then runs the real tmux
+# A shim named tmux that appends its argument vector to ASK_TMUX_LOG and then runs the real tmux
 # (with --no-exec: exits 1 without running anything, for scenes where no tmux may be reached at all).
 ask_tmux_shim() {
   local w real
