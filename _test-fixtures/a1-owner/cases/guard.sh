@@ -56,7 +56,7 @@ guard_probe "suite root whose marker names another root aborts" 2 suite_root_uns
 owner_guard_check --require-state && ok "guard: the suite env passes its own guard" || bad "guard: the suite env fails its own guard"
 
 # --- dispatch (owner-cli.cjs) -------------------------------------------------------------------------------
-for sub in ask answer pin verify status list remind withdraw; do
+for sub in ask answer pin verify withdraw; do
   owner_run "$sub"
   assert_rc "owner $sub (unimplemented) exits 2" 2 "$OWNER_RC" "$OWNER_OUT"
   assert_contains "owner $sub names not_implemented" "$OWNER_OUT" "not_implemented"
