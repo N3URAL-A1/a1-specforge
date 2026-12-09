@@ -1,6 +1,6 @@
 {
   "base": "d683f76",
-  "note": "sha256 of the consent hook and consent store files at the base commit of spec 040 (FR-015); the manifest alone decides (no VCS history is read). A deliberate later change to these files updates this manifest on purpose. Updated by spec 041 for: _shared/lib/xprov-consent.cjs (subcommand oskar-ask, flags --via-oskar and --transcript on request), _shared/lib/xprov-consent-oskar.cjs (new: oskar-ask). Hooks and every other protected file stay pinned at the base bytes.",
+  "note": "sha256 of the consent hook and consent store files at the base commit of spec 040 (FR-015); the manifest alone decides (no VCS history is read). A deliberate later change to these files updates this manifest on purpose. Updated by spec 041 for: _shared/lib/xprov-consent.cjs (subcommand oskar-ask, flags --via-oskar and --transcript on request), _shared/lib/xprov-consent-oskar.cjs (new: oskar-ask), _shared/lib/xprov-consent-request.cjs (exports headOf, firstClaim, claimedResult, markerOf, writeRecords, scopeOfClaim for the Oskar claim; behaviour unchanged), _shared/lib/xprov-consent-oskar-claim.cjs (new: claim --via-oskar). Hooks and every other protected file stay pinned at the base bytes.",
   "files": {
     "_shared/lib/xprov-consent-allowlist.cjs": "4c2a60fb2d62a8288b9c2293a8148ebbd292c81876fcbefad8da460f3e2c4713",
     "_shared/lib/xprov-consent-answer.cjs": "e195816cfd3c8fe084085a3ef3076a14e7b04beda4293da1063e2fe8eec7fcc4",
@@ -9,10 +9,11 @@
     "_shared/lib/xprov-consent-hits.cjs": "a5482e5ff5b859e275b7ceef55a61b2ca2872a14b643eee917eb473a0dee94c3",
     "_shared/lib/xprov-consent-ludwig.cjs": "b27fd1c001fc440edcad4b3a4bf4bd0881448928444fd47fb25d0491a1d8bed2",
     "_shared/lib/xprov-consent-marker.cjs": "b3c2414bb8c013e1b5cf9edd4625d234f74b4c53dfced95207fe994aac877e77",
+    "_shared/lib/xprov-consent-oskar-claim.cjs": "f5c1c665bb4d1bc6bd5db5d65abf11948b546ba8691330b896d94f0e35c8afcf",
     "_shared/lib/xprov-consent-oskar.cjs": "f59f065dcacd566f5697699e8d59383e5179a0352857adeb47474d28059466c5",
     "_shared/lib/xprov-consent-question.cjs": "8f176b6a5df0db6e0b1a8231bbaafeb09f8223d31458b6d4103d5057f723e87c",
     "_shared/lib/xprov-consent-record.cjs": "86b3f0f5b0db142eb0dc64d0e538d70d09b38801677faa8b540ffbada1b635fb",
-    "_shared/lib/xprov-consent-request.cjs": "cb609697d93370b8ec10466642837c6b77f9524dcac27ddff2b9fcabedcd591a",
+    "_shared/lib/xprov-consent-request.cjs": "d798bd41e98d7afd187c7b5052df91bc8df56e8900e8f7d23baa8616053b5528",
     "_shared/lib/xprov-consent-store.cjs": "184aa8e10744da9c98dc3724a10c77a6464f7d36522f0b7a914208346d76a162",
     "_shared/lib/xprov-consent-targets.cjs": "033108026d37f92c16352aab330375e61a940e2987765f7770f7fea37aa6459b",
     "_shared/lib/xprov-consent-waive.cjs": "2680efcf05d26f040eeeeff10e34f55ce68ee192f1ac654c09127ba293291f59",

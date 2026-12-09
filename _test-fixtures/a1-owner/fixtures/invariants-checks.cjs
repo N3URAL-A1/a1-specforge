@@ -48,7 +48,7 @@ function compareToBase(root, manifest) {
 
 // ---- 1. byte compare ----
 // Files that exist since spec 041 and match the protected pattern (new modules, so no base bytes): they are pinned from the day they were added.
-const ADDED_BY_041 = ['_shared/lib/xprov-consent-oskar.cjs'];
+const ADDED_BY_041 = ['_shared/lib/xprov-consent-oskar.cjs', '_shared/lib/xprov-consent-oskar-claim.cjs'];
 t('the protected scope is the hooks directory, the consent modules and the owner-home module (18 files at the base, plus the modules spec 041 added)', () => {
   assert.ok(Object.keys(MANIFEST.files).includes('hooks/hooks.json'));
   assert.ok(Object.keys(MANIFEST.files).includes('hooks/xprov-consent-hook.cjs'));
