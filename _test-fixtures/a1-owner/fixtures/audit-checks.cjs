@@ -41,7 +41,7 @@ t('the audit line carries the question sha but never the question text', () => {
   assert.deepStrictEqual(A.append({ qid: qid(), event: 'ask', reason: 'ok', source: 'cli', options: ['x'] }), { ok: false, reason: 'bad_field' });
   assert.strictEqual(lines(dir).length, 1);
 });
-t('appends are cumulative and never truncate earlier lines', () => {
+t('appends are cumulative and keep earlier lines intact', () => {
   const { dir } = scene('au3');
   for (const ev of ['ask', 'answer', 'verify', 'withdraw', 'refusal']) assert.strictEqual(A.append({ qid: qid(), event: ev, reason: 'x', source: 's' }).ok, true);
   const ls = lines(dir); assert.strictEqual(ls.length, 5);
