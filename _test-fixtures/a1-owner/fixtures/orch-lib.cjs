@@ -1,0 +1,88 @@
+'use strict';
+// Shared helpers of the wave-3 owner tests (answer, pin): run the owner CLI of the tree copy as a child of the pane
+// process of the private fake orchestrator (inside Oskar's tree), or from this test process (outside it).
+// Needs A1_OWNER_TMUX_SOCKET (cases/*.sh start the fake orchestrator through lib/fake-orchestrator.sh).
+const crypto = require('crypto');
+const { execFileSync, spawnSync } = require('child_process');
+const { path, fs, mkWork, lib } = require('./test-lib.cjs');
+
+const SOCK = process.env.A1_OWNER_TMUX_SOCKET;
+const TOOLS = path.join(process.env.A1_TREE, '_shared/a1-tools.cjs');
+const ENV_KEYS = ['A1_FX_ROOT', 'HOME', 'TMPDIR', 'A1_OWNER_STATE_DIR', 'A1_OWNER_TMUX_SOCKET', 'A1_VAULT_ROOT', 'A1_OWNER_NOW'];
+const WAIT_TRIES = 150;
+const WAIT_STEP_MS = 100;
+
+const tmux = (...a) => execFileSync('tmux', ['-S', SOCK, '-f', '/dev/null', ...a], { env: { PATH: process.env.PATH }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const sh = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
+function sleepMs(ms) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
+
+function ownerEnv(extra) {
+  const e = {};
+  for (const k of ENV_KEYS) if (process.env[k] !== undefined) e[k] = process.env[k];
+  return { ...e, ...(extra || {}) };
+}
+
+/** Runs each argv list as `a1-tools owner ...` as a child of the pane process; returns [{ rc, out }] in order. */
+function inPane(work, argvs, extraEnv) {
+  const env = ownerEnv(extraEnv);
+  const envWords = Object.keys(env).map((k) => `${k}=${sh(env[k])}`).join(' ');
+  const done = path.join(work, 'pane-done');
+  const lines = ['#!/usr/bin/env bash'];
+  argvs.forEach((argv, i) => {
+    const o = path.join(work, `pane-${i}.out`);
+    lines.push(`env ${envWords} node ${sh(TOOLS)} owner ${argv.map(sh).join(' ')} > ${sh(o)} 2>&1; echo $? > ${sh(`${o}.rc`)}`);
+  });
+  lines.push(`: > ${sh(done)}`, 'read -t 60 _x', '');
+  const script = path.join(work, 'pane.sh');
+  fs.writeFileSync(script, lines.join('\n'), { mode: 0o700 });
+  tmux('respawn-pane', '-k', '-t', '=orchestrator:0.0', `bash ${script}`);
+  for (let i = 0; i < WAIT_TRIES && !fs.existsSync(done); i++) sleepMs(WAIT_STEP_MS);
+  if (!fs.existsSync(done)) throw new Error('the pane script did not finish');
+  return argvs.map((_a, i) => {
+    const o = path.join(work, `pane-${i}.out`);
+    return { rc: Number(fs.readFileSync(`${o}.rc`, 'utf8').trim()), out: fs.readFileSync(o, 'utf8') };
+  });
+}
+
+/** Runs one `a1-tools owner ...` from this process (outside the pane tree). */
+function outside(argv, extraEnv) {
+  const r = spawnSync(process.execPath, [TOOLS, 'owner', ...argv], { encoding: 'utf8', env: { PATH: process.env.PATH, ...ownerEnv(extraEnv) } });
+  return { rc: r.status, out: `${r.stdout || ''}${r.stderr || ''}` };
+}
+
+/** Writes an open question record into the current state dir (A1_OWNER_STATE_DIR) and returns it. */
+function mkQuestion(over) {
+  const T = lib('owner-text.cjs');
+  const S = lib('owner-store.cjs');
+  const base = { question: 'Proceed with the rollout?', options: ['yes', 'no', 'later'], recommended: 'yes' };
+  const q = { ...base, ...(over || {}) };
+  const rec = {
+    version: 1, qid: S.newQid(), session_id: 's-1', repo: 'r', class: 'normal', question: q.question, options: q.options,
+    recommended: q.recommended, question_sha256: T.sha256Question(q), created: '2026-12-09T10:00:00.000Z',
+    expires: '2026-12-10T10:00:00.000Z', state: q.state || 'open',
+  };
+  const w = S.writeQuestion(rec);
+  if (!w.ok) throw new Error(`mkQuestion: ${w.reason}`);
+  return rec;
+}
+
+/** A vault dir below the sandbox with one record file; sets A1_VAULT_ROOT. Returns { root, record, outside }. */
+function mkVault(work) {
+  const root = path.join(work, 'vault');
+  fs.mkdirSync(path.join(root, 'record'), { recursive: true });
+  const record = path.join(root, 'record', '2026-12-09-decision.md');
+  fs.writeFileSync(record, '# decision\n');
+  const elsewhere = path.join(work, 'not-vault.md');
+  fs.writeFileSync(elsewhere, 'x\n');
+  process.env.A1_VAULT_ROOT = root;
+  return { root, record, outside: elsewhere };
+}
+
+const fileList = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir).sort() : []);
+const auditLines = (dir) => {
+  const f = path.join(dir, 'owner-audit.jsonl');
+  return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter((l) => l).map((l) => JSON.parse(l)) : [];
+};
+const cleanup = () => { try { tmux('kill-server'); } catch (_e) { /* already gone */ } };
+
+module.exports = { SOCK, TOOLS, inPane, outside, mkQuestion, mkVault, fileList, auditLines, cleanup, crypto, mkWork };
