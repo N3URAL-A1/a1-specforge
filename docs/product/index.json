@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-09T05:34:02.853Z",
+  "generated": "2026-12-09T05:39:35.634Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -628,7 +628,7 @@
       "depends_on": [],
       "started": null,
       "finished": null,
-      "spec_path": null,
+      "spec_path": "project/a1-specforge/spec/040-owner-questions-via-oskar.md",
       "plan_path": null
     }
   ],
