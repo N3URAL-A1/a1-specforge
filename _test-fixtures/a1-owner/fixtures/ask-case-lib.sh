@@ -50,7 +50,12 @@ ask_scene() {
   ASK_STATE="$w/state"; export A1_OWNER_STATE_DIR="$ASK_STATE"
 }
 
-ask_files() { if [[ -d "$ASK_STATE" ]]; then find "$ASK_STATE" -type f | wc -l | tr -d ' '; else echo 0; fi; }
+# pin.json is the Oskar pin (a precondition of route=oskar), not something `ask` wrote: it is not counted here.
+ask_files() { if [[ -d "$ASK_STATE" ]]; then find "$ASK_STATE" -type f ! -name pin.json | wc -l | tr -d ' '; else echo 0; fi; }
+
+# Best effort: writes pin.json for the pane of =orchestrator on $A1_OWNER_TMUX_SOCKET into the current state dir
+# (the way `owner pin` records pane pid and start time). Extra args go to fixtures/pin-fixture.cjs. Silent when there is no such pane.
+ask_pin() { [[ -n "${A1_OWNER_TMUX_SOCKET:-}" ]] || return 0; node "$FIXTURES/pin-fixture.cjs" "$TREE" "$A1_OWNER_TMUX_SOCKET" "$@" 2>/dev/null; return 0; }
 
 # Number of question records (q-*.json) below ASK_STATE; independent of nullglob.
 ask_qrecs() { if [[ -d "$ASK_STATE" ]]; then find "$ASK_STATE" -maxdepth 1 -type f -name 'q-*.json' | wc -l | tr -d ' '; else echo 0; fi; }

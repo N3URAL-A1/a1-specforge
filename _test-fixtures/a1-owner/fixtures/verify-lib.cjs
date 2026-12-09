@@ -31,7 +31,9 @@ function verifyAsync(args, min) {
   });
 }
 
-const lineageOf = () => ({ pane_pid: 101, matched_pid: 102, cli_pid: 103, uid: process.geteuid() });
+const PANE_PID = 101;
+const PANE_START = 5000;
+const lineageOf = () => ({ pane_pid: PANE_PID, pane_start: PANE_START, matched_pid: 102, cli_pid: 103, uid: process.geteuid() });
 
 /** A fresh sandbox state dir holding an open question, the Oskar pin and a matching answer record. */
 function seed(label, over) {
@@ -40,7 +42,7 @@ function seed(label, over) {
   const work = path.dirname(sc.dir);
   const vault = O.mkVault(work);
   const q = O.mkQuestion(o.question);
-  if (o.pin !== false) S.writePin({ version: 1, oskar_id: o.pinId || 'oskar-9', pinned: at(1), lineage: lineageOf() });
+  if (o.pin !== false) S.writePin({ version: 1, oskar_id: o.pinId || 'oskar-9', pinned: at(1), pane_pid: PANE_PID, pane_start: PANE_START, lineage: lineageOf(), ...(o.pinOver || {}) });
   const answer = {
     version: 1, qid: q.qid, question_sha256: q.question_sha256, choice: 'no', source: ROBERT,
     oskar_id: 'oskar-9', lineage: lineageOf(), answered: at(5), ...(o.answer || {}),
@@ -61,4 +63,4 @@ function editRecord(file, patch) {
   fs.chmodSync(file, 0o600);
 }
 
-module.exports = { S, at, MIN, T0, ROBERT, REASONS, TOOLS, verify, verifyAsync, seed, qPath, readJson, editRecord, lineageOf, O, childEnv };
+module.exports = { PANE_PID, PANE_START, S, at, MIN, T0, ROBERT, REASONS, TOOLS, verify, verifyAsync, seed, qPath, readJson, editRecord, lineageOf, O, childEnv };

@@ -15,7 +15,7 @@
 // Usage errors (wrong arguments, an unusable test clock) exit 2 with the reason on stderr and nothing on stdout.
 //
 // Check order (a case never returns two reasons): store safety, question exists, withdrawn, expired, used, answer
-// exists, qid, sha, source validity (and a valid choice), pin match, lineage record. Then the consume.
+// exists, qid, sha, source validity (and a valid choice), pin id match, lineage record, pin pane match, transcript envelope. Then the consume.
 //   - store_unsafe: the store refused the state dir or a file (also an unresolvable state dir).
 //   - no_question: malformed qid, no state dir or no question file. A question that fails validation or has no parseable
 //     `created` time is question_tampered (fail closed).
@@ -29,8 +29,14 @@
 //     answer's `oskar_id` is null (answer written before any pin) or differs from the pin's.
 //   - not_oskar: the answer carries no usable writer lineage (pane_pid, matched_pid, cli_pid positive integers) or its
 //     uid is not this process's uid.
-//   - peer_mismatch: reserved for the transcript envelope check (FR-012/FR-013, wave 5). In this wave --transcript is
-//     parsed and its value validated as a non-empty string, then ignored: no behaviour change.
+//   - pin_mismatch (wave 5) also when the pin does not name the pane the answer was written from: the pin must carry
+//     pane_pid and pane_start (integers) equal to answer.lineage.pane_pid and .pane_start (an Oskar restart or a reused pid
+//     has another pane); an old pin without them fails closed. Checked after the lineage record (not_oskar first).
+//   - peer_mismatch (FR-012/FR-013): only with --transcript. owner-transcript.findAnswer must find a TOP-LEVEL entry with a
+//     structural peer origin whose `from` equals the pinned id and whose body carries `[owner-answer:<qid>]`; a missing
+//     file, a malformed line, text that merely looks like an envelope, a nested block or another sender all give
+//     peer_mismatch. The display name is never read. Without --transcript the check is skipped (open point O-2).
+//     Checked last, right before the consume: a refusal never consumes the question.
 //   - already_used: state `used`, and the store's `busy` / `state_mismatch` of a lost consume race (FR-008).
 // Consume: store.transition(qid, 'open', 'used') — atomic compare-and-swap; of N parallel verifies exactly one wins.
 // Audit: one line per verify, success (event `verify`, reason `ok`) and refusal (event `refusal`, reason). The line holds
@@ -42,6 +48,7 @@ const text = require('./owner-text.cjs');
 const audit = require('./owner-audit.cjs');
 const lifecycle = require('./owner-lifecycle.cjs');
 const answerMod = require('./owner-answer.cjs');
+const transcript = require('./owner-transcript.cjs');
 
 const EXIT_REFUSED = 1;
 const EXIT_USAGE = 2;
@@ -114,6 +121,11 @@ function lineageOk(lin) {
   return isPosInt(lin.pane_pid) && isPosInt(lin.matched_pid) && isPosInt(lin.cli_pid) && lin.uid === uid;
 }
 
+/** The pin still names the pane the answer was written from: same pane pid and same /proc start time (restart, pid reuse). */
+function paneOk(pin, lin) {
+  return isPosInt(pin.pane_pid) && isPosInt(pin.pane_start) && lin.pane_pid === pin.pane_pid && lin.pane_start === pin.pane_start;
+}
+
 function trustStage(q, a) {
   const ctx = a.ctx;
   if (!answerMod.sourceOk(a.record.source) || !choiceOk(q.record, a.record)) return refusal('bad_source', ctx);
@@ -121,7 +133,15 @@ function trustStage(q, a) {
   const id = pin.ok ? pin.record.oskar_id : null;
   if (typeof id !== 'string' || id === '' || a.record.oskar_id !== id) return refusal('pin_mismatch', ctx);
   if (!lineageOk(a.record.lineage)) return refusal('not_oskar', ctx);
-  return { ok: true };
+  if (!paneOk(pin.record, a.record.lineage)) return refusal('pin_mismatch', ctx);
+  return { ok: true, pinId: id };
+}
+
+/** FR-012: with --transcript, a top-level envelope from the pinned id must carry [owner-answer:<qid>]. Without it: skipped (O-2). */
+function envelopeStage(file, qid, pinId, ctx) {
+  if (file === undefined) return { ok: true };
+  const r = transcript.findAnswer(file, { from: pinId, qid });
+  return r.ok ? { ok: true } : refusal('peer_mismatch', ctx);
 }
 
 function consume(qid, ctx) {
@@ -133,7 +153,7 @@ function consume(qid, ctx) {
 }
 
 /** The whole decision as data: { ok: true, answer, ctx } | { ok: false, reason, ctx }. No output here. */
-function decide(qid, nowMs) {
+function decide(qid, nowMs, transcriptFile) {
   if (!store.QID_RE.test(qid)) return refusal('no_question');
   const q = questionStage(qid, nowMs);
   if (!q.ok) return q;
@@ -141,6 +161,8 @@ function decide(qid, nowMs) {
   if (!a.ok) return a;
   const trust = trustStage(q, a);
   if (!trust.ok) return trust;
+  const env = envelopeStage(transcriptFile, qid, trust.pinId, a.ctx);
+  if (!env.ok) return env;
   const used = consume(qid, a.ctx);
   return used.ok ? { ok: true, answer: a.record, ctx: a.ctx } : used;
 }
@@ -161,7 +183,7 @@ function run(args) {
   if (!clock.ok) return usage(clock.reason);
   let result;
   try {
-    result = decide(parsed.qid, clock.ms);
+    result = decide(parsed.qid, clock.ms, parsed.transcript);
   } catch (_e) {
     result = refusal('store_unsafe');
   }

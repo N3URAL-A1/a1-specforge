@@ -8,7 +8,7 @@ Q='Which database for the report job?'
 
 owner_fake_orch_start orchestrator claude || bad "ask: fake orchestrator did not start"
 ask_tmux_shim
-ask_scene happy
+ask_scene happy; ask_pin
 export A1_HOST_ID=aiserver
 OUT="$(PATH="$ASK_SHIM_BIN:$PATH" node "$OWNER_TOOLS" owner ask --question "$Q" --option "Postgres" --option "SQLite" --recommended "Postgres" --session sess-1 --repo /x/repo 2>"$ASK_STATE.err")"; RC=$?
 assert_rc "ask with two options and a recommendation on aiserver with a running orchestrator" 0 "$RC" "$OUT"
@@ -50,7 +50,7 @@ grep -q "child_process" "$LIB/owner-ask.cjs" && bad "owner-ask.cjs must not load
 grep -q "send-keys" "$LIB/owner-route.cjs" "$LIB/owner-ask.cjs" && bad "send-keys appears in the ask path" || ok "send-keys appears nowhere in the ask path"
 
 # FR-003: validation, exit 2, no record.
-V() { ask_scene val; ask_run ask "$@"; }
+V() { ask_scene val; ask_pin; ask_run ask "$@"; }
 V --question "$Q" --option Postgres --recommended Postgres
 assert_rc "ask with one option exits 2" 2 "$OWNER_RC" "$OWNER_OUT"; [[ "$(ask_files)" -eq 0 ]] && ok "one option: no file written" || bad "one option wrote a file"
 V --question "$Q" --recommended Postgres
@@ -76,7 +76,7 @@ grep -rq "$SECRET" "$ASK_STATE" 2>/dev/null && bad "the secret reached the state
 case "$OWNER_ERR$OWNER_OUT" in *"$SECRET"*) bad "the secret was echoed" ;; *) ok "the secret is not echoed" ;; esac
 
 # Same text twice: two qids, two open records.
-ask_scene twice
+ask_scene twice; ask_pin
 A="$(node "$OWNER_TOOLS" owner ask --question "$Q" --option Postgres --option SQLite --recommended Postgres)"; RA=$?
 B="$(node "$OWNER_TOOLS" owner ask --question "$Q" --option Postgres --option SQLite --recommended Postgres)"; RB=$?
 QA="$(ask_qid_of "$A")"; QB="$(ask_qid_of "$B")"

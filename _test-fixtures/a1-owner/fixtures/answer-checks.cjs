@@ -23,6 +23,7 @@ t('inside the pane tree: a label answer with a Robert source writes the answer r
   assert.strictEqual(a.record.answered, NOW);
   assert.ok(Number.isInteger(a.record.lineage.pane_pid) && Number.isInteger(a.record.lineage.matched_pid), JSON.stringify(a.record.lineage));
   assert.ok(Number.isInteger(a.record.lineage.cli_pid) && Number.isInteger(a.record.lineage.uid));
+  assert.ok(Number.isInteger(a.record.lineage.pane_start) && a.record.lineage.pane_start > 0, JSON.stringify(a.record.lineage));
   assert.strictEqual(a.record.oskar_id, null);
   assert.strictEqual('text' in a.record, false);
   assert.strictEqual(modeOf(path.join(dir, `a-${q.qid}.json`)), 0o600);

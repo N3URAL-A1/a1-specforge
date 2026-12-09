@@ -159,7 +159,7 @@ t('the fixed order: withdrawn beats expired beats used beats a missing answer', 
   refused(c, 'already_used');
 });
 
-t('usage: no qid, two qids, an unknown flag exit 2 with no stdout; --transcript is accepted and changes nothing now', () => {
+t('usage: no qid, two qids, an unknown flag exit 2 with no stdout; --transcript with a file that does not exist is peer_mismatch (wave 5)', () => {
   const sc = seed('v-use');
   for (const args of [[], [sc.q.qid, sc.q.qid], [sc.q.qid, '--choice', 'yes'], [sc.q.qid, '--transcript'], [sc.q.qid, '--transcript', 'a', '--transcript', 'b']]) {
     const r = verify(args);
@@ -168,8 +168,9 @@ t('usage: no qid, two qids, an unknown flag exit 2 with no stdout; --transcript 
   }
   assert.strictEqual(stateOf(sc.q), 'open');
   const r = verify([sc.q.qid, '--transcript', path.join(sc.work, 'none.jsonl')]);
-  assert.strictEqual(r.rc, 0, r.out + r.err);
-  assert.deepStrictEqual(lines(r), ['verified', 'decision=no']);
+  assert.strictEqual(r.rc, 1, r.out + r.err);
+  assert.deepStrictEqual(lines(r), ['peer_mismatch']);
+  assert.strictEqual(stateOf(sc.q), 'open');
 });
 
 t('verify writes nothing but the consumed state and one audit line (no stray files)', () => {

@@ -9,7 +9,7 @@ ARGS=(ask --question "Run the migration now?" --option yes --option no --recomme
 # route_case <name> <expected-rc> <expected-route> [env assignments...] — runs ask with fresh state, asserts rc, route and 0 files.
 route_case() {
   local name="$1" rc="$2" route="$3"; shift 3
-  ask_scene route
+  ask_scene route; ask_pin
   local t0 t1 out
   t0=$(date +%s%N)
   out="$(env "$@" node "$OWNER_TOOLS" owner "${ARGS[@]}" 2>"$ASK_STATE.err")"; local got=$?
@@ -68,12 +68,12 @@ owner_fake_orch_stop
 # 8. a probe on a foreign host runs no tmux at all
 owner_fake_orch_start orchestrator claude || bad "route: fake orchestrator did not start"
 ask_tmux_shim
-ask_scene hostshim
+ask_scene hostshim; ask_pin
 PATH="$ASK_SHIM_BIN:$PATH" A1_HOST_ID=mac node "$OWNER_TOOLS" owner "${ARGS[@]}" >/dev/null 2>&1
 [[ ! -s "$ASK_TMUX_LOG" ]] && ok "a foreign host id starts no tmux process" || bad "tmux was called on a foreign host: $(cat "$ASK_TMUX_LOG")"
 PATH="$ASK_SHIM_BIN:$PATH" A1_HOST_ID=aiserver node "$OWNER_TOOLS" owner "${ARGS[@]}" >/dev/null 2>&1
 grep -q '^-S .* has-session -t =orchestrator$' "$ASK_TMUX_LOG" && ok "the probe is has-session -t =orchestrator on the private socket" || bad "has-session call not found: $(cat "$ASK_TMUX_LOG")"
-grep -q "list-panes -t =orchestrator -F #{pane_current_command}" "$ASK_TMUX_LOG" && ok "the probe is list-panes -t =orchestrator -F #{pane_current_command}" || bad "list-panes call not found: $(cat "$ASK_TMUX_LOG")"
+grep -q "list-panes -t =orchestrator -F #{pane_pid} #{pane_current_command}" "$ASK_TMUX_LOG" && ok "the probe is list-panes -t =orchestrator -F '#{pane_pid} #{pane_current_command}'" || bad "list-panes call not found: $(cat "$ASK_TMUX_LOG")"
 owner_fake_orch_stop
 
 # 9. D-1: a production-mode tree (real owner-home module, no TEST_MODE) ignores A1_OWNER_TMUX_SOCKET.
@@ -88,7 +88,7 @@ owner_fake_orch_stop
 
 # 10. test mode without a socket variable fails closed to dialog (never the user's tmux)
 ask_tmux_shim --no-exec
-ask_scene nosocket
+ask_scene nosocket; ask_pin
 unset A1_OWNER_TMUX_SOCKET
 PATH="$ASK_SHIM_BIN:$PATH" A1_HOST_ID=aiserver node "$OWNER_TOOLS" owner "${ARGS[@]}" >/dev/null 2>&1; RC=$?
 assert_rc "test mode without A1_OWNER_TMUX_SOCKET gives dialog" 3 "$RC"

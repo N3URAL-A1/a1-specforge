@@ -11,7 +11,7 @@
 // the store, so an outsider learns nothing about questions.
 //
 // answer: exit 0 recorded (stdout `answered`) · 5 not_oskar · 1 refused (stdout: exactly one reason) · 2 usage.
-//   Reasons: bad_qid, no_question, withdrawn, already_used, bad_source, bad_choice, secret_refused, already_answered,
+//   Reasons: bad_qid, no_question, withdrawn, expired (24 h after `created`, same rule as verify), already_used, bad_source, bad_choice, secret_refused, already_answered,
 //   store_unsafe, bad_record, write_failed.
 //   source: `record:<path of an existing file inside the vault root>` (absolute, or relative to the root; the root is
 //   A1_VAULT_ROOT, else <owner home>/N3URAL-Vault) or `robert:<remote-control|terminal>:<ISO 8601 time>`. A session,
@@ -20,10 +20,13 @@
 //   mapped to an option. Text is cleaned like all owner text (control characters, 300-character clip) and refused when
 //   the xprov secret filter matches (the reason carries no match).
 //   Record a-<qid>.json: version, qid, question_sha256 (of the stored question), choice, [text], source, oskar_id (the
-//   pinned id at answer time or null), lineage { pane_pid, matched_pid, cli_pid, uid }, answered (ISO time).
+//   pinned id at answer time or null), lineage { pane_pid, pane_start, matched_pid, cli_pid, uid }, answered (ISO time).
 //   An answer never consumes the question; `verify` does.
 // pin: exit 0 (stdout `pinned`) · 5 not_oskar · 1 bad_id | store_unsafe | write_failed · 2 usage. Writes pin.json
-//   { version, oskar_id, pinned, lineage } 0600 through the store (replaces; an Oskar restart pins a new id).
+//   { version, oskar_id, pinned, pane_pid, pane_start, lineage } 0600 through the store (replaces; an Oskar restart pins
+//   a new id and a new pane). pane_start is the start time of the pane process, field 22 of /proc/<pane_pid>/stat (clock
+//   ticks); it binds the pin to the real pane: a restart or a reused pid has another one (owner-route, owner-verify).
+//   An unreadable start time refuses the pin (write_failed) and the answer (not_oskar): fail closed.
 //
 // Clock: A1_OWNER_NOW (an ISO time) only when the owner-home module exports TEST_MODE === true; else the real clock.
 // Every outcome appends one audit line (owner-audit); a successful pin is event `pin` (qid null, source `pin`, the id is not logged).
@@ -37,6 +40,7 @@ const store = require('./owner-store.cjs');
 const text = require('./owner-text.cjs');
 const audit = require('./owner-audit.cjs');
 const proctree = require('./owner-proctree.cjs');
+const lifecycle = require('./owner-lifecycle.cjs');
 
 const EXIT_REFUSED = 1;
 const EXIT_USAGE = 2;
@@ -78,8 +82,12 @@ function parseArgs(args, allowed) {
   return { positional, flags };
 }
 
+/** The writer lineage; pane_start is the pane process's /proc start time (the pin binds it, wave 5), null when unreadable. */
 function lineage(hit) {
-  return { pane_pid: hit.pane_pid, matched_pid: hit.matched_pid, cli_pid: process.pid, uid: typeof process.geteuid === 'function' ? process.geteuid() : -1 };
+  return {
+    pane_pid: hit.pane_pid, pane_start: proctree.readStartTime(hit.pane_pid), matched_pid: hit.matched_pid, cli_pid: process.pid,
+    uid: typeof process.geteuid === 'function' ? process.geteuid() : -1,
+  };
 }
 
 /** Records the outcome in the audit log; a failing audit never changes the command result. */
@@ -155,6 +163,8 @@ function readOpenQuestion(qid) {
   if (!q.ok) return { ok: false, reason: q.reason === 'not_found' ? 'no_question' : q.reason };
   if (q.record.state === 'withdrawn') return { ok: false, reason: 'withdrawn', record: q.record };
   if (q.record.state === 'used') return { ok: false, reason: 'already_used', record: q.record };
+  const created = Date.parse(q.record.created);
+  if (Number.isNaN(created) || lifecycle.isExpired(created, Date.parse(nowIso()))) return { ok: false, reason: 'expired', record: q.record };
   return q;
 }
 
@@ -167,6 +177,8 @@ function answer(args) {
   const logQid = store.QID_RE.test(qid) ? qid : null;
   const hit = proctree.inOrchestratorTree();
   if (!hit.ok) return notOskar(logQid, source);
+  const lin = lineage(hit);
+  if (lin.pane_start === null) return notOskar(logQid, source);   // no provable pane identity: fail closed
   if (logQid === null) return refuse('bad_qid', null, source);
   const q = readOpenQuestion(qid);
   const sha = q.record ? q.record.question_sha256 : undefined;
@@ -179,7 +191,7 @@ function answer(args) {
     version: 1, qid, question_sha256: q.record.question_sha256, choice: pick.choice,
     ...(pick.text === undefined ? {} : { text: pick.text }),
     source, oskar_id: pin.ok && typeof pin.record.oskar_id === 'string' ? pin.record.oskar_id : null,
-    lineage: lineage(hit), answered: nowIso(),
+    lineage: lin, answered: nowIso(),
   };
   const w = store.writeAnswer(rec);
   if (!w.ok) return refuse(w.reason === 'exists' ? 'already_answered' : w.reason, qid, source, sha);
@@ -195,7 +207,9 @@ function pin(args) {
   const hit = proctree.inOrchestratorTree();
   if (!hit.ok) return notOskar(null, 'pin');
   if (!OSKAR_ID_RE.test(id) || !text.refuseSecret([id]).ok) return refuse('bad_id', null, 'pin');
-  const w = store.writePin({ version: 1, oskar_id: id, pinned: nowIso(), lineage: lineage(hit) });
+  const lin = lineage(hit);
+  if (lin.pane_start === null) return refuse('write_failed', null, 'pin');
+  const w = store.writePin({ version: 1, oskar_id: id, pinned: nowIso(), pane_pid: lin.pane_pid, pane_start: lin.pane_start, lineage: lin });
   if (!w.ok) return refuse(w.reason === 'store_unsafe' ? 'store_unsafe' : 'write_failed', null, 'pin');
   note('pin', null, 'ok', 'pin');
   out('pinned');

@@ -16,8 +16,11 @@ const tmux = (...a) => execFileSync('tmux', ['-S', SOCK, '-f', '/dev/null', ...a
 const sh = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 function sleepMs(ms) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
 
+// A fixed fake clock inside the question's 24 h window (mkQuestion creates at 10:00): a test must not depend on the date it runs.
+const DEFAULT_NOW = '2026-12-09T10:05:00.000Z';
+
 function ownerEnv(extra) {
-  const e = {};
+  const e = { A1_OWNER_NOW: DEFAULT_NOW };
   for (const k of ENV_KEYS) if (process.env[k] !== undefined) e[k] = process.env[k];
   return { ...e, ...(extra || {}) };
 }
@@ -27,6 +30,7 @@ function inPane(work, argvs, extraEnv) {
   const env = ownerEnv(extraEnv);
   const envWords = Object.keys(env).map((k) => `${k}=${sh(env[k])}`).join(' ');
   const done = path.join(work, 'pane-done');
+  try { fs.unlinkSync(done); } catch (_e) { /* first call in this work dir */ }   // a second call must not see the first call's marker
   const lines = ['#!/usr/bin/env bash'];
   argvs.forEach((argv, i) => {
     const o = path.join(work, `pane-${i}.out`);
@@ -85,4 +89,4 @@ const auditLines = (dir) => {
 };
 const cleanup = () => { try { tmux('kill-server'); } catch (_e) { /* already gone */ } };
 
-module.exports = { SOCK, TOOLS, inPane, outside, mkQuestion, mkVault, fileList, auditLines, cleanup, crypto, mkWork };
+module.exports = { ownerEnvForTest: ownerEnv, tmux, SOCK, TOOLS, inPane, outside, mkQuestion, mkVault, fileList, auditLines, cleanup, crypto, mkWork };

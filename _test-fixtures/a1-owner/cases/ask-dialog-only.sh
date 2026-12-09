@@ -17,7 +17,7 @@ HEADERS="$(node -e 'const q=require(process.argv[1]); console.log(Object.values(
 
 refused() { # <name> <ask args...>
   local name="$1"; shift
-  ask_scene dialogonly
+  ask_scene dialogonly; ask_pin
   PATH="$ASK_SHIM_BIN:$PATH" ask_run "${BASE[@]}" "$@"
   assert_rc "$name" 4 "$OWNER_RC" "$OWNER_OUT $OWNER_ERR"
   case "$OWNER_OUT$OWNER_ERR" in *dialog_only*) ok "$name: reason dialog_only" ;; *) bad "$name: no dialog_only in: $OWNER_OUT $OWNER_ERR" ;; esac
@@ -39,20 +39,20 @@ refused "class excluded with an invalid option set (refusal precedes validation)
 refused "a consent kind without options or recommendation (refusal precedes validation)" --kind consent --question "x" --option a
 
 # Audit: a refusal appends a refusal line (reason dialog_only), never the question text.
-ask_scene audit
+ask_scene audit; ask_pin
 ask_run "${BASE[@]}" --kind consent
 AUD="$ASK_STATE/owner-audit.jsonl"
 if [[ -f "$AUD" ]] && grep -q '"event":"refusal"' "$AUD" && grep -q 'dialog_only' "$AUD" && ! grep -q 'Allow it' "$AUD"; then ok "a dialog_only refusal appends a refusal audit line without the question text"
 else bad "dialog_only audit line missing or wrong: $(cat "$AUD" 2>/dev/null)"; fi
 
 # The decision class (default) and an explicit --class decision are accepted and routed.
-ask_scene accepted
+ask_scene accepted; ask_pin
 ask_run "${BASE[@]}" --class decision
 assert_rc "explicit class decision is accepted" 0 "$OWNER_RC" "$OWNER_OUT"
-ask_scene accepted2
+ask_scene accepted2; ask_pin
 ask_run "${BASE[@]}" --kind decision
 assert_rc "a non-consent kind name is not refused" 0 "$OWNER_RC" "$OWNER_OUT"
-ask_scene accepted3
+ask_scene accepted3; ask_pin
 ask_run "${BASE[@]}" --header "Datenbank"
 assert_rc "a header outside the xprov namespace is not refused" 0 "$OWNER_RC" "$OWNER_OUT"
 

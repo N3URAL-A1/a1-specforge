@@ -21,6 +21,33 @@ t('inside the pane tree: pin writes pin.json (0600) with the id, the time and th
   assert.strictEqual(modeOf(path.join(dir, 'pin.json')), 0o600);
 });
 
+t('the pin binds the pane: pane_pid equals the lineage pane and pane_start is its /proc start time (field 22)', () => {
+  const { dir } = scene('pn1b');
+  const proc = lib('owner-proctree.cjs');
+  const [r] = O.inPane(workOf(dir), [['pin', 'oskar-bound']]);
+  assert.strictEqual(r.rc, 0, r.out);
+  const rec = S.readPin().record;
+  assert.ok(Number.isInteger(rec.pane_pid) && rec.pane_pid > 1, JSON.stringify(rec));
+  assert.strictEqual(rec.pane_pid, rec.lineage.pane_pid);
+  assert.ok(Number.isInteger(rec.pane_start) && rec.pane_start > 0, JSON.stringify(rec));
+  const pane = Number(O.tmux('list-panes', '-t', '=orchestrator', '-F', '#{pane_pid}').trim().split('\n')[0]);
+  assert.strictEqual(rec.pane_pid, pane);
+  assert.strictEqual(rec.pane_start, proc.readStartTime(pane));
+});
+
+t('start time parsing: field 22 after the last ")", also for a command name with ")" and spaces', () => {
+  const proc = lib('owner-proctree.cjs');
+  const tail = (n) => Array.from({ length: n }, (_v, i) => String(100 + i)).join(' ');
+  // after ")": field 3 (state) ... field 22 is the 20th value; here the values are S, then 100.. so index 19 is 118 + 1
+  const fields = ['S', ...Array.from({ length: 19 }, (_v, i) => String(i + 1))];
+  fields[19] = '987654';
+  assert.strictEqual(proc.parseStartTime(`42 (we ird) na)me) ${fields.join(' ')} ${tail(3)}`), 987654);
+  assert.strictEqual(proc.parseStartTime('42 (x) S 1 2'), null);
+  assert.strictEqual(proc.parseStartTime('no paren'), null);
+  assert.strictEqual(proc.parseStartTime(`1 (x) ${fields.slice(0, 19).join(' ')} abc`), null);
+  assert.strictEqual(proc.parseStartTime(undefined), null);
+});
+
 t('a second pin replaces the first (an Oskar restart pins a new id)', () => {
   const { dir } = scene('pn2');
   const res = O.inPane(workOf(dir), [['pin', 'oskar-1'], ['pin', 'oskar-2']]);

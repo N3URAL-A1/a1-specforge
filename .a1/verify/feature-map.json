@@ -461,12 +461,13 @@
         "_shared/lib/owner-route.cjs",
         "_shared/lib/owner-store.cjs",
         "_shared/lib/owner-text.cjs",
+        "_shared/lib/owner-transcript.cjs",
         "_shared/lib/owner-verify.cjs"
       ],
       "reach": [
         "bash",
         "-c",
-        "node -e 'require(\"./_shared/lib/owner-answer.cjs\");require(\"./_shared/lib/owner-ask.cjs\");require(\"./_shared/lib/owner-audit.cjs\");require(\"./_shared/lib/owner-cli.cjs\");require(\"./_shared/lib/owner-lifecycle.cjs\");require(\"./_shared/lib/owner-proctree.cjs\");require(\"./_shared/lib/owner-route.cjs\");require(\"./_shared/lib/owner-store.cjs\");require(\"./_shared/lib/owner-text.cjs\");require(\"./_shared/lib/owner-verify.cjs\")' && node _shared/a1-tools.cjs owner bogus 2>&1"
+        "node -e 'require(\"./_shared/lib/owner-answer.cjs\");require(\"./_shared/lib/owner-ask.cjs\");require(\"./_shared/lib/owner-audit.cjs\");require(\"./_shared/lib/owner-cli.cjs\");require(\"./_shared/lib/owner-lifecycle.cjs\");require(\"./_shared/lib/owner-proctree.cjs\");require(\"./_shared/lib/owner-route.cjs\");require(\"./_shared/lib/owner-store.cjs\");require(\"./_shared/lib/owner-text.cjs\");require(\"./_shared/lib/owner-transcript.cjs\");require(\"./_shared/lib/owner-verify.cjs\")' && node _shared/a1-tools.cjs owner bogus 2>&1"
       ],
       "expect": {
         "exit": 2,

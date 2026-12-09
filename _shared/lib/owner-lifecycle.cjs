@@ -1,7 +1,7 @@
 'use strict';
 
 // ---------------------------------------------------------------------------
-// owner-lifecycle — `owner status`, `owner list`, `owner remind` (spec 040 FR-019, FR-022, wave 3).
+// owner-lifecycle — `owner status`, `owner list`, `owner remind` (spec 040 FR-019, FR-022, wave 3) and `owner withdraw` (FR-014, wave 5).
 //
 //   status <qid>  prints exactly one state line: open | answered | expired | withdrawn | used. For an open question
 //                 that is past the reminder time with no reminder recorded a second line `reminder_due=yes` follows.
@@ -12,6 +12,13 @@
 //                 for Oskar, a single line carrying the marker `[owner-reminder:<qid>]`. The question record is never
 //                 touched. The reminder is refused (exit 1, reason on stdout) as not_due before 60 minutes (a reminder
 //                 sent early is noise), already_reminded on the second call, and for a question that is not open.
+//
+//   withdraw <qid> the asker's side (wave 5, FR-014): the session that goes to the dialog closes its question. Moves the state
+//                 open -> withdrawn through the store's compare-and-swap (the question is also withdrawable after an answer
+//                 was written; verify then says `withdrawn` and never accepts it). Prints `withdrawn`. Refused (exit 1, reason
+//                 on stdout): expired (24 h are over; the record stays as it is), already_used, withdrawn, bad_qid, no_question,
+//                 plus the store's own. One audit line per call, event `withdraw` (ok or the refusal reason; sha, no text).
+//                 Not tied to Oskar's tree: closing a question can only make the asker use the dialog.
 //
 // Rules: expiry is 24 h after `created` (the stored `expires` field is NOT trusted: an edited record must not extend
 // a question); a reminder is due when an open question is MORE than 60 min old (exactly 60 is not yet). While Oskar
@@ -170,7 +177,39 @@ function remindCmd(args, now) {
   return w.ok ? { rc: EXIT_OK, out: `${reminderText(v)}\n` } : refused(w.reason);
 }
 
-const COMMANDS = Object.freeze({ status: statusCmd, list: listCmd, remind: remindCmd });
+function noteWithdraw(qid, reason, sha) {
+  const entry = { event: 'withdraw', qid: store.QID_RE.test(String(qid)) ? qid : null, reason, source: 'withdraw' };
+  if (sha) entry.question_sha256 = sha;
+  const r = audit.append(entry);
+  if (!r.ok) process.stderr.write(`owner: audit line not written (${r.reason})\n`);
+}
+
+const WITHDRAW_REFUSAL = Object.freeze({ used: 'already_used', withdrawn: 'withdrawn', expired: 'expired' });
+
+/** Reason for a refused close: the derived state of the question, else the store's reason. */
+function withdrawRefusal(qid, now, reason) {
+  const v = inspect(qid, now);
+  return v.ok ? (WITHDRAW_REFUSAL[v.state] || reason) : v.reason;
+}
+
+function withdrawCmd(args, now) {
+  if (args.length !== 1) return usage();
+  const qid = args[0];
+  const v = inspect(qid, now);
+  if (!v.ok) { noteWithdraw(qid, v.reason); return refused(v.reason); }
+  const sha = v.record.question_sha256;
+  if (WITHDRAW_REFUSAL[v.state]) { noteWithdraw(qid, WITHDRAW_REFUSAL[v.state], sha); return refused(WITHDRAW_REFUSAL[v.state]); }
+  const t = store.transition(qid, 'open', 'withdrawn');
+  if (!t.ok) {
+    const reason = t.reason === 'state_mismatch' ? withdrawRefusal(qid, now, 'state_mismatch') : t.reason;
+    noteWithdraw(qid, reason, sha);
+    return refused(reason);
+  }
+  noteWithdraw(qid, 'ok', sha);
+  return { rc: EXIT_OK, out: 'withdrawn\n' };
+}
+
+const COMMANDS = Object.freeze({ status: statusCmd, list: listCmd, remind: remindCmd, withdraw: withdrawCmd });
 
 function runCommand(name, args) {
   const clock = nowMs();
@@ -183,6 +222,7 @@ const handlers = Object.freeze({
   status: (args) => runCommand('status', args),
   list: (args) => runCommand('list', args),
   remind: (args) => runCommand('remind', args),
+  withdraw: (args) => runCommand('withdraw', args),
 });
 
 module.exports = {

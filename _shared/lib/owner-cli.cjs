@@ -35,6 +35,7 @@ const HANDLERS = Object.freeze({
   status: (args) => require('./owner-lifecycle.cjs').handlers.status(args),
   list: (args) => require('./owner-lifecycle.cjs').handlers.list(args),
   remind: (args) => require('./owner-lifecycle.cjs').handlers.remind(args),
+  withdraw: (args) => require('./owner-lifecycle.cjs').handlers.withdraw(args),
   verify: (args) => require('./owner-verify.cjs').run(args),
 });
 

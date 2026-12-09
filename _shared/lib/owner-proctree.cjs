@@ -79,6 +79,27 @@ function parsePpid(line) {
   return n >= 1 && n <= MAX_PID ? n : null;
 }
 
+/**
+ * The start time (field 22 of /proc/<pid>/stat, clock ticks since boot) from a stat line, or null. Fields are counted after
+ * the LAST ")" (the command name may hold ")" and spaces): the first field after it is field 3 (state), so field 22 is index 19.
+ */
+const START_FIELD_INDEX = 19;
+function parseStartTime(line) {
+  if (typeof line !== 'string') return null;
+  const close = line.lastIndexOf(')');
+  if (close < 0) return null;
+  const v = line.slice(close + 1).trim().split(/\s+/)[START_FIELD_INDEX];
+  if (typeof v !== 'string' || !/^[0-9]{1,18}$/.test(v)) return null;
+  const n = Number(v);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
+/** Start time of `pid` from /proc, or null on any read or parse problem (a vanished process, a reused pid has another one). */
+function readStartTime(pid) {
+  if (!Number.isInteger(pid) || pid < 1) return null;
+  try { return parseStartTime(fs.readFileSync(`/proc/${pid}/stat`, 'utf8')); } catch (_e) { return null; }
+}
+
 /** ppid of `pid` from /proc, or null on any read or parse problem. */
 function readPpid(pid) {
   if (!Number.isInteger(pid) || pid < 1) return null;
@@ -121,4 +142,4 @@ function inOrchestratorTree() {
   return { ok: true, pane_pid: hit.matched_pid, matched_pid: hit.matched_pid };
 }
 
-module.exports = { inOrchestratorTree, tmuxArgs, tmuxEnv, parsePanePids, parsePpid, readPpid, walkUp };
+module.exports = { inOrchestratorTree, tmuxArgs, tmuxEnv, parsePanePids, parsePpid, readPpid, parseStartTime, readStartTime, walkUp };

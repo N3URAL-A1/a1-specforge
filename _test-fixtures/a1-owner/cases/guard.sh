@@ -56,11 +56,11 @@ guard_probe "suite root whose marker names another root aborts" 2 suite_root_uns
 owner_guard_check --require-state && ok "guard: the suite env passes its own guard" || bad "guard: the suite env fails its own guard"
 
 # --- dispatch (owner-cli.cjs) -------------------------------------------------------------------------------
-for sub in withdraw; do
-  owner_run "$sub"
-  assert_rc "owner $sub (unimplemented) exits 2" 2 "$OWNER_RC" "$OWNER_OUT"
-  assert_contains "owner $sub names not_implemented" "$OWNER_OUT" "not_implemented"
-done
+[[ "$(node -p "const c=require(process.argv[1]);c.SUBCOMMANDS.every((s)=>typeof c.HANDLERS[s]==='function')" "$REPO_ROOT/_shared/lib/owner-cli.cjs")" == "true" ]] \
+  && ok "owner-cli: all 8 subcommands have a handler (no not_implemented left)" || bad "owner-cli: a subcommand has no handler"
+owner_run withdraw
+assert_rc "owner withdraw without a qid exits 2 (usage, no longer not_implemented)" 2 "$OWNER_RC" "$OWNER_OUT"
+case "$OWNER_OUT" in *not_implemented*) bad "owner withdraw still answers not_implemented" ;; *) ok "owner withdraw does not answer not_implemented" ;; esac
 owner_run bogus
 assert_rc "owner with an unknown subcommand exits 2" 2 "$OWNER_RC" "$OWNER_OUT"
 owner_run
