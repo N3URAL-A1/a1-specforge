@@ -23,8 +23,8 @@
 //   - qid_mismatch: the answer file for this qid does not validate as an answer for this qid (store: bad_record).
 //   - question_tampered: the sha recomputed from the stored question differs from the stored sha, or the answer's sha
 //     differs from it.
-//   - bad_source: the answer's source no longer matches `record:<existing vault file>` | `robert:<channel>:<ISO time>`
-//     (owner-answer.sourceOk), or its choice is neither one option label nor `other` with text.
+//   - bad_source: the answer's source no longer matches `record:<vault file naming the qid, mtime >= created, inside the
+//     vault root RECORDED in the answer>` | `robert:<channel>:<ISO time in [created, now + 5 min]>` (owner-answer.sourceOk), or its choice is neither one option label nor `other` with text.
 //   - pin_mismatch: fail closed when pin.json is missing or unreadable for ANY reason, when the pin has no id, when the
 //     answer's `oskar_id` is null (answer written before any pin) or differs from the pin's.
 //   - not_oskar: the answer carries no usable writer lineage (pane_pid, matched_pid, cli_pid positive integers) or its
@@ -126,9 +126,14 @@ function paneOk(pin, lin) {
   return isPosInt(pin.pane_pid) && isPosInt(pin.pane_start) && lin.pane_pid === pin.pane_pid && lin.pane_start === pin.pane_start;
 }
 
-function trustStage(q, a) {
+/** The source re-check uses the vault root RECORDED at answer time (never an environment variable of the verifier). */
+function sourceCtx(q, a, nowMs) {
+  return { qid: q.record.qid, createdMs: Date.parse(q.record.created), nowMs, root: a.record.vault_root };
+}
+
+function trustStage(q, a, nowMs) {
   const ctx = a.ctx;
-  if (!answerMod.sourceOk(a.record.source) || !choiceOk(q.record, a.record)) return refusal('bad_source', ctx);
+  if (!answerMod.sourceOk(a.record.source, sourceCtx(q, a, nowMs)) || !choiceOk(q.record, a.record)) return refusal('bad_source', ctx);
   const pin = store.readPin();
   const id = pin.ok ? pin.record.oskar_id : null;
   if (typeof id !== 'string' || id === '' || a.record.oskar_id !== id) return refusal('pin_mismatch', ctx);
@@ -159,7 +164,7 @@ function decide(qid, nowMs, transcriptFile) {
   if (!q.ok) return q;
   const a = answerStage(qid, q);
   if (!a.ok) return a;
-  const trust = trustStage(q, a);
+  const trust = trustStage(q, a, nowMs);
   if (!trust.ok) return trust;
   const env = envelopeStage(transcriptFile, qid, trust.pinId, a.ctx);
   if (!env.ok) return env;

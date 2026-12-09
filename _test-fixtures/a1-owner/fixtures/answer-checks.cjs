@@ -109,6 +109,36 @@ t('refused sources: session, peer, dialog text, empty, missing flag, missing fil
   assert.strictEqual(S.readAnswer(q.qid).ok, false);
 });
 
+t('M3: a record source must name the qid, must not be older than the question, and the answer pins the vault root', () => {
+  const { dir } = scene('an4m3'); const work = path.dirname(dir);
+  const v = O.mkVault(work);
+  const q = O.mkQuestion();
+  const noQid = O.vaultFile(v.root, 'record/no-qid.md', '# an old decision that names no question\n');
+  const otherQid = O.vaultFile(v.root, 'record/other-qid.md', `answers ${'f'.repeat(32)}\n`);
+  const stale = O.vaultFile(v.root, 'record/stale.md', `answers ${q.qid}\n`, new Date('2026-12-09T09:59:59.000Z'));
+  const fresh = O.vaultFile(v.root, 'record/fresh.md', `answers ${q.qid}\n`, new Date('2026-12-09T10:00:00.000Z'));
+  const bads = [noQid, otherQid, stale];
+  const res = O.inPane(work, bads.map((f) => answerArgs(q.qid, 'yes', `record:${f}`)));
+  res.forEach((r, i) => { assert.strictEqual(r.rc, 1, `${bads[i]} -> ${r.out}`); assert.strictEqual(first(r), 'bad_source', `${bads[i]} -> ${r.out}`); });
+  assert.strictEqual(S.readAnswer(q.qid).ok, false);
+  const [good] = O.inPane(work, [answerArgs(q.qid, 'yes', `record:${fresh}`)]);   // mtime == created is accepted
+  assert.strictEqual(good.rc, 0, good.out);
+  assert.strictEqual(S.readAnswer(q.qid).record.vault_root, fs.realpathSync(v.root));
+});
+
+t('M3: a robert source must lie between the question creation and now + 5 min', () => {
+  const { dir } = scene('an4m3b'); const work = path.dirname(dir);
+  const cases = [   // the question is created 10:00:00Z, the fake clock says 10:05:00Z
+    ['robert:terminal:2026-12-09T09:59:59Z', 'bad_source'], ['robert:terminal:2026-12-08T10:04:00Z', 'bad_source'],
+    ['robert:remote-control:2026-12-09T10:10:01Z', 'bad_source'], ['robert:terminal:2026-12-10T10:00:00Z', 'bad_source'],
+    ['robert:terminal:2026-12-09T11:10:01+01:00', 'bad_source'],
+    ['robert:terminal:2026-12-09T10:10:00Z', 'answered'], ['robert:terminal:2026-12-09T10:00:00Z', 'answered'], ['robert:terminal:2026-12-09T11:09:59+01:00', 'answered'],
+  ];
+  const qs = cases.map(() => O.mkQuestion());
+  const res = O.inPane(work, cases.map((c, i) => answerArgs(qs[i].qid, 'yes', c[0])));
+  assert.deepStrictEqual(res.map((r) => first(r)), cases.map((c) => c[1]), JSON.stringify(res));
+});
+
 t('refused choices: unknown label, case change, empty, missing, a label with --text, other without text, secret text', () => {
   const { dir } = scene('an6'); const work = path.dirname(dir);
   const q = O.mkQuestion();

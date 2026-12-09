@@ -44,7 +44,7 @@ function seed(label, over) {
   const q = O.mkQuestion(o.question);
   if (o.pin !== false) S.writePin({ version: 1, oskar_id: o.pinId || 'oskar-9', pinned: at(1), pane_pid: PANE_PID, pane_start: PANE_START, lineage: lineageOf(), ...(o.pinOver || {}) });
   const answer = {
-    version: 1, qid: q.qid, question_sha256: q.question_sha256, choice: 'no', source: ROBERT,
+    version: 1, qid: q.qid, question_sha256: q.question_sha256, choice: 'no', source: ROBERT, vault_root: vault.root,
     oskar_id: 'oskar-9', lineage: lineageOf(), answered: at(5), ...(o.answer || {}),
   };
   if (o.answer === null) { /* no answer record */ } else {

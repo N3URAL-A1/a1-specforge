@@ -136,6 +136,38 @@ t('a record: source inside the vault is accepted', () => {
   assert.strictEqual(r.rc, 0, r.out + r.err);
 });
 
+t('M3: bad_source at verify when the record has no qid, is older than the question, or the robert time is outside [created, now + 5 min]', () => {
+  const noQid = seed('v-m3a', { answer: { source: 'record:record/no-qid.md' } });
+  O.vaultFile(noQid.vault.root, 'record/no-qid.md', '# names no question\n');
+  refused(noQid, 'bad_source');
+  const stale = seed('v-m3b', { answer: { source: 'record:record/stale.md' } });
+  O.vaultFile(stale.vault.root, 'record/stale.md', `answers ${stale.q.qid}\n`, new Date('2026-12-09T09:00:00.000Z'));
+  refused(stale, 'bad_source');
+  refused(seed('v-m3c', { answer: { source: 'robert:terminal:2026-12-09T09:59:00Z' } }), 'bad_source');
+  refused(seed('v-m3d', { answer: { source: 'robert:terminal:2026-12-09T10:15:01Z' } }), 'bad_source');   // verify clock 10:10 + 5 min = 10:15:00
+  const edge = seed('v-m3e', { answer: { source: 'robert:terminal:2026-12-09T10:15:00Z' } });
+  assert.strictEqual(verify([edge.q.qid]).rc, 0);
+});
+
+t('M3/m2: the vault root is the one recorded in the answer; a verifier environment root changes nothing', () => {
+  const ok = seed('v-m2a', { answer: { source: 'record:record/2026-12-09-decision.md' } });
+  const other = path.join(ok.work, 'attacker-vault');
+  O.vaultFile(other, 'record/2026-12-09-decision.md', `answers ${ok.q.qid}\n`);
+  const r = verify([ok.q.qid], undefined, { A1_VAULT_ROOT: other });
+  assert.strictEqual(r.rc, 0, `a verifier environment root broke a valid answer: ${r.out}${r.err}`);
+  const gone = verify([seed('v-m2b', { answer: { source: 'record:record/2026-12-09-decision.md' } }).q.qid], undefined, { A1_VAULT_ROOT: path.join(ok.work, 'nowhere') });
+  assert.strictEqual(gone.rc, 0, gone.out + gone.err);
+  // the recorded root has no such file, the verifier's environment root has: still refused
+  const forged = seed('v-m2c', { answer: { source: 'record:record/elsewhere.md' } });
+  const env = path.join(forged.work, 'env-vault');
+  O.vaultFile(env, 'record/elsewhere.md', `answers ${forged.q.qid}\n`);
+  const f = verify([forged.q.qid], undefined, { A1_VAULT_ROOT: env });
+  assert.deepStrictEqual([f.rc, f.out.trim()], [1, 'bad_source'], f.out + f.err);
+  // an answer without a recorded root cannot pass a record: source (fail closed)
+  const none = seed('v-m2d', { answer: { source: 'record:record/2026-12-09-decision.md', vault_root: undefined } });
+  assert.deepStrictEqual(verify([none.q.qid]).out.trim(), 'bad_source');
+});
+
 t('store_unsafe: question file mode 0644, a symlinked question, a state dir mode 0755', () => {
   const m = seed('v-st1'); fs.chmodSync(qPath(m.dir, m.q.qid), 0o644);
   refused(m, 'store_unsafe');

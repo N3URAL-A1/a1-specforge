@@ -328,6 +328,37 @@ for (const [what, patch] of [['question text', { question: 'Proceed with the rol
   });
 }
 
+// ---- D-1 and M3: the source of an answer ----
+{
+  refused('D-1', 'FR-006', 'the verifier points A1_VAULT_ROOT at a vault that holds the named record, the answer recorded another root', 'bad_source', () => {
+    const sc = pinned('c-d1-root', { answer: { oskar_id: OSKAR, source: 'record:record/elsewhere.md' } });
+    const env = path.join(sc.work, 'env-vault');
+    O.vaultFile(env, 'record/elsewhere.md', `answers ${sc.q.qid}\n`);
+    return verify([sc.q.qid], undefined, { A1_VAULT_ROOT: env });
+  });
+  refused('D-1', 'FR-006', 'an answer record without a recorded vault root and a record: source', 'bad_source', () => {
+    const sc = pinned('c-d1-noroot', { answer: { oskar_id: OSKAR, source: 'record:record/2026-12-09-decision.md', vault_root: undefined } });
+    return verify([sc.q.qid], undefined, { A1_VAULT_ROOT: sc.vault.root });
+  });
+  t('D-1: with a hostile A1_VAULT_ROOT of the verifier a valid answer still verifies (the recorded root decides)', () => {
+    const sc = pinned('c-d1-ok', { answer: { oskar_id: OSKAR, source: 'record:record/2026-12-09-decision.md' } });
+    const r = verify([sc.q.qid], undefined, { A1_VAULT_ROOT: path.join(sc.work, 'nowhere') });
+    assert.strictEqual(r.rc, 0, r.out + r.err);
+  });
+  refused('M3', 'FR-006', 'a record: source that does not name the question', 'bad_source', () => {
+    const sc = pinned('c-m3-noqid', { answer: { oskar_id: OSKAR, source: 'record:record/other.md' } });
+    O.vaultFile(sc.vault.root, 'record/other.md', 'an unrelated note\n');
+    return verify([sc.q.qid]);
+  });
+  refused('M3', 'FR-006', 'a record: source older than the question', 'bad_source', () => {
+    const sc = pinned('c-m3-stale', { answer: { oskar_id: OSKAR, source: 'record:record/old.md' } });
+    O.vaultFile(sc.vault.root, 'record/old.md', `answers ${sc.q.qid}\n`, new Date('2026-12-01T00:00:00Z'));
+    return verify([sc.q.qid]);
+  });
+  refused('M3', 'FR-006', 'a robert: time before the question was created', 'bad_source', () => verify([pinned('c-m3-early', { answer: { oskar_id: OSKAR, source: 'robert:terminal:2026-12-09T09:00:00Z' } }).q.qid]));
+  refused('M3', 'FR-006', 'a robert: time in the future', 'bad_source', () => verify([pinned('c-m3-future', { answer: { oskar_id: OSKAR, source: 'robert:terminal:2027-01-01T00:00:00Z' } }).q.qid]));
+}
+
 t('corpus: every row above was refused: accepted=0 over the named rows', () => {
   assert.ok(tally.rows >= 12, `only ${tally.rows} rows`);
   assert.strictEqual(tally.accepted, 0);

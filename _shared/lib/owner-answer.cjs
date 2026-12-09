@@ -13,13 +13,16 @@
 // answer: exit 0 recorded (stdout `answered`) · 5 not_oskar · 1 refused (stdout: exactly one reason) · 2 usage.
 //   Reasons: bad_qid, no_question, withdrawn, expired (24 h after `created`, same rule as verify), already_used, bad_source, bad_choice, secret_refused, already_answered,
 //   store_unsafe, bad_record, write_failed.
-//   source: `record:<path of an existing file inside the vault root>` (absolute, or relative to the root; the root is
-//   A1_VAULT_ROOT, else <owner home>/N3URAL-Vault) or `robert:<remote-control|terminal>:<ISO 8601 time>`. A session,
-//   peer or dialog-text reference never matches either form.
+//   source (Oskar's attestation; it does not prove Robert's identity, see the routing doc): `record:<path of an existing file
+//   inside the vault root>` (absolute, or relative to the root; the root is A1_VAULT_ROOT, else <owner home>/N3URAL-Vault, resolved
+//   with realpath) that contains the qid string and whose mtime is >= the question's `created`, or
+//   `robert:<remote-control|terminal>:<ISO 8601 time>` with created <= time <= now + 5 min. A session, peer or dialog-text
+//   reference never matches either form. The resolved vault root is pinned in the answer record (`vault_root`): verify re-checks
+//   the source against THAT root and reads no environment variable (the verifier's A1_VAULT_ROOT cannot change the result).
 //   choice: one option label exactly, or `other` with --text; free text is stored as `other` (field `text`) and is never
 //   mapped to an option. Text is cleaned like all owner text (control characters, 300-character clip) and refused when
 //   the xprov secret filter matches (the reason carries no match).
-//   Record a-<qid>.json: version, qid, question_sha256 (of the stored question), choice, [text], source, oskar_id (the
+//   Record a-<qid>.json: version, qid, question_sha256 (of the stored question), choice, [text], source, vault_root, oskar_id (the
 //   pinned id at answer time or null), lineage { pane_pid, pane_start, matched_pid, cli_pid, uid }, answered (ISO time).
 //   An answer never consumes the question; `verify` does.
 // pin: exit 0 (stdout `pinned`) · 5 not_oskar · 1 bad_id | store_unsafe | write_failed · 2 usage. Writes pin.json
@@ -30,7 +33,8 @@
 //
 // Clock: A1_OWNER_NOW (an ISO time) only when the owner-home module exports TEST_MODE === true; else the real clock.
 // Every outcome appends one audit line (owner-audit); a successful pin is event `pin` (qid null, source `pin`, the id is not logged).
-// No stdin, no network. The only environment reads: A1_OWNER_NOW (test mode), A1_VAULT_ROOT.
+// No stdin, no network. The only environment reads: A1_OWNER_NOW (test mode), A1_VAULT_ROOT (answer time only: the
+// recorded-root path, read in vaultRoot()).
 // ---------------------------------------------------------------------------
 
 const fs = require('fs');
@@ -51,6 +55,8 @@ const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:
 const ROBERT_RE = /^robert:(remote-control|terminal):(.+)$/;
 const OSKAR_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:@/+=-]{0,127}$/;
 const MAX_SOURCE_CHARS = 1024;
+const MAX_RECORD_BYTES = 1024 * 1024;
+const FUTURE_SKEW_MS = 5 * 60 * 1000;
 const LINE_SEPARATORS = String.fromCharCode(0x2028, 0x2029);
 const CONTROL_RE = new RegExp(`[\\u0000-\\u001f\\u007f-\\u009f${LINE_SEPARATORS}\\p{Cf}]`, 'u');
 const ANSWER_FLAGS = Object.freeze(['--choice', '--source', '--text']);
@@ -111,34 +117,50 @@ function notOskar(qid, source) {
 }
 
 // ---------- source ----------
+// `source` is Oskar's ATTESTATION of where Robert's answer came from. These checks make a careless or replayed source fail
+// (wrong file, stale file, wrong time); they cannot prove that Robert said it. Residual: Oskar must relay only what Robert said.
 
+/** The resolved vault root of THIS process (answer time), or null. Read once by `answer` and pinned in the answer record. */
 function vaultRoot() {
   const env = process.env.A1_VAULT_ROOT;
-  if (typeof env === 'string' && env !== '') return env;
-  try { return path.join(OH.ownerHome(), VAULT_DIR_NAME); } catch (_e) { return null; }
+  let root = null;
+  if (typeof env === 'string' && env !== '') root = env;
+  else { try { root = path.join(OH.ownerHome(), VAULT_DIR_NAME); } catch (_e) { return null; } }
+  if (!path.isAbsolute(root)) return null;
+  try { return fs.realpathSync(root); } catch (_e) { return null; }
 }
 
-function recordSourceOk(rest) {
+/** A record: source names a regular file inside `ctx.root`, written at/after the question was created, and naming its qid. */
+function recordSourceOk(rest, ctx) {
   if (rest === '' || CONTROL_RE.test(rest) || rest !== rest.trim()) return false;
-  const root = vaultRoot();
-  if (root === null || !path.isAbsolute(root)) return false;
+  if (typeof ctx.root !== 'string' || !path.isAbsolute(ctx.root)) return false;
   try {
-    const realRoot = fs.realpathSync(root);
+    const realRoot = fs.realpathSync(ctx.root);
     const real = fs.realpathSync(path.isAbsolute(rest) ? rest : path.join(realRoot, rest));
-    return real.startsWith(`${realRoot}${path.sep}`) && fs.statSync(real).isFile();
+    if (!real.startsWith(`${realRoot}${path.sep}`)) return false;
+    const st = fs.statSync(real);
+    if (!st.isFile() || st.size > MAX_RECORD_BYTES || st.mtimeMs < ctx.createdMs) return false;
+    return fs.readFileSync(real, 'utf8').includes(ctx.qid);
   } catch (_e) { return false; }
 }
 
-function robertSourceOk(rest) {
+/** robert:<channel>:<ISO time> with created <= time <= now + 5 min. */
+function robertSourceOk(rest, ctx) {
   const m = ROBERT_RE.exec(rest);
-  return m !== null && ISO_RE.test(m[2]) && !Number.isNaN(Date.parse(m[2]));
+  if (m === null || !ISO_RE.test(m[2])) return false;
+  const at = Date.parse(m[2]);
+  return !Number.isNaN(at) && at >= ctx.createdMs && at <= ctx.nowMs + FUTURE_SKEW_MS;
 }
 
-/** True only for `record:<existing vault file>` and `robert:<remote-control|terminal>:<ISO time>`. */
-function sourceOk(source) {
+/**
+ * True only for `record:<vault file naming the qid, not older than the question>` and `robert:<remote-control|terminal>:<ISO time in
+ * [created, now + 5 min]>`. ctx: { qid, createdMs, nowMs, root } (root = the vault root recorded at answer time).
+ */
+function sourceOk(source, ctx) {
   if (typeof source !== 'string' || source === '' || source.length > MAX_SOURCE_CHARS) return false;
-  if (source.startsWith('record:')) return recordSourceOk(source.slice('record:'.length));
-  return robertSourceOk(source);
+  if (ctx === null || typeof ctx !== 'object' || typeof ctx.qid !== 'string' || !Number.isFinite(ctx.createdMs) || !Number.isFinite(ctx.nowMs)) return false;
+  if (source.startsWith('record:')) return recordSourceOk(source.slice('record:'.length), ctx);
+  return robertSourceOk(source, ctx);
 }
 
 // ---------- choice ----------
@@ -183,14 +205,16 @@ function answer(args) {
   const q = readOpenQuestion(qid);
   const sha = q.record ? q.record.question_sha256 : undefined;
   if (!q.ok) return refuse(q.reason, qid, source, sha);
-  if (!sourceOk(source)) return refuse('bad_source', qid, source, sha);
+  const root = vaultRoot();
+  const ctx = { qid, createdMs: Date.parse(q.record.created), nowMs: Date.parse(nowIso()), root };
+  if (!sourceOk(source, ctx)) return refuse('bad_source', qid, source, sha);
   const pick = choiceFor(q.record, parsed.flags);
   if (!pick.ok) return refuse(pick.reason, qid, source, sha);
   const pin = store.readPin();
   const rec = {
     version: 1, qid, question_sha256: q.record.question_sha256, choice: pick.choice,
     ...(pick.text === undefined ? {} : { text: pick.text }),
-    source, oskar_id: pin.ok && typeof pin.record.oskar_id === 'string' ? pin.record.oskar_id : null,
+    source, vault_root: root, oskar_id: pin.ok && typeof pin.record.oskar_id === 'string' ? pin.record.oskar_id : null,
     lineage: lin, answered: nowIso(),
   };
   const w = store.writeAnswer(rec);

@@ -10,6 +10,10 @@ const SOCK = process.env.A1_OWNER_TMUX_SOCKET;
 const TOOLS = path.join(process.env.A1_TREE, '_shared/a1-tools.cjs');
 const ENV_KEYS = ['A1_FX_ROOT', 'HOME', 'TMPDIR', 'A1_OWNER_STATE_DIR', 'A1_OWNER_TMUX_SOCKET', 'A1_VAULT_ROOT', 'A1_OWNER_NOW'];
 const WAIT_TRIES = 150;
+// The question is created at QUESTION_CREATED; vault files that are valid sources are dated shortly after it (utimes, never the real clock).
+const QUESTION_CREATED = '2026-12-09T10:00:00.000Z';
+const VAULT_FILE_TIME = new Date('2026-12-09T10:02:00.000Z');
+const VAULT_RECORD_REL = 'record/2026-12-09-decision.md';
 const WAIT_STEP_MS = 100;
 
 const tmux = (...a) => execFileSync('tmux', ['-S', SOCK, '-f', '/dev/null', ...a], { env: { PATH: process.env.PATH }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -67,7 +71,27 @@ function mkQuestion(over) {
   };
   const w = S.writeQuestion(rec);
   if (!w.ok) throw new Error(`mkQuestion: ${w.reason}`);
+  noteInVault(rec.qid);
   return rec;
+}
+
+/** Oskar's decision record names the question it answers: appends the qid to the default vault record (when a vault is set up). */
+function noteInVault(qid) {
+  const root = process.env.A1_VAULT_ROOT;
+  if (!root) return;
+  const file = path.join(root, VAULT_RECORD_REL);
+  if (!fs.existsSync(file)) return;
+  fs.appendFileSync(file, `answers ${qid}\n`);
+  fs.utimesSync(file, VAULT_FILE_TIME, VAULT_FILE_TIME);
+}
+
+/** Writes a further vault file (text, mtime) and returns its path. */
+function vaultFile(root, rel, text, mtime) {
+  const file = path.join(root, rel);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+  fs.utimesSync(file, mtime || VAULT_FILE_TIME, mtime || VAULT_FILE_TIME);
+  return file;
 }
 
 /** A vault dir below the sandbox with one record file; sets A1_VAULT_ROOT. Returns { root, record, outside }. */
@@ -76,6 +100,7 @@ function mkVault(work) {
   fs.mkdirSync(path.join(root, 'record'), { recursive: true });
   const record = path.join(root, 'record', '2026-12-09-decision.md');
   fs.writeFileSync(record, '# decision\n');
+  fs.utimesSync(record, VAULT_FILE_TIME, VAULT_FILE_TIME);
   const elsewhere = path.join(work, 'not-vault.md');
   fs.writeFileSync(elsewhere, 'x\n');
   process.env.A1_VAULT_ROOT = root;
@@ -89,4 +114,4 @@ const auditLines = (dir) => {
 };
 const cleanup = () => { try { tmux('kill-server'); } catch (_e) { /* already gone */ } };
 
-module.exports = { ownerEnvForTest: ownerEnv, tmux, SOCK, TOOLS, inPane, outside, mkQuestion, mkVault, fileList, auditLines, cleanup, crypto, mkWork };
+module.exports = { QUESTION_CREATED, VAULT_FILE_TIME, vaultFile, ownerEnvForTest: ownerEnv, tmux, SOCK, TOOLS, inPane, outside, mkQuestion, mkVault, fileList, auditLines, cleanup, crypto, mkWork };
