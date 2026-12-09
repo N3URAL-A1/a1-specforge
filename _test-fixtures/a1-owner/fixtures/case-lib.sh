@@ -31,21 +31,24 @@ owner_case_standalone_setup() {
 }
 
 owner_case_run() {
-  local label="$1" file="$2" out rc line harness=0
+  local label="$1" file="$2" out rc line harness=0 npass=0
   if declare -F bad >/dev/null 2>&1 && [[ -n "${OWNER_TOOLS:-}" && -n "${TREE:-}" ]]; then harness=1; elif [[ -z "${OWNER_CASE_READY:-}" ]]; then owner_case_standalone_setup; fi
   export A1_TREE="$TREE" A1_REPO_ROOT="$REPO_ROOT"
   out="$(A1_FX_ROOT="$A1_FX_ROOT" node "$FIXTURES/$file" 2>&1)"; rc=$?
   if [[ $harness -eq 1 ]]; then
     while IFS= read -r line; do
       case "$line" in
-        "PASS  "*) ok "$label: ${line#PASS  }" ;;
+        "PASS  "*) npass=$((npass + 1)); ok "$label: ${line#PASS  }" ;;
         "FAIL  "*) bad "$label: ${line#FAIL  }" ;;
       esac
     done <<< "$out"
     [[ $rc -eq 0 ]] || { case "$out" in *"FAIL  "*) ;; *) bad "$label: test process exited $rc without a FAIL line (${out:0:200})" ;; esac; }
+    # a test that exits 0 and printed no PASS line ran nothing (a crash swallowed by an exit code, an empty file): red, never green
+    [[ $rc -ne 0 || $npass -gt 0 ]] || bad "$label: the test process exited 0 but printed no PASS line (nothing ran)"
     return 0
   fi
   printf '%s\n' "$out"
+  if [[ $rc -eq 0 ]] && ! grep -q '^PASS  ' <<< "$out"; then echo "FAIL  a1-owner $label (exit 0 but no PASS line: nothing ran)"; exit 1; fi
   if [[ $rc -eq 0 ]]; then echo "OK    a1-owner $label"; else echo "FAIL  a1-owner $label (exit $rc)"; fi
   exit "$rc"
 }

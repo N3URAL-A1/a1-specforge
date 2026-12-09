@@ -16,7 +16,8 @@
 //   verify      0  ONLY on accept (`verified` + `decision=...` on stdout, question consumed); 1 with exactly one reason from the fixed
 //               list (no_question, no_answer_record, qid_mismatch, question_tampered, expired, withdrawn,
 //               already_used, not_oskar, pin_mismatch, peer_mismatch, bad_source, store_unsafe, busy [retryable]); 2 usage
-//   status, list, remind, withdraw, pin   0 ok · 1 refused (reason on stdout) · 2 usage
+//   pin         0 pinned · 5 not_oskar (F1 does not hold; stdout `not_oskar`) · 1 refused (bad_id, store_unsafe, write_failed) · 2 usage
+//   status, list, remind, withdraw   0 ok · 1 refused (reason on stdout) · 2 usage
 //
 // CLI environment names (test mode only, i.e. in a tree whose xprov-owner-home.cjs exports TEST_MODE: true):
 //   A1_OWNER_STATE_DIR, A1_OWNER_TMUX_SOCKET, A1_OWNER_NOW. Outside test mode they are ignored. A1_HOST_ID is read

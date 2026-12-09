@@ -15,7 +15,9 @@
 //   4. text hygiene (FR-017): clean + clip, refuse text matched by the xprov secret filter (names the pattern, never
 //      the text; audit line `refusal`)                                       exit 2
 //   5. route probe (owner-route.cjs; the only child processes are its two read-only tmux calls)
-//      dialog -> stdout `route=dialog`, no record, no audit file              exit 3
+//      dialog -> stdout `route=dialog`, no record, no audit line               exit 3
+//      (FR-018, chosen behaviour: the audit log records questions that went to Oskar and refusals; a route=dialog fallback is
+//      the ordinary dialog and leaves no trace, so a session on a foreign host writes nothing)
 //   6. record (24 h, qid 128 bit, sha256 binding) + audit line `ask`; stdout: `route=oskar`, then the message block
 //      `[owner-question:<qid>]`, question, numbered options, `recommended: <label>`     exit 0
 //      A store failure prints `route=dialog`, the store reason on stderr, exit 3 (the session falls back to the dialog).

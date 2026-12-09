@@ -7,6 +7,9 @@ const { execFileSync, spawnSync } = require('child_process');
 const { path, fs, mkWork, lib } = require('./test-lib.cjs');
 
 const SOCK = process.env.A1_OWNER_TMUX_SOCKET;
+// An EMPTY socket variable would make `tmux -S ''` reach a default server: refuse to load. An unset one is fine for the cases
+// that never use tmux (verify-lib loads this file); tmux() itself refuses then.
+if (SOCK === '') throw new Error('orch-lib: A1_OWNER_TMUX_SOCKET is empty; the fake orchestrator (lib/fake-orchestrator.sh) sets it');
 const TOOLS = path.join(process.env.A1_TREE, '_shared/a1-tools.cjs');
 const ENV_KEYS = ['A1_FX_ROOT', 'HOME', 'TMPDIR', 'A1_OWNER_STATE_DIR', 'A1_OWNER_TMUX_SOCKET', 'A1_VAULT_ROOT', 'A1_OWNER_NOW'];
 const WAIT_TRIES = 150;
@@ -16,7 +19,7 @@ const VAULT_FILE_TIME = new Date('2026-12-09T10:02:00.000Z');
 const VAULT_RECORD_REL = 'record/2026-12-09-decision.md';
 const WAIT_STEP_MS = 100;
 
-const tmux = (...a) => execFileSync('tmux', ['-S', SOCK, '-f', '/dev/null', ...a], { env: { PATH: process.env.PATH }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const tmux = (...a) => (SOCK ? execFileSync('tmux', ['-S', SOCK, '-f', '/dev/null', ...a], { env: { PATH: process.env.PATH }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) : (() => { throw new Error('orch-lib: no A1_OWNER_TMUX_SOCKET; start the fake orchestrator first'); })());
 const sh = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 function sleepMs(ms) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
 

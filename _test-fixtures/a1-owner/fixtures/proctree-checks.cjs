@@ -108,6 +108,16 @@ t('negative: the same call from outside the pane tree is not in tree', () => {
   assert.strictEqual(o.reason, 'not_oskar');
 });
 
+t('orch-lib refuses to load with an empty A1_OWNER_TMUX_SOCKET and its tmux() refuses without one (never `tmux -S \'\'`)', () => {
+  const lib = path.join(__dirname, 'orch-lib.cjs');
+  const base = { PATH: process.env.PATH, A1_FX_ROOT: process.env.A1_FX_ROOT, A1_REPO_ROOT: process.env.A1_REPO_ROOT, A1_TREE: process.env.A1_TREE };
+  const empty = spawnSync(process.execPath, ['-e', 'require(process.argv[1])', lib], { encoding: 'utf8', env: { ...base, A1_OWNER_TMUX_SOCKET: '' } });
+  assert.notStrictEqual(empty.status, 0, 'loaded with an empty socket');
+  assert.ok(/A1_OWNER_TMUX_SOCKET is empty/.test(empty.stderr), empty.stderr);
+  const unset = spawnSync(process.execPath, ['-e', 'try{require(process.argv[1]).tmux("list-sessions");console.log("RAN")}catch(e){console.log(e.message)}', lib], { encoding: 'utf8', env: base });
+  assert.ok(/no A1_OWNER_TMUX_SOCKET/.test(unset.stdout), `${unset.stdout}${unset.stderr}`);
+});
+
 t('m3: a process in a pane of a NON-current window of the session is in tree (list-panes -s covers the whole session)', () => {
   const work = mkWork('pt-win');
   tmux('new-window', '-t', '=orchestrator:', 'read -t 60 _x');   // window 1 becomes current; the CLI runs in window 0
