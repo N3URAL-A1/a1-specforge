@@ -24,3 +24,7 @@ FR-015: hooks/* and 18 consent files byte-equal to base d683f76 (manifest fixtur
 SC-004: corpus T1-T12 plus D-1 and free-text rows, 43 refusal rows, accepted=0; L1 same-uid hostile shell listed as `not tested (L1)`
 mutations (tree copies outside the repo, each turned its case red): touched consent hook, changed hooks.json matcher, child_process send-keys in owner-ask, route has-session→send-keys, require('https') in owner-ask, TEST_MODE from env, dropped sha guard (T8), dropped source guard (T7), dropped consent-kind guard (T12)
 gate0: a1-feature-verify 381/0, a1-vault-fallback 24/0, lint-tests class_count=0, gates lint findings [], --check-groups ok (70 suites); existing xprov consent suites not re-run locally (a1-xprov times out in the sandbox, known); their sources are covered by the byte compare and run in CI group fixtures-xprov
+## Wave 4 CI + Waves 5-7 (2026-12-09)
+ci: run 48264296519 (head 017022e, wave 4, PR #198) → success, 9/9 jobs green
+gate0: waves 5-7 → a1-owner 631/0, run-routing-doc 7/0, a1-feature-verify 381/0, a1-vault-fallback 24/0, a1-gates-lint 117/0, a1-workflow-lint 129/0, lint-tests class_count=0, check-groups ok (70 suites), wave checks ok
+note: W5 verify compares pin to the lineage in the answer, no live tmux probe in verify (answer written before an Oskar restart stays valid until re-pin); for Samuel at W8
