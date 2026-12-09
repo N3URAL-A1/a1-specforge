@@ -1,0 +1,65 @@
+'use strict';
+// owner pin tests (spec 040 FR-012/FR-014, wave 3): the pin file is written only inside Oskar's process tree.
+const { assert, t, done, scene, lib, modeOf, fs, path } = require('./test-lib.cjs');
+const O = require('./orch-lib.cjs');
+
+const S = lib('owner-store.cjs');
+const NOW = '2026-12-09T10:05:00.000Z';
+const first = (r) => r.out.trim().split('\n')[0];
+const workOf = (dir) => path.dirname(dir);
+
+t('inside the pane tree: pin writes pin.json (0600) with the id, the time and the lineage', () => {
+  const { dir } = scene('pn1');
+  const [r] = O.inPane(workOf(dir), [['pin', 'oskar-7f3a9c']], { A1_OWNER_NOW: NOW });
+  assert.strictEqual(r.rc, 0, r.out);
+  const p = S.readPin();
+  assert.ok(p.ok, JSON.stringify(p));
+  assert.strictEqual(p.record.version, 1);
+  assert.strictEqual(p.record.oskar_id, 'oskar-7f3a9c');
+  assert.strictEqual(p.record.pinned, NOW);
+  assert.ok(Number.isInteger(p.record.lineage.pane_pid) && Number.isInteger(p.record.lineage.cli_pid));
+  assert.strictEqual(modeOf(path.join(dir, 'pin.json')), 0o600);
+});
+
+t('a second pin replaces the first (an Oskar restart pins a new id)', () => {
+  const { dir } = scene('pn2');
+  const res = O.inPane(workOf(dir), [['pin', 'oskar-1'], ['pin', 'oskar-2']]);
+  assert.deepStrictEqual(res.map((r) => r.rc), [0, 0]);
+  assert.strictEqual(S.readPin().record.oskar_id, 'oskar-2');
+});
+
+t('outside the pane tree: exit 5 not_oskar and no pin file', () => {
+  const { dir } = scene('pn3');
+  const r = O.outside(['pin', 'oskar-forged']);
+  assert.strictEqual(r.rc, 5, r.out);
+  assert.strictEqual(first(r), 'not_oskar');
+  assert.strictEqual(S.readPin().ok, false);
+  assert.ok(!fs.existsSync(path.join(dir, 'pin.json')));
+  assert.ok(O.auditLines(dir).some((l) => l.event === 'refusal' && l.reason === 'not_oskar'));
+});
+
+t('outside the tree an existing pin stays untouched', () => {
+  scene('pn4');
+  assert.ok(S.writePin({ version: 1, oskar_id: 'oskar-real' }).ok);
+  const r = O.outside(['pin', 'oskar-forged']);
+  assert.strictEqual(r.rc, 5, r.out);
+  assert.strictEqual(S.readPin().record.oskar_id, 'oskar-real');
+});
+
+t('refused ids: empty, spaces, control characters, too long, secret-shaped', () => {
+  const { dir } = scene('pn5');
+  const bads = ['', 'two words', 'a\nb', 'tab\there', 'x'.repeat(129), '-leading', 'ghp_abcdefghijklmnopqrstuvwxyz0123456789'];
+  const res = O.inPane(workOf(dir), bads.map((b) => ['pin', b]));
+  res.forEach((r, i) => { assert.strictEqual(r.rc, 1, `${JSON.stringify(bads[i])}: ${r.rc} ${r.out}`); assert.strictEqual(first(r), 'bad_id'); });
+  assert.strictEqual(S.readPin().ok, false);
+});
+
+t('usage errors exit 2: no id, two ids, a flag', () => {
+  const { dir } = scene('pn6');
+  const res = O.inPane(workOf(dir), [['pin'], ['pin', 'a', 'b'], ['pin', '--id', 'a']]);
+  res.forEach((r, i) => assert.strictEqual(r.rc, 2, `${i}: ${r.rc} ${r.out}`));
+  assert.strictEqual(S.readPin().ok, false);
+});
+
+process.on('exit', O.cleanup);
+done();

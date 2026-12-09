@@ -29,6 +29,9 @@ const SUBCOMMANDS = Object.freeze(['ask', 'answer', 'pin', 'verify', 'status', '
 
 // Handlers by subcommand name; a wave replaces an entry by one line. Each is (args) => void and sets process.exitCode.
 const HANDLERS = Object.freeze({
+  ask: (args) => require('./owner-ask.cjs').run(args),
+  answer: (args) => require('./owner-answer.cjs').answer(args),
+  pin: (args) => require('./owner-answer.cjs').pin(args),
   status: (args) => require('./owner-lifecycle.cjs').handlers.status(args),
   list: (args) => require('./owner-lifecycle.cjs').handlers.list(args),
   remind: (args) => require('./owner-lifecycle.cjs').handlers.remind(args),
