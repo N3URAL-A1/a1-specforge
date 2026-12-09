@@ -34,11 +34,11 @@ exists. The route is decided per question by `owner ask`, never assumed from an 
    acceptance rests on the answer record, its source and the pin only. Only `verified` plus the printed decision counts.
 5. `no_answer_record` means Oskar has not answered yet. While the route is `oskar` and the question is open: wait or keep
    working, and run `owner remind <qid>` when `owner status` shows `reminder_due`. Do not open a dialog and do not withdraw.
-   `busy` is retryable: run `owner verify` again.
+   `busy` is retried at most 3 times, about 5 s apart; if it is still `busy` after the third retry it is terminal (step 6).
 6. Any terminal reason ends the Oskar route: `expired`, `withdrawn`, `pin_mismatch`, `peer_mismatch`, `bad_source`,
-   `question_tampered`, `not_oskar`, `store_unsafe` (also `qid_mismatch`, `no_question`, `already_used`).
+   `question_tampered`, `not_oskar`, `store_unsafe`, a `busy` that outlasted its retries (also `qid_mismatch`, `no_question`, `already_used`).
    Rule: fail closed.
-   Run `owner withdraw <qid>` first (a refusal `expired`, `withdrawn` or `already_used` is fine), then ask in the dialog.
+   Run `owner withdraw <qid>` first (a refusal `expired`, `withdrawn`, `already_used` or `busy` is fine: the dialog follows anyway), then ask in the dialog.
 
 Subagent without `AskUserQuestion`: keeps its numbered question queue relay. The main session applies `owner ask` to the
 whole queue and resumes the agent with the verified answers.
@@ -81,7 +81,8 @@ Routable: class `decision` (clarify, plan, round-limit questions).
   `record:` file must lie inside the vault root recorded at answer time, name the question id and be at least as new as the
   question; a `robert:<channel>:<time>` time must lie between the question's creation and now + 5 min. It does NOT verify that
   Robert said it or who he is. Residual: Oskar must relay only what Robert said; a careless or compromised Oskar can pass a
-  plausible source.
+  plausible source. A `record:` file can also come from the asking session: Oskar may name only a note that Robert wrote or
+  confirmed himself.
 - An answer counts only while the pinned Oskar pane is still the live process (pin id, pane pid and its start time). An Oskar
   restart without a new `owner pin` invalidates open answers: `pin_mismatch`, then the dialog.
 - Tier-0 residual (same-user): a shell of the same Unix user could send over another socket or write the state
