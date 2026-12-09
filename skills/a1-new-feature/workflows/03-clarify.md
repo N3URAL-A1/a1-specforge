@@ -86,7 +86,7 @@ Use the **Agent** tool with `subagent_type: "a1-rene-requirement-engineer"` and
 >   with "Default adopted:" and close the marker.
 > - Phase 3 ends only when ALL markers are gone (0 remaining).
 > - If `AskUserQuestion` is unavailable in this run: return a numbered question queue and stop; the orchestrator asks and
->   resumes you (`01-discover.md` Step 3, question relay; route per `_shared/owner-question-routing.md`).
+>   resumes you (`01-discover.md` Step 3, question relay).
 >
 > When done: report "Clarify complete. N clarifications saved. Spec is
 > implementation-ready." and briefly list the decisions.

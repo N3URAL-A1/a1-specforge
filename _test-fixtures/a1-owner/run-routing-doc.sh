@@ -12,7 +12,11 @@ REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DOC_REL="_shared/owner-question-routing.md"
 POINTER="owner-question-routing.md"
 # routable files (pointer + relay/ask text kept)
-ROUTABLE="skills/a1-new-feature/workflows/01-discover.md skills/a1-new-feature/workflows/03-clarify.md skills/a1-new-feature/workflows/04-plan.md skills/a1-plan/workflows/04c-round-limit.md skills/a1-pr-review/workflows/02c-round-limit.md agents/a1-rene-requirement-engineer.md"
+ROUTABLE="skills/a1-new-feature/workflows/01-discover.md skills/a1-new-feature/workflows/04-plan.md skills/a1-plan/workflows/04c-round-limit.md skills/a1-pr-review/workflows/02c-round-limit.md"
+# 03-clarify.md and the Rene agent are golden-pinned (a1-kritis-profile allows insertions only), so they carry NO pointer
+# of their own: both refer to the question relay in 01-discover.md Step 3, which carries it. They must stay byte-identical to base.
+PINNED="skills/a1-new-feature/workflows/03-clarify.md agents/a1-rene-requirement-engineer.md"
+PINNED_BASE=d683f76
 # files whose queue relay text must stay: file|fixed string
 RELAY="skills/a1-new-feature/workflows/01-discover.md|question relay
 skills/a1-new-feature/workflows/03-clarify.md|return a numbered question queue and stop
@@ -35,6 +39,9 @@ check() {
   for f in $CONSENT; do
     grep -qF "$POINTER" "$root/$f" 2>/dev/null || { echo "no pointer in $f"; n=$((n + 1)); }
     grep -qF "dialog only" "$root/$f" 2>/dev/null || { echo "no 'dialog only' in $f"; n=$((n + 1)); }
+  done
+  for f in $PINNED; do
+    git -C "$REPO_ROOT" show "$PINNED_BASE:$f" 2>/dev/null | cmp -s - "$root/$f" || { echo "pinned file changed: $f"; n=$((n + 1)); }
   done
   while IFS='|' read -r f pat; do
     [[ -n "$f" ]] || continue
@@ -69,7 +76,7 @@ bad() { echo "FAIL  $1"; fail=$((fail + 1)); }
 make_copy() { # make_copy VARNAME
   local root f
   mk_workdir root routing-doc-copy
-  for f in $DOC_REL $ROUTABLE $CONSENT; do
+  for f in $DOC_REL $ROUTABLE $CONSENT $PINNED; do
     mkdir -p "$root/$(dirname "$f")"
     cp "$REPO_ROOT/$f" "$root/$f" 2>/dev/null || true
   done
@@ -93,6 +100,9 @@ control() { # control NAME ROOT EXPECT_FRAGMENT
 
 make_copy t1; drop_lines "$t1/skills/a1-plan/workflows/04c-round-limit.md" "$POINTER"
 control "pointer removed from 04c" "$t1" "no pointer in skills/a1-plan/workflows/04c-round-limit.md"
+
+make_copy t7; printf 'x\n' >> "$t7/agents/a1-rene-requirement-engineer.md"
+control "pinned Rene agent edited" "$t7" "pinned file changed: agents/a1-rene-requirement-engineer.md"
 
 make_copy t2; drop_lines "$t2/skills/a1-execute/workflows/02-execute.md" "dialog only"
 control "dialog-only note removed from 02-execute" "$t2" "no 'dialog only' in skills/a1-execute"
