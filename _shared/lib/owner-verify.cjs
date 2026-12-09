@@ -11,7 +11,7 @@
 // Output: exit 0 ONLY on accept; stdout is the two lines `verified` and `decision=<label>` (or `decision=other:<text>`,
 // cleaned to one line). Every refusal exits 1 with exactly ONE reason on stdout, from the fixed list
 //   no_question, no_answer_record, qid_mismatch, question_tampered, expired, withdrawn, already_used, not_oskar,
-//   pin_mismatch, peer_mismatch, bad_source, store_unsafe
+//   pin_mismatch, peer_mismatch, bad_source, store_unsafe, busy  (`busy` = retryable: the question is still open, another process holds the claim)
 // Usage errors (wrong arguments, an unusable test clock) exit 2 with the reason on stderr and nothing on stdout.
 //
 // Check order (a case never returns two reasons): store safety, question exists, withdrawn, expired, used, answer
@@ -37,7 +37,8 @@
 //     file, a malformed line, text that merely looks like an envelope, a nested block or another sender all give
 //     peer_mismatch. The display name is never read. Without --transcript the check is skipped (open point O-2).
 //     Checked last, right before the consume: a refusal never consumes the question.
-//   - already_used: state `used`, and the store's `busy` / `state_mismatch` of a lost consume race (FR-008).
+//   - already_used: state `used`, and the store's `state_mismatch` of a lost consume race (FR-008). The store's `busy` (the
+//     question is still open, the claim marker is held, a short wait did not change that) is its own reason `busy`: retryable.
 // Consume: store.transition(qid, 'open', 'used') — atomic compare-and-swap; of N parallel verifies exactly one wins.
 // Audit: one line per verify, success (event `verify`, reason `ok`) and refusal (event `refusal`, reason). The line holds
 // the sha, never the question text.
@@ -152,7 +153,8 @@ function envelopeStage(file, qid, pinId, ctx) {
 function consume(qid, ctx) {
   const t = store.transition(qid, 'open', 'used');
   if (t.ok) return { ok: true };
-  if (t.reason === 'busy' || t.reason === 'state_mismatch') return refusal('already_used', ctx);
+  if (t.reason === 'state_mismatch') return refusal('already_used', ctx);   // the question left `open`: another verify (or a withdraw) won
+  if (t.reason === 'busy') return refusal('busy', ctx);                       // still open, claim held by someone else: retryable, not used
   if (t.reason === 'store_unsafe') return refusal('store_unsafe', ctx);
   return refusal(t.reason === 'not_found' ? 'no_question' : 'question_tampered', ctx);
 }

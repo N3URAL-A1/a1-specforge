@@ -8,6 +8,7 @@
 //                                       question_sha256, created, expires, state)
 //   a-<qid>.json   answer record       (version, qid, question_sha256, source, ...)
 //   pin.json       Oskar pin           (version, ...)
+//   u-<qid>        claim marker of a state transition (see "atomic transition" below; a later transition never steals it)
 // every file 0600, written whole through a temp file and renamed, never edited in place.
 //
 // Where the directory lives (decision D-1): `ownerHome()` of xprov-owner-home.cjs (the passwd home, never $HOME).
@@ -29,7 +30,7 @@
 //   newQid()                         -> 32 lowercase hex characters (128 bit)
 //   writeQuestion(rec) / writeAnswer(rec)  -> { ok: true } | { ok: false, reason }   (exclusive: `exists` on a second write)
 //   readQuestion(qid) / readAnswer(qid)    -> { ok: true, record } | { ok: false, reason }
-//   transition(qid, from, to)        -> { ok: true, record } | { ok: false, reason }   atomic compare-and-swap of `state`
+//   transition(qid, from, to)        -> { ok: true, record } | { ok: false, reason }   atomic compare-and-swap of `state` (claim marker u-<qid>)
 //   readPin() / writePin(rec)        -> as above; writePin replaces
 //   ensureStateDir()                 -> { ok: true, dir } | { ok: false, reason }      for owner-audit
 //   fileUnsafe(stat)                 -> boolean                                         for owner-audit
@@ -50,7 +51,6 @@ const DIR_NAME = '.a1-owner';
 const DIR_MODE = 0o700;
 const FILE_MODE = 0o600;
 const MAX_FILE_BYTES = 65536;
-const LOCK_STALE_MS = 30000;
 const QID_BYTES = 16;
 const QID_RE = /^[0-9a-f]{32}$/;
 const SHA_RE = /^[0-9a-f]{64}$/;
@@ -212,7 +212,7 @@ function putFile(dir, name, obj, exclusive) {
   try {
     OH.assertWritable();
     tmp = writeTemp(dir, name, text);
-    if (!exclusive) { fs.renameSync(tmp, final); return { ok: true }; }
+    if (!exclusive) { fs.renameSync(tmp, final); tmp = undefined; return { ok: true }; }
     try { fs.linkSync(tmp, final); } catch (e) {
       if (e && e.code === 'EEXIST') {
         let st = null;
@@ -225,7 +225,7 @@ function putFile(dir, name, obj, exclusive) {
   } catch (e) {
     return fail(e && e.reason ? e.reason : 'store_unsafe');
   } finally {
-    if (tmp !== undefined && exclusive) dropQuietly(tmp);
+    if (tmp !== undefined) dropQuietly(tmp);   // the exclusive link leaves the temp name behind; any failed write must not leak it
   }
 }
 
@@ -294,44 +294,63 @@ const readPin = () => readRecord('pin.json', pinProblem);
 const writePin = (rec) => writeRecord(rec, pinProblem, 'pin.json', false);
 
 // ---------- atomic transition ----------
+// The claim is an exclusive marker file `u-<qid>` (O_CREAT|O_EXCL|O_NOFOLLOW): exactly one process creates it. There is NO stale
+// stealing and no lock release by a bystander: the creator alone removes it, and only when its own transition did not happen.
+// After a successful transition the marker stays (a consumed or withdrawn question keeps its claim). A crash between claim and
+// write leaves the question open and claimed: every later caller gets `busy` until the question expires (fail closed).
+// A caller that loses the claim re-reads the question: state changed -> `state_mismatch`; still `from` after a short wait -> `busy`
+// (retryable; never reported as a used question while it is still open).
 
-function takeLock(lock) {
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const fd = fs.openSync(lock, F.O_WRONLY | F.O_CREAT | F.O_EXCL | F.O_NOFOLLOW, FILE_MODE);
-      try { fs.writeSync(fd, String(process.pid)); } finally { fs.closeSync(fd); }
-      return true;
-    } catch (e) {
-      if (!e || e.code !== 'EEXIST') return false;
-      let age = 0;
-      try { age = Date.now() - fs.lstatSync(lock).mtimeMs; } catch (_e) { continue; }
-      if (age < LOCK_STALE_MS) return false;
-      dropQuietly(lock);
-    }
+const BUSY_POLLS = 10;
+const BUSY_POLL_MS = 25;
+const sleepMs = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/** { ok: true, marker } for the one winner, { ok: false, lost: true } when the marker exists, { ok: false, lost: false } otherwise. */
+function claim(dir, qid) {
+  const marker = path.join(dir, `u-${qid}`);
+  try {
+    const fd = fs.openSync(marker, F.O_WRONLY | F.O_CREAT | F.O_EXCL | F.O_NOFOLLOW, FILE_MODE);
+    try { fs.writeSync(fd, String(process.pid)); } finally { fs.closeSync(fd); }
+    return { ok: true, marker };
+  } catch (e) {
+    return { ok: false, lost: Boolean(e && e.code === 'EEXIST') };
   }
-  return false;
 }
 
-/** Compare-and-swap of `state` from -> to under an exclusive lock file; exactly one of N parallel callers wins. */
+/** After a lost claim: state_mismatch once the question left `from`, else busy (bounded wait for a winner in flight). */
+function afterLostClaim(qid, from) {
+  for (let i = 0; i < BUSY_POLLS; i++) {
+    const cur = readByQid('q', qid, questionProblem);
+    if (!cur.ok) return cur;
+    if (cur.record.state !== from) return fail('state_mismatch');
+    sleepMs(BUSY_POLL_MS);
+  }
+  return fail('busy');
+}
+
+function writeTransition(dir, name, qid, from, to) {
+  const cur = readByQid('q', qid, questionProblem);
+  if (!cur.ok) return cur;
+  if (cur.record.state !== from) return fail('state_mismatch');
+  const next = { ...cur.record, state: to };
+  const put = putFile(dir, name, next, false);
+  return put.ok ? { ok: true, record: next } : put;
+}
+
+/** Compare-and-swap of `state` from -> to under the exclusive claim marker; exactly one of N parallel callers wins. */
 function transition(qid, from, to) {
   if (!STATES.includes(from) || !STATES.includes(to)) return fail('bad_state');
   const name = qidName('q', qid);
   if (name === null) return fail('bad_qid');
   const d = resolveDir(false);
   if (!d.ok) return d;
-  const lock = path.join(d.dir, `q-${qid}.lock`);
   try { OH.assertWritable(); } catch (e) { return fail(e && e.reason ? e.reason : 'store_unsafe'); }
-  if (!takeLock(lock)) return fail('busy');
-  try {
-    const cur = readByQid('q', qid, questionProblem);
-    if (!cur.ok) return cur;
-    if (cur.record.state !== from) return fail('state_mismatch');
-    const next = { ...cur.record, state: to };
-    const put = putFile(d.dir, name, next, false);
-    return put.ok ? { ok: true, record: next } : put;
-  } finally {
-    dropQuietly(lock);
-  }
+  const won = claim(d.dir, qid);
+  if (!won.ok) return won.lost ? afterLostClaim(qid, from) : fail('store_unsafe');
+  let result;
+  try { result = writeTransition(d.dir, name, qid, from, to); } catch (_e) { result = fail('store_unsafe'); }
+  if (!result.ok) dropQuietly(won.marker);   // our own marker, and nothing changed
+  return result;
 }
 
 const newQid = () => crypto.randomBytes(QID_BYTES).toString('hex');

@@ -226,7 +226,7 @@ t('transition open -> used is atomic, returns a new record and leaves the input 
   assert.strictEqual(r.record.state, 'used'); assert.strictEqual(before.state, 'open');
   assert.strictEqual(S.readQuestion(rec.qid).record.state, 'used');
   assert.strictEqual(modeOf(path.join(dir, `q-${rec.qid}.json`)), 0o600);
-  assert.deepStrictEqual(Object.keys(fs.readdirSync(dir)).length, 1);
+  assert.deepStrictEqual(fs.readdirSync(dir).sort(), [`q-${rec.qid}.json`, `u-${rec.qid}`]);   // the record and the claim marker, no temp or lock leftovers
 });
 t('transition refuses a wrong from-state (state_mismatch), unknown states (bad_state) and unknown qids (not_found)', () => {
   scene('trans2');
@@ -257,6 +257,44 @@ t('six parallel processes transition the same question: exactly one wins', () =>
   for (const r of rs.filter((x) => !x.ok)) assert.ok(['state_mismatch', 'busy'].includes(r.reason), r.reason);
   assert.strictEqual(S.readQuestion(rec.qid).record.state, 'used');
   assert.ok(!files(dir).some((n) => n.endsWith('.lock') || n.endsWith('.tmp')), files(dir).join(','));
+});
+
+t('m1: a held claim marker is never stolen, however old; an open question answers busy (retryable), a closed one state_mismatch', () => {
+  const { dir } = scene('claim');
+  const rec = question(); S.writeQuestion(rec);
+  const marker = path.join(dir, `u-${rec.qid}`);
+  fs.writeFileSync(marker, '99999', { mode: 0o600 });
+  const old = new Date(Date.now() - 24 * 3600 * 1000);
+  fs.utimesSync(marker, old, old);
+  assert.deepStrictEqual(S.transition(rec.qid, 'open', 'used'), { ok: false, reason: 'busy' });
+  assert.deepStrictEqual(S.transition(rec.qid, 'open', 'withdrawn'), { ok: false, reason: 'busy' });
+  assert.ok(fs.existsSync(marker), 'a foreign marker was dropped');
+  assert.strictEqual(fs.readFileSync(marker, 'utf8'), '99999');
+  assert.strictEqual(S.readQuestion(rec.qid).record.state, 'open');
+  // the question is closed by another route while the marker stays: not busy, but state_mismatch
+  const closed = question({ state: 'used' }); S.writeQuestion(closed);
+  fs.writeFileSync(path.join(dir, `u-${closed.qid}`), '1', { mode: 0o600 });
+  assert.deepStrictEqual(S.transition(closed.qid, 'open', 'used'), { ok: false, reason: 'state_mismatch' });
+});
+t('m1: a transition that changes nothing removes its OWN marker; a marker that is a symlink is never followed or removed', () => {
+  const { dir, work } = scene('claim2');
+  const rec = question(); S.writeQuestion(rec);
+  fs.chmodSync(path.join(dir, `q-${rec.qid}.json`), 0o644);
+  assert.strictEqual(S.transition(rec.qid, 'open', 'used').reason, 'store_unsafe');
+  assert.ok(!fs.existsSync(path.join(dir, `u-${rec.qid}`)), 'the failed transition left its marker');
+  const rec2 = question(); S.writeQuestion(rec2);
+  const target = path.join(work, 'elsewhere'); fs.writeFileSync(target, 'keep', { mode: 0o600 });
+  fs.symlinkSync(target, path.join(dir, `u-${rec2.qid}`));
+  assert.strictEqual(S.transition(rec2.qid, 'open', 'used').reason, 'busy');
+  assert.strictEqual(fs.readFileSync(target, 'utf8'), 'keep');
+  assert.ok(fs.lstatSync(path.join(dir, `u-${rec2.qid}`)).isSymbolicLink());
+});
+t('m1: a failed non-exclusive write (pin.json is a directory) leaks no temp file', () => {
+  const { dir } = scene('tmpleak');
+  S.writeQuestion(question());
+  fs.mkdirSync(path.join(dir, 'pin.json'), { mode: 0o700 });
+  assert.strictEqual(S.writePin({ version: 1, oskar_id: 'x' }).ok, false);
+  assert.deepStrictEqual(files(dir).filter((n) => n.endsWith('.tmp')), []);
 });
 
 // ---- answer and pin ----

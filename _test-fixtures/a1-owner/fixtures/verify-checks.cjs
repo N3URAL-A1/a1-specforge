@@ -205,12 +205,12 @@ t('usage: no qid, two qids, an unknown flag exit 2 with no stdout; --transcript 
   assert.strictEqual(stateOf(sc.q), 'open');
 });
 
-t('verify writes nothing but the consumed state and one audit line (no stray files)', () => {
+t('verify writes nothing but the consumed state, its claim marker and one audit line (no stray files)', () => {
   const sc = seed('v-files');
   const before = O.fileList(sc.dir);
   assert.strictEqual(verify([sc.q.qid]).rc, 0);
   const after = O.fileList(sc.dir);
-  assert.deepStrictEqual(after.filter((f) => !before.includes(f)), ['owner-audit.jsonl']);
+  assert.deepStrictEqual(after.filter((f) => !before.includes(f)), ['owner-audit.jsonl', `u-${sc.q.qid}`]);
 });
 
 t('a label answer carrying free text is not a record the writer produces: bad_source', () => {

@@ -34,16 +34,25 @@ const main = async () => {
     assert.strictEqual(log.filter((l) => l.event === 'verify').length, 1);
     assert.strictEqual(log.length, PARALLEL, 'one audit line per verify');
   });
-  t('a held consume lock (a verify in flight) maps to already_used and the question stays open', () => {
+  t('m1: a held claim marker on an OPEN question is busy (retryable), never already_used; the question stays open and the marker is not stolen', () => {
     const sc = seed('race-lock');
-    const lock = path.join(sc.dir, `q-${sc.q.qid}.lock`);
-    fs.writeFileSync(lock, '1', { mode: 0o600 });
+    const marker = path.join(sc.dir, `u-${sc.q.qid}`);
+    fs.writeFileSync(marker, '1', { mode: 0o600 });
+    const old = new Date(Date.now() - 24 * 3600 * 1000);
+    fs.utimesSync(marker, old, old);
     const r = V.verify([sc.q.qid]);
     assert.strictEqual(r.rc, 1, r.out + r.err);
-    assert.deepStrictEqual(lines(r), ['already_used']);
+    assert.deepStrictEqual(lines(r), ['busy']);
     assert.strictEqual(S.readQuestion(sc.q.qid).record.state, 'open');
-    fs.unlinkSync(lock);
+    assert.ok(fs.existsSync(marker));
+    fs.unlinkSync(marker);
     assert.strictEqual(V.verify([sc.q.qid]).rc, 0);
+  });
+  t('m1: after a verify consumed the question, the next one says already_used (the claim marker stays)', () => {
+    const sc = seed('race-used');
+    assert.strictEqual(V.verify([sc.q.qid]).rc, 0);
+    assert.ok(fs.existsSync(path.join(sc.dir, `u-${sc.q.qid}`)));
+    assert.deepStrictEqual(lines(V.verify([sc.q.qid])), ['already_used']);
   });
   done();
 };

@@ -11,7 +11,7 @@ const T0 = Date.parse('2026-12-09T10:00:00.000Z');
 const at = (min) => new Date(T0 + min * MIN).toISOString();
 const ROBERT = 'robert:remote-control:2026-12-09T10:04:00Z';
 const TOOLS = path.join(process.env.A1_TREE, '_shared/a1-tools.cjs');
-const REASONS = ['no_question', 'no_answer_record', 'qid_mismatch', 'question_tampered', 'expired', 'withdrawn', 'already_used', 'not_oskar', 'pin_mismatch', 'peer_mismatch', 'bad_source', 'store_unsafe'];
+const REASONS = ['no_question', 'no_answer_record', 'qid_mismatch', 'question_tampered', 'expired', 'withdrawn', 'already_used', 'not_oskar', 'pin_mismatch', 'peer_mismatch', 'bad_source', 'store_unsafe', 'busy'];
 
 const childEnv = (min) => ({ ...process.env, A1_OWNER_NOW: at(min === undefined ? 10 : min) });
 
