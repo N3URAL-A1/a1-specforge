@@ -126,8 +126,8 @@
     "seconds": {
       "a1-xprov/run-tests-b.sh": 334,
       "a1-xprov/run-tests-c.sh": 353,
-      "a1-xprov/run-tests.sh": 340,
-      "a1-xprov/run-tests-d.sh": 150,
+      "a1-xprov/run-tests.sh": 348,
+      "a1-xprov/run-tests-d.sh": 67,
       "a1-intent/run-tests.sh": 295,
       "a1-suite-runner/run-tests.sh": 91,
       "a1-probe/run-tests.sh": 50,
