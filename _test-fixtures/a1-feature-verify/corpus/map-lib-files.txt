@@ -109,8 +109,13 @@ metrics-runs.cjs
 metrics.cjs
 modernize.cjs
 optin-logs.cjs
+owner-answer.cjs
+owner-ask.cjs
 owner-audit.cjs
 owner-cli.cjs
+owner-lifecycle.cjs
+owner-proctree.cjs
+owner-route.cjs
 owner-store.cjs
 owner-text.cjs
 pack.cjs
