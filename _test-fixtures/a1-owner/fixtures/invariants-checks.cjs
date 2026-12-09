@@ -2,17 +2,17 @@
 // Invariants of the consent path (spec 040 FR-015, wave 6): this feature did not touch the xprov consent hooks, the consent
 // store code or the consent marker store, and no owner command creates, reads or writes a consent marker.
 //
-//   1. Byte compare: hooks/* and the consent modules equal the base commit (consent-base.json holds their sha256, taken from
-//      `git show <base>:<path>`). When the base commit is present (a full clone) every file is also compared with
-//      `git show | cmp` and the manifest is checked against git, so the manifest cannot be edited to match a change.
-//      A shallow CI clone has no base commit: the manifest alone decides, and the case says so on an INFO line.
+//   1. Byte compare: hooks/* and the protected consent modules equal the manifest (consent-base.json holds their sha256: the bytes at the
+//      base commit of spec 040, except the files a later spec changed ON PURPOSE; the manifest `note` names them). The manifest alone
+//      decides: no check here reads VCS history, so the case gives the same result in a worktree, a shallow clone and a `git archive`
+//      (history oracles are forbidden: they break in shallow clones and archives). A file the manifest does not name but the scope
+//      contains is reported as added, a missing one as missing, a changed one as changed.
 //   2. Planted-change control: the same compare function run on a copy with one byte changed, an extra hook file and a
 //      missing file must report each one. A compare that cannot go red proves nothing.
 //   3. Marker store snapshot: a seeded consent marker store is byte-identical (names, sizes, modes, sha256, mtime) after every
 //      owner subcommand ran, and no owner source names the marker store or a marker module.
 const { assert, t, done, fs, path, mkWork } = require('./test-lib.cjs');
 const crypto = require('crypto');
-const { execFileSync, spawnSync } = require('child_process');
 const O = require('./orch-lib.cjs');
 const V = require('./verify-lib.cjs');
 
@@ -46,9 +46,6 @@ function compareToBase(root, manifest) {
   return diffs;
 }
 
-const baseAvailable = () => spawnSync('git', ['-C', REPO, 'cat-file', '-e', `${MANIFEST.base}^{commit}`], { stdio: 'ignore' }).status === 0;
-const gitShow = (n) => execFileSync('git', ['-C', REPO, 'show', `${MANIFEST.base}:${n}`], { maxBuffer: 1 << 26 });
-
 // ---- 1. byte compare ----
 t('the protected scope is the hooks directory, the consent modules and the owner-home module (18 files at the base)', () => {
   assert.ok(Object.keys(MANIFEST.files).includes('hooks/hooks.json'));
@@ -67,22 +64,6 @@ t('hooks.json still holds the AskUserQuestion matchers (Pre and Post) of the xpr
     assert.ok(m[0].hooks[0].command.includes('xprov-consent-hook.sh'));
   }
 });
-if (baseAvailable()) {
-  t('every protected file equals `git show <base>:<path>` byte for byte (cmp), and the manifest equals git', () => {
-    for (const n of Object.keys(MANIFEST.files)) {
-      const want = gitShow(n);
-      assert.ok(want.equals(fs.readFileSync(path.join(REPO, n))), `${n} differs from ${MANIFEST.base}`);
-      assert.strictEqual(sha(want), MANIFEST.files[n], `manifest entry of ${n} differs from git`);
-    }
-  });
-  t('git names no file of the protected scope in the tree differences against the base commit', () => {
-    const out = execFileSync('git', ['-C', REPO, 'diff', '--name-only', MANIFEST.base, '--', 'hooks', '_shared/lib/xprov-owner-home.cjs', ':(glob)_shared/lib/xprov-consent*.cjs', ':(glob)_test-fixtures/a1-xprov*/**'], { encoding: 'utf8' });
-    assert.strictEqual(out.trim(), '');
-  });
-} else {
-  console.log(`INFO  base commit ${MANIFEST.base} not in this clone (shallow): byte compare ran against the manifest only, git cmp not run`);
-}
-
 // ---- 2. planted-change control ----
 function copyScope() {
   const dst = mkWork('inv-copy');

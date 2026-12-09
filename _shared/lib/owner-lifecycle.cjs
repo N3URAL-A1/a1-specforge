@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 // owner-lifecycle — `owner status`, `owner list`, `owner remind` (spec 040 FR-019, FR-022, wave 3) and `owner withdraw` (FR-014, wave 5).
 //
-//   status <qid>  prints exactly one state line: open | answered | expired | withdrawn | used. For an open question
+//   status <qid>  prints exactly one state line: open | answered | expired | withdrawn | used (a question of class consent-request adds `class=consent-request`). For an open question
 //                 that is past the reminder time with no reminder recorded a second line `reminder_due=yes` follows.
 //                 Read only: nothing is written, nothing is consumed.
 //   list          prints the open questions (not answered, not expired, not withdrawn, not used), oldest first, one
@@ -38,6 +38,7 @@ const OH = require('./xprov-owner-home.cjs');
 const store = require('./owner-store.cjs');
 const text = require('./owner-text.cjs');
 const audit = require('./owner-audit.cjs');
+const CC = require('./owner-consent-class.cjs');
 
 const MINUTE_MS = 60000;
 const REMINDER_AFTER_MS = 60 * MINUTE_MS;
@@ -124,7 +125,8 @@ function statusCmd(args, now) {
   if (args.length !== 1) return usage();
   const v = inspect(args[0], now);
   if (!v.ok) return refused(v.reason);
-  return { rc: EXIT_OK, out: `${v.state}\n${v.reminderDue ? 'reminder_due=yes\n' : ''}` };
+  const cls = v.record.class === CC.CONSENT_CLASS ? `class=${CC.CONSENT_CLASS}\n` : '';   // spec 041 FR-012: the consent class is visible; other classes print as before
+  return { rc: EXIT_OK, out: `${v.state}\n${cls}${v.reminderDue ? 'reminder_due=yes\n' : ''}` };
 }
 
 function listFiles() {

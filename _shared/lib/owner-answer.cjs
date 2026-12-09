@@ -4,6 +4,7 @@
 // owner-answer — `owner answer` and `owner pin`, Oskar's writer side (spec 040 FR-006, FR-012, FR-014, wave 3).
 //
 //   owner answer <qid> --choice <label|other> --source <src> [--text <free text>]
+//   owner answer <qid> --choice <canonical label> --source delegation:<path> --reason <text>     (class consent-request, spec 041: see "class consent-request" below)
 //   owner pin <oskar-id>
 //
 // Both commands succeed only inside the process tree of the pane of tmux session `=orchestrator` (owner-proctree.cjs,
@@ -38,6 +39,7 @@
 // ---------------------------------------------------------------------------
 
 const fs = require('fs');
+const crypto = require('crypto');
 const path = require('path');
 const OH = require('./xprov-owner-home.cjs');
 const store = require('./owner-store.cjs');
@@ -45,6 +47,8 @@ const text = require('./owner-text.cjs');
 const audit = require('./owner-audit.cjs');
 const proctree = require('./owner-proctree.cjs');
 const lifecycle = require('./owner-lifecycle.cjs');
+const CC = require('./owner-consent-class.cjs');
+const DELEGATION = require('./xprov-oskar-delegation.cjs');
 
 const EXIT_REFUSED = 1;
 const EXIT_USAGE = 2;
@@ -59,7 +63,7 @@ const MAX_RECORD_BYTES = 1024 * 1024;
 const FUTURE_SKEW_MS = 5 * 60 * 1000;
 const LINE_SEPARATORS = String.fromCharCode(0x2028, 0x2029);
 const CONTROL_RE = new RegExp(`[\\u0000-\\u001f\\u007f-\\u009f${LINE_SEPARATORS}\\p{Cf}]`, 'u');
-const ANSWER_FLAGS = Object.freeze(['--choice', '--source', '--text']);
+const ANSWER_FLAGS = Object.freeze(['--choice', '--source', '--text', '--reason']);
 
 const out = (line) => process.stdout.write(`${line}\n`);
 const usage = (msg) => { process.stderr.write(`owner: usage error: ${msg}\n`); process.exitCode = EXIT_USAGE; };
@@ -190,6 +194,49 @@ function readOpenQuestion(qid) {
   return q;
 }
 
+// ---------- class consent-request (spec 041 FR-009, FR-010) ----------
+// A consent question is answered with one of its two canonical labels (never `other`, never free text), the source `delegation:<path>` of the
+// ONE pinned delegation record (xprov-oskar-delegation.cjs) and a --reason (required for the Yes label). The answer record pins the vault
+// root, the path and the sha256 seen; the claim re-checks them and reads no environment variable. The audit line carries the reason's
+// sha256 inside its `reason` field, never the reason text, and the source word `delegation`.
+
+const sourceWord = (source) => (typeof source === 'string' && source.startsWith('delegation:') ? 'delegation' : 'invalid');
+
+/** { ok: true, choice, isYes } | { ok: false, reason }: exactly one of the two canonical labels, no --text. */
+function consentChoice(question, flags) {
+  const choice = flags['--choice'];
+  const labels = question.options;
+  if (flags['--text'] !== undefined || typeof choice !== 'string' || labels.length !== 2 || !labels.includes(choice)) return { ok: false, reason: 'bad_choice' };
+  return { ok: true, choice, isYes: choice === labels[1] };
+}
+
+/** The audit `reason` of a recorded consent answer: `ok`, plus the sha256 of the reason text when there is one. */
+const answerAuditReason = (reasonText) => (reasonText === undefined ? 'ok' : `ok:reason_sha256=${crypto.createHash('sha256').update(reasonText).digest('hex')}`);
+
+function answerConsent(c) {
+  const { qid, q, sha, flags, lin, source } = c;
+  const word = sourceWord(source);
+  const pick = consentChoice(q.record, flags);
+  if (!pick.ok) return refuse(pick.reason, qid, word, sha);
+  const root = vaultRoot();
+  const del = DELEGATION.verifyDelegation(source, root);
+  if (!del.ok) return refuse(del.reason, qid, word, sha);
+  const bad = CC.reasonProblem(flags['--reason'], pick.isYes);
+  if (bad !== null) return refuse(bad, qid, word, sha);
+  const reasonText = flags['--reason'] === undefined ? undefined : CC.cleanReason(flags['--reason']);
+  const pin = store.readPin();
+  const rec = {
+    version: 1, qid, question_sha256: q.record.question_sha256, choice: pick.choice, ...(reasonText === undefined ? {} : { reason: reasonText }),
+    source, vault_root: del.root, delegation: { root: del.root, path: del.path, sha256: del.sha256 },
+    oskar_id: pin.ok && typeof pin.record.oskar_id === 'string' ? pin.record.oskar_id : null, lineage: lin, answered: nowIso(),
+  };
+  const w = store.writeAnswer(rec);
+  if (!w.ok) return refuse(w.reason === 'exists' ? 'already_answered' : w.reason, qid, word, sha);
+  note('answer', qid, answerAuditReason(reasonText), word, sha);
+  out('answered');
+  return undefined;
+}
+
 function answer(args) {
   const parsed = parseArgs(args, ANSWER_FLAGS);
   if (parsed.error) return usage(`owner answer: ${parsed.error}`);
@@ -204,7 +251,10 @@ function answer(args) {
   if (logQid === null) return refuse('bad_qid', null, source);
   const q = readOpenQuestion(qid);
   const sha = q.record ? q.record.question_sha256 : undefined;
-  if (!q.ok) return refuse(q.reason, qid, source, sha);
+  const consent = q.record !== undefined && q.record.class === CC.CONSENT_CLASS;
+  if (!consent && parsed.flags['--reason'] !== undefined) return usage('owner answer: --reason belongs to a question of class consent-request');
+  if (!q.ok) return refuse(q.reason, qid, consent ? sourceWord(source) : source, sha);
+  if (consent) return answerConsent({ qid, q, sha, flags: parsed.flags, lin, source });
   const root = vaultRoot();
   const ctx = { qid, createdMs: Date.parse(q.record.created), nowMs: Date.parse(nowIso()), root };
   if (!sourceOk(source, ctx)) return refuse('bad_source', qid, source, sha);
@@ -239,4 +289,4 @@ function pin(args) {
   out('pinned');
 }
 
-module.exports = { answer, pin, sourceOk, nowIso };
+module.exports = { answer, pin, sourceOk, nowIso, vaultRoot };

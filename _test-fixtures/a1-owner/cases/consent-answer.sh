@@ -13,7 +13,17 @@ if declare -F bad >/dev/null 2>&1; then
   assert_rc "consent-answer: a state dir outside the suite root aborts the case file" 2 "$_ca_rc" "$_ca_out"
   assert_contains "consent-answer: the abort names state_dir_outside_sandbox" "$_ca_out" "guard: state_dir_outside_sandbox"
 fi
-owner_case_run consent-answer consent-answer-checks.cjs
+# Oskar's answer is written inside the process tree of the fake orchestrator (private tmux socket below the suite root, lib/fake-orchestrator.sh).
+# Harness mode keeps it running for the mutant arms below; standalone mode runs the checks and exits.
+_ca_harness=0
+if declare -F bad >/dev/null 2>&1 && [[ -n "${OWNER_TOOLS:-}" ]]; then _ca_harness=1; fi
+if [[ $_ca_harness -eq 1 ]]; then
+  . "$SUITE_DIR/lib/fake-orchestrator.sh"
+  owner_fake_orch_start || { echo "FAIL  a1-owner consent-answer: fake orchestrator did not start" >&2; exit 2; }
+  owner_case_run consent-answer consent-answer-checks.cjs
+else
+  owner_case_orch_run consent-answer consent-answer-checks.cjs
+fi
 
 # ---- mutant arms (harness mode only: they need the sourced ok/bad and the suite tree) ----
 if declare -F bad >/dev/null 2>&1 && [[ -n "${OWNER_TOOLS:-}" ]]; then
@@ -28,7 +38,7 @@ if declare -F bad >/dev/null 2>&1 && [[ -n "${OWNER_TOOLS:-}" ]]; then
       if (n !== 1) { console.error("anchor found " + n + " times (want exactly 1)"); process.exit(3); }
       fs.writeFileSync(file, s.replace(anchor, () => repl));
     ' "$mt/$rel" "$anchor" "$repl" 2>&1)" || { bad "consent-answer mutant $name: the anchor was not applied ($out)"; return 0; }
-    out="$(A1_TREE="$mt" A1_REPO_ROOT="$REPO_ROOT" A1_FX_ROOT="$A1_FX_ROOT" node "$FIXTURES/consent-answer-checks.cjs" 2>&1)"; rc=$?
+    out="$(CA_ONLY="$want" A1_TREE="$mt" A1_REPO_ROOT="$REPO_ROOT" A1_FX_ROOT="$A1_FX_ROOT" node "$FIXTURES/consent-answer-checks.cjs" 2>&1)"; rc=$?
     case "$out" in *"FAIL  $want"*) ok "consent-answer mutant $name: the check '$want' goes red" ;; *) bad "consent-answer mutant $name: the check '$want' did not go red (rc $rc)" ;; esac
     [[ $rc -ne 0 ]] && ok "consent-answer mutant $name: the checks exit non-zero" || bad "consent-answer mutant $name: the checks still exit 0"
   }
@@ -43,4 +53,19 @@ if declare -F bad >/dev/null 2>&1 && [[ -n "${OWNER_TOOLS:-}" ]]; then
   _ca_mutant "reason secret filter removed" _shared/lib/owner-consent-class.cjs "return text.refuseSecret([value]).ok ? null : 'secret_refused';" 'return null;' 'reason: a secret is secret_refused (Yes and No)'
   _ca_mutant "source path check removed" _shared/lib/owner-consent-class.cjs "if (rel.split('/').some((seg) => seg === '' || seg === '.' || seg === '..')) return bad;" '' 'source: a path with .. is bad_source'
   _ca_mutant "robert source accepted" _shared/lib/owner-consent-class.cjs "if (typeof source !== 'string' || !source.startsWith(SOURCE_PREFIX)) return bad;" "if (typeof source !== 'string') return bad; if (source.startsWith('robert:')) return Object.freeze({ ok: true, path: source });" 'source: a robert: source is bad_source'
+  # ---- wave 4 mutant arms: Oskar's answer, the delegation pin, the verify class guard ----
+  _ca_mutant "answer class branch removed" _shared/lib/owner-answer.cjs 'if (consent) return answerConsent({ qid, q, sha, flags: parsed.flags, lin, source });' '' 'answer: a robert: or record: source for a consent question is bad_source'
+  _ca_mutant "canonical label check removed" _shared/lib/owner-answer.cjs "|| !labels.includes(choice)" '' 'answer: free text is bad_choice (other, other with text, a label with text, a lower-case yes)'
+  _ca_mutant "reason check removed" _shared/lib/owner-answer.cjs 'if (bad !== null) return refuse(bad, qid, word, sha);' '' 'answer: a Yes without a reason is bad_reason and nothing is written'
+  _ca_mutant "delegation pin compare removed" _shared/lib/xprov-oskar-delegation.cjs "if (!PIN.DELEGATION_RECORD_SHA256.includes(sha256)) return fail('delegation_mismatch');" '' 'answer: an edited delegation record (sha256 not pinned) is delegation_mismatch'
+  _ca_mutant "delegation path allowlist removed" _shared/lib/xprov-oskar-delegation.cjs "if (!PIN.DELEGATION_RECORDS.includes(src.path)) return fail('delegation_mismatch');" '' 'answer: a delegation path other than the pinned one is delegation_mismatch'
+  _ca_mutant "delegation symlink check removed" _shared/lib/xprov-oskar-delegation.cjs "if (st.isSymbolicLink()) return 'delegation_mismatch';" '' 'answer: a symlinked directory component of the delegation path is delegation_mismatch'
+  _ca_mutant "delegation size bound removed" _shared/lib/xprov-oskar-delegation.cjs ' || st.size > MAX_RECORD_BYTES' '' 'delegation: a record over 1 MiB is refused even when its sha256 is pinned'
+  _ca_mutant "delegation frontmatter check removed" _shared/lib/xprov-oskar-delegation.cjs 'if (!frontmatterOk(frontmatterOf(rec.bytes.toString('"'"'utf8'"'"')))) return fail('"'"'delegation_mismatch'"'"');' '' 'delegation: the frontmatter must carry type, decided_by, date and permalink exactly (with a matching pin only the frontmatter can refuse)'
+  _ca_mutant "verify class guard removed" _shared/lib/owner-verify.cjs "if (!claim && isConsent) return refusal('consent_class', ctx);" '' 'verify: the generic owner verify on a consent question is consent_class, nothing is consumed and no decision is printed'
+  _ca_mutant "claim class check removed" _shared/lib/owner-verify.cjs "if (claim && !isConsent) return refusal('wrong_class', ctx);" '' 'verify: check refuses with exactly one reason: consent_class without the claim option, wrong_class, transcript_required, peer_mismatch'
+  _ca_mutant "claim delegation re-check removed" _shared/lib/owner-verify.cjs "if (!del.ok) return del.reason;" '' 'verify: the delegation is re-checked at claim time: edited, deleted or a record whose pinned root or sha was changed'
+  _ca_mutant "claim transcript requirement removed" _shared/lib/owner-verify.cjs "if (claim && transcriptFile === undefined) return refusal('transcript_required');" '' 'verify: check refuses with exactly one reason: consent_class without the claim option, wrong_class, transcript_required, peer_mismatch'
+  _ca_mutant "claim delegation record compare removed" _shared/lib/owner-verify.cjs "return same && rec.vault_root === del.root ? null : 'delegation_mismatch';" 'return null;' 'verify: the delegation is re-checked at claim time: edited, deleted or a record whose pinned root or sha was changed'
+  owner_fake_orch_stop
 fi

@@ -12,6 +12,9 @@
 // cleaned to one line). Every refusal exits 1 with exactly ONE reason on stdout, from the fixed list
 //   no_question, no_answer_record, qid_mismatch, question_tampered, expired, withdrawn, already_used, not_oskar,
 //   pin_mismatch, peer_mismatch, bad_source, store_unsafe, busy  (`busy` = retryable: the question is still open, another process holds the claim)
+// A question of class consent-request (spec 041) is never accepted here: `consent_class` (exit 1, nothing consumed, audit `refusal`). Only the claim
+// of `xprov consent request --via-oskar` takes it, through `check(qid, nowMs, transcript, { consentClaim: true })` (every stage WITHOUT the consume) and
+// then `consumeQid(qid, ctx)`; for the claim `wrong_class`, `transcript_required`, `delegation_missing` and `delegation_mismatch` join the list.
 // Usage errors (wrong arguments, an unusable test clock) exit 2 with the reason on stderr and nothing on stdout.
 //
 // Check order (a case never returns two reasons): store safety, question exists, withdrawn, expired, used, answer
@@ -46,6 +49,7 @@
 // the sha, never the question text.
 // ---------------------------------------------------------------------------
 
+const fs = require('fs');
 const store = require('./owner-store.cjs');
 const text = require('./owner-text.cjs');
 const audit = require('./owner-audit.cjs');
@@ -53,6 +57,8 @@ const lifecycle = require('./owner-lifecycle.cjs');
 const answerMod = require('./owner-answer.cjs');
 const transcript = require('./owner-transcript.cjs');
 const proctree = require('./owner-proctree.cjs');
+const CC = require('./owner-consent-class.cjs');
+const DELEGATION = require('./xprov-oskar-delegation.cjs');
 
 const EXIT_REFUSED = 1;
 const EXIT_USAGE = 2;
@@ -82,7 +88,7 @@ function parseArgs(args) {
   return { qid: positional[0], transcript };
 }
 
-function questionStage(qid, nowMs) {
+function questionStage(qid, nowMs, claim) {
   const q = store.readQuestion(qid);
   if (!q.ok) {
     if (q.reason === 'not_found') return refusal('no_question');
@@ -93,6 +99,9 @@ function questionStage(qid, nowMs) {
   const ctx = { sha: rec.question_sha256 };
   const created = Date.parse(rec.created);
   if (Number.isNaN(created)) return refusal('question_tampered', ctx);
+  const isConsent = rec.class === CC.CONSENT_CLASS;
+  if (claim && !isConsent) return refusal('wrong_class', ctx);          // the claim of spec 041 takes the consent class only
+  if (!claim && isConsent) return refusal('consent_class', ctx);         // generic verify never accepts or spends a consent question (FR-012)
   if (rec.state === 'withdrawn') return refusal('withdrawn', ctx);
   if (lifecycle.isExpired(created, nowMs)) return refusal('expired', ctx);
   if (rec.state === 'used') return refusal('already_used', ctx);
@@ -140,9 +149,24 @@ function paneLive(pin) {
   return proctree.readStartTime(pin.pane_pid) === pin.pane_start;
 }
 
-function trustStage(q, a, nowMs) {
+/** Class consent-request: canonical label, a reason (Yes), `delegation:` source, and the pinned record still as recorded. null | reason name. */
+function consentSourceProblem(q, a) {
+  const rec = a.record;
+  if (!choiceOk(q.record, rec) || q.record.options.length !== 2) return 'bad_source';
+  if (CC.reasonProblem(rec.reason, rec.choice === q.record.options[1]) !== null) return 'bad_source';
+  const del = DELEGATION.verifyDelegation(rec.source, rec.vault_root);
+  if (!del.ok) return del.reason;
+  const pinned = rec.delegation;
+  const same = pinned !== null && typeof pinned === 'object' && pinned.root === del.root && pinned.path === del.path && pinned.sha256 === del.sha256;
+  return same && rec.vault_root === del.root ? null : 'delegation_mismatch';
+}
+
+function trustStage(q, a, nowMs, consent) {
   const ctx = a.ctx;
-  if (!answerMod.sourceOk(a.record.source, sourceCtx(q, a, nowMs)) || !choiceOk(q.record, a.record)) return refusal('bad_source', ctx);
+  if (consent) {
+    const why = consentSourceProblem(q, a);
+    if (why !== null) return refusal(why, ctx);
+  } else if (!answerMod.sourceOk(a.record.source, sourceCtx(q, a, nowMs)) || !choiceOk(q.record, a.record)) return refusal('bad_source', ctx);
   const pin = store.readPin();
   const id = pin.ok ? pin.record.oskar_id : null;
   if (typeof id !== 'string' || id === '' || a.record.oskar_id !== id) return refusal('pin_mismatch', ctx);
@@ -151,9 +175,18 @@ function trustStage(q, a, nowMs) {
   return { ok: true, pinId: id };
 }
 
+/** The claim's transcript is a regular file of this uid, not a symlink (T15); the reader itself opens it O_NOFOLLOW. */
+function ownRegularFile(file) {
+  try {
+    const st = fs.lstatSync(file);
+    return st.isFile() && st.uid === (typeof process.geteuid === 'function' ? process.geteuid() : -1);
+  } catch (_e) { return false; }
+}
+
 /** FR-012: with --transcript, a top-level envelope from the pinned id must carry [owner-answer:<qid>]. Without it: skipped (O-2). */
-function envelopeStage(file, qid, pinId, ctx) {
+function envelopeStage(file, qid, pinId, ctx, strict) {
   if (file === undefined) return { ok: true };
+  if (strict && !ownRegularFile(file)) return refusal('peer_mismatch', ctx);
   const r = transcript.findAnswer(file, { from: pinId, qid });
   return r.ok ? { ok: true } : refusal('peer_mismatch', ctx);
 }
@@ -167,19 +200,32 @@ function consume(qid, ctx) {
   return refusal(t.reason === 'not_found' ? 'no_question' : 'question_tampered', ctx);
 }
 
-/** The whole decision as data: { ok: true, answer, ctx } | { ok: false, reason, ctx }. No output here. */
-function decide(qid, nowMs, transcriptFile) {
+/**
+ * Every stage WITHOUT the consume: { ok: true, answer, question, ctx, pinId } | { ok: false, reason, ctx }. No output, no write.
+ * opts.consentClaim === true is the claim of spec 041: the question must be of class consent-request (else `wrong_class`) and the
+ * transcript is mandatory (`transcript_required`) and must be an own regular file. Without it a consent-request question is `consent_class`.
+ */
+function check(qid, nowMs, transcriptFile, opts) {
+  const claim = opts !== undefined && opts !== null && opts.consentClaim === true;
   if (!store.QID_RE.test(qid)) return refusal('no_question');
-  const q = questionStage(qid, nowMs);
+  if (claim && transcriptFile === undefined) return refusal('transcript_required');
+  const q = questionStage(qid, nowMs, claim);
   if (!q.ok) return q;
   const a = answerStage(qid, q);
   if (!a.ok) return a;
-  const trust = trustStage(q, a, nowMs);
+  const trust = trustStage(q, a, nowMs, claim);
   if (!trust.ok) return trust;
-  const env = envelopeStage(transcriptFile, qid, trust.pinId, a.ctx);
+  const env = envelopeStage(transcriptFile, qid, trust.pinId, a.ctx, claim);
   if (!env.ok) return env;
-  const used = consume(qid, a.ctx);
-  return used.ok ? { ok: true, answer: a.record, ctx: a.ctx } : used;
+  return { ok: true, answer: a.record, question: q.record, ctx: a.ctx, pinId: trust.pinId };
+}
+
+/** The whole decision as data: { ok: true, answer, ctx } | { ok: false, reason, ctx }. No output here. */
+function decide(qid, nowMs, transcriptFile) {
+  const c = check(qid, nowMs, transcriptFile);
+  if (!c.ok) return c;
+  const used = consume(qid, c.ctx);
+  return used.ok ? { ok: true, answer: c.answer, ctx: c.ctx } : used;
 }
 
 function note(event, qid, reason, ctx) {
@@ -214,4 +260,7 @@ function run(args) {
   return undefined;
 }
 
-module.exports = { run, decide, parseArgs };
+/** Consumes the question (compare-and-swap open -> used): the LAST step of a decision. { ok: true } | { ok: false, reason, ctx }. */
+const consumeQid = consume;
+
+module.exports = { run, decide, parseArgs, check, consumeQid };
