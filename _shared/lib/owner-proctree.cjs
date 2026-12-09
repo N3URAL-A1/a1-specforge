@@ -1,0 +1,124 @@
+'use strict';
+
+// ---------------------------------------------------------------------------
+// owner-proctree — the F1 lineage check of spec 040 (FR-006): is the current process a descendant of the pane
+// process of tmux session `=orchestrator` (Oskar)?
+//
+//   inOrchestratorTree() -> { ok: true, pane_pid, matched_pid } | { ok: false, reason: 'not_oskar' }
+//
+// Reads `tmux list-panes -t =orchestrator -F '#{pane_pid}'` (execFileSync, argument array, no shell, no stdin) and walks
+// /proc/<pid>/stat ppid upward from process.pid. FAIL CLOSED: a tmux error or timeout, a missing session, an empty or
+// non-integer answer, a /proc read error, a loop, the depth limit or reaching pid 1 all mean "not in tree".
+//
+// Hardening of the tmux call (same uid can set the environment of a session):
+//   - tmux is an absolute path from a fixed list, never found through the caller's PATH;
+//   - the child environment holds a fixed PATH only: no TMUX and no TMUX_TMPDIR, so a session cannot point the probe
+//     at a tmux server of its own;
+//   - the private socket `-S <A1_OWNER_TMUX_SOCKET>` is used ONLY when the loaded owner-home module exports
+//     TEST_MODE === true (decision D-1); outside test mode the variable is ignored.
+// Residual (documented, same-uid): a session that starts a tmux server on the default socket while no real
+// `orchestrator` session exists could name its own session so. Not closable without a daemon or a kernel boundary.
+// ---------------------------------------------------------------------------
+
+const fs = require('fs');
+const { execFileSync } = require('child_process');
+const OH = require('./xprov-owner-home.cjs');
+
+const SESSION_TARGET = '=orchestrator';
+const TMUX_CANDIDATES = Object.freeze(['/usr/bin/tmux', '/usr/local/bin/tmux', '/opt/homebrew/bin/tmux', '/bin/tmux']);
+const CHILD_PATH = '/usr/bin:/bin';
+const TMUX_TIMEOUT_MS = 3000;
+const MAX_OUTPUT_BYTES = 65536;
+const MAX_DEPTH = 64;
+const PID_RE = /^[1-9][0-9]{0,9}$/;
+const MAX_PID = 4194304 * 4;
+const NOT_OSKAR = Object.freeze({ ok: false, reason: 'not_oskar' });
+
+const isTestMode = () => OH.TEST_MODE === true;
+
+/** The tmux argument array. The private socket only in test mode. */
+function tmuxArgs(env) {
+  const sock = env && typeof env.A1_OWNER_TMUX_SOCKET === 'string' ? env.A1_OWNER_TMUX_SOCKET : '';
+  const base = ['list-panes', '-t', SESSION_TARGET, '-F', '#{pane_pid}'];
+  return isTestMode() && sock !== '' ? ['-S', sock, ...base] : base;
+}
+
+/** The fixed child environment (no TMUX, no TMUX_TMPDIR, no caller PATH). */
+function tmuxEnv(_callerEnv) {
+  return { PATH: CHILD_PATH };
+}
+
+function tmuxBinary() {
+  return TMUX_CANDIDATES.find((p) => { try { return fs.statSync(p).isFile(); } catch (_e) { return false; } }) || null;
+}
+
+/** Pane pids from the tmux output, or null unless every non-empty line is a positive integer other than 1. */
+function parsePanePids(out) {
+  if (typeof out !== 'string') return null;
+  const lines = out.split('\n').filter((l) => l !== '');
+  if (lines.length === 0) return null;
+  const pids = [];
+  for (const l of lines) {
+    if (!PID_RE.test(l)) return null;
+    const n = Number(l);
+    if (n <= 1 || n > MAX_PID) return null;
+    pids.push(n);
+  }
+  return pids;
+}
+
+/** The ppid field of a /proc/<pid>/stat line (the command name may hold ")" and spaces: parse after the LAST ")"). */
+function parsePpid(line) {
+  if (typeof line !== 'string') return null;
+  const close = line.lastIndexOf(')');
+  if (close < 0) return null;
+  const fields = line.slice(close + 1).trim().split(/\s+/);
+  const ppid = fields[1];
+  if (typeof ppid !== 'string' || !PID_RE.test(ppid)) return null;
+  const n = Number(ppid);
+  return n >= 1 && n <= MAX_PID ? n : null;
+}
+
+/** ppid of `pid` from /proc, or null on any read or parse problem. */
+function readPpid(pid) {
+  if (!Number.isInteger(pid) || pid < 1) return null;
+  try { return parsePpid(fs.readFileSync(`/proc/${pid}/stat`, 'utf8')); } catch (_e) { return null; }
+}
+
+/** Walks upward from `start`; ok when a visited pid (the start included) is one of `panePids`. Pid 1 never matches. */
+function walkUp(start, panePids, readParent) {
+  if (!Number.isInteger(start) || start < 1 || !Array.isArray(panePids) || panePids.length === 0) return NOT_OSKAR;
+  const seen = new Set();
+  let cur = start;
+  for (let depth = 0; depth < MAX_DEPTH; depth++) {
+    if (cur <= 1 || seen.has(cur)) return NOT_OSKAR;
+    if (panePids.includes(cur)) return { ok: true, matched_pid: cur };
+    seen.add(cur);
+    const parent = readParent(cur);
+    if (!Number.isInteger(parent)) return NOT_OSKAR;
+    cur = parent;
+  }
+  return NOT_OSKAR;
+}
+
+function listPanePids() {
+  const bin = tmuxBinary();
+  if (bin === null) return null;
+  try {
+    const out = execFileSync(bin, tmuxArgs(process.env), {
+      env: tmuxEnv(process.env), encoding: 'utf8', timeout: TMUX_TIMEOUT_MS, maxBuffer: MAX_OUTPUT_BYTES,
+      stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true,
+    });
+    return parsePanePids(out);
+  } catch (_e) { return null; }
+}
+
+function inOrchestratorTree() {
+  const panes = listPanePids();
+  if (panes === null) return NOT_OSKAR;
+  const hit = walkUp(process.pid, panes, readPpid);
+  if (!hit.ok) return NOT_OSKAR;
+  return { ok: true, pane_pid: hit.matched_pid, matched_pid: hit.matched_pid };
+}
+
+module.exports = { inOrchestratorTree, tmuxArgs, tmuxEnv, parsePanePids, parsePpid, readPpid, walkUp };

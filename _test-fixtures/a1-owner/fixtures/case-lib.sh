@@ -27,11 +27,12 @@ owner_case_standalone_setup() {
   TREE="$WORK/tree"; mkdir -p "$TREE"
   cp -R "$REPO_ROOT/_shared" "$TREE/_shared"
   cp "$SUITE_DIR/lib/owner-home-fake.cjs" "$TREE/_shared/lib/xprov-owner-home.cjs"
+  OWNER_CASE_READY=1
 }
 
 owner_case_run() {
   local label="$1" file="$2" out rc line harness=0
-  if declare -F bad >/dev/null 2>&1 && [[ -n "${OWNER_TOOLS:-}" && -n "${TREE:-}" ]]; then harness=1; else owner_case_standalone_setup; fi
+  if declare -F bad >/dev/null 2>&1 && [[ -n "${OWNER_TOOLS:-}" && -n "${TREE:-}" ]]; then harness=1; elif [[ -z "${OWNER_CASE_READY:-}" ]]; then owner_case_standalone_setup; fi
   export A1_TREE="$TREE" A1_REPO_ROOT="$REPO_ROOT"
   out="$(A1_FX_ROOT="$A1_FX_ROOT" node "$FIXTURES/$file" 2>&1)"; rc=$?
   if [[ $harness -eq 1 ]]; then
@@ -47,4 +48,14 @@ owner_case_run() {
   printf '%s\n' "$out"
   if [[ $rc -eq 0 ]]; then echo "OK    a1-owner $label"; else echo "FAIL  a1-owner $label (exit $rc)"; fi
   exit "$rc"
+}
+
+# owner_case_orch_run <label> <test-file> — like owner_case_run, with the fake orchestrator (private tmux socket,
+# lib/fake-orchestrator.sh) running; the node test sees A1_OWNER_TMUX_SOCKET. Harness mode stops it afterwards;
+# standalone mode exits inside owner_case_run, so the node test kills its private server itself.
+owner_case_orch_run() {
+  if ! declare -F bad >/dev/null 2>&1 || [[ -z "${OWNER_TOOLS:-}" ]]; then owner_case_standalone_setup; fi
+  . "$SUITE_DIR/lib/fake-orchestrator.sh"
+  owner_fake_orch_start || { echo "FAIL  a1-owner $1: fake orchestrator did not start" >&2; exit 2; }
+  if declare -F bad >/dev/null 2>&1; then owner_case_run "$@"; owner_fake_orch_stop; else owner_case_run "$@"; fi
 }
