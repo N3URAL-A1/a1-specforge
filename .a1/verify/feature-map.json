@@ -1080,6 +1080,8 @@
         "_shared/lib/xprov-consent-hits.cjs",
         "_shared/lib/xprov-consent-ludwig.cjs",
         "_shared/lib/xprov-consent-marker.cjs",
+        "_shared/lib/xprov-consent-oskar-claim.cjs",
+        "_shared/lib/xprov-consent-oskar.cjs",
         "_shared/lib/xprov-consent-question.cjs",
         "_shared/lib/xprov-consent-record.cjs",
         "_shared/lib/xprov-consent-request.cjs",
@@ -1104,6 +1106,9 @@
         "_shared/lib/xprov-hook-rules.cjs",
         "_shared/lib/xprov-normalize.cjs",
         "_shared/lib/xprov-observe.cjs",
+        "_shared/lib/xprov-oskar-binding.cjs",
+        "_shared/lib/xprov-oskar-delegation.cjs",
+        "_shared/lib/xprov-oskar-pin.cjs",
         "_shared/lib/xprov-permit.cjs",
         "_shared/lib/xprov-permits.cjs",
         "_shared/lib/xprov-preflight.cjs",
@@ -1120,6 +1125,7 @@
         "_shared/lib/xprov-session-tools.cjs",
         "_shared/lib/xprov-snapshot-exclude.cjs",
         "_shared/lib/xprov-snapshot.cjs",
+        "_shared/lib/xprov-vodafone.cjs",
         "_shared/lib/xprov-waivers.cjs"
       ],
       "reach": [
