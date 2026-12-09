@@ -24,7 +24,8 @@ assert_contains "route line and marker line come first" "$FIRST_LINES" "route=os
 [[ "$(printf '%s\n' "$OUT" | sed -n 2p)" == "[owner-question:$QID]"* ]] && ok "the marker is the first line of the message block" || bad "ask: marker is not the first block line: $OUT"
 [[ -z "$(cat "$ASK_STATE.err")" ]] && ok "ask writes nothing to stderr on success" || bad "ask: stderr: $(cat "$ASK_STATE.err")"
 [[ "$(ask_files)" -ge 1 && -f "$ASK_STATE/q-$QID.json" ]] && ok "the question record q-<qid>.json exists" || bad "ask: no record q-$QID.json in $ASK_STATE"
-[[ "$(stat -c '%a' "$ASK_STATE/q-$QID.json")" == "600" ]] && ok "the record is 0600" || bad "ask: record mode is $(stat -c '%a' "$ASK_STATE/q-$QID.json")"
+ASK_MODE="$(node -p '(require("fs").statSync(process.argv[1]).mode & 0o777).toString(8)' "$ASK_STATE/q-$QID.json")"
+[[ "$ASK_MODE" == "600" ]] && ok "the record is 0600" || bad "ask: record mode is $ASK_MODE"
 [[ "$(ask_rec "$QID" state)" == "open" && "$(ask_rec "$QID" class)" == "decision" && "$(ask_rec "$QID" session_id)" == "sess-1" && "$(ask_rec "$QID" recommended)" == "Postgres" ]] \
   && ok "the record is open, class decision, bound to the session and the recommendation" || bad "ask: record fields differ"
 node -e '
