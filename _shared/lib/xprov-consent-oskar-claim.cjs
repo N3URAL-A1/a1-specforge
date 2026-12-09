@@ -12,12 +12,12 @@
 // question is consumed (compare-and-swap open -> used) only after every check passed and only just before the first write:
 //    1 transcript_required   2 the owner verification of the answer (no_question, wrong_class, withdrawn, expired, already_used, no_answer_record, qid_mismatch,
 //    question_tampered, not_oskar, pin_mismatch, peer_mismatch, bad_source, delegation_*, store_unsafe, busy)   3 the target is rebuilt (plan_missing, request_not_possible)
-//    4 the binding is compared (target_changed; a flipped recommendation of the SAME target differs in question_hash only and is judged by the yardstick:
-//    not_recommended)   5 with an equal binding the stored question and options equal the rebuilt ones (question_tampered; with a changed target the text differs legitimately)   6 Vodafone, from the vault root the answer recorded (vodafone_repo)
+//    4 the vault root of this process must be the one in the binding (vodafone_repo: hub_root_mismatch; the delegation side, answer root vs binding root, is a delegation_mismatch of step 2), then the binding is compared (target_changed; a flipped recommendation of the SAME target differs in question_hash only and is judged by the yardstick:
+//    not_recommended)   5 with an equal binding the stored question and options equal the rebuilt ones (question_tampered; with a changed target the text differs legitimately)   6 Vodafone, from the vault root the question was asked under (= the answer's, = this process's; vodafone_repo)
 //    7 dialog wins (dialog_answer_present: a dialog marker of the same question hash answered within 24 h, in any state)   8 a No: the question is consumed, the owner
 //    audit says declined_by_oskar, exit 1 request_not_confirmed, no marker   9 yardstick (not_recommended)   10 an earlier live claim of the same target (already_claimed, the
 //    question stays open)   11 consume   12 the chain line   13 the marker is checked by the gate's own verifier BEFORE it is written (request_unverified)   14 marker and index row.
-// One owner-audit line per call: `verify` on success, `refusal` with the reason otherwise; its source word is the constant `delegation`. The qid is the secret of
+// One owner-audit line per call: `verify` on success (also for an ok already_claimed, reason already_claimed), `refusal` with the reason otherwise; its source word is the constant `delegation`. The qid is the secret of
 // nobody: it is the name of the question; trust comes from the pin, the process tree, the transcript and the pinned delegation record, all checked in step 2.
 // ---------------------------------------------------------------------------
 
@@ -33,6 +33,7 @@ const RG = require('./xprov-request-gate.cjs');
 const VF = require('./xprov-vodafone.cjs');
 const BND = require('./xprov-oskar-binding.cjs');
 const OV = require('./owner-verify.cjs');
+const answerMod = require('./owner-answer.cjs');
 const lifecycle = require('./owner-lifecycle.cjs');
 const audit = require('./owner-audit.cjs');
 
@@ -95,7 +96,9 @@ function claimLocked(o, clock) {
   const head = RQ.headOf(o.root);
   if (head === null) return fin(refuse('head_unusable', 'HEAD does not resolve in the repository; nothing written'));
   const b = { ...b0, root: o.root, head };
-  const bd = bindingStep(c.question.binding, BND.bindingOf(b, RI.readOrigin(o.root)));
+  const root = answerMod.consentVaultRoot();
+  if (root === null || root !== c.question.binding.vault_root) return fin(refuse('vodafone_repo', 'the vault root of the hub check is not the root the question was asked under (hub_root_mismatch); nothing written'));
+  const bd = bindingStep(c.question.binding, BND.bindingOf(b, RI.readOrigin(o.root), root));
   if (bd !== null && bd.refusal) return fin(bd.refusal);
   if (bd === null && !sameQuestion(c.question, b)) return fin(refuse('question_tampered', 'the stored question differs from the question rebuilt now; nothing written'));
   const vf = VF.vodafoneRefusal(o.root, c.answer.vault_root);
@@ -109,7 +112,7 @@ function claimLocked(o, clock) {
   }
   if (b.recommendation.recommend !== 'yes' || b.recommendation.possible !== true || (bd !== null && bd.onlyQuestion)) return fin(refuse('not_recommended', 'the recommendation is not yes now: an Oskar Yes needs a large architecture decision or high complexity; nothing written'));
   const earlier = RQ.firstClaim(o.root, b, nowIso);
-  if (earlier !== null) { note('refusal', o.qid, 'already_claimed', sha); return RQ.claimedResult(earlier, 'already_claimed'); }
+  if (earlier !== null) { note('verify', o.qid, 'already_claimed', sha); return RQ.claimedResult(earlier, 'already_claimed'); }
   const bad = consumeOrRefuse(); if (bad !== null) return bad;
   const w = writeClaim(b, c, nowIso);
   note(w.ok ? 'verify' : 'refusal', o.qid, w.ok ? 'ok' : w.reason, sha);

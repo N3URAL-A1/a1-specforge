@@ -63,6 +63,27 @@ done <<< "$PINS58"
 printf 'changed\n' > "$TMP58/pin-probe.txt"
 if xp_pin58 "$TMP58/pin-probe.txt" "3487a06f4b20eac83a5e4e779e1a9f40a0ac2ee011a4a7a73f9d8c84b562150f" || xp_pin58 "$TMP58/no-such-file" "3487a06f4b20eac83a5e4e779e1a9f40a0ac2ee011a4a7a73f9d8c84b562150f"; then bad "X3 control: the pin compare accepted a different file or a missing file"; else ok "X3 control: the pin compare refuses a different file and a missing file"; fi
 
+# --- X3b: the static shape of the REAL delegation pin (review round 1): one path, four frontmatter pairs, one sha, no fixture marker; read from the repo, never from the vault ---
+PS58="$XP_OSKAR_DIR/pin-shape-checks.cjs"
+run_pin58() { # <pin module> — sets PS58_OUT, PS58_RC
+  PS58_OUT="$(node "$PS58" "$1" 2>&1)"; PS58_RC=$?
+}
+run_pin58 "$REPO_ROOT/_shared/lib/xprov-oskar-pin.cjs"
+assert_rc "X3b the real pin has the expected shape" 0 "$PS58_RC" "$(printf '%s\n' "$PS58_OUT" | grep '^FAIL' | head -n 3)"
+[[ "$(printf '%s\n' "$PS58_OUT" | grep -c '^PASS  ')" -eq 5 ]] && ok "X3b five pin shape checks passed" || bad "X3b the pin shape checks did not all pass"
+mutpin58() { # <arm-name> <anchor> <replacement> <check that must go red>
+  make_tree; xp_mutant_arm "$1" "$TREE/_shared/lib/xprov-oskar-pin.cjs" "$2" "$3" || return 0
+  run_pin58 "$TREE/_shared/lib/xprov-oskar-pin.cjs"
+  case "$PS58_OUT" in *"FAIL  $4"*) ok "X3b mutant $1: the check '$4' goes red" ;; *) bad "X3b mutant $1: the check '$4' did not go red (rc $PS58_RC)" ;; esac
+}
+mutpin58 "a second delegation path allowed" "const DELEGATION_RECORDS = Object.freeze(['record/2026-12-09-oskar-entscheidet-codex-pruefung.md']);" "const DELEGATION_RECORDS = Object.freeze(['record/2026-12-09-oskar-entscheidet-codex-pruefung.md', 'record/other.md']);" \
+  "pin shape: exactly one allowed delegation path, equal to the FR-010 literal"
+mutpin58 "a second sha256 pinned" "Object.freeze(['5aeb1eefa5ec4e6b03bfd8a6a47fa57eb5dcef2bcda9d10462d29affc3ca3d0a'])" "Object.freeze(['5aeb1eefa5ec4e6b03bfd8a6a47fa57eb5dcef2bcda9d10462d29affc3ca3d0a', '0000000000000000000000000000000000000000000000000000000000000000'])" \
+  "pin shape: exactly one sha256, 64 lower-case hex, equal to the sha256sum of the pinned record"
+mutpin58 "a frontmatter value changed" "decided_by: 'robert'," "decided_by: 'oskar'," "pin shape: the four required frontmatter pairs and no other"
+mutpin58 "the fixture marker exported" "module.exports = { DELEGATION_RECORDS, DELEGATION_RECORD_SHA256, REQUIRED_FRONTMATTER };" "module.exports = { DELEGATION_RECORDS, DELEGATION_RECORD_SHA256, REQUIRED_FRONTMATTER, FIXTURE_PIN: true };" \
+  "pin shape: no fixture marker and exactly the three constants are exported"
+
 # --- X4: no network (FR-021) ---
 NC58="$XP_OSKAR_DIR/network-checks.cjs"
 run_net58() { # <tree> [XP_ONLY] — sets N58_OUT, N58_RC
@@ -95,26 +116,29 @@ mut58 "delegation path allowlist removed" T3a,T3e $DEL "if (!PIN.DELEGATION_RECO
 mut58 "relative path with .. accepted" T3b _shared/lib/owner-consent-class.cjs "if (rel.split('/').some((seg) => seg === '' || seg === '.' || seg === '..')) return bad;" ''
 mut58 "delegation sha256 pin list removed" T3c $DEL "if (!PIN.DELEGATION_RECORD_SHA256.includes(sha256)) return fail('delegation_mismatch');" ''
 mut58 "symlinked delegation record accepted (component check and O_NOFOLLOW both removed)" T3d $DEL "if (st.isSymbolicLink()) return 'delegation_mismatch';" '' $DEL 'F.O_RDONLY | F.O_NOFOLLOW | F.O_NONBLOCK' 'F.O_RDONLY | F.O_NONBLOCK'
-mut58 "edited delegation record accepted at the claim (pin list and stored compare both removed)" T4a $DEL "if (!PIN.DELEGATION_RECORD_SHA256.includes(sha256)) return fail('delegation_mismatch');" '' $OV "return same && rec.vault_root === del.root ? null : 'delegation_mismatch';" 'return null;'
-mut58 "delegation re-check at the claim removed (existence check and stored compare)" T4b $OV 'if (!del.ok) return del.reason;' '' $OV "return same && rec.vault_root === del.root ? null : 'delegation_mismatch';" 'return null;'
+mut58 "edited delegation record accepted at the claim (pin list and stored compare both removed)" T4a $DEL "if (!PIN.DELEGATION_RECORD_SHA256.includes(sha256)) return fail('delegation_mismatch');" '' $OV "return same && rec.vault_root === del.root && CC.sameVaultRoot(q.record.binding, del.root) ? null : 'delegation_mismatch';" 'return null;'
+mut58 "delegation re-check at the claim removed (existence check and stored compare)" T4b $OV 'if (!del.ok) return del.reason;' '' $OV "return same && rec.vault_root === del.root && CC.sameVaultRoot(q.record.binding, del.root) ? null : 'delegation_mismatch';" 'return null;'
 mut58 "binding compare removed" T5a,T6a,T6b,T6c,T6d $CCL 'if (bd !== null && bd.refusal) return fin(bd.refusal);' ''
 mut58 "a No does not consume the qid" T5b $CCL $'    const bad = consumeOrRefuse(); if (bad !== null) return bad;\n    note(\'verify\', o.qid, NO_CHOICE_REASON, sha);' $'    note(\'verify\', o.qid, NO_CHOICE_REASON, sha);'
 mut58 "a Yes does not consume the qid (consume-last step removed)" T5c,T11 $CCL $'  const bad = consumeOrRefuse(); if (bad !== null) return bad;\n  const w = writeClaim(b, c, nowIso);' '  const w = writeClaim(b, c, nowIso);'
 mut58 "owner ask is no longer dialog-only" T7a _shared/lib/owner-ask.cjs 'if (only !== null) {' 'if (false) {'
 mut58 "--kind accepted by oskar-ask" T7b _shared/lib/xprov-consent.cjs "'oskar-ask': { repo: 'string', phase: 'string', doc: 'string', 'spec-size': 'string', session: 'string' }," "'oskar-ask': { repo: 'string', phase: 'string', doc: 'string', 'spec-size': 'string', session: 'string', kind: 'string' },"
 mut58 "dialog answer ignored at the claim" T8a $CCL 'if (dialogAnswered(b.key, b.question.hash, clock.ms)) return fin(' 'if (false) return fin('
-mut58 "dialog in progress ignored at the ask" T8b $ASK 'if (dialogInProgress(b.key)) return refuse(' 'if (false) return refuse('
+mut58 "dialog in progress ignored at the ask" T8b $ASK 'if (dialogInProgress(b.key)) return refuseAudited(' 'if (false) return refuseAudited('
 mut58 "generic owner verify accepts a consent question" T9 $OV "if (!claim && isConsent) return refusal('consent_class', ctx);" ''
 mut58 "the target is not rebuilt at the claim" T10a,T10b,T10c $CCL 'if (!b0.ok) return fin(b0);' ''
 mut58 "pane and pin liveness not checked at the claim" T10d $OV "if (!paneOk(pin.record, a.record.lineage) || !paneLive(pin.record)) return refusal('pin_mismatch', ctx);" ''
 mut58 "sender of the envelope not compared" T12a,T12b _shared/lib/owner-transcript.cjs 'env !== null && env.from === want.from && env.body.includes(marker)' 'env !== null && env.body.includes(marker)'
 mut58 "qid marker of the envelope not compared" T12d _shared/lib/owner-transcript.cjs 'env !== null && env.from === want.from && env.body.includes(marker)' 'env !== null && env.from === want.from'
 mut58 "transcript requirement removed in the claim AND in owner-verify" T12c $CCL 'if (o.transcript === undefined) {' 'if (false) {' $OV "if (claim && transcriptFile === undefined) return refusal('transcript_required');" ''
-mut58 "yardstick removed at the ask" T13a $ASK "if (b.recommendation.recommend !== 'yes' || b.recommendation.possible !== true) return refuse(" 'if (false) return refuse('
+mut58 "yardstick removed at the ask" T13a $ASK "if (b.recommendation.recommend !== 'yes' || b.recommendation.possible !== true) return refuseAudited(" 'if (false) return refuseAudited('
+mut58 "answer does not compare its root with the question binding" T3f,T3h $OA "if (!CC.sameVaultRoot(q.record.binding, del.root)) return refuse('delegation_mismatch', qid, word, sha);" ''
+mut58 "claim does not compare the answer root with the question binding" T3g,T3h $OV ' && CC.sameVaultRoot(q.record.binding, del.root) ? null' ' ? null'
+mut58 "claim reads the hub from a root other than the one asked under" T14e $CCL "if (root === null || root !== c.question.binding.vault_root) return fin(" "if (false) return fin("
 mut58 "yardstick removed at the claim (the question-hash-only branch)" T13b $CCL ' || (bd !== null && bd.onlyQuestion))' ')'
-mut58 "vodafone check removed at the ask" T14a,T14d $ASK 'if (vf !== null) return refuse(' 'if (false) return refuse('
+mut58 "vodafone check removed at the ask" T14a,T14d $ASK 'if (vf !== null) return refuseAudited(' 'if (false) return refuseAudited('
 mut58 "vodafone check removed at the claim" T14b $CCL 'if (vf !== null) return fin(' 'if (false) return fin('
-mut58 "buildFor refusal unchecked at the ask" T14c $ASK 'if (!b.ok) return b;' ''
+mut58 "buildFor refusal unchecked at the ask" T14c $ASK 'if (!b.ok) return refuseAudited(b.reason, b.detail);' ''
 mut58 "foreign-owned transcript accepted" T15c $OV "if (strict && !ownRegularFile(file)) return refusal('peer_mismatch', ctx);" ''
 mut58 "symlinked transcript followed (owner-verify lstat and O_NOFOLLOW both removed)" T15b $OV "if (strict && !ownRegularFile(file)) return refusal('peer_mismatch', ctx);" '' _shared/lib/owner-transcript.cjs 'F.O_RDONLY | F.O_NOFOLLOW | F.O_NONBLOCK' 'F.O_RDONLY | F.O_NONBLOCK'
 mut58 "gate does not compare the Oskar fields" T16a _shared/lib/xprov-request-gate.cjs 'if (oskarDiffers.length > 0) return unverified(' 'if (false) return unverified('

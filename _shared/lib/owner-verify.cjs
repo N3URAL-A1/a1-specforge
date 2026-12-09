@@ -152,13 +152,13 @@ function paneLive(pin) {
 /** Class consent-request: canonical label, a reason (Yes), `delegation:` source, and the pinned record still as recorded. null | reason name. */
 function consentSourceProblem(q, a) {
   const rec = a.record;
-  if (!choiceOk(q.record, rec) || q.record.options.length !== 2) return 'bad_source';
+  if (!choiceOk(q.record, rec) || q.record.options.length !== 2 || !q.record.options.includes(rec.choice) || rec.text !== undefined) return 'bad_source';   // a label, never `other` or free text
   if (CC.reasonProblem(rec.reason, rec.choice === q.record.options[1]) !== null) return 'bad_source';
   const del = DELEGATION.verifyDelegation(rec.source, rec.vault_root);
   if (!del.ok) return del.reason;
   const pinned = rec.delegation;
   const same = pinned !== null && typeof pinned === 'object' && pinned.root === del.root && pinned.path === del.path && pinned.sha256 === del.sha256;
-  return same && rec.vault_root === del.root ? null : 'delegation_mismatch';
+  return same && rec.vault_root === del.root && CC.sameVaultRoot(q.record.binding, del.root) ? null : 'delegation_mismatch';
 }
 
 function trustStage(q, a, nowMs, consent) {

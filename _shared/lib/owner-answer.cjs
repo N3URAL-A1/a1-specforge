@@ -134,6 +134,16 @@ function vaultRoot() {
   try { return fs.realpathSync(root); } catch (_e) { return null; }
 }
 
+/**
+ * The vault root of the CONSENT route (spec 041, review round 1 SEC-1). Outside test mode it is the realpath of `<owner home>/N3URAL-Vault` and
+ * nothing in the environment can move it (A1_VAULT_ROOT is ignored): the delegation record and the Vodafone hub are read from the real vault only.
+ * In test mode (the swapped owner-home module of the fixture trees, which exports TEST_MODE) it is `vaultRoot()`, the fixture root. null on any error.
+ */
+function consentVaultRoot() {
+  if (isTestMode()) return vaultRoot();
+  try { return fs.realpathSync(path.join(OH.ownerHome(), VAULT_DIR_NAME)); } catch (_e) { return null; }
+}
+
 /** A record: source names a regular file inside `ctx.root`, written at/after the question was created, and naming its qid. */
 function recordSourceOk(rest, ctx) {
   if (rest === '' || CONTROL_RE.test(rest) || rest !== rest.trim()) return false;
@@ -218,16 +228,17 @@ function answerConsent(c) {
   const word = sourceWord(source);
   const pick = consentChoice(q.record, flags);
   if (!pick.ok) return refuse(pick.reason, qid, word, sha);
-  const root = vaultRoot();
-  const del = DELEGATION.verifyDelegation(source, root);
+  const del = DELEGATION.verifyDelegation(source, consentVaultRoot());
   if (!del.ok) return refuse(del.reason, qid, word, sha);
+  if (!CC.sameVaultRoot(q.record.binding, del.root)) return refuse('delegation_mismatch', qid, word, sha);   // asked under another vault root: no answer
   const bad = CC.reasonProblem(flags['--reason'], pick.isYes);
   if (bad !== null) return refuse(bad, qid, word, sha);
   const reasonText = flags['--reason'] === undefined ? undefined : CC.cleanReason(flags['--reason']);
   const pin = store.readPin();
   const rec = {
     version: 1, qid, question_sha256: q.record.question_sha256, choice: pick.choice, ...(reasonText === undefined ? {} : { reason: reasonText }),
-    source, vault_root: del.root, delegation: { root: del.root, path: del.path, sha256: del.sha256 },
+    source, vault_root: del.root,   // vault_root is the root the source check re-reads; delegation.root repeats it on purpose (the verifier compares both: one edit of either fails)
+    delegation: { root: del.root, path: del.path, sha256: del.sha256 },
     oskar_id: pin.ok && typeof pin.record.oskar_id === 'string' ? pin.record.oskar_id : null, lineage: lin, answered: nowIso(),
   };
   const w = store.writeAnswer(rec);
@@ -289,4 +300,4 @@ function pin(args) {
   out('pinned');
 }
 
-module.exports = { answer, pin, sourceOk, nowIso, vaultRoot };
+module.exports = { answer, pin, sourceOk, nowIso, vaultRoot, consentVaultRoot };

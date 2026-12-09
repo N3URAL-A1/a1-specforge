@@ -14,13 +14,13 @@
 //       (`route_dialog`: not the aiserver, no running pinned Oskar, any probe error; no file and no audit line) -> Vodafone hub check (vodafone_repo)
 //       -> yardstick (not_recommended unless the recommendation is yes and Codex is possible) -> dialog in progress (dialog_in_progress) -> write
 //       the question (store_unsafe) -> owner audit line `ask` (source delegation, sha of the question, no text) -> result.
+//   Every refusal but route_dialog appends one owner-audit line { qid: null, event: ask, reason, source: delegation } (FR-020; no file, no text).
 //   Reasons: owner_home_mismatch, plan_missing, request_not_possible, route_dialog, vodafone_repo, not_recommended, dialog_in_progress, store_unsafe.
 //
-// The vault root for the Vodafone check is read ONCE here (owner-answer.vaultRoot); the claim uses the root pinned in Oskar's answer record.
+// The vault root (owner-answer.consentVaultRoot: the real vault, never A1_VAULT_ROOT, outside test mode) is read ONCE here for the Vodafone check and is stored in the binding (vault_root); the answer and the claim must agree with it.
 // No network, no child process of its own (the git and tmux reads are the existing modules'). Request-scoped: no module state.
 // ---------------------------------------------------------------------------
 
-const path = require('path');
 const C = require('./xprov-common.cjs');
 const OH = require('./xprov-owner-home.cjs');
 const RQ = require('./xprov-consent-request.cjs');
@@ -41,9 +41,16 @@ const askMod = require('./owner-ask.cjs');
 const TTL_MS = 24 * 60 * 60 * 1000;
 const QID_TRIES = 3;
 const UNKNOWN_SESSION = 'unknown';
-const TOOLS_PATH = path.join(__dirname, '..', 'a1-tools.cjs');
+const TOOLS_PLACEHOLDER = '<a1-tools>';   // never an absolute path or an environment value of the asker: Oskar runs the call from its own plugin checkout
 
 const refuse = (reason, detail) => Object.freeze({ ok: false, reason, detail });
+
+/** FR-020: every refusal but `route_dialog` leaves one owner-audit line (no qid yet, source delegation, no text); a failing audit changes nothing. */
+function refuseAudited(reason, detail) {
+  const logged = audit.append({ qid: null, event: 'ask', reason, source: 'delegation' });
+  if (!logged.ok) process.stderr.write(`owner: audit line not written (${logged.reason})\n`);
+  return refuse(reason, detail);
+}
 
 /** The session id of the question record: --session, else CLAUDE_SESSION_ID, else `unknown`; cleaned, and never a secret. */
 function sessionOf(flag) {
@@ -62,7 +69,7 @@ function messageFor(qid, q, recommended) {
     `Labels (answer with exactly one, byte for byte): 1. ${q.labels[0]} | 2. ${q.labels[1]}`,
     `recommended: ${recommended}`,
     'Yardstick of the delegation (Robert, record 2026-12-09): Yes only for a large architecture decision or high complexity; plan and architecture documents only.',
-    `Answer inside your own process with: node ${TOOLS_PATH} owner answer ${qid} --choice "<one label>" --source delegation:${record} --reason "<why, 1 to 300 characters>"`,
+    `Answer inside your own process with: node ${TOOLS_PLACEHOLDER} owner answer ${qid} --choice "<one label>" --source delegation:${record} --reason "<why, 1 to 300 characters>"`,
     `Then send [owner-answer:${qid}] to the asking session.`,
   ].join('\n');
 }
@@ -98,18 +105,19 @@ function routeOf() {
 function ask(o) {
   if (o.phase === undefined) throw C.inputError('give --phase <name>', 'scope_flags');
   const why = OH.homeMismatch();
-  if (why !== null) { T.phaseOf(o.root, o.phase); return refuse('owner_home_mismatch', `${why}; nothing written`); }
+  if (why !== null) { T.phaseOf(o.root, o.phase); return refuseAudited('owner_home_mismatch', `${why}; nothing written`); }
   const b = RQ.buildFor(o);
-  if (!b.ok) return b;
+  if (!b.ok) return refuseAudited(b.reason, b.detail);
   const via = routeOf();
   if (via !== 'oskar') return refuse('route_dialog', `no pinned Oskar answers here (${via}); ask the owner in the dialog; nothing written`);
-  const vf = VF.vodafoneRefusal(o.root, answerMod.vaultRoot());
-  if (vf !== null) return refuse(vf.reason, `a Vodafone repository (or its hub is unusable: ${vf.detail}) never goes to Codex; nothing written`);
-  if (b.recommendation.recommend !== 'yes' || b.recommendation.possible !== true) return refuse('not_recommended', 'the recommendation is not yes: an Oskar Yes needs a large architecture decision or high complexity; nothing written');
-  if (dialogInProgress(b.key)) return refuse('dialog_in_progress', 'a dialog question for this repository is pending or answered; the dialog governs; nothing written');
-  const binding = BND.bindingOf(b, RI.readOrigin(o.root));
+  const vaultRoot = answerMod.consentVaultRoot();
+  const vf = VF.vodafoneRefusal(o.root, vaultRoot);
+  if (vf !== null) return refuseAudited(vf.reason, `a Vodafone repository (or its hub is unusable: ${vf.detail}) never goes to Codex; nothing written`);
+  if (b.recommendation.recommend !== 'yes' || b.recommendation.possible !== true) return refuseAudited('not_recommended', 'the recommendation is not yes: an Oskar Yes needs a large architecture decision or high complexity; nothing written');
+  if (dialogInProgress(b.key)) return refuseAudited('dialog_in_progress', 'a dialog question for this repository is pending or answered; the dialog governs; nothing written');
+  const binding = BND.bindingOf(b, RI.readOrigin(o.root), vaultRoot);
   const written = writeNew(b, o, binding);
-  if (!written.ok) return refuse('store_unsafe', `the owner store refused the question (${written.reason}); nothing written`);
+  if (!written.ok) return refuseAudited('store_unsafe', `the owner store refused the question (${written.reason}); nothing written`);
   const rec = written.record;
   const logged = audit.append({ qid: rec.qid, event: 'ask', reason: 'ok', source: 'delegation', question_sha256: rec.question_sha256 });
   if (!logged.ok) process.stderr.write(`owner: audit line not written (${logged.reason})\n`);

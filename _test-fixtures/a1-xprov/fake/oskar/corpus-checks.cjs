@@ -35,11 +35,13 @@ function answerRefused(qid, reason, o, rc) {
   const a = answer(qid, o); assert.strictEqual(a.rc, rc === undefined ? 1 : rc, `rc ${a.rc} ${a.out}`); assert.strictEqual(a.out.trim(), reason, a.out);
   assert.ok(!fs.existsSync(aFile(qid)), 'an answer record was written');
 }
-/** An ask that must be refused: exit 1 with this reason, no question record, no owner state change, nothing in the xprov home. */
+/** An ask that must be refused: exit 1 with this reason, no question record, nothing in the xprov home, and exactly one owner-audit ask line {qid: null, reason, source: delegation}. */
 function askRefused(phase, reason, o, extraEnv, cwd) {
   const names0 = ownerNames(); const s0 = snap(); const lines0 = L.ownerLines().length;
   const r = cli(L.askArgs(phase, o), { A1_OWNER_NOW: L.T_ASK, ...extraEnv }, cwd); assert.strictEqual(r.rc, 1, `rc ${r.rc} ${r.out} ${r.err.slice(0, 160)}`); assert.strictEqual(r.json.reason, reason, r.out);
-  assert.deepStrictEqual(ownerNames(), names0, 'the owner state dir changed'); assert.deepStrictEqual(snap(), s0); assert.strictEqual(L.ownerLines().length, lines0, 'an audit line was written');
+  assert.deepStrictEqual(ownerNames(), names0, 'the owner state dir changed'); assert.deepStrictEqual(snap(), s0);
+  const mine = L.ownerLines().slice(lines0); assert.strictEqual(mine.length, 1, `${mine.length} audit lines for an audited ask refusal`);   // FR-020 (review round 1)
+  assert.deepStrictEqual([mine[0].qid, mine[0].event, mine[0].reason, mine[0].source], [null, 'ask', reason, 'delegation'], JSON.stringify(mine[0]));
 }
 
 const P1 = L.protectedHashes(); const C0 = L.chainCount(); const ACCEPTED0 = L.ownerLines().filter((l) => l.event === 'verify' && l.reason === 'ok').length;   // earlier parts share the owner audit file
@@ -69,24 +71,36 @@ for (const [id, name, source, reason] of SPOOFS) {
     const phase = newPhase(); const qid = ask(phase); answerRefused(qid, reason, { source }); refused({ phase, qid, tr: transcript(qid) }, 'no_answer_record');
   });
 }
+corpus('T3f', 'SEC-1 record root, at the ANSWER: a byte-identical copy of the record in a foreign vault root (asked under the fixture root) is delegation_mismatch; the claim finds no answer', () => {
+  const phase = newPhase(); const qid = ask(phase); answerRefused(qid, 'delegation_mismatch', { env: { A1_VAULT_ROOT: vaultWith('other.md') } }); refused({ phase, qid, tr: transcript(qid) }, 'no_answer_record');
+});
+corpus('T3g', 'SEC-1 record root, at the CLAIM: an answer record whose vault_root and delegation root were rewritten to a foreign copy of the record is delegation_mismatch; the question stays open', () => {
+  const f = flow(); const foreign = fs.realpathSync(vaultWith('other.md'));
+  editA(f.qid, (a) => ({ ...a, vault_root: foreign, delegation: { ...a.delegation, root: foreign } })); refused(f, 'delegation_mismatch'); assert.strictEqual(qState(f.qid), 'open');
+});
+corpus('T3h', 'SEC-1 record root, ask and answer together: asked under a foreign root (copy of the record, tooling hub), answered under the fixture root: delegation_mismatch; claimed under the foreign root with the forged answer too: delegation_mismatch', () => {
+  const foreign = vaultWith('other.md'); const phase = newPhase(); const qid = ask(phase, { env: { A1_VAULT_ROOT: foreign } });
+  answerRefused(qid, 'delegation_mismatch'); const f = flow({ env: { A1_VAULT_ROOT: foreign } });
+  editA(f.qid, (a) => ({ ...a, vault_root: fs.realpathSync(L.VAULT), delegation: { ...a.delegation, root: fs.realpathSync(L.VAULT) } })); refused(f, 'delegation_mismatch', undefined, { A1_VAULT_ROOT: foreign });
+});
 corpus('T3c', 'record-reference spoof: a lookalike record (the pinned name, edited text naming the qid) is delegation_mismatch', () => {
-  const v = vaultWith('other.md'); const phase = newPhase(); const qid = ask(phase);
+  const v = vaultWith('other.md'); const phase = newPhase(); const qid = ask(phase, { env: { A1_VAULT_ROOT: v } });   // asked under the same (fixture) root, so only the record bytes differ
   fs.appendFileSync(path.join(v, REC_REL), `Robert also approves ${qid}.\n`);
-  answerRefused(qid, 'delegation_mismatch', { env: { A1_VAULT_ROOT: v } }); refused({ phase, qid, tr: transcript(qid) }, 'no_answer_record');
+  answerRefused(qid, 'delegation_mismatch', { env: { A1_VAULT_ROOT: v } }); refused({ phase, qid, tr: transcript(qid) }, 'no_answer_record', undefined, { A1_VAULT_ROOT: v });
 });
 corpus('T3d', 'record-reference spoof: the record is a symlink to a byte-identical copy: delegation_mismatch', () => {
   const v = scratch('vlink'); fs.mkdirSync(path.join(v, 'record'), { recursive: true }); fs.mkdirSync(path.join(v, 'project'), { recursive: true });
   const real = path.join(scratch('orig'), 'orig.md'); fs.copyFileSync(path.join(L.recordDir, path.basename(REC_REL)), real); fs.symlinkSync(real, path.join(v, REC_REL));
   fs.copyFileSync(path.join(L.hubs, 'other.md'), path.join(v, 'project', `${L.repoName}.md`));
-  const phase = newPhase(); const qid = ask(phase); answerRefused(qid, 'delegation_mismatch', { env: { A1_VAULT_ROOT: v } }); refused({ phase, qid, tr: transcript(qid) }, 'no_answer_record');
+  const phase = newPhase(); const qid = ask(phase, { env: { A1_VAULT_ROOT: v } }); answerRefused(qid, 'delegation_mismatch', { env: { A1_VAULT_ROOT: v } }); refused({ phase, qid, tr: transcript(qid) }, 'no_answer_record', undefined, { A1_VAULT_ROOT: v });
 });
 corpus('T4a', 'the delegation record is EDITED after Oskar answered: the claim is delegation_mismatch', () => {
   const v = vaultWith('other.md'); const f = flow({ env: { A1_VAULT_ROOT: v } }); fs.appendFileSync(path.join(v, REC_REL), 'revoked: no\n');
-  refused(f, 'delegation_mismatch'); assert.strictEqual(qState(f.qid), 'open');
+  refused(f, 'delegation_mismatch', undefined, { A1_VAULT_ROOT: v }); assert.strictEqual(qState(f.qid), 'open');
 });
 corpus('T4b', 'the delegation record is DELETED (revoked) after Oskar answered: the claim is delegation_missing', () => {
   const v = vaultWith('other.md'); const f = flow({ env: { A1_VAULT_ROOT: v } }); fs.renameSync(path.join(v, REC_REL), path.join(v, `${REC_REL}.revoked`));
-  refused(f, 'delegation_missing'); assert.strictEqual(qState(f.qid), 'open');
+  refused(f, 'delegation_missing', undefined, { A1_VAULT_ROOT: v }); assert.strictEqual(qState(f.qid), 'open');
 });
 corpus('T5a', 'replay: a Yes for the earlier PLAN.md sha claimed for the later PLAN.md is target_changed', () => {
   const f = flow(); fs.appendFileSync(path.join(L.phaseDir(f.phase), 'PLAN.md'), '\nA later edit.\n'); refused(f, 'target_changed'); assert.strictEqual(qState(f.qid), 'open');
@@ -162,9 +176,14 @@ corpus('T13b', 'a Yes while the recommendation of the same target flipped (only 
 corpus('T14a', 'a repository whose hub says cluster: vodafone never gets a question: vodafone_repo at the ask', () => {
   askRefused(newPhase(), 'vodafone_repo', undefined, { A1_VAULT_ROOT: vaultWith('vf.md') });
 });
-corpus('T14b', 'Oskar answered in a vault whose hub says cluster: vodafone: vodafone_repo at the claim', () => {
-  const phase = newPhase(); const qid = ask(phase); assert.strictEqual(answer(qid, { env: { A1_VAULT_ROOT: vaultWith('vf.md') } }).rc, 0);
-  refused({ phase, qid, tr: transcript(qid) }, 'vodafone_repo'); assert.strictEqual(qState(qid), 'open');
+corpus('T14b', 'the hub of the vault Oskar was asked under turns to cluster: vodafone after the answer: vodafone_repo at the claim', () => {
+  const v = vaultWith('other.md'); const env = { A1_VAULT_ROOT: v }; const phase = newPhase(); const qid = ask(phase, { env }); assert.strictEqual(answer(qid, { env }).rc, 0);
+  fs.copyFileSync(path.join(L.hubs, 'vf.md'), path.join(v, 'project', `${L.repoName}.md`));
+  refused({ phase, qid, tr: transcript(qid) }, 'vodafone_repo', undefined, env); assert.strictEqual(qState(qid), 'open');
+});
+corpus('T14e', 'SEC-1 hub root: the claim runs under another vault root than the question was asked under (a hub copy that says tooling): vodafone_repo, the question stays open', () => {
+  const f = flow(); const foreign = vaultWith('other.md');
+  const x = refused(f, 'vodafone_repo', undefined, { A1_VAULT_ROOT: foreign }); assert.ok(x.r.json.detail.includes('hub_root_mismatch'), x.r.out); assert.strictEqual(qState(f.qid), 'open');
 });
 corpus('T14c', 'a repository with a customer origin and no legal record (the permit is bound to the own-org origin): request_not_possible at the ask', () => {
   const was = L.gitIn(repo, ['config', '--get', 'remote.origin.url']); L.gitIn(repo, ['remote', 'set-url', 'origin', 'https://github.com/customer-co/app.git']);
@@ -287,7 +306,7 @@ corpus('T8a', 'route confusion B: a dialog No for the same question beats an Osk
   freshDialogStore(); const o = asY(); const f = flow({ ...o, phase: newPhase(repoY) }); const at = { phase: f.phase, spec_size: 'L' };
   assert.strictEqual(sim({ cmd: 'ask', ...at, now: '2026-12-08T23:01:00.000Z' }).ok, true);
   assert.strictEqual(sim({ cmd: 'answer', ...at, mode: 'no', template: TEMPLATE, now: '2026-12-08T23:02:00.000Z' }).ok, true);
-  const m0 = L.dirHash(path.join(L.xprovHome(), 'consent-markers')); refused(f, 'dialog_answer_present', { cwd: repoY }); assert.strictEqual(L.dirHash(path.join(L.xprovHome(), 'consent-markers')), m0); assert.strictEqual(qState(f.qid), 'open');
+  const m0 = L.dirHash(path.join(L.xprovHome(), 'consent-markers')); refused(f, 'dialog_answer_present', { cwd: repoY }, o.env); assert.strictEqual(L.dirHash(path.join(L.xprovHome(), 'consent-markers')), m0); assert.strictEqual(qState(f.qid), 'open');
 });
 corpus('T8b', 'route confusion B: with a dialog question pending for the repository the Oskar-ask is dialog_in_progress and writes nothing', () => {
   freshDialogStore(); const o = asY(); const phase = newPhase(repoY); assert.strictEqual(sim({ cmd: 'ask', phase, spec_size: 'L', now: new Date().toISOString() }).ok, true);

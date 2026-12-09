@@ -216,6 +216,10 @@ t('claim: a restarted Oskar (pin of another pane start) is pin_mismatch', () => 
 t('claim: an answer record with a source that is not the delegation is bad_source', () => {
   const f = flow(); editA(f.qid, (a) => ({ ...a, source: 'vault:record/2026-12-09-oskar-entscheidet-codex-pruefung.md' })); refusedNothing(f, 'bad_source');
 });
+t('claim: an answer record of this class with choice other and free text, or a canonical label with a text key, is bad_source (a label only, review round 1)', () => {
+  const f = flow(); editA(f.qid, (a) => ({ ...a, choice: 'other', text: 'sure, go ahead' })); refusedNothing(f, 'bad_source'); assert.strictEqual(qState(f.qid), 'open');
+  const g = flow(); editA(g.qid, (a) => ({ ...a, text: 'extra free text next to a label' })); refusedNothing(g, 'bad_source'); assert.strictEqual(qState(g.qid), 'open');
+});
 t('claim: an answer record naming another delegation record or sha is delegation_mismatch; a record missing from the vault is delegation_missing', () => {
   const f = flow(); editA(f.qid, (a) => ({ ...a, delegation: { ...a.delegation, sha256: 'f'.repeat(64) } })); refusedNothing(f, 'delegation_mismatch');
   const g = flow(); fs.copyFileSync(path.join(VAULT, REC_REL), `${path.join(VAULT, REC_REL)}.keep`); fs.renameSync(path.join(VAULT, REC_REL), `${path.join(VAULT, REC_REL)}.off`);
@@ -262,9 +266,16 @@ t('claim: a binding that differs in any other key, or a binding with a missing k
 });
 
 // ---------- FR-014: Vodafone ----------
-t('claim: a hub of cluster vodafone in the vault the answer was given in is vodafone_repo (CL-V1), also when the hub changed after the ask', () => {
-  const phase = newPhase(); const qid = ask(phase); const vf = vaultWith('vf.md'); const a = answer(qid, { env: { A1_VAULT_ROOT: vf } }); assert.strictEqual(a.rc, 0, a.out);
-  refusedNothing({ phase, qid, tr: transcript(qid) }, 'vodafone_repo'); assert.strictEqual(qState(qid), 'open');
+t('claim: a hub of cluster vodafone in the vault the question was asked under is vodafone_repo (CL-V1), also when the hub changed after the ask', () => {
+  const v = vaultWith('other.md'); const env = { A1_VAULT_ROOT: v }; const phase = newPhase(); const qid = ask(phase, { env }); const a = answer(qid, { env }); assert.strictEqual(a.rc, 0, a.out);
+  fs.copyFileSync(path.join(hubs, 'vf.md'), path.join(v, 'project', `${repoName}.md`));
+  refusedNothing({ phase, qid, tr: transcript(qid) }, 'vodafone_repo', undefined, env); assert.strictEqual(qState(qid), 'open');
+});
+
+t('claim: the claim under another vault root than the question was asked under is vodafone_repo (hub_root_mismatch); an answer record with another root is delegation_mismatch', () => {
+  const foreign = vaultWith('other.md'); const f = flow();
+  const x = refusedNothing(f, 'vodafone_repo', undefined, { A1_VAULT_ROOT: foreign }); assert.ok(x.r.json.detail.includes('hub_root_mismatch'), x.r.out); assert.strictEqual(qState(f.qid), 'open');
+  const fr = fs.realpathSync(foreign); editA(f.qid, (a) => ({ ...a, vault_root: fr, delegation: { ...a.delegation, root: fr } })); refusedNothing(f, 'delegation_mismatch'); assert.strictEqual(qState(f.qid), 'open');
 });
 
 // ---------- FR-015: dialog wins ----------
@@ -290,7 +301,7 @@ t('claim: a second question for a target that is already claimed answers ok alre
   const s0 = snap(); const lines0 = ownerLines().length; const r = claim(g);
   assert.strictEqual(r.rc, 0, r.out); assert.strictEqual(r.json.ok, true); assert.strictEqual(r.json.reason, 'already_claimed'); assert.deepStrictEqual(snap(), s0);
   assert.strictEqual(qState(qid2), 'open', 'the qid is not consumed'); assert.strictEqual(indexRows(f.phase).length, 1);
-  const mine = ownerLines().slice(lines0); assert.strictEqual(mine.length, 1); assert.deepStrictEqual([mine[0].event, mine[0].reason], ['refusal', 'already_claimed']);
+  const mine = ownerLines().slice(lines0); assert.strictEqual(mine.length, 1); assert.deepStrictEqual([mine[0].event, mine[0].reason], ['verify', 'already_claimed']);   // an ok answer is a verify line, not a refusal (review round 1)
 });
 
 // ---------- FR-016: dialog wins (these leave a dialog marker behind: last) ----------

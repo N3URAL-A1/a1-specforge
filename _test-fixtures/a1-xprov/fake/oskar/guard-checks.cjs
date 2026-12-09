@@ -31,7 +31,9 @@ const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const scratch = (label) => fs.mkdtempSync(path.join(fs.realpathSync(root), `g55-${label}-`));
 const git = (cwd, args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
 
-const KEYS = ['repo', 'phase', 'gate', 'doc', 'target_sha256', 'spec_size', 'question_hash', 'origin_sha256'];
+const KEYS = ['repo', 'phase', 'gate', 'doc', 'target_sha256', 'spec_size', 'question_hash', 'origin_sha256', 'vault_root'];
+const VAULT = '/fixture/vault';
+const bo = (b, o, v) => BND.bindingOf(b, o, v === undefined ? VAULT : v);
 const GATE_PLAN = 'plan-review-xprov';
 const GATE_DESIGN = 'design-review-xprov';
 const ORIGIN = 'https://github.com/N3URAL-A1/fixture.git';
@@ -39,8 +41,8 @@ const P = 'a'.repeat(12);
 
 // ---- A. binding: synthetic inputs in the shape of RQ.buildFor ----
 const built = (o) => ({ ok: true, key: '/fixture/repo/.git', phase: 'p', gate: GATE_PLAN, doc: undefined, planSha: `${P}${'1'.repeat(52)}`, specSize: undefined, question: { hash: 'b'.repeat(64) }, ...o });
-const base = () => BND.bindingOf(built({}), ORIGIN);
-t('binding: the key list is the eight keys of FR-008, in order', () => assert.deepStrictEqual([...BND.BINDING_KEYS], KEYS));
+const base = () => bo(built({}), ORIGIN);
+t('binding: the key list is the nine keys (FR-008 plus the vault root of review round 1), in order', () => assert.deepStrictEqual([...BND.BINDING_KEYS], KEYS));
 t('binding: a plan target has doc null, spec_size null and the full plan sha', () => {
   const b = base();
   assert.deepStrictEqual(Object.keys(b), KEYS);
@@ -49,32 +51,37 @@ t('binding: a plan target has doc null, spec_size null and the full plan sha', (
   assert.strictEqual(b.repo, '/fixture/repo/.git'); assert.strictEqual(b.phase, 'p');
 });
 t('binding: a design target carries the doc path and doc_body_sha256 as target_sha256', () => {
-  const b = BND.bindingOf(built({ gate: GATE_DESIGN, doc: 'docs/adr/d.md', planSha: undefined, docSha: 'd'.repeat(64), specSize: 'M' }), ORIGIN);
+  const b = bo(built({ gate: GATE_DESIGN, doc: 'docs/adr/d.md', planSha: undefined, docSha: 'd'.repeat(64), specSize: 'M' }), ORIGIN);
   assert.strictEqual(b.doc, 'docs/adr/d.md'); assert.strictEqual(b.target_sha256, 'd'.repeat(64)); assert.strictEqual(b.spec_size, 'M'); assert.strictEqual(b.gate, GATE_DESIGN);
 });
 t('binding: origin_sha256 is the sha256 of the JSON of the origin (a string, a list, null)', () => {
   assert.strictEqual(base().origin_sha256, sha(JSON.stringify(ORIGIN)));
-  assert.strictEqual(BND.bindingOf(built({}), null).origin_sha256, sha('null'));
-  assert.strictEqual(BND.bindingOf(built({}), ['u1', 'u2']).origin_sha256, sha('["u1","u2"]'));
+  assert.strictEqual(bo(built({}), null).origin_sha256, sha('null'));
+  assert.strictEqual(bo(built({}), ['u1', 'u2']).origin_sha256, sha('["u1","u2"]'));
 });
+t('binding: vault_root is the root given (stored as asked)', () => assert.strictEqual(bo(built({}), ORIGIN, '/real/vault').vault_root, '/real/vault'));
+t('binding: a missing, empty or relative vault root is refused with an error', () => {
+  for (const v of [null, '', 'relative/vault', 7]) assert.throws(() => BND.bindingOf(built({}), ORIGIN, v), /vault root/);
+});
+t('binding: a change of vault_root alone is named by the diff', () => assert.deepStrictEqual([...BND.bindingDiff(base(), bo(built({}), ORIGIN, '/foreign/root'))], ['vault_root']));
 t('binding: the output is frozen and the input is not changed', () => {
-  const input = built({}); const before = JSON.stringify(input); const b = BND.bindingOf(input, ORIGIN);
+  const input = built({}); const before = JSON.stringify(input); const b = bo(input, ORIGIN);
   assert.ok(Object.isFrozen(b)); assert.strictEqual(JSON.stringify(input), before);
   assert.throws(() => { 'use strict'; b.phase = 'x'; }, TypeError);
 });
-t('binding: a result that is not a built request is refused with an error', () => assert.throws(() => BND.bindingOf({ ok: false, reason: 'plan_missing' }, ORIGIN), /binding/));
+t('binding: a result that is not a built request is refused with an error', () => assert.throws(() => bo({ ok: false, reason: 'plan_missing' }, ORIGIN), /binding/));
 t('binding: two equal inputs have an empty diff', () => assert.deepStrictEqual([...BND.bindingDiff(base(), base())], []));
 const CHANGES = [
   ['repo', built({ key: '/other/repo/.git' }), ORIGIN], ['phase', built({ phase: 'q' }), ORIGIN],
   ['target_sha256', built({ planSha: `${P}${'2'.repeat(52)}` }), ORIGIN], ['spec_size', built({ specSize: 'L' }), ORIGIN],
   ['question_hash', built({ question: { hash: 'c'.repeat(64) } }), ORIGIN], ['origin_sha256', built({}), 'https://github.com/other/fixture.git'],
 ];
-for (const [key, input, origin] of CHANGES) t(`binding: a change of ${key} alone is named by the diff`, () => assert.deepStrictEqual([...BND.bindingDiff(base(), BND.bindingOf(input, origin))], [key]));
+for (const [key, input, origin] of CHANGES) t(`binding: a change of ${key} alone is named by the diff`, () => assert.deepStrictEqual([...BND.bindingDiff(base(), bo(input, origin))], [key]));
 const designBuilt = (doc) => built({ gate: GATE_DESIGN, doc, planSha: undefined, docSha: 'd'.repeat(64) });
-t('binding: a change of doc alone is named by the diff', () => assert.deepStrictEqual([...BND.bindingDiff(BND.bindingOf(designBuilt('docs/adr/d.md'), ORIGIN), BND.bindingOf(designBuilt('docs/adr/x.md'), ORIGIN))], ['doc']));
+t('binding: a change of doc alone is named by the diff', () => assert.deepStrictEqual([...BND.bindingDiff(bo(designBuilt('docs/adr/d.md'), ORIGIN), bo(designBuilt('docs/adr/x.md'), ORIGIN))], ['doc']));
 t('binding: a change of gate alone is named by the diff (the two gates)', () => assert.deepStrictEqual([...BND.bindingDiff(base(), { ...base(), gate: GATE_DESIGN })], ['gate']));
 t('binding: two targets that share the 12-character hash prefix but differ in the full sha are reported different', () => {
-  const a = BND.bindingOf(built({ planSha: `${P}${'1'.repeat(52)}` }), ORIGIN); const b = BND.bindingOf(built({ planSha: `${P}${'1'.repeat(51)}2` }), ORIGIN);
+  const a = bo(built({ planSha: `${P}${'1'.repeat(52)}` }), ORIGIN); const b = bo(built({ planSha: `${P}${'1'.repeat(51)}2` }), ORIGIN);
   assert.strictEqual(a.target_sha256.slice(0, 12), b.target_sha256.slice(0, 12));
   assert.deepStrictEqual([...BND.bindingDiff(a, b)], ['target_sha256']);
 });
@@ -87,7 +94,7 @@ t('binding: a missing key or a non-object on either side is a difference, never 
 
 // ---- A2. binding from the real RQ.buildFor on the fixture repo ----
 const buildNow = (o) => RQ.buildFor({ root: repo, phase, ...o });
-const bindNow = (o) => BND.bindingOf(buildNow(o), RI.readOrigin(repo));
+const bindNow = (o) => bo(buildNow(o), RI.readOrigin(repo));
 const planPath = path.join(repo, '.a1', 'phases', phase, 'PLAN.md');
 t('binding: the real plan binding holds the repo key of git, the phase, the sha256 of the PLAN.md bytes and the origin hash', () => {
   const b = bindNow({});
@@ -113,9 +120,9 @@ t('binding: a changed spec size names spec_size in the diff', () => assert.ok(BN
 t('binding: the plan binding and the document binding differ in gate and doc', () => assert.deepStrictEqual(BND.bindingDiff(bindNow({}), bindNow({ doc })).filter((k) => k === 'gate' || k === 'doc'), ['gate', 'doc']));
 t('binding: a changed origin names origin_sha256 in the diff', () => {
   // a moved origin voids the permit (buildFor then refuses), so the origin is re-read for the SAME built request, as the claim reads it
-  const asked = buildNow({}); const before = BND.bindingOf(asked, RI.readOrigin(repo));
+  const asked = buildNow({}); const before = bo(asked, RI.readOrigin(repo));
   git(repo, ['remote', 'set-url', 'origin', 'https://github.com/N3URAL-A1/moved.git']);
-  try { assert.deepStrictEqual([...BND.bindingDiff(before, BND.bindingOf(asked, RI.readOrigin(repo)))], ['origin_sha256']); } finally { git(repo, ['remote', 'set-url', 'origin', ORIGIN]); }
+  try { assert.deepStrictEqual([...BND.bindingDiff(before, bo(asked, RI.readOrigin(repo)))], ['origin_sha256']); } finally { git(repo, ['remote', 'set-url', 'origin', ORIGIN]); }
 });
 
 // ---- B. Vodafone check ----
@@ -158,9 +165,20 @@ t('vodafone: a cluster value in quotes or with a comment is read as the value (f
 t('vodafone: a repeated other cluster value is not a conflict (null)', () => {
   const v = vault('rp', null); fs.writeFileSync(path.join(v, 'project', `${repoName}.md`), '---\ncluster: tooling\ncluster: tooling\n---\n'); assert.strictEqual(refusal(v), NOT);
 });
-t('vodafone: a hub without a cluster key but with frontmatter is accepted (null)', () => {
-  const v = vault('nk', null); fs.writeFileSync(path.join(v, 'project', `${repoName}.md`), '---\ntype: project\n---\n'); assert.strictEqual(refusal(v), NOT);
-});
+const hubWith = (label, fm) => { const v = vault(label, null); fs.writeFileSync(path.join(v, 'project', `${repoName}.md`), `---\n${fm}\n---\n`); return v; };
+t('vodafone: a hub without a cluster key (frontmatter only) is vodafone_repo / hub_unreadable (fail closed, review round 1)', () => assert.strictEqual(refusal(hubWith('nk', 'type: project')), 'vodafone_repo/hub_unreadable'));
+t('vodafone: a cluster key with a block list is hub_unreadable, not accepted', () => assert.strictEqual(refusal(hubWith('bl', 'type: project\ncluster:\n  - vodafone')), 'vodafone_repo/hub_unreadable'));
+t('vodafone: a cluster key with a folded scalar (>) is hub_unreadable', () => assert.strictEqual(refusal(hubWith('fo', 'cluster: >\n  vodafone')), 'vodafone_repo/hub_unreadable'));
+t('vodafone: a cluster key with a folded-strip scalar (>-) is hub_unreadable', () => assert.strictEqual(refusal(hubWith('fs', 'cluster: >-\n  vodafone')), 'vodafone_repo/hub_unreadable'));
+t('vodafone: a cluster key with a literal scalar (|) is hub_unreadable', () => assert.strictEqual(refusal(hubWith('li', 'cluster: |\n  vodafone')), 'vodafone_repo/hub_unreadable'));
+t('vodafone: a cluster key with a flow list ([) is hub_unreadable', () => assert.strictEqual(refusal(hubWith('fl', 'cluster: [vodafone]')), 'vodafone_repo/hub_unreadable'));
+t('vodafone: a cluster key with an empty value and a comment is hub_unreadable', () => assert.strictEqual(refusal(hubWith('em', 'cluster:   # none')), 'vodafone_repo/hub_unreadable'));
+t('vodafone: a plain scalar cluster (tooling) is still accepted (null)', () => assert.strictEqual(refusal(hubWith('ok', 'type: project\ncluster: tooling\nstatus: build')), NOT));
+t('vodafone: tags with vodafone as a scalar is vodafone_repo / hub_tags', () => assert.strictEqual(refusal(hubWith('t1', 'cluster: tooling\ntags: vodafone')), 'vodafone_repo/hub_tags'));
+t('vodafone: tags with vodafone in a flow list is vodafone_repo / hub_tags', () => assert.strictEqual(refusal(hubWith('t2', 'cluster: tooling\ntags: [a, Vodafone]')), 'vodafone_repo/hub_tags'));
+t('vodafone: tags with vodafone in an indented block list is vodafone_repo / hub_tags', () => assert.strictEqual(refusal(hubWith('t3', 'cluster: tooling\ntags:\n  - a\n  - vodafone')), 'vodafone_repo/hub_tags'));
+t('vodafone: tags with vodafone in a block list at column 0 is vodafone_repo / hub_tags', () => assert.strictEqual(refusal(hubWith('t4', 'cluster: tooling\ntags:\n- vodafone\nstatus: build')), 'vodafone_repo/hub_tags'));
+t('vodafone: tags without vodafone, and vodafone in a later key after the tag list, are accepted (null)', () => assert.strictEqual(refusal(hubWith('t5', 'cluster: tooling\ntags:\n  - a\n  - b\ntitle: vodafone notes')), NOT));
 t('vodafone: a linked worktree looks up the hub of the MAIN checkout directory (decision D-10), not its own folder name', () => {
   const wt = path.join(scratch('wt'), 'feat-wt-folder');
   git(repo, ['worktree', 'add', '-q', '--detach', wt]);

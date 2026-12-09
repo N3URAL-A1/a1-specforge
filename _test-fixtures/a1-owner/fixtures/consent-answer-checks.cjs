@@ -39,9 +39,9 @@ t('the owner store of the scene lies strictly below the guarded suite root', () 
 // ---- wave 2: class schema ----
 const CC = lib('owner-consent-class.cjs');
 const S = lib('owner-store.cjs');
-const KEYS = ['repo', 'phase', 'gate', 'doc', 'target_sha256', 'spec_size', 'question_hash', 'origin_sha256'];
+const KEYS = ['repo', 'phase', 'gate', 'doc', 'target_sha256', 'spec_size', 'question_hash', 'origin_sha256', 'vault_root'];
 const binding = (over) => ({
-  repo: '/fixture/repo/.git', phase: 'p', gate: 'plan-review-xprov', doc: null, target_sha256: 'a'.repeat(64), spec_size: null, question_hash: 'b'.repeat(64), origin_sha256: 'c'.repeat(64), ...over,
+  repo: '/fixture/repo/.git', phase: 'p', gate: 'plan-review-xprov', doc: null, target_sha256: 'a'.repeat(64), spec_size: null, question_hash: 'b'.repeat(64), origin_sha256: 'c'.repeat(64), vault_root: '/fixture/vault', ...over,
 });
 const designBinding = (over) => binding({ gate: 'design-review-xprov', doc: 'docs/adr/d.md', spec_size: 'M', ...over });
 const question = (over) => ({
@@ -73,6 +73,7 @@ const BAD = [
   ['an unknown gate', { gate: 'code-review' }], ['a plan gate with a doc', { doc: 'docs/adr/d.md' }], ['a target sha with 63 hex', { target_sha256: 'a'.repeat(63) }],
   ['an upper-case target sha', { target_sha256: 'A'.repeat(64) }], ['a spec size X', { spec_size: 'X' }], ['a numeric spec size', { spec_size: 5 }],
   ['a question hash with 12 hex (the prefix of the text)', { question_hash: 'b'.repeat(12) }], ['an origin sha that is null', { origin_sha256: null }],
+  ['a relative vault root', { vault_root: 'vault' }], ['an empty vault root', { vault_root: '' }], ['a null vault root', { vault_root: null }],
 ];
 for (const [name, over] of BAD) t(`class schema: a plan binding with ${name} is refused bad_record`, () => { scene('ca-bad'); assert.deepStrictEqual(S.writeQuestion(question({ binding: binding(over) })), { ok: false, reason: 'bad_record' }); });
 t('class schema: a design binding without a doc (null) is refused bad_record', () => { scene('ca-bd1'); assert.deepStrictEqual(S.writeQuestion(question({ binding: designBinding({ doc: null }) })), { ok: false, reason: 'bad_record' }); });
@@ -156,7 +157,7 @@ function cscene(label, over) {
   fs.mkdirSync(path.join(vault, 'record'), { recursive: true });
   fs.copyFileSync(path.join(FIX_OSKAR, 'record/2026-12-09-oskar-entscheidet-codex-pruefung.md'), path.join(vault, REC_REL));
   process.env.A1_VAULT_ROOT = vault;
-  const q = crq(over);
+  const q = crq({ binding: designBinding({ vault_root: fs.realpathSync(vault) }), ...(over || {}) });   // asked under this scene's vault root (review round 1, SEC-1)
   assert.ok(S.writeQuestion(q).ok);
   return { ...sc, work, vault, q };
 }
@@ -412,6 +413,37 @@ t('verify: the delegation is re-checked at claim time: edited, deleted or a reco
   put({ ...ans, source: 'robert:remote-control:2026-12-09T10:04:00Z' }); assert.strictEqual(why(), 'bad_source');
   const { delegation: _d, ...nodel } = ans; put(nodel); assert.strictEqual(why(), 'delegation_mismatch');
   assert.strictEqual(stateOf(sc.q), 'open');
+});
+
+t('answer: a question asked under another vault root is delegation_mismatch and nothing is written (a byte-identical copy of the record elsewhere does not help)', () => {
+  const sc = cscene('oa-root'); const other = path.join(sc.work, 'vault-copy'); fs.mkdirSync(path.join(other, 'record'), { recursive: true });
+  fs.copyFileSync(REC_FILE, path.join(other, REC_REL));
+  const was = process.env.A1_VAULT_ROOT; process.env.A1_VAULT_ROOT = other;
+  try {
+    const r = inTree(sc, ansArgs(sc.q.qid, YES)); assert.strictEqual(r.rc, 1, r.out); assert.deepStrictEqual(lines(r), ['delegation_mismatch']); assert.deepStrictEqual(aFiles(sc.dir), []);
+    const last = readLog(sc.dir).pop(); assert.deepStrictEqual([last.event, last.reason, last.source], ['refusal', 'delegation_mismatch', 'delegation']);
+  } finally { process.env.A1_VAULT_ROOT = was; }
+  const ok = inTree(sc, ansArgs(sc.q.qid, YES)); assert.strictEqual(ok.rc, 0, `control: under the asked root the same call is accepted: ${ok.out}`);
+});
+
+t('verify: an answer record whose vault_root and delegation root were rewritten to a copy of the record is delegation_mismatch at the claim (the root of the question binding decides)', () => {
+  const sc = pinned('ov-root'); const tr = transcriptOf(sc, sc.q.qid, 'oskar-5'); const copy = path.join(sc.work, 'vault-copy'); fs.mkdirSync(path.join(copy, 'record'), { recursive: true });
+  fs.copyFileSync(REC_FILE, path.join(copy, REC_REL)); const root = fs.realpathSync(copy);
+  const why = () => { const r = OV.check(sc.q.qid, NOW_MS, tr, { consentClaim: true }); return r.ok ? 'ok' : r.reason; };
+  assert.strictEqual(why(), 'ok');
+  const af = path.join(sc.dir, `a-${sc.q.qid}.json`); const ans = JSON.parse(fs.readFileSync(af, 'utf8'));
+  fs.writeFileSync(af, JSON.stringify({ ...ans, vault_root: root, delegation: { ...ans.delegation, root } }), { mode: 0o600 });
+  assert.strictEqual(why(), 'delegation_mismatch'); assert.strictEqual(stateOf(sc.q), 'open');
+});
+
+t('verify: an answer of this class must be a canonical label without a text key: other with text and a label with text are bad_source', () => {
+  const sc = pinned('ov-label'); const tr = transcriptOf(sc, sc.q.qid, 'oskar-5');
+  const why = () => { const r = OV.check(sc.q.qid, NOW_MS, tr, { consentClaim: true }); return r.ok ? 'ok' : r.reason; };
+  assert.strictEqual(why(), 'ok');
+  const af = path.join(sc.dir, `a-${sc.q.qid}.json`); const ans = JSON.parse(fs.readFileSync(af, 'utf8')); const put = (o) => fs.writeFileSync(af, JSON.stringify(o), { mode: 0o600 });
+  put({ ...ans, choice: 'other', text: 'sure' }); assert.strictEqual(why(), 'bad_source');
+  put({ ...ans, text: 'extra' }); assert.strictEqual(why(), 'bad_source');
+  put(ans); assert.strictEqual(why(), 'ok');
 });
 
 t('verify: an answer written from the asking side never passes the check (no_answer_record, then still none)', () => {

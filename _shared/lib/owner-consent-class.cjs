@@ -8,11 +8,13 @@
 // process, no network, no module state; nothing here reads the environment or the vault.
 //
 //   CONSENT_CLASS                   'consent-request'
-//   BINDING_KEYS                    the eight keys of `binding`, in order: repo (common git dir key), phase, gate, doc (null for a plan),
+//   BINDING_KEYS                    the nine keys of `binding`, in order: repo (common git dir key), phase, gate, doc (null for a plan),
 //                                   target_sha256 (FULL PLAN.md sha256 or doc_body_sha256), spec_size (S|M|L|null), question_hash (the
-//                                   canonical xprov question hash, 64 hex), origin_sha256 (sha256 of the JSON of the origin)
+//                                   canonical xprov question hash, 64 hex), origin_sha256 (sha256 of the JSON of the origin), vault_root (the realpath of the vault root
+//                                   the question was asked under: the delegation record and the Vodafone hub are read from it only)
 //   GATES                           the two gate ids a consent question may name
 //   bindingFault(binding)           null | the first bad key ('binding' when it is not an object); an extra key is named too
+//   sameVaultRoot(binding, root)    true when binding.vault_root is exactly `root`
 //   bindingProblem(rec)             null | 'bad_record'; checks `rec.binding` only when `rec.class === CONSENT_CLASS`, every other class is untouched
 //   reasonProblem(text, isYes)      null | 'bad_reason' | 'secret_refused': 1 to 300 characters, required for the Yes label, optional for No
 //   cleanReason(text)               the reason as it is stored (control and format characters become `?`)
@@ -23,7 +25,7 @@
 const text = require('./owner-text.cjs');
 
 const CONSENT_CLASS = 'consent-request';
-const BINDING_KEYS = Object.freeze(['repo', 'phase', 'gate', 'doc', 'target_sha256', 'spec_size', 'question_hash', 'origin_sha256']);
+const BINDING_KEYS = Object.freeze(['repo', 'phase', 'gate', 'doc', 'target_sha256', 'spec_size', 'question_hash', 'origin_sha256', 'vault_root']);
 const GATE_PLAN = 'plan-review-xprov';
 const GATE_DESIGN = 'design-review-xprov';
 const GATES = Object.freeze([GATE_PLAN, GATE_DESIGN]);
@@ -48,9 +50,10 @@ const SHAPES = Object.freeze({
   spec_size: (v) => v === null || SPEC_SIZES.includes(v),
   question_hash: isHex64,
   origin_sha256: isHex64,
+  vault_root: (v) => isText(v, REPO_MAX_CHARS) && v.startsWith('/'),
 });
 
-/** null when `binding` is a well-formed binding of the eight keys, else the first bad key (or 'binding' for a non-object). */
+/** null when `binding` is a well-formed binding of the nine keys, else the first bad key (or 'binding' for a non-object). */
 function bindingFault(binding) {
   if (!isPlain(binding)) return 'binding';
   const extra = Object.keys(binding).find((k) => !BINDING_KEYS.includes(k));
@@ -59,6 +62,9 @@ function bindingFault(binding) {
   if (bad !== undefined) return bad;
   return (binding.gate === GATE_DESIGN) === (binding.doc !== null) ? null : 'doc';
 }
+
+/** True when `binding` carries `root` as its vault_root (the question was asked under exactly that vault root). */
+const sameVaultRoot = (binding, root) => isPlain(binding) && typeof root === 'string' && binding.vault_root === root;
 
 /** The store hook: null for every class but `consent-request`; for it null when the binding is well-formed, else 'bad_record'. */
 function bindingProblem(rec) {
@@ -85,4 +91,4 @@ function sourceOkForClass(source) {
   return Object.freeze({ ok: true, path: rel });
 }
 
-module.exports = { CONSENT_CLASS, BINDING_KEYS, GATES, bindingFault, bindingProblem, reasonProblem, cleanReason, sourceOkForClass };
+module.exports = { CONSENT_CLASS, BINDING_KEYS, GATES, bindingFault, bindingProblem, sameVaultRoot, reasonProblem, cleanReason, sourceOkForClass };

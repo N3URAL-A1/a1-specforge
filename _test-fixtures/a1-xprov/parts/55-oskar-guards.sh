@@ -6,7 +6,9 @@
 # Expectations are literals written from the FR text. Mutant arms run ONE production change on a tree copy (a missed anchor is a FAIL).
 #   G1  every check of guard-checks.cjs passes on the tree copy (binding: keys, plan/design shape, hash, frozen, diff per key, 12-char prefix,
 #       real buildFor; Vodafone: once, twice, conflict, other cluster, body only, no frontmatter, missing, unreadable, worktree)   [FR-006, FR-008]
-#   G2  mutant arms: prefix-only compare, whole-file scan (body counts), missing hub accepted, conflict ignored, worktree folder name used
+#   G3  the vault root pin outside test mode (root-checks.cjs; plain tree copy without TEST_MODE): A1_VAULT_ROOT cannot move the record or the hub
+#   G2  mutant arms: prefix-only compare, whole-file scan (body counts), missing hub accepted, conflict ignored, worktree folder name used,
+#       YAML-indicator cluster values accepted, a hub without a cluster key accepted, tags ignored
 #       — each turns its named check red
 
 mk_workdir TMP55 "a1x55"
@@ -38,6 +40,39 @@ assert_eq "G1 the fixture repo is as before after the checks (PLAN.md, document 
 assert_eq "G1 the fixture origin is restored" "$(git -C "$REPO55" config --get remote.origin.url)" "$ORG55"
 assert_eq "G1 the fixture repo has no worktree left behind" "$(git -C "$REPO55" worktree list | wc -l | tr -d ' ')" "1"
 
+# --- G3: the vault root pin (review round 1, SEC-1): outside test mode A1_VAULT_ROOT cannot move the delegation record or the hub ---
+RC55="$XP_OSKAR_DIR/root-checks.cjs"
+FOREIGN55="$TMP55/foreign-vault"; mkdir -p "$FOREIGN55/record" "$FOREIGN55/project"
+cp "$XP_OSKAR_DIR/record/2026-12-09-oskar-entscheidet-codex-pruefung.md" "$FOREIGN55/record/"
+NAME55="$(basename "$(dirname "$(cd "$REPO55" && git rev-parse --path-format=absolute --git-common-dir)")")"
+cp "$XP_OSKAR_DIR/hubs/other.md" "$FOREIGN55/project/$NAME55.md"
+mkdir -p "$HOME/N3URAL-Vault/project"; cp "$XP_OSKAR_DIR/hubs/vf.md" "$HOME/N3URAL-Vault/project/$NAME55.md"
+run_root55() { # <plain tree> <oskar tree> — sets R55_OUT, R55_RC
+  R55_OUT="$(A1_VAULT_ROOT="$FOREIGN55" A1_FX_ROOT="$A1_FX_ROOT" node "$RC55" "$1" "$2" "$REPO55" "$FOREIGN55" "$XP_OSKAR_DIR/record/2026-12-09-oskar-entscheidet-codex-pruefung.md" 2>&1)"; R55_RC=$?
+}
+make_tree; P55="$TREE"
+run_root55 "$P55" "$T55"
+assert_rc "G3 the vault root checks exit 0 (plain tree and test-mode tree)" 0 "$R55_RC" "$(printf '%s\n' "$R55_OUT" | grep '^FAIL' | head -n 3)"
+[[ "$(printf '%s\n' "$R55_OUT" | grep -c '^PASS  ')" -ge 6 ]] && ok "G3 six vault root checks passed" || bad "G3 fewer than six vault root checks passed"
+while IFS= read -r l55; do [[ "$l55" == FAIL* ]] && bad "G3 ${l55#FAIL  }"; done <<< "$R55_OUT"
+mutroot55() { # <arm-name> <tree-relative-file> <anchor> <replacement> <check that must go red>
+  make_tree; xp_mutant_arm "$1" "$TREE/$2" "$3" "$4" || return 0; local mt="$TREE"
+  run_root55 "$mt" "$T55"
+  case "$R55_OUT" in *"FAIL  $5"*) ok "G3 mutant $1: the check '$5' goes red" ;; *) bad "G3 mutant $1: the check '$5' did not go red (rc $R55_RC)" ;; esac
+}
+mutroot55 "the consent root follows A1_VAULT_ROOT outside test mode" _shared/lib/owner-answer.cjs 'if (isTestMode()) return vaultRoot();' 'if (true) return vaultRoot();' \
+  "root: without test mode the consent vault root is the real <owner home>/N3URAL-Vault, whatever A1_VAULT_ROOT says"
+mutroot55 "the consent root falls back to A1_VAULT_ROOT when the real vault is missing" _shared/lib/owner-answer.cjs 'catch (_e) { return null; }
+}
+
+/** A record: source names' 'catch (_e) { return vaultRoot(); }
+}
+
+/** A record: source names' \
+  "root: without test mode a vault that is missing under the owner home is null (the foreign root is not a fallback)"
+mutroot55 "sameVaultRoot compares a prefix" _shared/lib/owner-consent-class.cjs 'binding.vault_root === root;' 'typeof binding.vault_root === "string" && root.startsWith(binding.vault_root);' \
+  "root: the answer pins the binding root: sameVaultRoot is exact (a prefix, a different root and a missing key are false)"
+
 # --- G2: mutant arms ---
 mut55() { # <arm-name> <tree-relative-file> <anchor> <replacement> <name of the check that must go red>
   make_oskar_tree
@@ -56,4 +91,10 @@ mut55 "vodafone ignores conflicting values" _shared/lib/xprov-vodafone.cjs "if (
   "vodafone: a hub with conflicting cluster values is vodafone_repo / hub_conflict"
 mut55 "vodafone uses the worktree folder name" _shared/lib/xprov-vodafone.cjs 'const name = path.basename(path.dirname(key));' 'const name = path.basename(root);' \
   "vodafone: a linked worktree looks up the hub of the MAIN checkout directory (decision D-10), not its own folder name"
+mut55 "vodafone accepts a cluster value that starts with a YAML indicator" _shared/lib/xprov-vodafone.cjs "if (v === '' || INDICATOR_RE.test(v)) return null;" "if (v === '') return null;" \
+  "vodafone: a cluster key with a folded scalar (>) is hub_unreadable"
+mut55 "vodafone accepts a hub without a cluster key" _shared/lib/xprov-vodafone.cjs "if (values === null || values.length === 0) return refusal('hub_unreadable');" "if (values === null) return refusal('hub_unreadable');" \
+  "vodafone: a hub without a cluster key (frontmatter only) is vodafone_repo / hub_unreadable (fail closed, review round 1)"
+mut55 "vodafone ignores the tags of the frontmatter" _shared/lib/xprov-vodafone.cjs "return tagsNameVodafone(block) ? refusal('hub_tags') : null;" "return null;" \
+  "vodafone: tags with vodafone as a scalar is vodafone_repo / hub_tags"
 export HOME="$SAVED_HOME_55"

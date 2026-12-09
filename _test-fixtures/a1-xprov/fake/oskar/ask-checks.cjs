@@ -90,6 +90,23 @@ function writesNothing(fn) {
   assert.strictEqual(protectedState(), p0, 'a protected store changed');
   return r;
 }
+const ownerHashNoAudit = () => { const h = crypto.createHash('sha256'); walkHash(h, stateDir, (n) => n === 'owner-audit.jsonl'); return h.digest('hex'); };
+/**
+ * FR-020: an audited refusal. Runs `fn`; asserts the owner state dir (audit file aside) and the protected stores are byte-identical (`protectedToo` false: the
+ * stores are the fixture's own to edit) and that the audit grew by exactly ONE line { qid: null, event: ask, reason, source: delegation } without a question sha.
+ */
+function auditedRefusal(fn, reason, protectedToo) {
+  const o0 = ownerHashNoAudit(); const p0 = protectedState(); const a0 = ownerAuditLines();
+  const r = fn();
+  assert.strictEqual(ownerHashNoAudit(), o0, 'the owner state dir changed (beyond the audit line)');
+  if (protectedToo !== false) assert.strictEqual(protectedState(), p0, 'a protected store changed');
+  const a1 = ownerAuditLines(); assert.strictEqual(a1.length, a0.length + 1, `audit lines ${a0.length} -> ${a1.length} for ${reason}`);
+  const l = a1[a1.length - 1];
+  assert.deepStrictEqual([l.qid, l.event, l.reason, l.source], [null, 'ask', reason, 'delegation'], JSON.stringify(l));
+  assert.ok(l.question_sha256 === null || l.question_sha256 === undefined, 'no question sha on a refusal line');
+  assert.deepStrictEqual(Object.keys(l).sort(), ['event', 'qid', 'question_sha256', 'reason', 'source', 'time'].filter((k) => k in l).sort());
+  return r;
+}
 const refused = (r, reason, rc) => { assert.strictEqual(r.rc, rc === undefined ? 1 : rc, `rc ${r.rc} out ${r.out} err ${r.err.slice(0, 160)}`); if (reason !== undefined) assert.strictEqual(r.json && r.json.reason, reason, r.out); };
 
 // ---------- FR-001: the happy path ----------
@@ -107,7 +124,7 @@ t('oskar-ask: a permitted, recommended design target with a live pinned Oskar wr
   assert.strictEqual(rec.class, 'consent-request'); assert.strictEqual(rec.state, 'open'); assert.strictEqual(rec.session_id, 's-56');
   assert.strictEqual(Date.parse(rec.expires) - Date.parse(rec.created), 24 * 60 * 60 * 1000);
   assert.deepStrictEqual(rec.options, dq.labels); assert.strictEqual(rec.question, dq.question);
-  assert.deepStrictEqual(Object.keys(rec.binding), ['repo', 'phase', 'gate', 'doc', 'target_sha256', 'spec_size', 'question_hash', 'origin_sha256']);
+  assert.deepStrictEqual(Object.keys(rec.binding), ['repo', 'phase', 'gate', 'doc', 'target_sha256', 'spec_size', 'question_hash', 'origin_sha256', 'vault_root']);
   assert.strictEqual(rec.binding.repo, KEY); assert.strictEqual(rec.binding.phase, phase); assert.strictEqual(rec.binding.gate, 'design-review-xprov'); assert.strictEqual(rec.binding.doc, doc);
   assert.strictEqual(rec.binding.spec_size, 'L'); assert.strictEqual(rec.binding.question_hash, dq.hash); assert.match(rec.binding.target_sha256, /^[0-9a-f]{64}$/);
   assert.ok(!dq.question.includes(rec.binding.target_sha256), 'the question shows only a prefix of the full target hash');
@@ -129,6 +146,13 @@ t('oskar-ask: the message carries the marker, the byte-equal canonical question,
   assert.ok(m.includes(`recommended: ${dq.labels[1]}`));
   assert.ok(m.includes(`owner answer ${HAPPY.qid} --choice`) && m.includes(`--source delegation:${REC_REL}`) && m.includes('--reason'));
   assert.ok(m.includes(`[owner-answer:${HAPPY.qid}]`));
+});
+t('oskar-ask: the message names no path or environment value of the asker (review round 1, trust boundary): a placeholder for the tools, no absolute path, no A1_VAULT_ROOT', () => {
+  assert.ok(HAPPY, 'the happy path did not run');
+  const dq = dialogQuestion(['--doc', doc, '--spec-size', 'L']); const m = HAPPY.message.replace(dq.question, '');   // the canonical question itself may name the repository; the rest is what Oskar runs
+  assert.ok(m.includes('node <a1-tools> owner answer '), 'the call names the placeholder <a1-tools>');
+  for (const bad of [tree, repo, fs.realpathSync(root), process.env.HOME, 'A1_VAULT_ROOT', '/a1-tools.cjs']) assert.ok(!m.includes(bad), `the message holds ${bad}`);
+  assert.ok(!/(^|[\s"'=])\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.\/-]+/.test(m.replace(`delegation:${REC_REL}`, '').replace(/\[owner-[a-z]+:[0-9a-f]+\]/g, '')), 'no absolute path anywhere in the message');
 });
 t('oskar-ask: a plan target (no --doc) binds gate plan-review-xprov, doc null and the full PLAN.md sha256', () => {
   const r = ask(['--spec-size', 'L']); assert.strictEqual(r.rc, 0, r.out + r.err);
@@ -205,19 +229,18 @@ t('route_dialog: a pin that names another pane writes no file and no audit line'
 // ---------- FR-004: refusals ----------
 t('oskar-ask: a phase without PLAN.md is plan_missing and writes nothing; a phase that does not exist is a usage error (exit 2)', () => {
   const empty = path.join(repo, '.a1', 'phases', 'p56empty'); fs.mkdirSync(empty, { recursive: true });
-  try { refused(writesNothing(() => cli(['xprov', 'consent', 'oskar-ask', '--phase', 'p56empty', '--spec-size', 'L'])), 'plan_missing'); } finally { ST.rmTreeMust(empty); }
+  try { refused(auditedRefusal(() => cli(['xprov', 'consent', 'oskar-ask', '--phase', 'p56empty', '--spec-size', 'L']), 'plan_missing'), 'plan_missing'); } finally { ST.rmTreeMust(empty); }
   refused(writesNothing(() => cli(['xprov', 'consent', 'oskar-ask', '--phase', 'no-such-phase', '--spec-size', 'L'])), undefined, 2);
 });
 t('oskar-ask: a repository without a permit is request_not_possible and writes nothing', () => {
   const store = path.join(process.env.HOME, '.a1-xprov', 'permits.json'); const saved = fs.readFileSync(store);
   const parsed = JSON.parse(saved.toString('utf8')); fs.writeFileSync(store, `${JSON.stringify({ ...parsed, permits: {} }, null, 2)}\n`, { mode: 0o600 });
-  try { refused(writesNothingExceptPermits(() => ask(['--spec-size', 'L'])), 'request_not_possible'); } finally { fs.writeFileSync(store, saved, { mode: 0o600 }); }
+  try { refused(auditedRefusal(() => ask(['--spec-size', 'L']), 'request_not_possible', false), 'request_not_possible'); } finally { fs.writeFileSync(store, saved, { mode: 0o600 }); }
 });
-function writesNothingExceptPermits(fn) { const o0 = ownerHash(); const r = fn(); assert.strictEqual(ownerHash(), o0, 'the owner state dir changed'); return r; }
 t('oskar-ask: a repository with a moved (customer) origin and no legal record is request_not_possible and writes nothing', () => {
   const was = git(repo, ['config', '--get', 'remote.origin.url']);
   git(repo, ['remote', 'set-url', 'origin', 'https://github.com/customer-org/other.git']);
-  try { refused(writesNothingExceptPermits(() => ask(['--spec-size', 'L'])), 'request_not_possible'); } finally { git(repo, ['remote', 'set-url', 'origin', was]); }
+  try { refused(auditedRefusal(() => ask(['--spec-size', 'L']), 'request_not_possible', false), 'request_not_possible'); } finally { git(repo, ['remote', 'set-url', 'origin', was]); }
   assert.strictEqual(ask(['--spec-size', 'L']).rc, 0, 'the restored fixture asks again');
 });
 t('oskar-ask: a denied repository (denial store and .a1/xprov.json as the owner command leaves them) is request_not_possible and writes nothing', () => {
@@ -225,7 +248,7 @@ t('oskar-ask: a denied repository (denial store and .a1/xprov.json as the owner 
   assert.ok(!fs.existsSync(dfile), 'the fixture starts without a denial');
   fs.writeFileSync(dfile, `${JSON.stringify({ version: 1, denials: { [KEY]: { decided_by: 'robert', decided_on: '2026-12-01', ts: '2026-12-01T00:00:00.000Z' } } })}\n`, { mode: 0o600 });
   fs.writeFileSync(pfile, '{"external_review":"denied","decided_by":"robert","decided_on":"2026-12-01"}\n');
-  try { refused(writesNothingExceptPermits(() => ask(['--spec-size', 'L'])), 'request_not_possible'); } finally { fs.unlinkSync(dfile); fs.writeFileSync(pfile, saved); }
+  try { refused(auditedRefusal(() => ask(['--spec-size', 'L']), 'request_not_possible', false), 'request_not_possible'); } finally { fs.unlinkSync(dfile); fs.writeFileSync(pfile, saved); }
   assert.strictEqual(ask(['--spec-size', 'L']).rc, 0, 'the restored fixture asks again');
 });
 t('oskar-ask: a --doc under src/, under docs/ux/, outside the repo, an absolute path and a symlink are usage errors (exit 2) and write nothing', () => {
@@ -244,12 +267,12 @@ t('oskar-ask: a home mismatch is owner_home_mismatch and writes nothing', () => 
   const f = path.join(copy, '_shared/lib/xprov-owner-home.cjs'); const s = fs.readFileSync(f, 'utf8');
   assert.strictEqual(s.split('function homeMismatch() {\n  return null;').length, 2);
   fs.writeFileSync(f, s.replace('function homeMismatch() {\n  return null;', "function homeMismatch() {\n  return 'fixture: HOME is not the account home';"));
-  refused(writesNothing(() => ask(['--spec-size', 'L'], undefined, path.join(copy, '_shared', 'a1-tools.cjs'))), 'owner_home_mismatch');
+  refused(auditedRefusal(() => ask(['--spec-size', 'L'], undefined, path.join(copy, '_shared', 'a1-tools.cjs')), 'owner_home_mismatch'), 'owner_home_mismatch');
 });
 
 // ---------- FR-006: Vodafone ----------
 const vf = (hub, name, detail) => t(`vodafone: ${name} is vodafone_repo and writes nothing`, () => {
-  const r = writesNothing(() => ask(['--spec-size', 'L'], { A1_VAULT_ROOT: vaultWith(hub) })); refused(r, 'vodafone_repo');
+  const r = auditedRefusal(() => ask(['--spec-size', 'L'], { A1_VAULT_ROOT: vaultWith(hub) }), 'vodafone_repo'); refused(r, 'vodafone_repo');
   if (detail) assert.ok(r.json.detail.includes(detail), r.json.detail);
 });
 vf('vf.md', 'a hub with cluster: vodafone', 'hub_cluster');
@@ -259,19 +282,24 @@ vf('nofm.md', 'a hub without frontmatter', 'hub_no_frontmatter');
 vf(null, 'a missing hub', 'hub_missing');
 t('vodafone: a hub that names cluster: vodafone only in its body is accepted (asks)', () => assert.strictEqual(ask(['--spec-size', 'L'], { A1_VAULT_ROOT: vaultWith('body.md') }).rc, 0));
 t('vodafone: no vault root (unresolvable) is vodafone_repo (fail closed) and writes nothing', () => {
-  refused(writesNothing(() => ask(['--spec-size', 'L'], { A1_VAULT_ROOT: path.join(fs.realpathSync(root), 'no-such-vault') })), 'vodafone_repo');
+  refused(auditedRefusal(() => ask(['--spec-size', 'L'], { A1_VAULT_ROOT: path.join(fs.realpathSync(root), 'no-such-vault') }), 'vodafone_repo'), 'vodafone_repo');
 });
 
 // ---------- FR-007: yardstick ----------
 t('not_recommended: a target without an architecture signal (no L, no waves, no document named) is refused and writes nothing', () => {
-  const r = writesNothing(() => ask([])); refused(r, 'not_recommended');
+  const r = auditedRefusal(() => ask([]), 'not_recommended'); refused(r, 'not_recommended');
 });
 
 // ---------- FR-020, SC-004: audit counts ----------
-t('audit: each refusal above wrote no owner audit line and the questions written are exactly the asks that succeeded', () => {
+t('audit: every refusal above except route_dialog wrote one ask line with qid null; the questions written are exactly the asks that succeeded', () => {
   const asks = ownerAuditLines().filter((l) => l.event === 'ask'); const qs = ownerQuestions();
-  assert.strictEqual(asks.length, qs.length, `${asks.length} ask lines, ${qs.length} questions`);
-  for (const l of asks) assert.ok(qs.includes(`q-${l.qid}.json`));
+  const okLines = asks.filter((l) => l.qid !== null); const refusedLines = asks.filter((l) => l.qid === null);
+  assert.strictEqual(okLines.length, qs.length, `${okLines.length} ask lines, ${qs.length} questions`);
+  for (const l of okLines) assert.ok(qs.includes(`q-${l.qid}.json`));
+  const reasons = new Set(refusedLines.map((l) => l.reason));
+  for (const r of ['plan_missing', 'request_not_possible', 'owner_home_mismatch', 'vodafone_repo', 'not_recommended']) assert.ok(reasons.has(r), `no audited ${r}`);
+  assert.ok(!reasons.has('route_dialog'), 'route_dialog is never audited');
+  assert.ok(refusedLines.every((l) => l.source === 'delegation'));
   assert.ok(ownerAuditLines().filter((l) => l.event !== 'ask' && l.event !== 'refusal').length === 0);
 });
 
@@ -282,12 +310,11 @@ function sim(o) {
 }
 t('dialog_in_progress: a pending dialog marker for the repository and kind request blocks the ask and writes nothing', () => {
   const s = sim({ cmd: 'ask', spec_size: 'L' }); assert.strictEqual(s.ok, true, JSON.stringify(s));
-  refused(writesNothing(() => ask(['--spec-size', 'L'])), 'dialog_in_progress');
+  refused(auditedRefusal(() => ask(['--spec-size', 'L']), 'dialog_in_progress'), 'dialog_in_progress');
 });
 t('dialog_in_progress: an answered dialog marker still blocks the ask and writes nothing', () => {
   const s = sim({ cmd: 'answer', spec_size: 'L', mode: 'yes', template: path.join(cases, 'consent', 'post-tool-use.answers.template.json') }); assert.strictEqual(s.ok, true, JSON.stringify(s));
-  refused(writesNothingExceptMarkers(() => ask(['--spec-size', 'L'])), 'dialog_in_progress');
+  refused(auditedRefusal(() => ask(['--spec-size', 'L']), 'dialog_in_progress'), 'dialog_in_progress');
 });
-function writesNothingExceptMarkers(fn) { const o0 = ownerHash(); const r = fn(); assert.strictEqual(ownerHash(), o0, 'the owner state dir changed'); return r; }
 
 process.exit(failed === 0 ? 0 : 1);
