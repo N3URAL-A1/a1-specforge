@@ -1,0 +1,304 @@
+'use strict';
+
+// ---------------------------------------------------------------------------
+// owner-store — the owner question store (spec 040 FR-002, wave 1).
+//
+// One flat directory, `<owner home>/.a1-owner/` (0700), holds
+//   q-<qid>.json   question record     (version, qid, session_id, repo, class, question, options, recommended,
+//                                       question_sha256, created, expires, state)
+//   a-<qid>.json   answer record       (version, qid, question_sha256, source, ...)
+//   pin.json       Oskar pin           (version, ...)
+// every file 0600, written whole through a temp file and renamed, never edited in place.
+//
+// Where the directory lives (decision D-1): `ownerHome()` of xprov-owner-home.cjs (the passwd home, never $HOME).
+// `A1_OWNER_STATE_DIR` is honoured ONLY when the loaded owner-home module exports `TEST_MODE === true`; the
+// production module does not, and the test harness swaps it in a tree COPY (fixtures/owner-home-fake.cjs). No
+// environment variable can switch test mode on. In test mode the directory must additionally lie below
+// /var/tmp/ai-harness-7 (FR-021), else stateDir() throws `state_dir_outside_sandbox`.
+//
+// Safety (T9): the directory and every file are opened with O_NOFOLLOW and checked by fstat — regular file or
+// directory, owned by the effective uid, mode exactly 0600 / 0700, one hard link; anything else is `store_unsafe`.
+//
+// API (all results are plain objects, nothing throws except stateDir()):
+//   stateDir()                       -> absolute path (pure, creates nothing)
+//   newQid()                         -> 32 lowercase hex characters (128 bit)
+//   writeQuestion(rec) / writeAnswer(rec)  -> { ok: true } | { ok: false, reason }   (exclusive: `exists` on a second write)
+//   readQuestion(qid) / readAnswer(qid)    -> { ok: true, record } | { ok: false, reason }
+//   transition(qid, from, to)        -> { ok: true, record } | { ok: false, reason }   atomic compare-and-swap of `state`
+//   readPin() / writePin(rec)        -> as above; writePin replaces
+//   ensureStateDir()                 -> { ok: true, dir } | { ok: false, reason }      for owner-audit
+//   fileUnsafe(stat)                 -> boolean                                         for owner-audit
+// Reasons: store_unsafe, not_found, bad_qid, bad_record, bad_state, exists, state_mismatch, busy.
+// No module-global state: every call resolves the directory anew. Records are never mutated; each transition writes
+// a new object.
+// ---------------------------------------------------------------------------
+
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const OH = require('./xprov-owner-home.cjs');
+
+const SANDBOX_ROOT = '/var/tmp/ai-harness-7';
+const DIR_NAME = '.a1-owner';
+const DIR_MODE = 0o700;
+const FILE_MODE = 0o600;
+const MAX_FILE_BYTES = 65536;
+const LOCK_STALE_MS = 30000;
+const QID_BYTES = 16;
+const QID_RE = /^[0-9a-f]{32}$/;
+const SHA_RE = /^[0-9a-f]{64}$/;
+const STATES = Object.freeze(['open', 'used', 'withdrawn']);
+const F = fs.constants;
+
+const fail = (reason) => ({ ok: false, reason });
+const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const isStr = (v) => typeof v === 'string';
+const euid = () => (typeof process.geteuid === 'function' ? process.geteuid() : -1);
+
+function refusal(reason) {
+  const err = new Error(`owner store: ${reason}`);
+  err.reason = reason;
+  return err;
+}
+
+function nearestRealPath(abs) {
+  let rest = '';
+  let cur = abs;
+  for (;;) {
+    try { return path.join(fs.realpathSync(cur), rest); } catch (_e) { /* climb */ }
+    const parent = path.dirname(cur);
+    if (parent === cur) return abs;
+    rest = path.join(path.basename(cur), rest);
+    cur = parent;
+  }
+}
+
+function underSandbox(abs) {
+  let root = SANDBOX_ROOT;
+  try { root = fs.realpathSync(SANDBOX_ROOT); } catch (_e) { /* use the literal */ }
+  const real = nearestRealPath(path.resolve(abs));
+  return real.startsWith(`${root}${path.sep}`);
+}
+
+/** The state directory path. Throws (reason state_dir_outside_sandbox | store_unsafe) instead of returning a bad path. */
+function stateDir() {
+  const testMode = OH.TEST_MODE === true;
+  const env = process.env.A1_OWNER_STATE_DIR;
+  let dir;
+  if (testMode && isStr(env) && env !== '') {
+    dir = path.resolve(env);
+  } else {
+    const home = OH.ownerHome();
+    if (!isStr(home) || home === '' || !path.isAbsolute(home)) throw refusal('store_unsafe');
+    dir = path.join(home, DIR_NAME);
+  }
+  if (testMode && !underSandbox(dir)) throw refusal('state_dir_outside_sandbox');
+  return dir;
+}
+
+function dirUnsafe(st) {
+  return !st.isDirectory() || st.uid !== euid() || (st.mode & 0o777) !== DIR_MODE;
+}
+
+/** True when a file stat is not a plain, single-link, 0600 file of the effective uid. */
+function fileUnsafe(st) {
+  return !st.isFile() || st.uid !== euid() || (st.mode & 0o777) !== FILE_MODE || st.nlink !== 1;
+}
+
+function openDirChecked(dir) {
+  let fd;
+  try { fd = fs.openSync(dir, F.O_RDONLY | F.O_DIRECTORY | F.O_NOFOLLOW); } catch (e) {
+    return e && e.code === 'ENOENT' ? fail('not_found') : fail('store_unsafe');
+  }
+  try { return dirUnsafe(fs.fstatSync(fd)) ? fail('store_unsafe') : { ok: true }; } finally { fs.closeSync(fd); }
+}
+
+/** The verified state directory; creates it 0700 when `create`. */
+function resolveDir(create) {
+  let dir;
+  try { dir = stateDir(); } catch (e) { return fail(e.reason || 'store_unsafe'); }
+  let exists = true;
+  try { fs.lstatSync(dir); } catch (e) { if (e && e.code === 'ENOENT') exists = false; else return fail('store_unsafe'); }
+  if (!exists) {
+    if (!create) return fail('not_found');
+    try {
+      OH.assertWritable();
+      fs.mkdirSync(dir, { recursive: true, mode: DIR_MODE });
+      fs.chmodSync(dir, DIR_MODE);
+    } catch (e) { return fail(e && e.reason ? e.reason : 'store_unsafe'); }
+  }
+  const checked = openDirChecked(dir);
+  return checked.ok ? { ok: true, dir } : checked;
+}
+
+const ensureStateDir = () => resolveDir(true);
+
+function readFileChecked(file) {
+  let fd;
+  try { fd = fs.openSync(file, F.O_RDONLY | F.O_NOFOLLOW | F.O_NONBLOCK); } catch (e) {
+    return e && e.code === 'ENOENT' ? fail('not_found') : fail('store_unsafe');
+  }
+  try {
+    const st = fs.fstatSync(fd);
+    if (fileUnsafe(st)) return fail('store_unsafe');
+    if (st.size > MAX_FILE_BYTES) return fail('bad_record');
+    const buf = Buffer.alloc(st.size);
+    let off = 0;
+    while (off < buf.length) {
+      const n = fs.readSync(fd, buf, off, buf.length - off, off);
+      if (n === 0) break;
+      off += n;
+    }
+    let parsed;
+    try { parsed = JSON.parse(buf.subarray(0, off).toString('utf8')); } catch (_e) { return fail('bad_record'); }
+    return isPlain(parsed) ? { ok: true, record: parsed } : fail('bad_record');
+  } catch (_e) { return fail('store_unsafe'); } finally { fs.closeSync(fd); }
+}
+
+function writeTemp(dir, name, text) {
+  const tmp = path.join(dir, `.${name}.${crypto.randomBytes(6).toString('hex')}.tmp`);
+  const fd = fs.openSync(tmp, F.O_WRONLY | F.O_CREAT | F.O_EXCL | F.O_NOFOLLOW, FILE_MODE);
+  try { fs.fchmodSync(fd, FILE_MODE); fs.writeSync(fd, text); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  return tmp;
+}
+
+function dropQuietly(p) { try { fs.unlinkSync(p); } catch (_e) { /* already gone */ } }
+
+/** Whole-file write through a temp file; `exclusive` refuses to replace (link), else rename replaces. */
+function putFile(dir, name, obj, exclusive) {
+  const text = `${JSON.stringify(obj)}\n`;
+  if (Buffer.byteLength(text) > MAX_FILE_BYTES) return fail('bad_record');
+  const final = path.join(dir, name);
+  let tmp;
+  try {
+    OH.assertWritable();
+    tmp = writeTemp(dir, name, text);
+    if (!exclusive) { fs.renameSync(tmp, final); return { ok: true }; }
+    try { fs.linkSync(tmp, final); } catch (e) {
+      if (e && e.code === 'EEXIST') {
+        let st = null;
+        try { st = fs.lstatSync(final); } catch (_e) { st = null; }
+        return st !== null && st.isFile() ? fail('exists') : fail('store_unsafe');
+      }
+      return fail('store_unsafe');
+    }
+    return { ok: true };
+  } catch (e) {
+    return fail(e && e.reason ? e.reason : 'store_unsafe');
+  } finally {
+    if (tmp !== undefined && exclusive) dropQuietly(tmp);
+  }
+}
+
+// ---------- validation (pure) ----------
+
+function questionProblem(rec) {
+  if (!isPlain(rec)) return 'bad_record';
+  if (!isStr(rec.qid) || !QID_RE.test(rec.qid)) return 'bad_qid';
+  const strings = ['session_id', 'repo', 'class', 'question', 'created', 'expires'];
+  const ok = rec.version === 1 && strings.every((k) => isStr(rec[k]))
+    && Array.isArray(rec.options) && rec.options.every(isStr)
+    && (rec.recommended === null || isStr(rec.recommended))
+    && isStr(rec.question_sha256) && SHA_RE.test(rec.question_sha256)
+    && STATES.includes(rec.state);
+  return ok ? null : 'bad_record';
+}
+
+function answerProblem(rec) {
+  if (!isPlain(rec)) return 'bad_record';
+  if (!isStr(rec.qid) || !QID_RE.test(rec.qid)) return 'bad_qid';
+  const ok = rec.version === 1 && isStr(rec.question_sha256) && SHA_RE.test(rec.question_sha256) && isStr(rec.source) && rec.source !== '';
+  return ok ? null : 'bad_record';
+}
+
+const pinProblem = (rec) => (isPlain(rec) && rec.version === 1 ? null : 'bad_record');
+
+// ---------- records ----------
+
+function writeRecord(rec, problem, name, exclusive) {
+  const bad = problem(rec);
+  if (bad !== null) return fail(bad);
+  const d = resolveDir(true);
+  if (!d.ok) return d;
+  return putFile(d.dir, name, rec, exclusive);
+}
+
+function readRecord(name, problem) {
+  const d = resolveDir(false);
+  if (!d.ok) return d;
+  const r = readFileChecked(path.join(d.dir, name));
+  if (!r.ok) return r;
+  if (problem !== null && problem(r.record) !== null) return fail('bad_record');
+  return r;
+}
+
+const qidName = (prefix, qid) => (isStr(qid) && QID_RE.test(qid) ? `${prefix}-${qid}.json` : null);
+
+function readByQid(prefix, qid, problem) {
+  const name = qidName(prefix, qid);
+  if (name === null) return fail('bad_qid');
+  const r = readRecord(name, problem);
+  return r.ok && r.record.qid !== qid ? fail('bad_record') : r;
+}
+
+function writeByQid(prefix, rec, problem) {
+  const bad = problem(rec);
+  if (bad !== null) return fail(bad);
+  return writeRecord(rec, problem, `${prefix}-${rec.qid}.json`, true);
+}
+
+const writeQuestion = (rec) => writeByQid('q', rec, questionProblem);
+const readQuestion = (qid) => readByQid('q', qid, questionProblem);
+const writeAnswer = (rec) => writeByQid('a', rec, answerProblem);
+const readAnswer = (qid) => readByQid('a', qid, answerProblem);
+const readPin = () => readRecord('pin.json', pinProblem);
+const writePin = (rec) => writeRecord(rec, pinProblem, 'pin.json', false);
+
+// ---------- atomic transition ----------
+
+function takeLock(lock) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const fd = fs.openSync(lock, F.O_WRONLY | F.O_CREAT | F.O_EXCL | F.O_NOFOLLOW, FILE_MODE);
+      try { fs.writeSync(fd, String(process.pid)); } finally { fs.closeSync(fd); }
+      return true;
+    } catch (e) {
+      if (!e || e.code !== 'EEXIST') return false;
+      let age = 0;
+      try { age = Date.now() - fs.lstatSync(lock).mtimeMs; } catch (_e) { continue; }
+      if (age < LOCK_STALE_MS) return false;
+      dropQuietly(lock);
+    }
+  }
+  return false;
+}
+
+/** Compare-and-swap of `state` from -> to under an exclusive lock file; exactly one of N parallel callers wins. */
+function transition(qid, from, to) {
+  if (!STATES.includes(from) || !STATES.includes(to)) return fail('bad_state');
+  const name = qidName('q', qid);
+  if (name === null) return fail('bad_qid');
+  const d = resolveDir(false);
+  if (!d.ok) return d;
+  const lock = path.join(d.dir, `q-${qid}.lock`);
+  try { OH.assertWritable(); } catch (e) { return fail(e && e.reason ? e.reason : 'store_unsafe'); }
+  if (!takeLock(lock)) return fail('busy');
+  try {
+    const cur = readByQid('q', qid, questionProblem);
+    if (!cur.ok) return cur;
+    if (cur.record.state !== from) return fail('state_mismatch');
+    const next = { ...cur.record, state: to };
+    const put = putFile(d.dir, name, next, false);
+    return put.ok ? { ok: true, record: next } : put;
+  } finally {
+    dropQuietly(lock);
+  }
+}
+
+const newQid = () => crypto.randomBytes(QID_BYTES).toString('hex');
+
+module.exports = {
+  SANDBOX_ROOT, STATES, QID_RE, SHA_RE, FILE_MODE, DIR_MODE,
+  stateDir, newQid, writeQuestion, readQuestion, writeAnswer, readAnswer, transition, readPin, writePin,
+  ensureStateDir, fileUnsafe,
+};

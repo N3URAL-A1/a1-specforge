@@ -1,0 +1,304 @@
+'use strict';
+// owner-store unit tests (spec 040 FR-002, wave 1): real exported functions, real files, real library objects.
+const crypto = require('crypto');
+const os = require('os');
+const { assert, t, done, scene, lib, modeOf, requireGraph, SANDBOX_ROOT, fs, path } = require('./test-lib.cjs');
+const { execFileSync } = require('child_process');
+
+const S = lib('owner-store.cjs');
+const newQid = () => crypto.randomBytes(16).toString('hex');
+const question = (over) => ({
+  version: 1, qid: newQid(), session_id: 'sess-1', repo: '/home/rob/claude-projects/some-repo', class: 'decision',
+  question: 'Proceed with plan A?', options: ['yes', 'no'], recommended: 'yes', question_sha256: 'a'.repeat(64),
+  created: '2026-12-09T10:00:00.000Z', expires: '2026-12-09T11:00:00.000Z', state: 'open', ...over,
+});
+const answer = (qid, over) => ({ version: 1, qid, question_sha256: 'a'.repeat(64), choice: 'yes', source: 'record:/x', written: '2026-12-09T10:05:00.000Z', ...over });
+const files = (dir) => fs.readdirSync(dir).sort();
+const withEuid = (delta, fn) => {
+  const orig = process.geteuid;
+  process.geteuid = () => orig.call(process) + delta;
+  try { return fn(); } finally { process.geteuid = orig; }
+};
+
+const withEuidSeq = (deltas, fn) => {
+  // The store asks for the effective uid once for the directory check, then once for the file check (the test seam
+  // that separates the two checks without needing root to chown a file).
+  const orig = process.geteuid; let n = 0;
+  process.geteuid = () => orig.call(process) + (deltas[Math.min(n++, deltas.length - 1)]);
+  try { return fn(); } finally { process.geteuid = orig; }
+};
+
+// ---- state dir resolution (D-1) ----
+t('stateDir default is <owner home>/.a1-owner when no override is set', () => {
+  delete process.env.A1_OWNER_STATE_DIR;
+  assert.strictEqual(S.stateDir(), path.join(process.env.HOME, '.a1-owner'));
+});
+t('stateDir honours A1_OWNER_STATE_DIR in test mode below the sandbox root', () => {
+  const { dir } = scene('sd-override');
+  assert.strictEqual(S.stateDir(), dir);
+});
+t('stateDir refuses an override outside the sandbox even in test mode', () => {
+  process.env.A1_OWNER_STATE_DIR = path.join(os.userInfo().homedir, '.a1-owner-elsewhere');
+  assert.throws(() => S.stateDir(), (e) => e.reason === 'state_dir_outside_sandbox');
+  process.env.A1_OWNER_STATE_DIR = '/var/tmp/ai-harness-7/../ai-harness-7x/escape';
+  assert.throws(() => S.stateDir(), (e) => e.reason === 'state_dir_outside_sandbox');
+});
+t('production module: env variables alone never switch test mode or redirect the state dir', () => {
+  const { dir } = scene('sd-prod');
+  const prod = require(path.join(process.env.A1_REPO_ROOT, '_shared/lib/owner-store.cjs'));
+  const saved = { m: process.env.A1_OWNER_TEST_MODE, tm: process.env.A1_TEST_MODE };
+  process.env.A1_OWNER_TEST_MODE = '1'; process.env.A1_TEST_MODE = '1';
+  try {
+    assert.notStrictEqual(dir, '');
+    assert.strictEqual(prod.stateDir(), path.join(os.userInfo().homedir, '.a1-owner'));
+  } finally {
+    for (const [k, v] of [['A1_OWNER_TEST_MODE', saved.m], ['A1_TEST_MODE', saved.tm]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
+});
+t('stateDir() creates nothing', () => {
+  const { dir } = scene('sd-pure');
+  S.stateDir();
+  assert.strictEqual(fs.existsSync(dir), false);
+});
+
+// ---- write / read ----
+t('writeQuestion stores the FR-002 record 0600 in a 0700 dir; readQuestion returns an equal new object', () => {
+  const { dir } = scene('wq');
+  const rec = question();
+  const w = S.writeQuestion(rec);
+  assert.strictEqual(w.ok, true, JSON.stringify(w));
+  assert.strictEqual(modeOf(dir), 0o700);
+  const names = files(dir);
+  assert.strictEqual(names.length, 1, `unexpected files ${names}`);
+  assert.strictEqual(modeOf(path.join(dir, names[0])), 0o600);
+  const r = S.readQuestion(rec.qid);
+  assert.strictEqual(r.ok, true);
+  assert.deepStrictEqual(r.record, rec);
+  assert.notStrictEqual(r.record, rec);
+  for (const f of ['version', 'qid', 'session_id', 'repo', 'class', 'question', 'options', 'recommended', 'question_sha256', 'created', 'expires', 'state']) assert.ok(f in r.record, f);
+});
+t('newQid is 128-bit random hex', () => {
+  const a = S.newQid(); const b = S.newQid();
+  assert.match(a, /^[0-9a-f]{32}$/); assert.notStrictEqual(a, b);
+});
+t('writeQuestion does not mutate a frozen input and refuses a second write of the same qid', () => {
+  scene('wq2');
+  const rec = Object.freeze(question({ options: Object.freeze(['a', 'b']) }));
+  assert.strictEqual(S.writeQuestion(rec).ok, true);
+  const again = S.writeQuestion(rec);
+  assert.deepStrictEqual(again, { ok: false, reason: 'exists' });
+});
+t('readQuestion of a missing or malformed qid gives not_found / bad_qid', () => {
+  scene('rq-missing');
+  assert.deepStrictEqual(S.readQuestion(newQid()), { ok: false, reason: 'not_found' });
+  for (const bad of ['../x', 'abc', '', null, undefined, 'A'.repeat(32), `${newQid()}/..`]) assert.deepStrictEqual(S.readQuestion(bad), { ok: false, reason: 'bad_qid' }, String(bad));
+});
+t('writeQuestion refuses records with a missing field, bad qid, bad state or wrong types (bad_record)', () => {
+  const { dir } = scene('wq-bad');
+  const cases = [question({ qid: 'nope' }), question({ state: 'weird' }), question({ options: 'yes' }), question({ question_sha256: 'zz' }), question({ version: 2 }), (() => { const r = question(); delete r.expires; return r; })(), null, 'x'];
+  for (const c of cases) {
+    const r = S.writeQuestion(c);
+    assert.strictEqual(r.ok, false); assert.ok(['bad_record', 'bad_qid'].includes(r.reason), r.reason);
+  }
+  assert.strictEqual(fs.existsSync(dir) ? files(dir).length : 0, 0);
+});
+t('writeQuestion leaves no temp files behind and the dir holds only record files', () => {
+  const { dir } = scene('wq-clean');
+  for (let i = 0; i < 5; i++) S.writeQuestion(question());
+  for (const n of files(dir)) assert.match(n, /^q-[0-9a-f]{32}\.json$/, n);
+});
+t('an oversized store file is refused (bad_record)', () => {
+  const { dir } = scene('big');
+  const rec = question(); S.writeQuestion(rec);
+  fs.writeFileSync(path.join(dir, `q-${rec.qid}.json`), JSON.stringify({ pad: 'x'.repeat(200000) }), { mode: 0o600 });
+  assert.deepStrictEqual(S.readQuestion(rec.qid), { ok: false, reason: 'bad_record' });
+});
+t('a corrupt JSON file is refused (bad_record)', () => {
+  const { dir } = scene('corrupt');
+  const rec = question(); S.writeQuestion(rec);
+  fs.writeFileSync(path.join(dir, `q-${rec.qid}.json`), '{not json', { mode: 0o600 });
+  assert.deepStrictEqual(S.readQuestion(rec.qid), { ok: false, reason: 'bad_record' });
+});
+
+// ---- store_unsafe (T9) ----
+t('a symlink in place of a question file is refused and its target is never read', () => {
+  const { work, dir } = scene('symlink');
+  const rec = question(); S.writeQuestion(rec);
+  const target = path.join(work, 'elsewhere.json');
+  fs.writeFileSync(target, JSON.stringify(rec), { mode: 0o600 });
+  const p = path.join(dir, `q-${rec.qid}.json`);
+  fs.unlinkSync(p); fs.symlinkSync(target, p);
+  assert.deepStrictEqual(S.readQuestion(rec.qid), { ok: false, reason: 'store_unsafe' });
+  const w = S.writeAnswer(answer(rec.qid)); assert.strictEqual(w.ok, true);
+  const ap = path.join(dir, `a-${rec.qid}.json`);
+  const atarget = path.join(work, 'a-elsewhere.json');
+  fs.renameSync(ap, atarget); fs.symlinkSync(atarget, ap);
+  assert.deepStrictEqual(S.readAnswer(rec.qid), { ok: false, reason: 'store_unsafe' });
+});
+t('a dangling symlink at a record path blocks a write (store_unsafe), nothing is created through it', () => {
+  const { work, dir } = scene('dangling');
+  S.writeQuestion(question());
+  const rec = question();
+  const target = path.join(work, 'created-through-link');
+  fs.symlinkSync(target, path.join(dir, `q-${rec.qid}.json`));
+  const w = S.writeQuestion(rec);
+  assert.strictEqual(w.ok, false);
+  assert.strictEqual(fs.existsSync(target), false);
+});
+t('a record file with mode 0644 or 0660 or 0400 is refused (store_unsafe)', () => {
+  const { dir } = scene('mode');
+  for (const mode of [0o644, 0o660, 0o666, 0o400, 0o640]) {
+    const rec = question(); S.writeQuestion(rec);
+    fs.chmodSync(path.join(dir, `q-${rec.qid}.json`), mode);
+    assert.deepStrictEqual(S.readQuestion(rec.qid), { ok: false, reason: 'store_unsafe' }, mode.toString(8));
+  }
+});
+t('a record file owned by another uid is refused (store_unsafe)', () => {
+  scene('uid');
+  const rec = question(); S.writeQuestion(rec);
+  withEuid(1, () => assert.deepStrictEqual(S.readQuestion(rec.qid), { ok: false, reason: 'store_unsafe' }));
+  // dir check passes (own uid), file check sees a foreign owner; and the reverse
+  withEuidSeq([0, 1], () => assert.deepStrictEqual(S.readQuestion(rec.qid), { ok: false, reason: 'store_unsafe' }));
+  withEuidSeq([1, 0], () => assert.deepStrictEqual(S.readQuestion(rec.qid), { ok: false, reason: 'store_unsafe' }));
+  assert.strictEqual(S.readQuestion(rec.qid).ok, true);
+});
+t('a state dir owned by another uid, with a wrong mode, or a symlink is refused on write and read', () => {
+  const { work, dir } = scene('dir-unsafe');
+  const rec = question(); assert.strictEqual(S.writeQuestion(rec).ok, true);
+  withEuid(1, () => { assert.strictEqual(S.writeQuestion(question()).reason, 'store_unsafe'); assert.strictEqual(S.readQuestion(rec.qid).reason, 'store_unsafe'); });
+  fs.chmodSync(dir, 0o755);
+  assert.strictEqual(S.writeQuestion(question()).reason, 'store_unsafe');
+  assert.strictEqual(S.readQuestion(rec.qid).reason, 'store_unsafe');
+  fs.chmodSync(dir, 0o700);
+  const real = path.join(work, 'real-state'); fs.renameSync(dir, real); fs.symlinkSync(real, dir);
+  assert.strictEqual(S.writeQuestion(question()).reason, 'store_unsafe');
+  assert.strictEqual(S.readQuestion(rec.qid).reason, 'store_unsafe');
+  assert.strictEqual(files(real).length, 1);
+});
+t('a hard-linked record file is refused (store_unsafe)', () => {
+  const { work, dir } = scene('hardlink');
+  const rec = question(); S.writeQuestion(rec);
+  fs.linkSync(path.join(dir, `q-${rec.qid}.json`), path.join(work, 'second-name'));
+  assert.deepStrictEqual(S.readQuestion(rec.qid), { ok: false, reason: 'store_unsafe' });
+});
+t('a FIFO or directory at a record path is refused (store_unsafe) without blocking', () => {
+  const { dir } = scene('fifo');
+  S.writeQuestion(question());
+  const rec = question();
+  const fifo = path.join(dir, `q-${rec.qid}.json`);
+  execFileSync('mkfifo', [fifo]);
+  try { assert.strictEqual(S.readQuestion(rec.qid).reason, 'store_unsafe'); } finally { fs.unlinkSync(fifo); }
+  const rec2 = question(); fs.mkdirSync(path.join(dir, `q-${rec2.qid}.json`), { mode: 0o700 });
+  assert.strictEqual(S.readQuestion(rec2.qid).reason, 'store_unsafe');
+});
+
+// ---- transition ----
+t('transition open -> used is atomic, returns a new record and leaves the input object untouched', () => {
+  const { dir } = scene('trans');
+  const rec = question(); S.writeQuestion(rec);
+  const before = S.readQuestion(rec.qid).record;
+  const r = S.transition(rec.qid, 'open', 'used');
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(r.record.state, 'used'); assert.strictEqual(before.state, 'open');
+  assert.strictEqual(S.readQuestion(rec.qid).record.state, 'used');
+  assert.strictEqual(modeOf(path.join(dir, `q-${rec.qid}.json`)), 0o600);
+  assert.deepStrictEqual(Object.keys(fs.readdirSync(dir)).length, 1);
+});
+t('transition refuses a wrong from-state (state_mismatch), unknown states (bad_state) and unknown qids (not_found)', () => {
+  scene('trans2');
+  const rec = question(); S.writeQuestion(rec);
+  assert.deepStrictEqual(S.transition(rec.qid, 'withdrawn', 'used'), { ok: false, reason: 'state_mismatch' });
+  assert.strictEqual(S.transition(rec.qid, 'open', 'weird').reason, 'bad_state');
+  assert.strictEqual(S.transition(rec.qid, 'open', 'used').ok, true);
+  assert.deepStrictEqual(S.transition(rec.qid, 'open', 'used'), { ok: false, reason: 'state_mismatch' });
+  assert.deepStrictEqual(S.transition(newQid(), 'open', 'used'), { ok: false, reason: 'not_found' });
+});
+t('transition on an unsafe file refuses (store_unsafe) and changes nothing', () => {
+  const { dir } = scene('trans3');
+  const rec = question(); S.writeQuestion(rec);
+  fs.chmodSync(path.join(dir, `q-${rec.qid}.json`), 0o644);
+  assert.strictEqual(S.transition(rec.qid, 'open', 'used').reason, 'store_unsafe');
+  fs.chmodSync(path.join(dir, `q-${rec.qid}.json`), 0o600);
+  assert.strictEqual(S.readQuestion(rec.qid).record.state, 'open');
+});
+t('six parallel processes transition the same question: exactly one wins', () => {
+  const { dir } = scene('race');
+  const rec = question(); S.writeQuestion(rec);
+  const mod = path.join(process.env.A1_TREE, '_shared/lib/owner-store.cjs');
+  const child = `node -e "const S=require(process.argv[1]);const r=S.transition(process.argv[2],'open','used');console.log(JSON.stringify({ok:r.ok,reason:r.reason||null}))" '${mod}' ${rec.qid}`;
+  const out = execFileSync('bash', ['-c', `for i in 1 2 3 4 5 6; do ${child} & done; wait`], { env: { ...process.env, A1_OWNER_STATE_DIR: dir }, encoding: 'utf8' });
+  const rs = out.trim().split('\n').map((l) => JSON.parse(l));
+  assert.strictEqual(rs.length, 6);
+  assert.strictEqual(rs.filter((r) => r.ok).length, 1, out);
+  for (const r of rs.filter((x) => !x.ok)) assert.ok(['state_mismatch', 'busy'].includes(r.reason), r.reason);
+  assert.strictEqual(S.readQuestion(rec.qid).record.state, 'used');
+  assert.ok(!files(dir).some((n) => n.endsWith('.lock') || n.endsWith('.tmp')), files(dir).join(','));
+});
+
+// ---- answer and pin ----
+t('writeAnswer / readAnswer round trip 0600, one answer per qid, validation', () => {
+  const { dir } = scene('ans');
+  const qid = newQid();
+  assert.deepStrictEqual(S.readAnswer(qid), { ok: false, reason: 'not_found' });
+  const a = answer(qid);
+  assert.strictEqual(S.writeAnswer(a).ok, true);
+  assert.strictEqual(modeOf(path.join(dir, `a-${qid}.json`)), 0o600);
+  assert.deepStrictEqual(S.readAnswer(qid).record, a);
+  assert.deepStrictEqual(S.writeAnswer(a), { ok: false, reason: 'exists' });
+  assert.strictEqual(S.writeAnswer(answer(newQid(), { question_sha256: 'short' })).reason, 'bad_record');
+  assert.strictEqual(S.writeAnswer(answer('bad')).reason, 'bad_qid');
+});
+t('writePin / readPin round trip 0600; a second pin replaces the first; missing pin is not_found', () => {
+  const { dir } = scene('pin');
+  assert.deepStrictEqual(S.readPin(), { ok: false, reason: 'not_found' });
+  assert.strictEqual(S.writePin({ version: 1, oskar_id: 'abc', written: 'x' }).ok, true);
+  assert.strictEqual(modeOf(path.join(dir, 'pin.json')), 0o600);
+  assert.strictEqual(S.readPin().record.oskar_id, 'abc');
+  assert.strictEqual(S.writePin({ version: 1, oskar_id: 'def', written: 'y' }).ok, true);
+  assert.strictEqual(S.readPin().record.oskar_id, 'def');
+  assert.strictEqual(S.writePin(null).reason, 'bad_record');
+  fs.chmodSync(path.join(dir, 'pin.json'), 0o644);
+  assert.strictEqual(S.readPin().reason, 'store_unsafe');
+});
+
+// ---- require graph ----
+t('owner-store loads no network module and no child_process', () => {
+  const g = requireGraph(path.join(process.env.A1_TREE, '_shared/lib/owner-store.cjs'));
+  for (const bad of ['child_process', 'net', 'http', 'https', 'http2', 'tls', 'dns', 'dgram']) assert.ok(!g.includes(bad), `${bad} in ${g}`);
+});
+
+// ---- xprov snapshot scope / Vodafone path (edge case) ----
+t('a record with a Vodafone repo path stays in the state dir; the xprov snapshot file list does not contain it', () => {
+  const { work, dir } = scene('snap');
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+  const repo = path.join(work, 'vodafone-repo'); fs.mkdirSync(repo);
+  const git = (...a) => execFileSync('git', ['-C', repo, ...a], { env, encoding: 'utf8' });
+  git('init', '-q', '-b', 'main'); fs.writeFileSync(path.join(repo, 'README.md'), 'hello\n'); git('add', 'README.md'); git('commit', '-q', '-m', 'init');
+  const rec = question({ repo: '/home/rob/claude-projects/vodafone-ran-planning', class: 'decision' });
+  assert.strictEqual(S.writeQuestion(rec).ok, true);
+  assert.ok(files(dir).length === 1);
+  const SN = lib('xprov-snapshot.cjs');
+  const scanned = SN.scanTrackedFiles(repo);
+  assert.ok(!scanned.error, scanned.error);
+  assert.deepStrictEqual(scanned.tracked, ['README.md']);
+  assert.ok(!path.resolve(dir).startsWith(`${fs.realpathSync(repo)}${path.sep}`), 'state dir lies inside the reviewed repo');
+  assert.strictEqual(fs.readFileSync(path.join(dir, `q-${rec.qid}.json`), 'utf8').includes('vodafone-ran-planning'), true);
+  const SC = lib('xprov-scope.cjs');
+  const relState = path.relative(repo, path.join(dir, `q-${rec.qid}.json`));
+  assert.ok(relState.startsWith('..'), 'state file is not repo-relative');
+  const cls = SC.classifyPaths([relState]);
+  assert.ok(cls && (cls.security_surface === true || (cls.matched && cls.matched.length >= 1)), 'an outside path must classify as unclassifiable (guarded), never as in-scope docs');
+});
+t('measurement: when the state dir lies INSIDE a repo, an untracked record is not in the xprov snapshot file list', () => {
+  const { work } = scene('snap-inside');
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+  const repo = path.join(work, 'home-repo'); fs.mkdirSync(repo);
+  const git = (...a) => execFileSync('git', ['-C', repo, ...a], { env, encoding: 'utf8' });
+  git('init', '-q', '-b', 'main'); fs.writeFileSync(path.join(repo, 'README.md'), 'hello\n'); git('add', 'README.md'); git('commit', '-q', '-m', 'init');
+  process.env.A1_OWNER_STATE_DIR = path.join(repo, '.a1-owner');
+  const rec = question(); assert.strictEqual(S.writeQuestion(rec).ok, true);
+  const scanned = lib('xprov-snapshot.cjs').scanTrackedFiles(repo);
+  assert.deepStrictEqual(scanned.tracked, ['README.md']);
+});
+
+done();
