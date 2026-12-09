@@ -31,8 +31,10 @@ function verifyAsync(args, min) {
   });
 }
 
-const PANE_PID = 101;
-const PANE_START = 5000;
+// The pinned pane is a REAL live process (the verify check reads its /proc start time): this test process, alive while its children run.
+const PANE_PID = process.pid;
+const PANE_START = lib('owner-proctree.cjs').readStartTime(process.pid);
+if (!Number.isInteger(PANE_START)) throw new Error('verify-lib: no /proc start time for the test process');
 const lineageOf = () => ({ pane_pid: PANE_PID, pane_start: PANE_START, matched_pid: 102, cli_pid: 103, uid: process.geteuid() });
 
 /** A fresh sandbox state dir holding an open question, the Oskar pin and a matching answer record. */

@@ -42,6 +42,17 @@ t('same pane pid, other start time (pid reuse): pin_mismatch', () => {
   refusedWith(verify([sc.q.qid]), 'pin_mismatch');
 });
 
+t('m5: the pin and the answer agree, but the pinned pane is not the live process any more (restart without re-pin): pin_mismatch, nothing consumed', () => {
+  const start = PANE_START + 7;   // the records say start+7, /proc says PANE_START
+  const a = seed('ve-live-start', { pinOver: { pane_start: start }, answer: { lineage: { ...V.lineageOf(), pane_start: start } } });
+  refusedWith(verify([a.q.qid]), 'pin_mismatch');
+  assert.strictEqual(stateOf(a), 'open');
+  const gone = 2147483646;   // no such process: /proc has no start time
+  const b = seed('ve-live-gone', { pinOver: { pane_pid: gone }, answer: { lineage: { ...V.lineageOf(), pane_pid: gone } } });
+  refusedWith(verify([b.q.qid]), 'pin_mismatch');
+  assert.strictEqual(stateOf(b), 'open');
+});
+
 t('an old pin without pane pid and start time: pin_mismatch', () => {
   const sc = seed('ve-pin-old');
   S.writePin({ version: 1, oskar_id: 'oskar-9', pinned: V.at(1), lineage: V.lineageOf() });

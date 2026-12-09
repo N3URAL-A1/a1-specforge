@@ -32,6 +32,8 @@
 //   - pin_mismatch (wave 5) also when the pin does not name the pane the answer was written from: the pin must carry
 //     pane_pid and pane_start (integers) equal to answer.lineage.pane_pid and .pane_start (an Oskar restart or a reused pid
 //     has another pane); an old pin without them fails closed. Checked after the lineage record (not_oskar first).
+//     Also live (review m5): the pane process must still exist with the pinned /proc start time (owner-proctree.readStartTime,
+//     /proc only, nothing spawned); a restarted Oskar that did not pin again, or a reused pid, is pin_mismatch.
 //   - peer_mismatch (FR-012/FR-013): only with --transcript. owner-transcript.findAnswer must find a TOP-LEVEL entry with a
 //     structural peer origin whose `from` equals the pinned id and whose body carries `[owner-answer:<qid>]`; a missing
 //     file, a malformed line, text that merely looks like an envelope, a nested block or another sender all give
@@ -50,6 +52,7 @@ const audit = require('./owner-audit.cjs');
 const lifecycle = require('./owner-lifecycle.cjs');
 const answerMod = require('./owner-answer.cjs');
 const transcript = require('./owner-transcript.cjs');
+const proctree = require('./owner-proctree.cjs');
 
 const EXIT_REFUSED = 1;
 const EXIT_USAGE = 2;
@@ -132,6 +135,11 @@ function sourceCtx(q, a, nowMs) {
   return { qid: q.record.qid, createdMs: Date.parse(q.record.created), nowMs, root: a.record.vault_root };
 }
 
+/** The pinned pane is the SAME live process: its /proc start time (read from /proc only, no child process) is still the pinned one. */
+function paneLive(pin) {
+  return proctree.readStartTime(pin.pane_pid) === pin.pane_start;
+}
+
 function trustStage(q, a, nowMs) {
   const ctx = a.ctx;
   if (!answerMod.sourceOk(a.record.source, sourceCtx(q, a, nowMs)) || !choiceOk(q.record, a.record)) return refusal('bad_source', ctx);
@@ -139,7 +147,7 @@ function trustStage(q, a, nowMs) {
   const id = pin.ok ? pin.record.oskar_id : null;
   if (typeof id !== 'string' || id === '' || a.record.oskar_id !== id) return refusal('pin_mismatch', ctx);
   if (!lineageOk(a.record.lineage)) return refusal('not_oskar', ctx);
-  if (!paneOk(pin.record, a.record.lineage)) return refusal('pin_mismatch', ctx);
+  if (!paneOk(pin.record, a.record.lineage) || !paneLive(pin.record)) return refusal('pin_mismatch', ctx);   // an Oskar restart without a re-pin invalidates
   return { ok: true, pinId: id };
 }
 
