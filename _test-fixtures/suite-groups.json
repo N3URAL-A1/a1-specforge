@@ -115,7 +115,7 @@
     "fixtures-xprov": 3
   },
   "timings": {
-    "measured": "2026-12-09",
+    "measured": "2026-11-12",
     "seconds": {
       "a1-xprov/run-tests-b.sh": 334,
       "a1-xprov/run-tests-c.sh": 353,

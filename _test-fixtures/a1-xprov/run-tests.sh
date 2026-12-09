@@ -504,6 +504,7 @@ fi
 # runner files run the same shard and leave the other one unrun without a red line.
 # Measured 2026-11-12 (each part run alone against the full run): parts 10 and 18 need the helpers of part 08, part 21
 # needs make_fake_global_home of part 04; every other part gives the same result alone. Keep those in one shard.
+# 2026-12-09 (fix 050): parts 29, 32 and 53 moved between shards; checked statically for cross-part helpers (none) and run green in their new shards.
 XP_SHARD_B="02 03 08 09 10 16 18 23 27 34 35 36 37 53"
 XP_SHARD_C="04 05 12 14 15 19 21 24 25 26 29 32 33"
 XP_SHARD=a

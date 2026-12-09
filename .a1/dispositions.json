@@ -1637,5 +1637,16 @@
     "review_reason": "Reinhard: diff is purely additive (2 commands entries, 1 affected target), timeout_ms unchanged, counter-test skips without A1_OUTER_SANDBOX=1 and re-checks in the script; no BLOCKER/MAJOR.",
     "reviewed_at": "2026-12-08T22:06:37.292Z",
     "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "config_change",
+    "fingerprint": "verify-config:.a1/verify.json:66d211a0c5699723",
+    "reason": "Fix 050 (FR-010, PR #200): only timeout_ms changes, 427500 -> 529500 = ceil(353*1500) from timings re-measured 2026-12-09 (a1-xprov a/b/c 340/334/353 s, a1-intent 295 s, all rc=0). each/argv_prefix/commands/flaky_base/ci_evidence unchanged; rule unchanged, enforced by check-timeout.cjs.",
+    "date": "2026-12-09",
+    "by": "claude-main",
+    "review": "upheld",
+    "review_reason": "Recomputed configChange(origin/main 10fcebd verify.json == merge-base 96c418c, head working tree): fields=['timeout_ms'], fingerprint 66d211a0c5699723 matches; check-timeout.cjs exit 0, 529500 = ceil(353*1500) (a1-xprov/run-tests-c.sh max); each/argv_prefix/commands/flaky_base/ci_evidence/affected/smoke canon-equal to base.",
+    "reviewed_at": "2026-12-09T15:09:58.450Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   }
 ]
