@@ -118,3 +118,7 @@ Rotated entries beyond the 100-entry ROADMAP.md Changelog window (append-only, o
 - **2026-11-11** — 025-codex-architecture-only -> done — stage transition via `product stage`
 - **2026-11-12** — 026-fast-fixture-suites -> complete — stage transition via `product stage`
 - **2026-11-12** — 026-fast-fixture-suites -> review — stage transition via `product stage`
+- **2026-11-12** — 026-fast-fixture-suites -> verify — stage transition via `product stage`
+- **2026-11-12** — 026-fast-fixture-suites -> merge — stage transition via `product stage`
+- **2026-11-12** — 026-fast-fixture-suites -> origin-cleanup — stage transition via `product stage`
+- **2026-11-12** — 026-fast-fixture-suites -> done — stage transition via `product stage`
