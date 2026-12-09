@@ -4,7 +4,7 @@ type: roadmap
 project: a1-specforge
 title: "a1-specforge — Roadmap"
 status: active
-updated: 2026-12-08
+updated: 2026-12-09
 source: "migrated from docs/roadmap.md v3.0 (2026-07-10)"
 milestones:
   - id: m0-repo-extract
@@ -499,6 +499,16 @@ features:
     finished: null
     spec_path: null
     plan_path: null
+  - id: 049-owner-questions-via-oskar
+    milestone: continuous
+    title: "Owner questions on the aiserver go to Oskar by SendMessage instead of an AskUserQuestion dialog (scope: aiserver sessions with a running Oskar; fallback to the dialog; Oskar answer counts as owner answer only with provenance check)"
+    status: planned
+    stage: null
+    depends_on: []
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
 next: 006-specforge-kritis-profile
 ---
 
@@ -585,7 +595,6 @@ None.
 
 ## Changelog
 
-- **2026-11-08** — feature '024-ux-studio' added — new feature via `product add-feature`
 - **2026-11-08** — feature.md created for '024-ux-studio' — formal spec/plan attached via `product feature-init`
 - **2026-11-09** — feature '025-codex-architecture-only' added — new feature via `product add-feature`
 - **2026-11-09** — feature.md created for '025-codex-architecture-only' — formal spec/plan attached via `product feature-init`
@@ -685,6 +694,7 @@ None.
 - **2026-12-08** — 045-specforge-test-guard -> merge — stage transition via `product stage`
 - **2026-12-08** — 045-specforge-test-guard -> origin-cleanup — stage transition via `product stage`
 - **2026-12-08** — 045-specforge-test-guard -> done — stage transition via `product stage`
+- **2026-12-09** — feature '049-owner-questions-via-oskar' added — new feature via `product add-feature`
 
 ## Appendix — migrated details
 
