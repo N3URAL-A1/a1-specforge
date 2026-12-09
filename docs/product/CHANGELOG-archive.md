@@ -106,3 +106,4 @@ Rotated entries beyond the 100-entry ROADMAP.md Changelog window (append-only, o
 - **2026-10-31** — feature '024-new-project-github-remote' added — a1-new-project Phase 1 asks once for the GitHub remote (owner/org, private) and creates it with gh after confirmation, instead of leaving the repo local-only until a later checkpoint
 - **2026-11-08** — feature '024-ux-studio' added — new feature via `product add-feature`
 - **2026-11-08** — feature.md created for '024-ux-studio' — formal spec/plan attached via `product feature-init`
+- **2026-11-09** — feature '025-codex-architecture-only' added — new feature via `product add-feature`
