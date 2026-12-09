@@ -21,7 +21,8 @@ Question exit 0: put exactly the printed `header`, `question`, `labels` (No firs
 ```bash
 node <repo>/_shared/a1-tools.cjs xprov consent request --phase <phase_name> $SIZE_ARGS > "$XREVIEW_DIR/request-claim.last-run.json"; RC=$?; echo "xprov consent request exit=$RC"
 ```
-Exit 0: Step 1. Exit 1 (No, no answer, expired): nothing was sent; print the PLAN.md notice above, take the `not_applicable` row (`codex_not_requested`), do not ask again. Consent is dialog only, never Oskar (`_shared/owner-question-routing.md`).
+Exit 0: Step 1. Exit 1 (No, no answer, expired): nothing was sent; print the PLAN.md notice above, take the `not_applicable` row (`codex_not_requested`), do not ask again.
+Consent is asked: dialog, or on the aiserver with a running Oskar the Oskar route of `_shared/owner-question-routing.md` section `Codex request consent via Oskar`.
 ## Step 1 — Run the gate (round 1; only after the plan claim exited 0)
 Capture stdout to a file, then test `$?` — never behind a pipe (`_shared/retro-template.md` owns that rule; `workflow lint` enforces it). Exit 0 = `verdict: pass`, 1 = any fail (stdout JSON names `reason`), 2 = usage error, no stdout JSON (fix the call).
 ```bash

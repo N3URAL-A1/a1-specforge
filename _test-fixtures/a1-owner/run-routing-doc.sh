@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Fixture suite: a1-owner routing doc (spec 040 FR-020, wave 7).
 # Grep test: every routable workflow points to _shared/owner-question-routing.md and keeps its queue relay text,
-# the two consent workflows carry the "dialog only" note, the doc names every dialog-only class, the fail-closed
-# rule, the main-session step and the Tier-0 limit. Planted-defect controls prove each check can fail.
+# the two consent workflows carry the Oskar-route rule of spec 041 (FR-022: "dialog, or on the aiserver with a running Oskar
+# the Oskar route of ... section `Codex request consent via Oskar`"), the doc names every dialog-only class, the fail-closed
+# rule, the main-session step and the Tier-0 limit, and its section `Codex request consent via Oskar` carries the exact commands,
+# the six invariants, the dialog-wins rule, the attestation limit and the not-applied proposal. Planted-defect controls prove
+# each check can fail.
 # Scratch only via lib/tmp.sh; no deletion by variable here.
 
 set -u
@@ -27,6 +30,14 @@ RELAY="skills/a1-new-feature/workflows/01-discover.md|question relay
 skills/a1-new-feature/workflows/03-clarify.md|return a numbered question queue and stop
 skills/a1-new-feature/workflows/04-plan.md|return a numbered question queue instead of guessing"
 CONSENT="skills/a1-plan/workflows/04b-xprov-review.md skills/a1-execute/workflows/02-execute.md"
+# Spec 041 FR-022. The rule sentence both consent workflows carry (fixed string):
+OSKAR_RULE="dialog, or on the aiserver with a running Oskar the Oskar route of \`_shared/owner-question-routing.md\` section \`Codex request consent via Oskar\`"
+SECTION_HEADING="## Codex request consent via Oskar"
+# The "Dialog only" list line of the xprov consent kinds: names these, and no longer \`request\`
+DIALOG_LINE_START="- xprov consent kinds and headers"
+DIALOG_LINE_NEEDS="consent (repo)|classification|decline|waiver|allowlist|permit"
+# Sentences inside the new section (fixed strings, the section flattened to one line, case-insensitive)
+SECTION_SENTENCES="xprov consent oskar-ask --phase <phase>|owner answer <qid> --choice|--source delegation:record/2026-12-09-oskar-entscheidet-codex-pruefung.md|xprov consent request --phase <phase> [--doc <file>] [--spec-size <size>] --via-oskar <qid> --transcript <path>|The permit of a repository comes only from Robert in a terminal|No waiver is ever written or implied|Plan and architecture documents only|No Vodafone and no customer repository without a legal record|One Yes per target|Robert's dialog answer wins|It does NOT prove that Robert wanted this particular Yes|A same-user shell (Tier-0, same-user) can still write the state files|### Proposed rule text (not applied to Robert's global rules)|nothing in \`~/.claude/rules\` was changed by this feature"
 CLASSES="consent|permit|waiver|allowlist|decline|request|classification|Vodafone|legal-red|reboot|customer data|money|public sending|classifier"
 DOC_TOKENS="fail closed|main session|Tier-0|same-user|route=oskar|owner verify|owner withdraw|never an owner answer|24 h|60 min"
 # Sentences, not tokens: each must stand in the doc verbatim (case-insensitive). A bare word like "other" or "exit 3" matches anywhere.
@@ -43,7 +54,7 @@ check() {
   done
   for f in $CONSENT; do
     grep -qF "$POINTER" "$root/$f" 2>/dev/null || { echo "no pointer in $f"; n=$((n + 1)); }
-    grep -qF "dialog only" "$root/$f" 2>/dev/null || { echo "no 'dialog only' in $f"; n=$((n + 1)); }
+    tr -s ' \n' '  ' < "$root/$f" 2>/dev/null | grep -qF -- "$OSKAR_RULE" || { echo "no Oskar-route rule in $f"; n=$((n + 1)); }
   done
   while IFS='|' read -r f pat; do
     [[ -n "$f" ]] || continue
@@ -69,6 +80,22 @@ check() {
   done
   for c in $DOC_FORBIDDEN; do
     ! grep -qiF -- "$c" <<< "$flat" || { echo "doc still carries the retired claim '$c'"; n=$((n + 1)); }
+  done
+  IFS="$IFS_OLD"
+  # spec 041 FR-022: the section, the dialog-only line, the sentences of the section
+  grep -qxF -- "$SECTION_HEADING" "$root/$DOC_REL" || { echo "doc lacks the section heading '$SECTION_HEADING'"; n=$((n + 1)); }
+  local dline; dline="$(grep -F -- "$DIALOG_LINE_START" "$root/$DOC_REL" | head -n 1)"
+  IFS='|'
+  for c in $DIALOG_LINE_NEEDS; do
+    grep -qiF -- "$c" <<< "$dline" || { echo "dialog-only line lacks '$c'"; n=$((n + 1)); }
+  done
+  IFS="$IFS_OLD"
+  # the line may name the route as a pointer, but must not list the request kind itself as dialog only
+  ! grep -qiE -- '(consent|kinds and headers)[^.]*[ (,]request[ ,)]' <<< "${dline%%. The consent for one Codex request*}" || { echo "dialog-only line still lists request"; n=$((n + 1)); }
+  local sec; sec="$(awk -v h="$SECTION_HEADING" '$0==h {on=1; next} on && /^## / {exit} on {print}' "$root/$DOC_REL" | tr -s ' \n' '  ')"
+  IFS='|'
+  for c in $SECTION_SENTENCES; do
+    grep -qiF -- "$c" <<< "$sec" || { echo "section lacks sentence '$c'"; n=$((n + 1)); }
   done
   IFS="$IFS_OLD"
   [[ "$n" -eq 0 ]]
@@ -110,8 +137,14 @@ control "pointer removed from 04c" "$t1" "no pointer in skills/a1-plan/workflows
 make_copy t7; printf 'x\n' >> "$t7/agents/a1-rene-requirement-engineer.md"
 control "pinned Rene agent edited" "$t7" "pinned file changed: agents/a1-rene-requirement-engineer.md"
 
-make_copy t2; drop_lines "$t2/skills/a1-execute/workflows/02-execute.md" "dialog only"
-control "dialog-only note removed from 02-execute" "$t2" "no 'dialog only' in skills/a1-execute"
+make_copy t2; sed 's/the Oskar route of `_shared\/owner-question-routing.md` section/see `_shared\/owner-question-routing.md` section/' "$t2/skills/a1-execute/workflows/02-execute.md" > "$t2/x.new"; mv "$t2/x.new" "$t2/skills/a1-execute/workflows/02-execute.md"
+control "Oskar-route rule changed in 02-execute" "$t2" "no Oskar-route rule in skills/a1-execute"
+
+make_copy t17; sed 's/Oskar route of `_shared\/owner-question-routing.md` section `Codex request consent via Oskar`/rule of the routing doc/' "$t17/skills/a1-plan/workflows/04b-xprov-review.md" > "$t17/x.new"; mv "$t17/x.new" "$t17/skills/a1-plan/workflows/04b-xprov-review.md"
+control "Oskar-route rule removed from 04b" "$t17" "no Oskar-route rule in skills/a1-plan/workflows/04b-xprov-review.md"
+
+make_copy t18; printf 'Consent is dialog only, never Oskar.\n' >> "$t18/skills/a1-plan/workflows/04b-xprov-review.md"; sed 's/dialog, or on the aiserver with a running Oskar the Oskar route/dialog only, the route/' "$t18/skills/a1-plan/workflows/04b-xprov-review.md" > "$t18/x.new"; mv "$t18/x.new" "$t18/skills/a1-plan/workflows/04b-xprov-review.md"
+control "the old dialog-only sentence does not replace the new rule" "$t18" "no Oskar-route rule in skills/a1-plan"
 
 make_copy t3; drop_lines "$t3/skills/a1-new-feature/workflows/03-clarify.md" "return a numbered question queue and stop"
 control "relay text removed from 03-clarify" "$t3" "relay text lost in skills/a1-new-feature/workflows/03-clarify.md"
@@ -156,6 +189,55 @@ control "the record-from-asking-session trust sentence removed from doc" "$t15" 
 
 make_copy t16; printf 'x\n' >> "$t16/skills/a1-new-feature/workflows/03-clarify.md"
 control "pinned 03-clarify edited" "$t16" "pinned file changed: skills/a1-new-feature/workflows/03-clarify.md"
+
+# spec 041 FR-022 controls: one planted defect per new check
+make_copy t20; drop_lines "$t20/$DOC_REL" "$SECTION_HEADING"
+control "the section heading removed from doc" "$t20" "doc lacks the section heading"
+
+make_copy t21; sed 's/^- xprov consent kinds and headers: consent (repo), classification, decline, waiver, allowlist, and permit\./- xprov consent kinds and headers: consent (repo), classification, decline, waiver, allowlist./' "$t21/$DOC_REL" > "$t21/x.new"; mv "$t21/x.new" "$t21/$DOC_REL"
+control "permit removed from the dialog-only line" "$t21" "dialog-only line lacks 'permit'"
+
+make_copy t22; sed 's/^- xprov consent kinds and headers: consent (repo), classification,/- xprov consent kinds and headers: consent (repo), request, classification,/' "$t22/$DOC_REL" > "$t22/x.new"; mv "$t22/x.new" "$t22/$DOC_REL"
+control "request listed again as dialog only" "$t22" "dialog-only line still lists request"
+
+make_copy t23; sed 's/consent (repo), classification/consent, classification/' "$t23/$DOC_REL" > "$t23/x.new"; mv "$t23/x.new" "$t23/$DOC_REL"
+control "consent (repo) removed from the dialog-only line" "$t23" "dialog-only line lacks 'consent (repo)'"
+
+make_copy t24; sed 's/One Yes per target/A Yes may be reused/' "$t24/$DOC_REL" > "$t24/x.new"; mv "$t24/x.new" "$t24/$DOC_REL"
+control "invariant five removed from the section" "$t24" "section lacks sentence 'One Yes per target'"
+
+make_copy t25; sed "s/Robert's dialog answer wins/the dialog is optional/" "$t25/$DOC_REL" > "$t25/x.new"; mv "$t25/x.new" "$t25/$DOC_REL"
+control "dialog-wins invariant removed from the section" "$t25" "section lacks sentence"
+
+make_copy t26; sed 's/No waiver is ever written or implied/A waiver may follow/' "$t26/$DOC_REL" > "$t26/x.new"; mv "$t26/x.new" "$t26/$DOC_REL"
+control "no-waiver invariant removed from the section" "$t26" "section lacks sentence"
+
+make_copy t27; sed 's/A same-user shell (Tier-0, same-user) can still write the state files/A shell can write files/' "$t27/$DOC_REL" > "$t27/x.new"; mv "$t27/x.new" "$t27/$DOC_REL"
+printf '%s\n' 'Tier-0 same-user elsewhere in the doc' >> "$t27/$DOC_REL"
+control "the Tier-0 same-user sentence removed from the section (the old Tier-0 line elsewhere does not count)" "$t27" "section lacks sentence 'A same-user shell"
+
+make_copy t28; sed "s/### Proposed rule text (not applied to Robert's global rules)/### Proposed rule text/" "$t28/$DOC_REL" > "$t28/x.new"; mv "$t28/x.new" "$t28/$DOC_REL"
+control "the not-applied heading removed from the section" "$t28" "section lacks sentence"
+
+make_copy t29; sed 's/nothing in `~\/.claude\/rules` was changed by this feature/the rules were updated/' "$t29/$DOC_REL" > "$t29/x.new"; mv "$t29/x.new" "$t29/$DOC_REL"
+control "the nothing-was-changed sentence removed from the section" "$t29" "section lacks sentence"
+
+make_copy t30; sed 's/It does NOT prove that Robert wanted this particular Yes/It proves Robert wanted this Yes/' "$t30/$DOC_REL" > "$t30/x.new"; mv "$t30/x.new" "$t30/$DOC_REL"
+control "the attestation limit removed from the section" "$t30" "section lacks sentence"
+
+make_copy t31; sed 's/--via-oskar <qid> --transcript <path>/--via-oskar <qid>/' "$t31/$DOC_REL" > "$t31/x.new"; mv "$t31/x.new" "$t31/$DOC_REL"
+control "the claim command without --transcript in the section" "$t31" "section lacks sentence"
+
+make_copy t32; sed 's/xprov consent oskar-ask --phase <phase>/xprov consent ask --phase <phase>/' "$t32/$DOC_REL" > "$t32/x.new"; mv "$t32/x.new" "$t32/$DOC_REL"
+control "the oskar-ask command renamed in the section" "$t32" "section lacks sentence"
+
+make_copy t33; sed 's/--source delegation:record\/2026-12-09-oskar-entscheidet-codex-pruefung.md/--source robert/' "$t33/$DOC_REL" > "$t33/x.new"; mv "$t33/x.new" "$t33/$DOC_REL"
+control "the delegation source in the answer command removed from the section" "$t33" "section lacks sentence"
+
+# a planted copy of an invariant OUTSIDE the section must not pass for the section
+make_copy t34; sed 's/One Yes per target/x/' "$t34/$DOC_REL" > "$t34/x.new"; mv "$t34/x.new" "$t34/$DOC_REL"
+printf '%s\n' '## Another section' 'One Yes per target' >> "$t34/$DOC_REL"
+control "an invariant sentence under another heading does not count for the section" "$t34" "section lacks sentence 'One Yes per target'"
 
 echo "routing-doc: pass=$pass fail=$fail"
 [[ $fail -eq 0 ]]
