@@ -1,0 +1,24 @@
+{
+  "base": "d683f76",
+  "note": "sha256 of the consent hook and consent store files at the base commit of spec 040 (FR-015). A deliberate later change to these files updates this manifest on purpose.",
+  "files": {
+    "_shared/lib/xprov-consent-allowlist.cjs": "4c2a60fb2d62a8288b9c2293a8148ebbd292c81876fcbefad8da460f3e2c4713",
+    "_shared/lib/xprov-consent-answer.cjs": "e195816cfd3c8fe084085a3ef3076a14e7b04beda4293da1063e2fe8eec7fcc4",
+    "_shared/lib/xprov-consent-asked.cjs": "2dd7147ec064b01136a178e159efad6bc9156e3bc835e12d265464356bbb4133",
+    "_shared/lib/xprov-consent-decline.cjs": "af4c7dcbb8287a0022d45d1badedf30f0cfdca8d44e468c399afaedac6f10787",
+    "_shared/lib/xprov-consent-hits.cjs": "a5482e5ff5b859e275b7ceef55a61b2ca2872a14b643eee917eb473a0dee94c3",
+    "_shared/lib/xprov-consent-ludwig.cjs": "b27fd1c001fc440edcad4b3a4bf4bd0881448928444fd47fb25d0491a1d8bed2",
+    "_shared/lib/xprov-consent-marker.cjs": "b3c2414bb8c013e1b5cf9edd4625d234f74b4c53dfced95207fe994aac877e77",
+    "_shared/lib/xprov-consent-question.cjs": "8f176b6a5df0db6e0b1a8231bbaafeb09f8223d31458b6d4103d5057f723e87c",
+    "_shared/lib/xprov-consent-record.cjs": "86b3f0f5b0db142eb0dc64d0e538d70d09b38801677faa8b540ffbada1b635fb",
+    "_shared/lib/xprov-consent-request.cjs": "cb609697d93370b8ec10466642837c6b77f9524dcac27ddff2b9fcabedcd591a",
+    "_shared/lib/xprov-consent-store.cjs": "184aa8e10744da9c98dc3724a10c77a6464f7d36522f0b7a914208346d76a162",
+    "_shared/lib/xprov-consent-targets.cjs": "033108026d37f92c16352aab330375e61a940e2987765f7770f7fea37aa6459b",
+    "_shared/lib/xprov-consent-waive.cjs": "2680efcf05d26f040eeeeff10e34f55ce68ee192f1ac654c09127ba293291f59",
+    "_shared/lib/xprov-consent.cjs": "1dc2139f0f9efc8fc93ccc91558f6a6b4abace47f85a75d70d3255ef2261fe35",
+    "_shared/lib/xprov-owner-home.cjs": "0a1aa7393d24afbeac280fbbc0d0856deaa1140f1ecd7d5b647fd459e02209d1",
+    "hooks/hooks.json": "3487a06f4b20eac83a5e4e779e1a9f40a0ac2ee011a4a7a73f9d8c84b562150f",
+    "hooks/xprov-consent-hook.cjs": "458cbc2a02540a9f9ece59e6a369ea6a4dfe056673191a7bb3cbf786e64a58b5",
+    "hooks/xprov-consent-hook.sh": "8c924b8df2e498d0bddd6f440bd8e69445d7c4fd0bf9d7d3461e2b86a84fca55"
+  }
+}
