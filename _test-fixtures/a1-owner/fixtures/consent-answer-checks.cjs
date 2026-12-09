@@ -19,6 +19,7 @@ const lib = (name) => require(path.join(PTREE, '_shared/lib', name));
 // Mutant arms run ONE named check (CA_ONLY): the whole file would run every in-pane scenario once per mutant.
 const t = process.env.CA_ONLY ? (name, fn) => (name === process.env.CA_ONLY ? TL.t(name, fn) : undefined) : TL.t;
 const O = require('./orch-lib.cjs');
+const ST = require(path.join(process.env.A1_REPO_ROOT, '_test-fixtures/lib/safe-tmp.cjs'));   // the guarded delete: only below the suite root
 
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
@@ -260,9 +261,9 @@ t('answer: an edited delegation record (sha256 not pinned) is delegation_mismatc
 
 t('answer: a missing delegation record is delegation_missing, a missing directory too', () => {
   const sc = cscene('oa8');
-  fs.rmSync(path.join(sc.vault, REC_REL));
+  ST.rmTreeMust(path.join(sc.vault, REC_REL));
   assert.deepStrictEqual(lines(inTree(sc, ansArgs(sc.q.qid, YES))), ['delegation_missing']);
-  fs.rmSync(path.join(sc.vault, 'record'), { recursive: true });
+  ST.rmTreeMust(path.join(sc.vault, 'record'));
   assert.deepStrictEqual(lines(inTree(sc, ansArgs(sc.q.qid, YES))), ['delegation_missing']);
   assert.deepStrictEqual(aFiles(sc.dir), []);
 });
@@ -271,7 +272,7 @@ t('answer: a symlinked directory component of the delegation path is delegation_
   const sc = cscene('oa9');
   const real = path.join(sc.work, 'elsewhere'); fs.mkdirSync(real);
   fs.copyFileSync(REC_FILE, path.join(real, '2026-12-09-oskar-entscheidet-codex-pruefung.md'));
-  fs.rmSync(path.join(sc.vault, 'record'), { recursive: true }); fs.symlinkSync(real, path.join(sc.vault, 'record'));
+  ST.rmTreeMust(path.join(sc.vault, 'record')); fs.symlinkSync(real, path.join(sc.vault, 'record'));
   const r = inTree(sc, ansArgs(sc.q.qid, YES));
   assert.deepStrictEqual(lines(r), ['delegation_mismatch']); assert.deepStrictEqual(aFiles(sc.dir), []);
 });
@@ -279,9 +280,9 @@ t('answer: a symlinked directory component of the delegation path is delegation_
 t('answer: a symlinked delegation file and a directory in its place are delegation_mismatch', () => {
   const sc = cscene('oa10'); const file = path.join(sc.vault, REC_REL);
   const real = path.join(sc.work, 'real.md'); fs.copyFileSync(REC_FILE, real);
-  fs.rmSync(file); fs.symlinkSync(real, file);
+  ST.rmTreeMust(file); fs.symlinkSync(real, file);
   assert.deepStrictEqual(lines(inTree(sc, ansArgs(sc.q.qid, YES))), ['delegation_mismatch']);
-  fs.rmSync(file); fs.mkdirSync(file);
+  ST.rmTreeMust(file); fs.mkdirSync(file);
   assert.deepStrictEqual(lines(inTree(sc, ansArgs(sc.q.qid, YES))), ['delegation_mismatch']);
   assert.deepStrictEqual(aFiles(sc.dir), []);
 });
@@ -402,7 +403,7 @@ t('verify: the delegation is re-checked at claim time: edited, deleted or a reco
   const why = () => { const r = OV.check(sc.q.qid, NOW_MS, tr, { consentClaim: true }); return r.ok ? 'ok' : r.reason; };
   assert.strictEqual(why(), 'ok');
   fs.appendFileSync(file, 'edit\n'); assert.strictEqual(why(), 'delegation_mismatch');
-  fs.rmSync(file); assert.strictEqual(why(), 'delegation_missing');
+  ST.rmTreeMust(file); assert.strictEqual(why(), 'delegation_missing');
   fs.writeFileSync(file, orig); assert.strictEqual(why(), 'ok');
   const af = path.join(sc.dir, `a-${sc.q.qid}.json`); const ans = JSON.parse(fs.readFileSync(af, 'utf8'));
   const put = (o) => fs.writeFileSync(af, JSON.stringify(o), { mode: 0o600 });

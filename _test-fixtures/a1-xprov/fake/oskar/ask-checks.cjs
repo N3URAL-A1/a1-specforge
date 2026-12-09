@@ -14,6 +14,7 @@ const path = require('path');
 const crypto = require('crypto');
 const assert = require('assert');
 const { spawnSync, execFileSync } = require('child_process');
+const ST = require(path.join(__dirname, '..', '..', '..', 'lib', 'safe-tmp.cjs'));   // the guarded delete (inherits the suite root from A1_FX_ROOT)
 
 const [tree, repo, phase, doc] = process.argv.slice(2);
 const root = process.env.A1_FX_ROOT;
@@ -204,7 +205,7 @@ t('route_dialog: a pin that names another pane writes no file and no audit line'
 // ---------- FR-004: refusals ----------
 t('oskar-ask: a phase without PLAN.md is plan_missing and writes nothing; a phase that does not exist is a usage error (exit 2)', () => {
   const empty = path.join(repo, '.a1', 'phases', 'p56empty'); fs.mkdirSync(empty, { recursive: true });
-  try { refused(writesNothing(() => cli(['xprov', 'consent', 'oskar-ask', '--phase', 'p56empty', '--spec-size', 'L'])), 'plan_missing'); } finally { fs.rmdirSync(empty); }
+  try { refused(writesNothing(() => cli(['xprov', 'consent', 'oskar-ask', '--phase', 'p56empty', '--spec-size', 'L'])), 'plan_missing'); } finally { ST.rmTreeMust(empty); }
   refused(writesNothing(() => cli(['xprov', 'consent', 'oskar-ask', '--phase', 'no-such-phase', '--spec-size', 'L'])), undefined, 2);
 });
 t('oskar-ask: a repository without a permit is request_not_possible and writes nothing', () => {
@@ -236,7 +237,7 @@ t('oskar-ask: a --doc under src/, under docs/ux/, outside the repo, an absolute 
     for (const d of ['src/add.js', 'docs/ux/a56.md', '../outside.md', path.join(repo, doc), 'docs/adr/link56.md', 'docs/adr/missing56.md']) {
       const r = writesNothing(() => ask(['--doc', d, '--spec-size', 'L'])); refused(r, undefined, 2);
     }
-  } finally { fs.unlinkSync(link); fs.unlinkSync(path.join(repo, 'docs', 'ux', 'a56.md')); fs.rmdirSync(path.join(repo, 'docs', 'ux')); }
+  } finally { fs.unlinkSync(link); ST.rmTreeMust(path.join(repo, 'docs', 'ux')); }
 });
 t('oskar-ask: a home mismatch is owner_home_mismatch and writes nothing', () => {
   const copy = path.join(scratch('hm'), 'tree'); fs.cpSync(path.join(tree, '_shared'), path.join(copy, '_shared'), { recursive: true });
