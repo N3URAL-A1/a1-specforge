@@ -92,7 +92,9 @@ run_net58() { # <tree> [XP_ONLY] — sets N58_OUT, N58_RC
 run_net58 "$T58"
 N58_PASS="$(printf '%s\n' "$N58_OUT" | grep -c '^PASS  ')"; N58_FAIL="$(printf '%s\n' "$N58_OUT" | grep -c '^FAIL  ')"
 assert_rc "X4 the network checks exit 0 on the tree copy" 0 "$N58_RC" "$(printf '%s\n' "$N58_OUT" | grep '^FAIL' | head -n 3)"
-[[ "$N58_PASS" -ge 23 && "$N58_FAIL" -eq 0 ]] && ok "X4 $N58_PASS network checks passed, 0 failed (at least 23 ran)" || bad "X4 network checks: $N58_PASS passed, $N58_FAIL failed (want >= 23 and 0)"
+# 23 checks run with a network namespace; where the sandbox refuses one (CI runners), the single named SKIP line for network D stands in for its 2 checks, so 21 is the floor then.
+N58_WANT=23; printf '%s\n' "$N58_OUT" | grep -q '^SKIP  network D ' && N58_WANT=21
+[[ "$N58_PASS" -ge "$N58_WANT" && "$N58_FAIL" -eq 0 ]] && ok "X4 $N58_PASS network checks passed, 0 failed (at least $N58_WANT ran)" || bad "X4 network checks: $N58_PASS passed, $N58_FAIL failed (want >= $N58_WANT and 0)"
 while IFS= read -r l58; do [[ "$l58" == FAIL* ]] && bad "X4 ${l58#FAIL  }"; done <<< "$N58_OUT"
 printf '%s\n' "$N58_OUT" | grep -E '^SKIP' | sed 's/^/      /'
 
