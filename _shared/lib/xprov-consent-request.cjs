@@ -239,4 +239,4 @@ function request(o) {
   return R.locked(() => requestLocked(o, { ...b, root: o.root, head }));
 }
 
-module.exports = { KIND, ACCEPTED, UNKNOWN_SIZE, buildText, scopeFromText, cwdMatches, buildFor, request };
+module.exports = { KIND, ACCEPTED, UNKNOWN_SIZE, buildText, scopeFromText, cwdMatches, buildFor, request, headOf, firstClaim, claimedResult, markerOf, writeRecords, scopeOfClaim };

@@ -495,10 +495,11 @@ if [[ ${#parts[@]} -eq 0 ]]; then
   echo "FAIL  harness: no parts/*.sh found under $SUITE" >&2
   fail=1
 fi
-# Shards: the parts run from three runner files, so the suite runner (bin/run-suites.sh) can run them side by side.
-#   run-tests.sh     shard a = every part in neither XP_SHARD_B nor XP_SHARD_C (a new part lands here by default)
+# Shards: the parts run from four runner files, so the suite runner (bin/run-suites.sh) can run them side by side.
+#   run-tests.sh     shard a = every part in none of XP_SHARD_B, XP_SHARD_C and XP_SHARD_D (a new part lands here by default)
 #   run-tests-b.sh   shard b = the parts listed in XP_SHARD_B
 #   run-tests-c.sh   shard c = the parts listed in XP_SHARD_C
+#   run-tests-d.sh   shard d = the parts listed in XP_SHARD_D (spec 041 Oskar consent route; its own tree copy with a TEST_MODE owner-home)
 #   bash run-tests.sh --shard all   every part in one shell, as before the split
 # The shard comes from the argument only, never from the environment: an exported variable would make both
 # runner files run the same shard and leave the other one unrun without a red line.
@@ -507,32 +508,47 @@ fi
 # 2026-12-09 (fix 050): parts 29, 32 and 53 moved between shards; checked statically for cross-part helpers (none) and run green in their new shards.
 XP_SHARD_B="02 03 08 09 10 16 18 23 27 34 35 36 37 53"
 XP_SHARD_C="04 05 12 14 15 19 21 24 25 26 29 32 33"
+# Spec 041 (feature 051): parts 54-58 are the Oskar consent route. They live in their own shard so that shards a, b and c keep
+# their measured 334-353 s; a part of this feature never moves into a, b or c.
+XP_SHARD_D="54 55 56 57 58"
 XP_SHARD=a
 if [[ $# -gt 0 ]]; then
-  if [[ $# -eq 2 && "$1" == "--shard" ]]; then XP_SHARD="$2"; else echo "FAIL  harness: usage: run-tests.sh [--shard a|b|c|all]" >&2; exit 2; fi
+  if [[ $# -eq 2 && "$1" == "--shard" ]]; then XP_SHARD="$2"; else echo "FAIL  harness: usage: run-tests.sh [--shard a|b|c|d|all]" >&2; exit 2; fi
 fi
-case "$XP_SHARD" in a|b|c|all) ;; *) echo "FAIL  harness: --shard must be a, b, c or all (got '$XP_SHARD')" >&2; exit 2 ;; esac
-# The three runner files together are the suite: run-tests.sh (shard a), run-tests-b.sh and run-tests-c.sh (by their exact call lines).
+case "$XP_SHARD" in a|b|c|d|all) ;; *) echo "FAIL  harness: --shard must be a, b, c, d or all (got '$XP_SHARD')" >&2; exit 2 ;; esac
+# The four runner files together are the suite: run-tests.sh (shard a), run-tests-b.sh, run-tests-c.sh and run-tests-d.sh (by their exact call lines).
 xp_runners="$(cd "$SUITE" && ls run*.sh | tr '\n' ' ')"
-[[ "$xp_runners" == "run-tests-b.sh run-tests-c.sh run-tests.sh " ]] || bad "harness: runner files are [$xp_runners], want exactly run-tests-b.sh, run-tests-c.sh and run-tests.sh"
+[[ "$xp_runners" == "run-tests-b.sh run-tests-c.sh run-tests-d.sh run-tests.sh " ]] || bad "harness: runner files are [$xp_runners], want exactly run-tests-b.sh, run-tests-c.sh, run-tests-d.sh and run-tests.sh"
 [[ "$(grep -cxF 'bash "$(dirname "$0")/run-tests.sh" --shard b; exit $?' "$SUITE/run-tests-b.sh")" -eq 1 && "$(grep -cvE '^(#|$)' "$SUITE/run-tests-b.sh")" -eq 2 && "$(grep -c '/tmp.sh" || exit 2' "$SUITE/run-tests-b.sh")" -eq 1 ]] \
   || bad "harness: run-tests-b.sh must consist of the guard line (sourcing lib/tmp.sh) and the one call line 'bash \"\$(dirname \"\$0\")/run-tests.sh\" --shard b; exit \$?'"
 [[ "$(grep -cxF 'bash "$(dirname "$0")/run-tests.sh" --shard c; exit $?' "$SUITE/run-tests-c.sh")" -eq 1 && "$(grep -cvE '^(#|$)' "$SUITE/run-tests-c.sh")" -eq 2 && "$(grep -c '/tmp.sh" || exit 2' "$SUITE/run-tests-c.sh")" -eq 1 ]] \
   || bad "harness: run-tests-c.sh must consist of the guard line (sourcing lib/tmp.sh) and the one call line 'bash \"\$(dirname \"\$0\")/run-tests.sh\" --shard c; exit \$?'"
+[[ "$(grep -cxF 'bash "$(dirname "$0")/run-tests.sh" --shard d; exit $?' "$SUITE/run-tests-d.sh")" -eq 1 && "$(grep -cvE '^(#|$)' "$SUITE/run-tests-d.sh")" -eq 2 && "$(grep -c '/tmp.sh" || exit 2' "$SUITE/run-tests-d.sh")" -eq 1 ]] \
+  || bad "harness: run-tests-d.sh must consist of the guard line (sourcing lib/tmp.sh) and the one call line 'bash \"\$(dirname \"\$0\")/run-tests.sh\" --shard d; exit \$?'"
 xp_in_shard() {
   [[ "$XP_SHARD" == all ]] && return 0
   if [[ " $XP_SHARD_B " == *" $1 "* ]]; then [[ "$XP_SHARD" == b ]]
   elif [[ " $XP_SHARD_C " == *" $1 "* ]]; then [[ "$XP_SHARD" == c ]]
+  elif [[ " $XP_SHARD_D " == *" $1 "* ]]; then [[ "$XP_SHARD" == d ]]
   else [[ "$XP_SHARD" == a ]]; fi
 }
-# Every NN of XP_SHARD_B and XP_SHARD_C names exactly one part file (a typo would move nothing and leave a shard short without a red line).
-for xp_nn in $XP_SHARD_B $XP_SHARD_C; do
+# Every NN of XP_SHARD_B, XP_SHARD_C and XP_SHARD_D names exactly one part file (a typo would move nothing and leave a shard short without a red line).
+for xp_nn in $XP_SHARD_B $XP_SHARD_C $XP_SHARD_D; do
   xp_hits=0; for p in "${parts[@]}"; do [[ "$(basename "$p" | cut -c1-2)" == "$xp_nn" ]] && xp_hits=$((xp_hits + 1)); done
-  [[ "$xp_hits" -eq 1 ]] || bad "harness: XP_SHARD_B/XP_SHARD_C list $xp_nn, which matches $xp_hits part files (want 1)"
+  [[ "$xp_hits" -eq 1 ]] || bad "harness: XP_SHARD_B/XP_SHARD_C/XP_SHARD_D list $xp_nn, which matches $xp_hits part files (want 1)"
 done
 for xp_nn in $XP_SHARD_B; do
   [[ " $XP_SHARD_C " != *" $xp_nn "* ]] || bad "harness: $xp_nn is in XP_SHARD_B and XP_SHARD_C"
 done
+for xp_nn in $XP_SHARD_D; do
+  [[ " $XP_SHARD_B $XP_SHARD_C " != *" $xp_nn "* ]] || bad "harness: $xp_nn is in XP_SHARD_D and in XP_SHARD_B or XP_SHARD_C"
+done
+# Spec 041: the Oskar-route helpers (make_oskar_tree, the owner guard, the mutant-arm helper). Loaded for shard d and all.
+if [[ "$XP_SHARD" == d || "$XP_SHARD" == all ]]; then
+  # shellcheck source=fake/oskar/oskar-lib.sh
+  . "$FAKE/oskar/oskar-lib.sh" || { echo "FAIL  harness: fake/oskar/oskar-lib.sh is missing or broken" >&2; exit 2; }
+  xp_oskar_start_guard || exit 2
+fi
 echo "shard: $XP_SHARD"
 timed_parts=(); : > "$SUITE_ROOT/part-times.txt"
 for p in "${parts[@]}"; do

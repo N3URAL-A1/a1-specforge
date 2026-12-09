@@ -7,6 +7,7 @@
     "fixtures-xprov": [
       "a1-xprov/run-tests-b.sh",
       "a1-xprov/run-tests-c.sh",
+      "a1-xprov/run-tests-d.sh",
       "a1-xprov/run-tests.sh"
     ],
     "fixtures-rest": [
@@ -98,6 +99,12 @@
         "a1-xprov/run-tests-c.sh"
       ]
     },
+    "fixtures-snapshot-locale-xprov-d": {
+      "kind": "snapshot-locale",
+      "suites": [
+        "a1-xprov/run-tests-d.sh"
+      ]
+    },
     "fixtures-snapshot-locale-heavy": {
       "kind": "snapshot-locale",
       "suites": [
@@ -112,14 +119,15 @@
   },
   "snapshot_incompatible": {},
   "ci_job_workers": {
-    "fixtures-xprov": 3
+    "fixtures-xprov": 4
   },
   "timings": {
     "measured": "2026-11-12",
     "seconds": {
       "a1-xprov/run-tests-b.sh": 334,
       "a1-xprov/run-tests-c.sh": 353,
-      "a1-xprov/run-tests.sh": 340,
+      "a1-xprov/run-tests.sh": 348,
+      "a1-xprov/run-tests-d.sh": 67,
       "a1-intent/run-tests.sh": 295,
       "a1-suite-runner/run-tests.sh": 91,
       "a1-probe/run-tests.sh": 50,

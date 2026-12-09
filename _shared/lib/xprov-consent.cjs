@@ -21,6 +21,9 @@
 //   decline --phase <name>   marker + index row owner_declined against a matching owner yes; writes no xprov.json, permit or waiver (FR-023, FR-024)
 //   question|ensure --kind request --phase <name> [--doc <path>] [--spec-size <S|M|L>]   the xprov-Anfrage question: Codex for the plan (no --doc) or one architecture document (spec 038 FR-006)
 //   request --phase <name> [--doc <path>] [--spec-size <S|M|L>]   claim the recorded yes of the request question: audit line, requested-* marker, index row (spec 038 FR-008); once per target
+//   oskar-ask --phase <name> [--doc <path>] [--spec-size <S|M|L>] [--session <id>]   the Oskar route of the request consent (spec 041): writes ONE owner question for that target and prints
+//       { ok, route: "oskar", qid, message }; exit 1 `route_dialog` (and nothing written) when no pinned Oskar answers here. Kind `request` only: there is no --kind flag.
+//   request ... --via-oskar <qid> --transcript <path>   the claim of Oskar's verified answer instead of a dialog yes (spec 041); --transcript only with --via-oskar
 //   allowlist --scan <snap-basename>                    one hit approval per listed hit (hit-approvals.json, never the blob-approval store), against a matching owner yes
 // Exit contract: 0 ok · 1 refused (stdout JSON names `reason`) · 2 usage error.
 // The answer is NEVER an argument: it comes from the marker the plugin hook wrote from the real tool result.
@@ -43,7 +46,7 @@ const AK = require('./xprov-consent-asked.cjs');
 
 const ECHO_MAX = 80;
 const SCOPED = Object.freeze({ waiver: W, allowlist: A, decline: D, request: RQ }); // kinds whose question is built from the phase / scan state (wave 3; decline: spec 028 FR-022; request: spec 038 FR-006)
-const KINDLESS = Object.freeze(['revoke', 'waive', 'allowlist', 'decline', 'request']); // subcommands whose kind is fixed by the subcommand itself
+const KINDLESS = Object.freeze(['revoke', 'waive', 'allowlist', 'decline', 'request', 'oskar-ask']); // subcommands whose kind is fixed by the subcommand itself
 const RECORD_KINDS = Object.freeze(['consent', 'classification']);
 const usage = (msg) => C.usageExit('consent', msg);
 const shown = (v) => JSON.stringify(String(v).slice(0, ECHO_MAX));
@@ -57,12 +60,14 @@ const FLAGS = Object.freeze({
   waive: { repo: 'string', phase: 'string' },
   allowlist: { repo: 'string', scan: 'string' },
   decline: { repo: 'string', phase: 'string' },
-  request: { repo: 'string', phase: 'string', doc: 'string', 'spec-size': 'string' },
+  request: { repo: 'string', phase: 'string', doc: 'string', 'spec-size': 'string', 'via-oskar': 'string', transcript: 'string' },
+  'oskar-ask': { repo: 'string', phase: 'string', doc: 'string', 'spec-size': 'string', session: 'string' },
 });
+const QID_RE = /^[0-9a-f]{32}$/;
 
 /** The text of a wrong phase / scan / doc flag combination, or null. */
 function scopeFlagProblem(sub, flags) {
-  const kind = sub === 'waive' ? 'waiver' : (sub === 'allowlist' || sub === 'decline' || sub === 'request' ? sub : flags.kind);
+  const kind = sub === 'waive' ? 'waiver' : (sub === 'oskar-ask' ? 'request' : (sub === 'allowlist' || sub === 'decline' || sub === 'request' ? sub : flags.kind));
   const has = (n) => flags[n] !== undefined;
   const asksOnce = sub === 'question' && AK.ASK_KINDS.includes(kind); // spec 016 wave 5: --phase <name> | --run <id> scope the one ask
   if (has('run') && !asksOnce) return '--run belongs to `question --kind consent|classification`';
@@ -96,6 +101,8 @@ function parse(sub, args) {
   }
   const scopeProblem = scopeFlagProblem(sub, flags);
   if (scopeProblem) return usage(`${sub}: ${scopeProblem}`);
+  if ('transcript' in flags && !('via-oskar' in flags)) return usage('request: --transcript belongs to --via-oskar <qid> (the claim of an Oskar answer)');
+  if ('via-oskar' in flags && !QID_RE.test(flags['via-oskar'])) return usage('request: --via-oskar needs a question id of 32 lower-case hex characters');
   if (sub !== 'revoke' && sub !== 'record' && sub !== 'waive' && sub !== 'allowlist' && flags.kind !== 'classification' && flags['ludwig-record'] !== undefined) return usage(`${sub}: --ludwig-record belongs to --kind classification (the question names the record the owner sees)`);
   if (sub !== 'revoke' && sub !== 'waive' && sub !== 'allowlist' && flags.kind === 'classification' && flags['ludwig-record'] === undefined) return usage(`${sub}: --kind classification needs --ludwig-record <vault path> (the a1-ludwig-legal record the question shows)`);
   return { flags, root };
@@ -217,12 +224,27 @@ function cmdRecord(args) {
     : (x.decision === 'yes' ? `permit recorded for ${x.repo}; the owner typed nothing in a terminal` : `denial recorded for ${x.repo}; Codex stays off until \`xprov consent revoke\``)));
 }
 
+/** `oskar-ask` (spec 041): the question for Oskar; a refusal is JSON on stdout (exit 1), a bad scope is a usage error (exit 2). */
+function cmdOskarAsk(args) {
+  const a = parse('oskar-ask', args);
+  if (a === null) return null;
+  let r;
+  try { r = require('./xprov-consent-oskar.cjs').ask({ root: a.root, phase: a.flags.phase, doc: a.flags.doc, specSize: a.flags['spec-size'], session: a.flags.session }); } catch (e) {
+    if (e && e.code === 'A1_INPUT') return usage(`oskar-ask: ${e.message}`);
+    throw e;
+  }
+  if (!r.ok) process.stderr.write(`consent oskar-ask: ${r.detail}\n`);
+  else process.stderr.write(`consent oskar-ask: send the message to Oskar with SendMessage (session orchestrator), then claim his answer with \`xprov consent request ... --via-oskar ${r.qid} --transcript <path>\`\n`);
+  return C.emitJson(r.ok ? { ok: true, route: r.route, qid: r.qid, message: r.message } : { ok: false, reason: r.reason, detail: r.detail }, r.ok ? xprov.EXIT_PASS : xprov.EXIT_FAIL, false);
+}
+
 function cmdScopedWrite(sub, args) {
   const a = parse(sub, args);
   if (a === null) return null;
   let r;
   try {
     if (sub === 'decline') r = D.decline({ root: a.root, phase: a.flags.phase });
+    else if (sub === 'request' && a.flags['via-oskar'] !== undefined) r = require('./xprov-consent-oskar-claim.cjs').claim({ root: a.root, phase: a.flags.phase, doc: a.flags.doc, specSize: a.flags['spec-size'], qid: a.flags['via-oskar'], transcript: a.flags.transcript });
     else if (sub === 'request') r = RQ.request({ root: a.root, phase: a.flags.phase, doc: a.flags.doc, specSize: a.flags['spec-size'] });
     else r = sub === 'waive' ? W.waive({ root: a.root, phase: a.flags.phase }) : A.approve({ root: a.root, scan: a.flags.scan });
   } catch (e) {
@@ -250,8 +272,9 @@ function cmdXprovConsent(args) {
   if (sub === 'ensure') return cmdEnsure(rest);
   if (sub === 'record') return cmdRecord(rest);
   if (sub === 'revoke') return cmdRevoke(rest);
+  if (sub === 'oskar-ask') return cmdOskarAsk(rest);
   if (sub === 'waive' || sub === 'allowlist' || sub === 'decline' || sub === 'request') return cmdScopedWrite(sub, rest);
-  return usage(sub === undefined ? '<question|ensure|record|revoke|waive|allowlist|decline|request> is required' : `unknown subcommand ${shown(sub)} (question, ensure, record, revoke, waive, allowlist, decline, request)`);
+  return usage(sub === undefined ? '<question|ensure|record|revoke|waive|allowlist|decline|request|oskar-ask> is required' : `unknown subcommand ${shown(sub)} (question, ensure, record, revoke, waive, allowlist, decline, request, oskar-ask)`);
 }
 
 module.exports = { cmdXprovConsent };

@@ -44,6 +44,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const OH = require('./xprov-owner-home.cjs');
+const CC = require('./owner-consent-class.cjs');
 
 const ROOT_PREFIX = 'a1-fx-root.';
 const ROOT_MARKER = '.a1-fx-root';
@@ -240,7 +241,7 @@ function questionProblem(rec) {
     && (rec.recommended === null || isStr(rec.recommended))
     && isStr(rec.question_sha256) && SHA_RE.test(rec.question_sha256)
     && STATES.includes(rec.state);
-  return ok ? null : 'bad_record';
+  return ok ? CC.bindingProblem(rec) : 'bad_record';   // spec 041: a question of class consent-request also needs its well-formed binding
 }
 
 function answerProblem(rec) {
