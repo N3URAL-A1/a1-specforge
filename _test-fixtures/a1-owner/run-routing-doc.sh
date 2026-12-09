@@ -19,7 +19,11 @@ skills/a1-new-feature/workflows/03-clarify.md|return a numbered question queue a
 skills/a1-new-feature/workflows/04-plan.md|return a numbered question queue instead of guessing"
 CONSENT="skills/a1-plan/workflows/04b-xprov-review.md skills/a1-execute/workflows/02-execute.md"
 CLASSES="consent|permit|waiver|allowlist|decline|request|classification|Vodafone|legal-red|reboot|customer data|money|public sending|classifier"
-DOC_TOKENS="fail closed|main session|Tier-0|same-user|route=oskar|exit 3|owner verify|owner withdraw|never an owner answer|other|24 h|60 min"
+DOC_TOKENS="fail closed|main session|Tier-0|same-user|route=oskar|owner verify|owner withdraw|never an owner answer|24 h|60 min"
+# Sentences, not tokens: each must stand in the doc verbatim (case-insensitive). A bare word like "other" or "exit 3" matches anywhere.
+DOC_SENTENCES="\`route=dialog\` with exit 3 means: use the dialog, no record|Free text from Oskar counts only as \`other\`|If you are unsure, pass \`--class excluded\`: the CLI then exits 4 \`dialog_only\` and you ask in the dialog|The classification is the session's duty|Oskar must refuse to relay these classes as well|\`no_answer_record\` means Oskar has not answered yet|Do not open a dialog and do not withdraw|run \`owner withdraw <qid>\` first"
+# Lines the doc must NOT carry (a retired claim: the CLI does not recognise these classes by itself)
+DOC_FORBIDDEN="exits 4 \`dialog_only\` for these"
 
 # check ROOT -> prints one line per defect; return 0 when none
 check() {
@@ -42,6 +46,16 @@ check() {
   done
   for c in $DOC_TOKENS; do
     grep -qiF "$c" "$root/$DOC_REL" || { echo "doc lacks '$c'"; n=$((n + 1)); }
+  done
+  IFS="$IFS_OLD"
+  # sentences and retired claims: matched on the doc as ONE line (a sentence may wrap), fixed strings, case-insensitive
+  local flat; flat="$(tr -s ' \n' '  ' < "$root/$DOC_REL")"
+  IFS='|'
+  for c in $DOC_SENTENCES; do
+    grep -qiF -- "$c" <<< "$flat" || { echo "doc lacks sentence '$c'"; n=$((n + 1)); }
+  done
+  for c in $DOC_FORBIDDEN; do
+    ! grep -qiF -- "$c" <<< "$flat" || { echo "doc still carries the retired claim '$c'"; n=$((n + 1)); }
   done
   IFS="$IFS_OLD"
   [[ "$n" -eq 0 ]]
@@ -94,6 +108,28 @@ control "dialog-only class removed from doc" "$t5" "doc lacks class 'waiver'"
 
 make_copy t6; a1_fx_rm_tree "$t6/$DOC_REL"
 control "doc missing" "$t6" "missing doc"
+
+# sentence controls (review M2/m6): the class rule must carry the --class excluded instruction, not just the token
+make_copy t7; sed 's/If you are unsure, pass `--class excluded`/If in doubt use the flag/' "$t7/$DOC_REL" > "$t7/doc.new"; mv "$t7/doc.new" "$t7/$DOC_REL"
+control "the --class excluded instruction removed from doc" "$t7" "doc lacks sentence"
+
+make_copy t8; printf '%s\n' '`owner ask` exits 4 `dialog_only` for these; ask in the dialog:' >> "$t8/$DOC_REL"
+control "the retired exit-4 claim for the classes is back in doc" "$t8" "retired claim"
+
+make_copy t9; sed 's/`--class excluded` stays/x/; s/If you are unsure, pass `--class excluded`/If you are unsure/' "$t9/$DOC_REL" > "$t9/doc.new"; mv "$t9/doc.new" "$t9/$DOC_REL"
+printf '%s\n' 'pass `--class excluded` somewhere else' >> "$t9/$DOC_REL"
+control "the bare token --class excluded elsewhere does not replace the sentence" "$t9" "doc lacks sentence"
+
+make_copy t10; sed 's/Free text from Oskar counts only as `other`/Free text counts/' "$t10/$DOC_REL" > "$t10/doc.new"; mv "$t10/doc.new" "$t10/$DOC_REL"
+printf '%s\n' 'another word: other' >> "$t10/$DOC_REL"
+control "the word other elsewhere does not replace the free-text sentence" "$t10" "doc lacks sentence"
+
+make_copy t11; sed 's/`route=dialog` with exit 3 means/the dialog route means/' "$t11/$DOC_REL" > "$t11/doc.new"; mv "$t11/doc.new" "$t11/$DOC_REL"
+printf '%s\n' 'we call exit 3 elsewhere' >> "$t11/$DOC_REL"
+control "the token exit 3 elsewhere does not replace the route sentence" "$t11" "doc lacks sentence"
+
+make_copy t12; sed 's/`no_answer_record` means Oskar has not answered yet/the record is missing/' "$t12/$DOC_REL" > "$t12/doc.new"; mv "$t12/doc.new" "$t12/$DOC_REL"
+control "the no_answer_record wait rule removed from doc" "$t12" "doc lacks sentence"
 
 echo "routing-doc: pass=$pass fail=$fail"
 [[ $fail -eq 0 ]]
