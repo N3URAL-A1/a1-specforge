@@ -40,6 +40,7 @@ const CLASSES = Object.freeze(['decision', 'excluded']);
 const REQUEST_KINDS = Object.freeze(['permit', 'waiver']);
 const FLAGS = Object.freeze(['question', 'option', 'recommended', 'class', 'kind', 'header', 'session', 'repo']);
 const FORMAT_RE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\p{Cf}]/gu;
+const REPEATABLE_FLAG = 'option';   // every other flag is single-valued: a repeat is a usage error, never "the last one wins"
 const XPROV_RE = /^xprov/;
 
 const out = (line) => process.stdout.write(`${line}\n`);
@@ -50,7 +51,7 @@ function usage(reason) {
   process.exitCode = EXIT_USAGE;
 }
 
-/** { flags: { name: [values] } } or { error }. Only `--name value` pairs. */
+/** { flags: { name: [values] } } or { error }. Only `--name value` pairs; only --option may repeat (others: "given twice"). */
 function parse(args) {
   const flags = {};
   for (let i = 0; i < args.length; i += 2) {
@@ -58,6 +59,7 @@ function parse(args) {
     if (typeof a !== 'string' || !a.startsWith('--') || !FLAGS.includes(a.slice(2))) return { error: `unknown argument ${text.cleanText(a)}` };
     if (i + 1 >= args.length) return { error: `${a} needs a value` };
     const name = a.slice(2);
+    if (name !== REPEATABLE_FLAG && name in flags) return { error: `${a} given twice` };
     flags[name] = [...(flags[name] || []), String(args[i + 1])];
   }
   return { flags };

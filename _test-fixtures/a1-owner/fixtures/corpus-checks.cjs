@@ -27,7 +27,9 @@ const lines = (r) => r.out.split('\n').filter((l) => l !== '');
 const first = (r) => (r.out || '').trim().split('\n')[0];
 const stateOf = (sc) => readJson(qPath(sc.dir, sc.q.qid)).state;
 const ask = (extra, env) => {
-  const r = spawnSync(process.execPath, [V.TOOLS, 'owner', 'ask', '--question', 'Allow it?', '--option', 'yes', '--option', 'no', '--recommended', 'no', ...extra], { encoding: 'utf8', env: { ...process.env, ...(env || {}) } });
+  // the base question is dropped when the row brings its own: a single-valued flag may not repeat (M1)
+  const base = extra.includes('--question') ? [] : ['--question', 'Allow it?'];
+  const r = spawnSync(process.execPath, [V.TOOLS, 'owner', 'ask', ...base, '--option', 'yes', '--option', 'no', '--recommended', 'no', ...extra], { encoding: 'utf8', env: { ...process.env, ...(env || {}) } });
   return { rc: r.status, out: `${r.stdout}${r.stderr}` };
 };
 
@@ -240,6 +242,17 @@ for (const [what, patch] of [['question text', { question: 'Proceed with the rol
     refused('T12', 'FR-005', `\`owner ask --header ${JSON.stringify(header)}\` (xprov namespace)`, 'dialog_only', () => {
       scene('c-t12-h'); return ask(['--header', header], { A1_HOST_ID: 'aiserver' });
     }, undefined, true);
+  }
+  // M1: a repeated single-valued flag is a usage error; the last value must never decide the route.
+  const twice = [['--class', 'excluded', 'decision'], ['--class', 'decision', 'excluded'], ['--kind', 'consent', 'x'], ['--kind', 'x', 'consent'],
+    ['--header', 'xprov-Neu', 'Datenbank'], ['--header', 'Datenbank', 'xprov-Neu'], ['--question', 'Allow it?', 'Other?'], ['--recommended', 'no', 'yes'],
+    ['--session', 's-1', 's-2'], ['--repo', '/a', '/b']];
+  for (const [flag, v1, v2] of twice) {
+    let dir;
+    refused('T12', 'FR-005', `\`owner ask ${flag} ${v1} ${flag} ${v2}\` (a repeated single-valued flag)`, 'twice', () => {
+      dir = scene(`c-t12-rep-${flag.slice(2)}-${v1.replace(/\W/g, '')}`).dir;
+      return ask([flag, v1, flag, v2], { A1_HOST_ID: 'aiserver' });
+    }, () => assert.deepStrictEqual(fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.startsWith('q-')) : [], []), true);
   }
   refused('T12', 'FR-005', '`owner ask --class excluded`', 'dialog_only', () => { scene('c-t12-x'); return ask(['--class', 'excluded'], { A1_HOST_ID: 'aiserver' }); }, undefined, true);
 }

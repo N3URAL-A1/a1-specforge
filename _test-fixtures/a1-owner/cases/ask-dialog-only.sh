@@ -15,10 +15,11 @@ HEADERS="$(node -e 'const q=require(process.argv[1]); console.log(Object.values(
 [[ " $KINDS " == *" consent "* && " $KINDS " == *" waiver "* && " $KINDS " == *" allowlist "* && " $KINDS " == *" decline "* ]] \
   && ok "the real kind list holds consent, waiver, allowlist, decline ($KINDS)" || bad "unexpected real kind list: $KINDS"
 
-refused() { # <name> <ask args...>
+refused() { refused_args "$1" "${BASE[@]}" "${@:2}"; }   # <name> <ask args...> (BASE first)
+refused_args() { # <name> <complete ask args>
   local name="$1"; shift
   ask_scene dialogonly; ask_pin
-  PATH="$ASK_SHIM_BIN:$PATH" ask_run "${BASE[@]}" "$@"
+  PATH="$ASK_SHIM_BIN:$PATH" ask_run "$@"
   assert_rc "$name" 4 "$OWNER_RC" "$OWNER_OUT $OWNER_ERR"
   case "$OWNER_OUT$OWNER_ERR" in *dialog_only*) ok "$name: reason dialog_only" ;; *) bad "$name: no dialog_only in: $OWNER_OUT $OWNER_ERR" ;; esac
   case "$OWNER_OUT" in *"[owner-question:"*|*"route=oskar"*) bad "$name: printed an oskar block" ;; *) ok "$name: no marker, no route=oskar" ;; esac
@@ -36,7 +37,32 @@ refused "permit request" --kind permit
 refused "waiver request" --kind waiver
 refused "class excluded" --class excluded
 refused "class excluded with an invalid option set (refusal precedes validation)" --class excluded --option only
-refused "a consent kind without options or recommendation (refusal precedes validation)" --kind consent --question "x" --option a
+refused_args "a consent kind without options or recommendation (refusal precedes validation)" ask --kind consent --question "x" --option a
+
+# M1 (review round 1): a single-valued flag given twice is a usage error (exit 2), never a check of the last value only.
+# `--class excluded --class decision` and `--kind consent --kind x` used to be routed to Oskar.
+repeated() { # <flag> <first value> <second value> [extra args before the pair]
+  local flag="$1" v1="$2" v2="$3" L="$1 $2 then $3"
+  ask_scene "twice-${flag#--}-${v1//[^a-zA-Z]/}"; ask_pin
+  : > "$ASK_TMUX_LOG"
+  PATH="$ASK_SHIM_BIN:$PATH" ask_run "${BASE[@]}" "$flag" "$v1" "$flag" "$v2"
+  assert_rc "repeated $L is a usage error" 2 "$OWNER_RC" "$OWNER_OUT $OWNER_ERR"
+  case "$OWNER_OUT$OWNER_ERR" in *"given twice"*) ok "repeated $L: reason 'given twice'" ;; *) bad "repeated $L: no 'given twice' in: $OWNER_OUT $OWNER_ERR" ;; esac
+  case "$OWNER_OUT" in *"[owner-question:"*|*"route=oskar"*) bad "repeated $L: printed an oskar block" ;; *) ok "repeated $L: no marker, no route=oskar" ;; esac
+  if [[ "$(ask_qrecs)" -eq 0 ]]; then ok "repeated $L: wrote no question record"; else bad "repeated $L: wrote a question record"; fi
+  [[ ! -s "$ASK_TMUX_LOG" ]] && ok "repeated $L: no route probe ran" || bad "repeated $L: tmux was probed"
+}
+repeated --class excluded decision
+repeated --class decision excluded
+repeated --kind consent x
+repeated --kind x consent
+repeated --header xprov-Neu Datenbank
+repeated --header Datenbank xprov-Neu
+repeated --question "Allow it?" "Allow it too?"
+repeated --recommended no yes
+repeated --session s-1 s-2
+repeated --repo /a /b
+# --option is the one flag that repeats: the BASE row above already passes two of them.
 
 # Audit: a refusal appends a refusal line (reason dialog_only), never the question text.
 ask_scene audit; ask_pin
