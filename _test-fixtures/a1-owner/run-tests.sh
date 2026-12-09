@@ -5,8 +5,9 @@
 # uses the helpers defined here: ok/bad/assert_rc/json_get-free plain asserts, owner_run, and the tree variables.
 #
 # Isolation (spec 040 FR-021, D-1):
-#   - the guard (lib/guard.sh) aborts with exit 2 and a named reason before anything runs when TMPDIR is outside
-#     /var/tmp/ai-harness-7, and again after the harness set HOME / A1_OWNER_STATE_DIR (HOME must not be the passwd home);
+#   - the sandbox is the guarded suite root of lib/tmp.sh ($A1_FX_ROOT, below realpath of TMPDIR, spec 039). The guard
+#     (lib/guard.sh) aborts with exit 2 and a named reason unless HOME, TMPDIR, A1_OWNER_STATE_DIR and
+#     A1_OWNER_TMUX_SOCKET lie at/below that root (HOME must not be the passwd home);
 #   - every scratch dir comes from lib/tmp.sh (mk_workdir), removed by its guarded EXIT trap;
 #   - test mode is a property of the TREE COPY, not of the environment: make_tree copies _shared/ and swaps the
 #     owner-home module for lib/owner-home-fake.cjs (exports TEST_MODE: true), as the xprov suite does. The live tree
@@ -23,12 +24,6 @@ LIVE_TOOLS="$REPO_ROOT/_shared/a1-tools.cjs"   # REAL tree: static checks only
 
 # shellcheck source=lib/guard.sh
 . "$SUITE/lib/guard.sh" || exit 2
-# First guard run: before the temp helper creates anything. TMPDIR must already lie in the sandbox; HOME is checked
-# again below once the harness has set its own.
-if [[ -z "${TMPDIR:-}" ]] || ! _owner_under_sandbox "$TMPDIR" allow-root; then
-  echo "FAIL  guard: tmpdir_outside_sandbox (TMPDIR='${TMPDIR:-}' must lie below $A1_OWNER_SANDBOX_ROOT; run through the sandbox wrapper)" >&2
-  exit 2
-fi
 . "$(cd "$SUITE/../lib" && pwd)/tmp.sh" || exit 2
 
 if [[ -L "$REPO_ROOT/_shared" ]]; then echo "FAIL  harness: $REPO_ROOT/_shared is a symlink; refusing to run against a linked tree" >&2; exit 2; fi

@@ -12,28 +12,44 @@ guard_probe() {
   [[ -z "$want_reason" ]] || assert_contains "guard: $name names $want_reason" "$out" "guard: $want_reason"
 }
 
+# A fake suite root (name + marker as tmp.sh writes them) inside the real, guarded suite root; deleted with it.
 mk_workdir GUARD_W guard-w
-GOOD_HOME="$GUARD_W/home"; mkdir -p "$GOOD_HOME"
-GOOD_STATE="$GUARD_W/state"
+GUARD_W="$(cd "$GUARD_W" && pwd -P)"
+FAKE_ROOT="$GUARD_W/a1-fx-root.probe1"; mkdir -p "$FAKE_ROOT/home"
+printf 'pid=1\nroot=%s\n' "$FAKE_ROOT" > "$FAKE_ROOT/.a1-fx-root"
+GOOD_HOME="$FAKE_ROOT/home"; GOOD_STATE="$FAKE_ROOT/state"; GOOD_SOCK="$FAKE_ROOT/orch/tmux.sock"
+G=(A1_FX_ROOT="$FAKE_ROOT" HOME="$GOOD_HOME" TMPDIR="$FAKE_ROOT" A1_OWNER_STATE_DIR="$GOOD_STATE")
 
-guard_probe "accepts HOME, TMPDIR and state dir inside the sandbox" 0 "" HOME="$GOOD_HOME" TMPDIR="$GUARD_W" A1_OWNER_STATE_DIR="$GOOD_STATE"
-guard_probe "HOME equal to the passwd home aborts" 2 home_is_real_home HOME="$PASSWD_HOME" TMPDIR="$GUARD_W" A1_OWNER_STATE_DIR="$GOOD_STATE"
-guard_probe "HOME equal to the passwd home via a trailing slash aborts" 2 home_is_real_home HOME="$PASSWD_HOME/" TMPDIR="$GUARD_W" A1_OWNER_STATE_DIR="$GOOD_STATE"
-guard_probe "HOME outside the sandbox aborts" 2 home_outside_sandbox HOME="/var/tmp/ai-harness-not-the-root" TMPDIR="$GUARD_W" A1_OWNER_STATE_DIR="$GOOD_STATE"
-guard_probe "TMPDIR outside the sandbox aborts" 2 tmpdir_outside_sandbox HOME="$GOOD_HOME" TMPDIR="/var/tmp" A1_OWNER_STATE_DIR="$GOOD_STATE"
-guard_probe "state dir outside the sandbox aborts" 2 state_dir_outside_sandbox HOME="$GOOD_HOME" TMPDIR="$GUARD_W" A1_OWNER_STATE_DIR="/var/tmp/other-owner-state"
-guard_probe "state dir with .. escaping the sandbox aborts" 2 state_dir_outside_sandbox HOME="$GOOD_HOME" TMPDIR="$GUARD_W" A1_OWNER_STATE_DIR="$A1_OWNER_SANDBOX_ROOT/../escaped-owner-state"
-guard_probe "state dir equal to the sandbox root itself aborts" 2 state_dir_outside_sandbox HOME="$GOOD_HOME" TMPDIR="$GUARD_W" A1_OWNER_STATE_DIR="$A1_OWNER_SANDBOX_ROOT"
-guard_probe "state dir without --require-state may be unset" 0 "" HOME="$GOOD_HOME" TMPDIR="$GUARD_W" A1_OWNER_STATE_DIR=
-guard_probe "state dir unset aborts with --require-state" 2 state_dir_unset HOME="$GOOD_HOME" TMPDIR="$GUARD_W" A1_OWNER_STATE_DIR= GUARD_ARGS=--require-state
+guard_probe "accepts HOME, TMPDIR and state dir inside the suite root" 0 "" "${G[@]}"
+guard_probe "accepts a tmux socket inside the suite root" 0 "" "${G[@]}" A1_OWNER_TMUX_SOCKET="$GOOD_SOCK"
+guard_probe "tmux socket outside the suite root aborts" 2 tmux_socket_outside_sandbox "${G[@]}" A1_OWNER_TMUX_SOCKET="$GUARD_W/tmux.sock"
+guard_probe "HOME equal to the passwd home aborts" 2 home_is_real_home "${G[@]}" HOME="$PASSWD_HOME"
+guard_probe "HOME equal to the passwd home via a trailing slash aborts" 2 home_is_real_home "${G[@]}" HOME="$PASSWD_HOME/"
+guard_probe "HOME outside the suite root aborts" 2 home_outside_sandbox "${G[@]}" HOME="$GUARD_W/other-home"
+guard_probe "TMPDIR outside the suite root aborts" 2 tmpdir_outside_sandbox "${G[@]}" TMPDIR="$GUARD_W"
+guard_probe "state dir outside the suite root aborts" 2 state_dir_outside_sandbox "${G[@]}" A1_OWNER_STATE_DIR="$GUARD_W/other-state"
+guard_probe "state dir with .. escaping the suite root aborts" 2 state_dir_outside_sandbox "${G[@]}" A1_OWNER_STATE_DIR="$FAKE_ROOT/../escaped-state"
+guard_probe "state dir equal to the suite root itself aborts" 2 state_dir_outside_sandbox "${G[@]}" A1_OWNER_STATE_DIR="$FAKE_ROOT"
+guard_probe "state dir may be unset without --require-state" 0 "" "${G[@]}" A1_OWNER_STATE_DIR=
+guard_probe "state dir unset aborts with --require-state" 2 state_dir_unset "${G[@]}" A1_OWNER_STATE_DIR= GUARD_ARGS=--require-state
 
-# A symlink inside the sandbox that points outside it must not launder the state dir.
-ln -s /var/tmp "$GUARD_W/link-out"
-guard_probe "state dir behind a symlink leaving the sandbox aborts" 2 state_dir_outside_sandbox HOME="$GOOD_HOME" TMPDIR="$GUARD_W" A1_OWNER_STATE_DIR="$GUARD_W/link-out/owner-state"
+# A symlink inside the root that points outside it must not launder the state dir.
+ln -s "$GUARD_W" "$FAKE_ROOT/link-out"
+guard_probe "state dir behind a symlink leaving the suite root aborts" 2 state_dir_outside_sandbox "${G[@]}" A1_OWNER_STATE_DIR="$FAKE_ROOT/link-out/owner-state"
 
-# The sandbox root is a constant: an env var of that name must not move it.
-out="$(env A1_OWNER_SANDBOX_ROOT=/var/tmp HOME="$GOOD_HOME" TMPDIR="/var/tmp" A1_OWNER_STATE_DIR=/var/tmp/x bash -c '. "$0"; owner_guard_check' "$GUARD_SH" 2>&1)"; rc=$?
-assert_rc "guard: the sandbox root cannot be moved by an environment variable" 2 "$rc" "$out"
+# The suite root itself must be refused when unset or unsafe (fail closed).
+guard_probe "suite root unset aborts" 2 suite_root_unset "${G[@]}" A1_FX_ROOT=
+guard_probe "suite root equal to the passwd home aborts" 2 suite_root_unsafe "${G[@]}" A1_FX_ROOT="$PASSWD_HOME"
+guard_probe "suite root that is an ancestor of the passwd home aborts" 2 suite_root_unsafe "${G[@]}" A1_FX_ROOT="$(dirname "$PASSWD_HOME")"
+guard_probe "suite root '/' aborts" 2 suite_root_unsafe "${G[@]}" A1_FX_ROOT=/
+guard_probe "suite root that is TMPDIR's parent aborts" 2 suite_root_unsafe "${G[@]}" A1_FX_ROOT="$GUARD_W" TMPDIR="$FAKE_ROOT"
+guard_probe "suite root that does not exist aborts" 2 suite_root_unsafe "${G[@]}" A1_FX_ROOT="$GUARD_W/a1-fx-root.missing"
+mkdir -p "$GUARD_W/a1-fx-root.nomarker/home"
+guard_probe "suite root without the tmp.sh marker aborts" 2 suite_root_unsafe A1_FX_ROOT="$GUARD_W/a1-fx-root.nomarker" HOME="$GUARD_W/a1-fx-root.nomarker/home" TMPDIR="$GUARD_W/a1-fx-root.nomarker" A1_OWNER_STATE_DIR="$GUARD_W/a1-fx-root.nomarker/s"
+mkdir -p "$GUARD_W/plainname/home"; printf 'pid=1\nroot=%s\n' "$GUARD_W/plainname" > "$GUARD_W/plainname/.a1-fx-root"
+guard_probe "suite root not named like a tmp.sh root aborts" 2 suite_root_unsafe A1_FX_ROOT="$GUARD_W/plainname" HOME="$GUARD_W/plainname/home" TMPDIR="$GUARD_W/plainname" A1_OWNER_STATE_DIR="$GUARD_W/plainname/s"
+mkdir -p "$GUARD_W/a1-fx-root.wrongmarker/home"; printf 'pid=1\nroot=/elsewhere\n' > "$GUARD_W/a1-fx-root.wrongmarker/.a1-fx-root"
+guard_probe "suite root whose marker names another root aborts" 2 suite_root_unsafe A1_FX_ROOT="$GUARD_W/a1-fx-root.wrongmarker" HOME="$GUARD_W/a1-fx-root.wrongmarker/home" TMPDIR="$GUARD_W/a1-fx-root.wrongmarker" A1_OWNER_STATE_DIR="$GUARD_W/a1-fx-root.wrongmarker/s"
 
 # The harness itself ran guarded: HOME is not the passwd home and everything lies below the root.
 [[ "$HOME" != "$PASSWD_HOME" ]] && ok "guard: the suite HOME is not the passwd home" || bad "guard: the suite HOME is the passwd home"
