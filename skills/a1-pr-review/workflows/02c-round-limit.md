@@ -14,7 +14,7 @@ unchanged PR diff again. A new finding outside the fix diff is at most MINOR, ma
 ## Round limit reached (exit 1)
 
 Two review rounds without a clean result (`owner_decision`), or a round while that stop is open
-(`owner_decision_pending`). Stop fixing. Ask the owner with AskUserQuestion (one question, neutral header such
+(`owner_decision_pending`). Stop fixing. Ask the owner with AskUserQuestion (routable per `_shared/owner-question-routing.md`; one question, neutral header such
 as "PR review"), naming the PR, the open findings in one line each and the round count:
 
 1. **Simplify**: cut the change to its core, then one more round (count restarts).

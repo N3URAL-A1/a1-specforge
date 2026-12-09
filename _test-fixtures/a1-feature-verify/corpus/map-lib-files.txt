@@ -109,6 +109,17 @@ metrics-runs.cjs
 metrics.cjs
 modernize.cjs
 optin-logs.cjs
+owner-answer.cjs
+owner-ask.cjs
+owner-audit.cjs
+owner-cli.cjs
+owner-lifecycle.cjs
+owner-proctree.cjs
+owner-route.cjs
+owner-store.cjs
+owner-text.cjs
+owner-transcript.cjs
+owner-verify.cjs
 pack.cjs
 phantom.cjs
 postmortem-fields.cjs
@@ -174,6 +185,7 @@ verify-affected.cjs
 verify-base.cjs
 verify-check.cjs
 verify-cli.cjs
+verify-feature-check.cjs
 verify-feature-cli.cjs
 verify-feature-map.cjs
 verify-feature-run.cjs
@@ -185,6 +197,7 @@ verify-reporters.cjs
 verify-reuse.cjs
 verify-run.cjs
 verify-runner-path.cjs
+verify-wrapper.cjs
 wave-checks.cjs
 wave-next-check.cjs
 wave.cjs
@@ -213,6 +226,7 @@ xprov-consent-ludwig.cjs
 xprov-consent-marker.cjs
 xprov-consent-question.cjs
 xprov-consent-record.cjs
+xprov-consent-request.cjs
 xprov-consent-store.cjs
 xprov-consent-targets.cjs
 xprov-consent-waive.cjs
@@ -227,6 +241,7 @@ xprov-feedback.cjs
 xprov-filter.cjs
 xprov-gate-nopermit.cjs
 xprov-gate.cjs
+xprov-gitleaks.toml
 xprov-hit-approvals.cjs
 xprov-hit-cover.cjs
 xprov-homemark.cjs
@@ -238,11 +253,17 @@ xprov-owner-home.cjs
 xprov-permit.cjs
 xprov-permits.cjs
 xprov-preflight.cjs
+xprov-recommend.cjs
 xprov-recover.cjs
 xprov-repo-identity.cjs
+xprov-request-gate.cjs
+xprov-request-sticky.cjs
+xprov-request-store.cjs
+xprov-run-feedback.cjs
 xprov-run.cjs
 xprov-runrecord.cjs
 xprov-scan-records.cjs
+xprov-scope-globs.json
 xprov-scope.cjs
 xprov-session-tools.cjs
 xprov-snapshot-exclude.cjs

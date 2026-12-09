@@ -123,7 +123,7 @@ Rene appends to the spec file directly while the interview runs.
 **Question relay (owner of this rule; the Clarify brief in `03-clarify.md` and the Vincente brief in `04-plan.md` point here).**
 `AskUserQuestion` is not available in every subagent run. The agent returns the numbered question queue and stops. The
 orchestrator asks the user (`AskUserQuestion`) and resumes the returned agent by its agent id via `SendMessage` with the
-answers, never a new named spawn (`_shared/spawn-policy.md` S1), so the normal path spawns nothing extra.
+answers, never a new named spawn (`_shared/spawn-policy.md` S1), so the normal path spawns nothing extra. Route per `_shared/owner-question-routing.md` (aiserver with Oskar: whole queue via Oskar, else the dialog).
 
 ## Step 3b — Size triage (S/M/L)
 

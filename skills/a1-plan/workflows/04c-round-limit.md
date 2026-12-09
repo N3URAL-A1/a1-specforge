@@ -27,7 +27,7 @@ echo "round snapshot N=$N"
 
 ## Round limit reached (exit 1)
 `review round` exited 1: two audit rounds without a pass since the last pass or owner decision.
-Stop revising. Ask the owner with AskUserQuestion (one question; header neutral, e.g. "Plan audit"),
+Stop revising. Ask the owner with AskUserQuestion (one question; header neutral, e.g. "Plan audit"; routable per `_shared/owner-question-routing.md`),
 naming the phase, the open BLOCKERs in one line each, the round count, and `split_candidate` when set:
 
 1. **Simplify**: cut the plan to the spec's ACs; the open BLOCKERs guide the cut.

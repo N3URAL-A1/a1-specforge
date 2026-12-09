@@ -222,7 +222,7 @@ done < "$TARGETS_LIST"
 ); RC=$?; echo "design review block exit=$RC"
 ```
 
-For each `ASK <file>`, one file at a time: run `xprov consent question --kind request --phase <phase_name> --doc <file>` (exit 0: put exactly the printed `header`, `question`, `labels` with AskUserQuestion, No first, one question, no `answers`; exit 1: ask nothing, print the `<file>` notice, next file), then this block, which claims the answer and only after exit 0 runs the gate for that file:
+For each `ASK <file>`, one file at a time: run `xprov consent question --kind request --phase <phase_name> --doc <file>` (dialog only, never routed to Oskar, `_shared/owner-question-routing.md`; exit 0: put exactly the printed `header`, `question`, `labels` with AskUserQuestion, No first, one question, no `answers`; exit 1: ask nothing, print the `<file>` notice, next file), then this block, which claims the answer and only after exit 0 runs the gate for that file:
 
 ```bash
 ( cd "$WORK_PATH" || { echo "STOP: cannot enter WORK_PATH=$WORK_PATH"; exit 2; }
