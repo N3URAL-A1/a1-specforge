@@ -101,8 +101,8 @@ function claimLocked(o, clock) {
   const bd = bindingStep(c.question.binding, BND.bindingOf(b, RI.readOrigin(o.root), root));
   if (bd !== null && bd.refusal) return fin(bd.refusal);
   if (bd === null && !sameQuestion(c.question, b)) return fin(refuse('question_tampered', 'the stored question differs from the question rebuilt now; nothing written'));
-  const vf = VF.vodafoneRefusal(o.root, c.answer.vault_root);
-  if (vf !== null) return fin(refuse(vf.reason, `a Vodafone repository (or its hub is unusable: ${vf.detail}) never goes to Codex; nothing written`));
+  const vf = VF.vodafoneRefusal(o.root, root);
+  if (vf !== null) return fin(refuse(vf.reason, VF.refusalMessage(vf)));
   if (dialogAnswered(b.key, b.question.hash, clock.ms)) return fin(refuse('dialog_answer_present', 'the owner already answered this question in the dialog; the dialog governs; nothing written'));
   const consumeOrRefuse = () => { const u = OV.consumeQid(o.qid, c.ctx); return u.ok ? null : fin(refuse(u.reason, `the owner question could not be consumed (${u.reason}); nothing written`)); };
   if (c.answer.choice !== b.question.labels[1]) {

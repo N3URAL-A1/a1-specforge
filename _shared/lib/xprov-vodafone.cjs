@@ -12,9 +12,11 @@
 //       non-regular file, over 256 KiB, any read error), hub_no_frontmatter (no `---` block at the top that closes).
 //       Only the frontmatter block counts: a hub body that mentions `cluster: vodafone` is no reason (ai-harness.md does).
 //       Any `cluster:` line of the block is read (the key can appear twice); a value is read unquoted, without a ` #` comment, case-folded.
-//       Fail closed on shapes this reader does not parse: a `cluster:` value that is empty or starts with a YAML indicator (block list, `>` / `|`
-//       scalar, flow list, anchor, tag ...) is hub_unreadable, and a frontmatter without any `cluster:` key is hub_unreadable (review round 1:
-//       the old null for these shapes let a Vodafone hub through). A `tags:` entry naming vodafone (scalar, flow or block list) is hub_tags.
+//       Fail closed on shapes this reader does not parse: a `cluster:` value that is empty, a null form (`''`, `~`, `null`, any case, quotes stripped) or starts with a YAML
+//       indicator (block list, `>` / `|` scalar, flow list, anchor, tag ...), an indented continuation line right after the key, and any quoted key
+//       (`"cluster":`) are hub_unreadable (a quoted key with a vodafone value is hub_cluster). `cluster:` counts only at column 0 (optionally `- `): a nested
+//       `meta:\n  cluster: tooling` is no key. A frontmatter without any `cluster:` key is hub_no_cluster (same class, fail closed; the message says: add a
+//       `cluster:` line to the hub). A `tags:` entry naming vodafone (scalar, flow or block list) is hub_tags.
 //
 // Never throws. Read-only: one O_NOFOLLOW read of one file. No network, no child process of its own (commonDirOf runs git, read-only),
 // no module state. The vault root is a parameter: it is read from the environment by the caller, never here.
@@ -27,7 +29,10 @@ const C = require('./xprov-common.cjs');
 const REASON = 'vodafone_repo';
 const MAX_HUB_BYTES = 256 * 1024;
 const FENCE = '---';
-const CLUSTER_RE = /^[ \t-]*cluster[ \t]*:(.*)$/;
+const CLUSTER_RE = /^(?:-[ \t]+)?cluster[ \t]*:(.*)$/;
+const QUOTED_CLUSTER_RE = /^(?:-[ \t]+)?(["'])cluster\1[ \t]*:(.*)$/;
+const CONTINUATION_RE = /^[ \t]+\S/;
+const NULL_VALUES = new Set(['', '~', 'null']);
 const COMMENT_RE = /[ \t]+#.*$/;
 const VODAFONE_RE = /vodafone/i;
 const INDICATOR_RE = /^[>|\[\]{}&*!?%@`,#-]/;
@@ -69,16 +74,27 @@ function frontmatterOf(textBody) {
   return end < 0 ? null : lines.slice(1, end);
 }
 
-/** The normalised value of every `cluster:` line of the block; null when one of them is empty or starts with a YAML indicator (not a plain scalar). */
-function clusterValues(block) {
-  const out = [];
-  for (const line of block) {
-    const m = CLUSTER_RE.exec(line);
-    if (m === null) continue;
-    const v = m[1].replace(COMMENT_RE, '').trim();
-    if (v === '' || INDICATOR_RE.test(v)) return null;
-    out.push((/^(["']).*\1$/.test(v) ? v.slice(1, -1) : v).trim().toLowerCase());
-  }
+const unquote = (v) => (/^(["']).*\1$/.test(v) ? v.slice(1, -1) : v).trim().toLowerCase();
+
+/**
+ * Reads the top-level `cluster` keys of the block: { values, odd, quoted }. `odd` is true for a shape this reader does not parse (empty value, YAML
+ * indicator, null form `''` `~` `null`, an indented continuation line right after the key); `quoted` is true when a quoted key (`"cluster":`) appears.
+ * Only column 0 (or `- `) counts: a nested `meta:\n  cluster: tooling` is no key.
+ */
+function clusterKeys(block) {
+  const out = { values: [], odd: false, quoted: false };
+  block.forEach((line, i) => {
+    const q = QUOTED_CLUSTER_RE.exec(line);
+    const m = q === null ? CLUSTER_RE.exec(line) : null;
+    if (q === null && m === null) return;
+    if (q !== null) out.quoted = true;
+    const v = (q === null ? m[1] : q[2]).replace(COMMENT_RE, '').trim();
+    const next = block[i + 1];
+    if (v === '' || INDICATOR_RE.test(v) || (next !== undefined && CONTINUATION_RE.test(next))) out.odd = true;
+    const plain = unquote(v);
+    if (NULL_VALUES.has(plain)) out.odd = true;
+    if (!out.odd) out.values.push(plain);
+  });
   return out;
 }
 
@@ -103,15 +119,25 @@ function check(repoRoot, vaultRoot) {
   if (hub.detail !== undefined) return refusal(hub.detail);
   const block = frontmatterOf(hub.text);
   if (block === null) return refusal('hub_no_frontmatter');
-  const values = clusterValues(block);
-  if (values === null || values.length === 0) return refusal('hub_unreadable');
+  const keys = clusterKeys(block);
+  const { values } = keys;
+  if (keys.odd) return refusal('hub_unreadable');
   if (new Set(values).size > 1) return refusal('hub_conflict');
   if (values.some((v) => VODAFONE_RE.test(v))) return refusal('hub_cluster');
+  if (keys.quoted) return refusal('hub_unreadable');
+  if (values.length === 0) return refusal('hub_no_cluster');
   return tagsNameVodafone(block) ? refusal('hub_tags') : null;
+}
+
+const NO_CLUSTER_HINT = ' (add a `cluster:` line to the hub)';
+
+/** The refusal sentence of both callers (ask and claim); a hub without a cluster key also tells the owner what to add. */
+function refusalMessage(r) {
+  return `a Vodafone repository (or its hub is unusable: ${r.detail}${r.detail === 'hub_no_cluster' ? NO_CLUSTER_HINT : ''}) never goes to Codex; nothing written`;
 }
 
 function vodafoneRefusal(repoRoot, vaultRoot) {
   try { return check(repoRoot, vaultRoot); } catch (_e) { return refusal('hub_unreadable'); }
 }
 
-module.exports = { REASON, vodafoneRefusal };
+module.exports = { REASON, vodafoneRefusal, refusalMessage };

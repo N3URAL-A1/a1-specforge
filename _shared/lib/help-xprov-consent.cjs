@@ -18,7 +18,7 @@ const CONSENT_HELP = `    consent question|ensure|record|revoke  --kind consent|
                   no --kind flag, --via-oskar and --transcript belong to consent request and to nothing else.)
                   oskar-ask writes ONE owner question of class consent-request for the pinned Oskar and prints
                   {ok, route: "oskar", qid, message}; it writes nothing and exits 1 route_dialog when no pinned Oskar answers here.
-                  Every other refusal writes no question and leaves one owner-audit line (ask, no qid, no text). The message names the tools as <a1-tools>.
+                  Every other refusal writes no question and leaves one owner-audit line (ask, no qid, no text), except owner_home_mismatch (HOME is not the owner home: nothing is written, no audit line). The message names the tools as <a1-tools>.
                   The claim runs the owner checks, rebuilds the target, compares the binding, applies the Vodafone check and the
                   recommendation yardstick, lets a dialog answer win, and consumes the question last; it writes the same three
                   artefacts as a dialog claim (audit line, marker, index row) plus five Oskar keys.

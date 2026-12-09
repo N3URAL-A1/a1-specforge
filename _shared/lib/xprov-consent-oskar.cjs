@@ -14,7 +14,7 @@
 //       (`route_dialog`: not the aiserver, no running pinned Oskar, any probe error; no file and no audit line) -> Vodafone hub check (vodafone_repo)
 //       -> yardstick (not_recommended unless the recommendation is yes and Codex is possible) -> dialog in progress (dialog_in_progress) -> write
 //       the question (store_unsafe) -> owner audit line `ask` (source delegation, sha of the question, no text) -> result.
-//   Every refusal but route_dialog appends one owner-audit line { qid: null, event: ask, reason, source: delegation } (FR-020; no file, no text).
+//   Every refusal but route_dialog and owner_home_mismatch appends one owner-audit line { qid: null, event: ask, reason, source: delegation } (FR-020; no file, no text). owner_home_mismatch is the second exception: HOME is not the owner home, so no owner store is written, the audit included (audit.append would bypass OH.assertWritable).
 //   Reasons: owner_home_mismatch, plan_missing, request_not_possible, route_dialog, vodafone_repo, not_recommended, dialog_in_progress, store_unsafe.
 //
 // The vault root (owner-answer.consentVaultRoot: the real vault, never A1_VAULT_ROOT, outside test mode) is read ONCE here for the Vodafone check and is stored in the binding (vault_root); the answer and the claim must agree with it.
@@ -45,7 +45,7 @@ const TOOLS_PLACEHOLDER = '<a1-tools>';   // never an absolute path or an enviro
 
 const refuse = (reason, detail) => Object.freeze({ ok: false, reason, detail });
 
-/** FR-020: every refusal but `route_dialog` leaves one owner-audit line (no qid yet, source delegation, no text); a failing audit changes nothing. */
+/** FR-020: every refusal but `route_dialog` and `owner_home_mismatch` (HOME is not the owner home: no owner store is written) leaves one owner-audit line (no qid yet, source delegation, no text); a failing audit changes nothing. */
 function refuseAudited(reason, detail) {
   const logged = audit.append({ qid: null, event: 'ask', reason, source: 'delegation' });
   if (!logged.ok) process.stderr.write(`owner: audit line not written (${logged.reason})\n`);
@@ -105,14 +105,14 @@ function routeOf() {
 function ask(o) {
   if (o.phase === undefined) throw C.inputError('give --phase <name>', 'scope_flags');
   const why = OH.homeMismatch();
-  if (why !== null) { T.phaseOf(o.root, o.phase); return refuseAudited('owner_home_mismatch', `${why}; nothing written`); }
+  if (why !== null) { T.phaseOf(o.root, o.phase); return refuse('owner_home_mismatch', `${why}; nothing written`); }
   const b = RQ.buildFor(o);
   if (!b.ok) return refuseAudited(b.reason, b.detail);
   const via = routeOf();
   if (via !== 'oskar') return refuse('route_dialog', `no pinned Oskar answers here (${via}); ask the owner in the dialog; nothing written`);
   const vaultRoot = answerMod.consentVaultRoot();
   const vf = VF.vodafoneRefusal(o.root, vaultRoot);
-  if (vf !== null) return refuseAudited(vf.reason, `a Vodafone repository (or its hub is unusable: ${vf.detail}) never goes to Codex; nothing written`);
+  if (vf !== null) return refuseAudited(vf.reason, VF.refusalMessage(vf));
   if (b.recommendation.recommend !== 'yes' || b.recommendation.possible !== true) return refuseAudited('not_recommended', 'the recommendation is not yes: an Oskar Yes needs a large architecture decision or high complexity; nothing written');
   if (dialogInProgress(b.key)) return refuseAudited('dialog_in_progress', 'a dialog question for this repository is pending or answered; the dialog governs; nothing written');
   const binding = BND.bindingOf(b, RI.readOrigin(o.root), vaultRoot);

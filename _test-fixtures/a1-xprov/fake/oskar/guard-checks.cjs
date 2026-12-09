@@ -166,7 +166,21 @@ t('vodafone: a repeated other cluster value is not a conflict (null)', () => {
   const v = vault('rp', null); fs.writeFileSync(path.join(v, 'project', `${repoName}.md`), '---\ncluster: tooling\ncluster: tooling\n---\n'); assert.strictEqual(refusal(v), NOT);
 });
 const hubWith = (label, fm) => { const v = vault(label, null); fs.writeFileSync(path.join(v, 'project', `${repoName}.md`), `---\n${fm}\n---\n`); return v; };
-t('vodafone: a hub without a cluster key (frontmatter only) is vodafone_repo / hub_unreadable (fail closed, review round 1)', () => assert.strictEqual(refusal(hubWith('nk', 'type: project')), 'vodafone_repo/hub_unreadable'));
+t('vodafone: a hub without a cluster key (frontmatter only) is vodafone_repo / hub_no_cluster (fail closed, same class)', () => assert.strictEqual(refusal(hubWith('nk', 'type: project')), 'vodafone_repo/hub_no_cluster'));
+t('vodafone: the refusal message of a hub without a cluster key tells the owner to add a cluster: line', () => {
+  const r = VF.vodafoneRefusal(repo, hubWith('nm', 'type: project')); assert.ok(VF.refusalMessage(r).includes('add a `cluster:` line to the hub'), VF.refusalMessage(r));
+  assert.ok(!VF.refusalMessage(VF.vodafoneRefusal(repo, vault('nm2', 'vf.md'))).includes('add a'));
+});
+t('vodafone: a nested cluster key (meta: / cluster: tooling) is no key: hub_no_cluster', () => assert.strictEqual(refusal(hubWith('ne', 'type: project\nmeta:\n  cluster: tooling')), 'vodafone_repo/hub_no_cluster'));
+t('vodafone: a nested cluster: vodafone is refused too (no top-level key)', () => assert.strictEqual(refusal(hubWith('nv', 'meta:\n  cluster: vodafone')), 'vodafone_repo/hub_no_cluster'));
+for (const [label, v] of [['e1', "''"], ['e2', '""'], ['tl', '~'], ['nu', 'null'], ['nU', 'NULL'], ['nq', '"Null"'], ['tq', "'~'"]]) {
+  t(`vodafone: a cluster value equal to a missing key (${v}) is hub_unreadable`, () => assert.strictEqual(refusal(hubWith(`nl${label}`, `cluster: ${v}`)), 'vodafone_repo/hub_unreadable'));
+}
+t('vodafone: an indented continuation line right after a cluster line is hub_unreadable', () => assert.strictEqual(refusal(hubWith('cn', 'cluster: tooling\n  vodafone')), 'vodafone_repo/hub_unreadable'));
+t('vodafone: a double-quoted key "cluster": vodafone is vodafone_repo / hub_cluster', () => assert.strictEqual(refusal(hubWith('qk1', '"cluster": vodafone')), 'vodafone_repo/hub_cluster'));
+t("vodafone: a single-quoted key 'cluster': vodafone is vodafone_repo / hub_cluster", () => assert.strictEqual(refusal(hubWith('qk2', "'cluster': vodafone")), 'vodafone_repo/hub_cluster'));
+t('vodafone: a quoted key with another value is hub_unreadable (not accepted)', () => assert.strictEqual(refusal(hubWith('qk3', '"cluster": tooling')), 'vodafone_repo/hub_unreadable'));
+t('vodafone: a quoted key next to a plain cluster: tooling is still hub_unreadable', () => assert.strictEqual(refusal(hubWith('qk4', 'cluster: tooling\n"cluster": tooling')), 'vodafone_repo/hub_unreadable'));
 t('vodafone: a cluster key with a block list is hub_unreadable, not accepted', () => assert.strictEqual(refusal(hubWith('bl', 'type: project\ncluster:\n  - vodafone')), 'vodafone_repo/hub_unreadable'));
 t('vodafone: a cluster key with a folded scalar (>) is hub_unreadable', () => assert.strictEqual(refusal(hubWith('fo', 'cluster: >\n  vodafone')), 'vodafone_repo/hub_unreadable'));
 t('vodafone: a cluster key with a folded-strip scalar (>-) is hub_unreadable', () => assert.strictEqual(refusal(hubWith('fs', 'cluster: >-\n  vodafone')), 'vodafone_repo/hub_unreadable'));

@@ -8,7 +8,7 @@
 #       real buildFor; Vodafone: once, twice, conflict, other cluster, body only, no frontmatter, missing, unreadable, worktree)   [FR-006, FR-008]
 #   G3  the vault root pin outside test mode (root-checks.cjs; plain tree copy without TEST_MODE): A1_VAULT_ROOT cannot move the record or the hub
 #   G2  mutant arms: prefix-only compare, whole-file scan (body counts), missing hub accepted, conflict ignored, worktree folder name used,
-#       YAML-indicator cluster values accepted, a hub without a cluster key accepted, tags ignored
+#       YAML-indicator cluster values accepted, a hub without a cluster key accepted, null forms, continuation line, nested key, quoted key (detected / refused), tags ignored
 #       — each turns its named check red
 
 mk_workdir TMP55 "a1x55"
@@ -91,10 +91,20 @@ mut55 "vodafone ignores conflicting values" _shared/lib/xprov-vodafone.cjs "if (
   "vodafone: a hub with conflicting cluster values is vodafone_repo / hub_conflict"
 mut55 "vodafone uses the worktree folder name" _shared/lib/xprov-vodafone.cjs 'const name = path.basename(path.dirname(key));' 'const name = path.basename(root);' \
   "vodafone: a linked worktree looks up the hub of the MAIN checkout directory (decision D-10), not its own folder name"
-mut55 "vodafone accepts a cluster value that starts with a YAML indicator" _shared/lib/xprov-vodafone.cjs "if (v === '' || INDICATOR_RE.test(v)) return null;" "if (v === '') return null;" \
-  "vodafone: a cluster key with a folded scalar (>) is hub_unreadable"
-mut55 "vodafone accepts a hub without a cluster key" _shared/lib/xprov-vodafone.cjs "if (values === null || values.length === 0) return refusal('hub_unreadable');" "if (values === null) return refusal('hub_unreadable');" \
-  "vodafone: a hub without a cluster key (frontmatter only) is vodafone_repo / hub_unreadable (fail closed, review round 1)"
+mut55 "vodafone accepts a cluster value that starts with a YAML indicator" _shared/lib/xprov-vodafone.cjs "INDICATOR_RE.test(v) || " "" \
+  "vodafone: a cluster key with a flow list ([) is hub_unreadable"
+mut55 "vodafone accepts a hub without a cluster key" _shared/lib/xprov-vodafone.cjs "if (values.length === 0) return refusal('hub_no_cluster');" "" \
+  "vodafone: a hub without a cluster key (frontmatter only) is vodafone_repo / hub_no_cluster (fail closed, same class)"
+mut55 "vodafone accepts a null-form cluster value" _shared/lib/xprov-vodafone.cjs "if (NULL_VALUES.has(plain)) out.odd = true;" "if (false) out.odd = true;" \
+  "vodafone: a cluster value equal to a missing key (~) is hub_unreadable"
+mut55 "vodafone ignores an indented continuation line" _shared/lib/xprov-vodafone.cjs " || (next !== undefined && CONTINUATION_RE.test(next))" "" \
+  "vodafone: an indented continuation line right after a cluster line is hub_unreadable"
+mut55 "vodafone reads an indented cluster key" _shared/lib/xprov-vodafone.cjs 'const CLUSTER_RE = /^(?:-[ \t]+)?cluster' 'const CLUSTER_RE = /^[ \t-]*cluster' \
+  "vodafone: a nested cluster key (meta: / cluster: tooling) is no key: hub_no_cluster"
+mut55 "vodafone does not detect a quoted key" _shared/lib/xprov-vodafone.cjs "const q = QUOTED_CLUSTER_RE.exec(line);" "const q = null;" \
+  "vodafone: a double-quoted key \"cluster\": vodafone is vodafone_repo / hub_cluster"
+mut55 "vodafone accepts a quoted key with another value" _shared/lib/xprov-vodafone.cjs "if (keys.quoted) return" "if (false) return" \
+  "vodafone: a quoted key with another value is hub_unreadable (not accepted)"
 mut55 "vodafone ignores the tags of the frontmatter" _shared/lib/xprov-vodafone.cjs "return tagsNameVodafone(block) ? refusal('hub_tags') : null;" "return null;" \
   "vodafone: tags with vodafone as a scalar is vodafone_repo / hub_tags"
 export HOME="$SAVED_HOME_55"

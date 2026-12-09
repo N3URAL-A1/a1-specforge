@@ -267,7 +267,7 @@ t('oskar-ask: a home mismatch is owner_home_mismatch and writes nothing', () => 
   const f = path.join(copy, '_shared/lib/xprov-owner-home.cjs'); const s = fs.readFileSync(f, 'utf8');
   assert.strictEqual(s.split('function homeMismatch() {\n  return null;').length, 2);
   fs.writeFileSync(f, s.replace('function homeMismatch() {\n  return null;', "function homeMismatch() {\n  return 'fixture: HOME is not the account home';"));
-  refused(auditedRefusal(() => ask(['--spec-size', 'L'], undefined, path.join(copy, '_shared', 'a1-tools.cjs')), 'owner_home_mismatch'), 'owner_home_mismatch');
+  refused(writesNothing(() => ask(['--spec-size', 'L'], undefined, path.join(copy, '_shared', 'a1-tools.cjs'))), 'owner_home_mismatch');   // unaudited too: audit.append would bypass the home tripwire
 });
 
 // ---------- FR-006: Vodafone ----------
@@ -280,6 +280,10 @@ vf('dup.md', 'a hub with the cluster key twice', 'hub_cluster');
 vf('conflict.md', 'a hub with conflicting cluster values', 'hub_conflict');
 vf('nofm.md', 'a hub without frontmatter', 'hub_no_frontmatter');
 vf(null, 'a missing hub', 'hub_missing');
+vf('nocluster.md', 'a hub without a cluster key', 'hub_no_cluster');
+t('vodafone: the refusal of a hub without a cluster key tells the owner to add a cluster: line', () => {
+  const r = ask(['--spec-size', 'L'], { A1_VAULT_ROOT: vaultWith('nocluster.md') }); assert.ok(r.json.detail.includes('add a `cluster:` line to the hub'), r.json.detail);
+});
 t('vodafone: a hub that names cluster: vodafone only in its body is accepted (asks)', () => assert.strictEqual(ask(['--spec-size', 'L'], { A1_VAULT_ROOT: vaultWith('body.md') }).rc, 0));
 t('vodafone: no vault root (unresolvable) is vodafone_repo (fail closed) and writes nothing', () => {
   refused(auditedRefusal(() => ask(['--spec-size', 'L'], { A1_VAULT_ROOT: path.join(fs.realpathSync(root), 'no-such-vault') }), 'vodafone_repo'), 'vodafone_repo');
@@ -291,13 +295,14 @@ t('not_recommended: a target without an architecture signal (no L, no waves, no 
 });
 
 // ---------- FR-020, SC-004: audit counts ----------
-t('audit: every refusal above except route_dialog wrote one ask line with qid null; the questions written are exactly the asks that succeeded', () => {
+t('audit: every refusal above except route_dialog and owner_home_mismatch wrote one ask line with qid null; the questions written are exactly the asks that succeeded', () => {
   const asks = ownerAuditLines().filter((l) => l.event === 'ask'); const qs = ownerQuestions();
   const okLines = asks.filter((l) => l.qid !== null); const refusedLines = asks.filter((l) => l.qid === null);
   assert.strictEqual(okLines.length, qs.length, `${okLines.length} ask lines, ${qs.length} questions`);
   for (const l of okLines) assert.ok(qs.includes(`q-${l.qid}.json`));
   const reasons = new Set(refusedLines.map((l) => l.reason));
-  for (const r of ['plan_missing', 'request_not_possible', 'owner_home_mismatch', 'vodafone_repo', 'not_recommended']) assert.ok(reasons.has(r), `no audited ${r}`);
+  for (const r of ['plan_missing', 'request_not_possible', 'vodafone_repo', 'not_recommended']) assert.ok(reasons.has(r), `no audited ${r}`);
+  assert.ok(!reasons.has('owner_home_mismatch'), 'owner_home_mismatch is never audited (HOME is not the owner home)');
   assert.ok(!reasons.has('route_dialog'), 'route_dialog is never audited');
   assert.ok(refusedLines.every((l) => l.source === 'delegation'));
   assert.ok(ownerAuditLines().filter((l) => l.event !== 'ask' && l.event !== 'refusal').length === 0);
