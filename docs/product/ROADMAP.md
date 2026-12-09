@@ -528,8 +528,8 @@ features:
     depends_on: []
     started: 2026-12-09
     finished: 2026-12-09
-    spec_path: null
-    plan_path: null
+    spec_path: project/a1-specforge/spec/041-codex-consent-via-oskar.md
+    plan_path: project/a1-specforge/plans/041-codex-consent-via-oskar-wave-plan.md
 next: 006-specforge-kritis-profile
 ---
 
@@ -616,7 +616,6 @@ None.
 
 ## Changelog
 
-- **2026-11-12** — 026-fast-fixture-suites -> done — stage transition via `product stage`
 - **2026-11-12** — 024-ux-studio -> complete — stage transition via `product stage`
 - **2026-11-12** — 024-ux-studio -> review — stage transition via `product stage`
 - **2026-11-12** — 024-ux-studio -> verify — stage transition via `product stage`
@@ -716,6 +715,7 @@ None.
 - **2026-12-09** — 051-codex-consent-via-oskar -> merge — stage transition via `product stage`
 - **2026-12-09** — 051-codex-consent-via-oskar -> origin-cleanup — stage transition via `product stage`
 - **2026-12-09** — 051-codex-consent-via-oskar -> done — stage transition via `product stage`
+- **2026-12-09** — feature.md created for '051-codex-consent-via-oskar' — formal spec/plan attached via `product feature-init`
 
 ## Appendix — migrated details
 

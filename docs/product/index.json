@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-09T23:10:35.236Z",
+  "generated": "2026-12-09T23:31:26.887Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -654,8 +654,8 @@
       "depends_on": [],
       "started": "2026-12-09",
       "finished": "2026-12-09",
-      "spec_path": null,
-      "plan_path": null
+      "spec_path": "project/a1-specforge/spec/041-codex-consent-via-oskar.md",
+      "plan_path": "project/a1-specforge/plans/041-codex-consent-via-oskar-wave-plan.md"
     }
   ],
   "next": "006-specforge-kritis-profile",
