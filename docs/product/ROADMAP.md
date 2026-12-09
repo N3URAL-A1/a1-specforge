@@ -509,6 +509,17 @@ features:
     finished: null
     spec_path: project/a1-specforge/spec/040-owner-questions-via-oskar.md
     plan_path: null
+  - id: 050-suite-time-rule-and-runner-red
+    milestone: continuous
+    title: "a1-fix: spec 027 FR-010 time rule for sandbox runs (sandbox factor, with test) and issue #186 (a1-suite-runner X3/X4-sigint, WD5b sandbox-red); removes the recurring merge on CI evidence for the two known reds"
+    status: planned
+    stage: null
+    depends_on:
+      - 049-owner-questions-via-oskar
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
 next: 006-specforge-kritis-profile
 ---
 
@@ -595,7 +606,6 @@ None.
 
 ## Changelog
 
-- **2026-11-09** — feature '025-codex-architecture-only' added — new feature via `product add-feature`
 - **2026-11-09** — feature.md created for '025-codex-architecture-only' — formal spec/plan attached via `product feature-init`
 - **2026-11-10** — feature '026-fast-fixture-suites' added — new feature via `product add-feature`
 - **2026-11-10** — feature.md created for '026-fast-fixture-suites' — formal spec/plan attached via `product feature-init`
@@ -695,6 +705,7 @@ None.
 - **2026-12-08** — 045-specforge-test-guard -> done — stage transition via `product stage`
 - **2026-12-09** — feature '049-owner-questions-via-oskar' added — new feature via `product add-feature`
 - **2026-12-09** — feature.md created for '049-owner-questions-via-oskar' — formal spec/plan attached via `product feature-init`
+- **2026-12-09** — feature '050-suite-time-rule-and-runner-red' added — new feature via `product add-feature`
 
 ## Appendix — migrated details
 
