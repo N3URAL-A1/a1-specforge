@@ -13,6 +13,8 @@
 //   list(root)                 -> [{ dir, file, marker | null }]   every `requested-*` dir (a symlink is skipped); `marker: null` = missing or invalid
 //   targetOf(marker)           -> { gate, sha, doc }   the target hash the request is bound to (PLAN.md sha256 or doc_body_sha256)
 //
+// Oskar channel (spec 041 FR-013): a marker may carry channel 'oskar', owner_qid, delegation_path, delegation_sha256 and oskar_id, all five or none (the shapes of
+// xprov-audit.validOskarFields); the gate compares them with the chain line. A dialog marker has none and is unchanged.
 // Marker shape: { version: 1, kind: 'owner_requested', question_hash, tool_use_id, session_id, answered_at, claimed_at, gate, phase,
 //   plan_sha256 (plan gate) | doc + doc_body_sha256 (design gate), head, repo (common git dir key), audit (lineSha of the consent-request line) }.
 // Request-scoped: paths are parameters, no module state. Tier 0: the same OS user could write a dir by hand; the audit line the marker names is
@@ -26,6 +28,7 @@ const X = require('./xprov.cjs');
 const C = require('./xprov-common.cjs');
 const A = require('./xprov-artifacts.cjs');
 const RR = require('./xprov-runrecord.cjs');
+const AU = require('./xprov-audit.cjs');
 
 const DIR_PREFIX = 'requested-';
 const MARKER_FILE = 'a1-requested.json';
@@ -44,6 +47,7 @@ function validMarker(m) {
   if (!C.isPlainObject(m) || m.version !== 1 || m.kind !== MARKER_KIND) return false;
   if (!GATES.includes(m.gate) || !HEX64.test(m.question_hash) || !HEX64.test(m.audit)) return false;
   if (!STRING_FIELDS.every((k) => nonEmpty(m[k]))) return false;
+  if (!AU.validOskarFields(m)) return false;
   if (m.gate === X.GATE_IDS.PLAN_REVIEW) return HEX64.test(m.plan_sha256) && m.doc === undefined && m.doc_body_sha256 === undefined;
   return nonEmpty(m.doc) && HEX64.test(m.doc_body_sha256) && m.plan_sha256 === undefined;
 }

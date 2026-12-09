@@ -44,6 +44,12 @@ const LINE_KEYS = Object.freeze(['ts', 'repo', 'action', 'tool_use_id', 'session
 // spec 038 FR-008/FR-023: ONLY a `consent-request` line carries these five extra keys (all or none; a line from before the extras stays a valid chain
 // link). They bind the line to its target: phase, gate, target hash (PLAN.md sha256 / doc_body_sha256), question hash and the document (null for a plan).
 const SCOPE_KEYS = Object.freeze(['phase', 'gate', 'target_sha256', 'question_hash', 'doc']);
+// spec 041 FR-013: ONLY a `consent-request` line that carries the five scope keys may carry these five Oskar keys (all or none), when the owner decision came
+// through a question to Oskar. `channel` is always 'oskar'; the others name the owner question, the pinned delegation record (vault-relative path, sha256) and
+// the pinned Oskar id. A dialog line carries none of them and is byte-identical to before.
+const OSKAR_KEYS = Object.freeze(['channel', 'owner_qid', 'delegation_path', 'delegation_sha256', 'oskar_id']);
+const OSKAR_CHANNEL = 'oskar';
+const QID_RE = /^[0-9a-f]{32}$/;
 const STATE = Object.freeze({ OK: 'ok', MISSING: 'missing', BROKEN: 'broken' });
 // Actions that stand for a permit or a denial of a repository. `permit-check` calls the audit `ok` only when the
 // chain holds AND the store entry names (`audit: <sha>`) a line that is the LAST of these for the repository and
@@ -81,11 +87,31 @@ function validScope(o) {
     && SHA_RE.test(o.target_sha256) && SHA_RE.test(o.question_hash) && nullableString(o.doc);
 }
 
+const boundedPlain = (v) => typeof v === 'string' && v !== '' && v.length <= FIELD_MAX_CHARS && !LINE_BREAKERS.test(v);
+const OSKAR_SHAPES = Object.freeze({
+  channel: (v) => v === OSKAR_CHANNEL,
+  owner_qid: (v) => typeof v === 'string' && QID_RE.test(v),
+  delegation_path: (v) => boundedPlain(v) && !v.includes('..'),
+  delegation_sha256: (v) => typeof v === 'string' && SHA_RE.test(v),
+  oskar_id: boundedPlain,
+});
+
+/** The five Oskar keys of a line or a marker are all absent, or all present and well-formed (all-or-none, each key by its shape). */
+function validOskarFields(o) {
+  const present = OSKAR_KEYS.filter((k) => k in o);
+  if (present.length === 0) return true;
+  return present.length === OSKAR_KEYS.length && present.every((k) => OSKAR_SHAPES[k](o[k]));
+}
+
+/** A line with Oskar keys must be a consent-request line with its five scope keys. */
+const validOskar = (o) => !OSKAR_KEYS.some((k) => k in o) || (o.action === ACTION.CONSENT_REQUEST && SCOPE_KEYS.every((k) => k in o) && validOskarFields(o));
+
 function validLine(o) {
   if (!C.isPlainObject(o)) return false;
   const keys = Object.keys(o);
-  if (!LINE_KEYS.every((k) => keys.includes(k)) || keys.length !== LINE_KEYS.length + keys.filter((k) => SCOPE_KEYS.includes(k)).length) return false;
-  if (!validScope(o)) return false;
+  const extra = keys.filter((k) => SCOPE_KEYS.includes(k) || OSKAR_KEYS.includes(k)).length;
+  if (!LINE_KEYS.every((k) => keys.includes(k)) || keys.length !== LINE_KEYS.length + extra) return false;
+  if (!validScope(o) || !validOskar(o)) return false;
   return typeof o.ts === 'string' && o.ts !== '' && typeof o.repo === 'string' && o.repo !== ''
     && typeof o.action === 'string' && ACTION_RE.test(o.action)
     && nullableString(o.tool_use_id) && nullableString(o.session_id) && nullableString(o.permission_mode)
@@ -292,10 +318,21 @@ function scopeOf(o) {
   return Object.freeze({ phase: field(sc.phase), gate: field(sc.gate), target_sha256: sc.target_sha256, question_hash: sc.question_hash, doc: field(sc.doc) });
 }
 
+/** The five Oskar keys of a consent-request line from `o.oskar` ({ owner_qid, delegation_path, delegation_sha256, oskar_id }); validated, never truncated; a typed input error otherwise. */
+function oskarOf(o) {
+  if (o.action !== ACTION.CONSENT_REQUEST || o.scope === undefined) throw C.inputError('audit: Oskar fields belong to a consent-request line with a scope only; nothing written', 'audit_input');
+  if (!C.isPlainObject(o.oskar)) throw C.inputError('audit: the Oskar fields are not an object; nothing written', 'audit_input');
+  const k = o.oskar;
+  const out = { channel: OSKAR_CHANNEL, owner_qid: k.owner_qid, delegation_path: k.delegation_path, delegation_sha256: k.delegation_sha256, oskar_id: k.oskar_id };
+  if (!validOskarFields(out)) throw C.inputError('audit: the Oskar fields are off-format; nothing written', 'audit_input');
+  return Object.freeze(out);
+}
+
 /**
  * Appends one chained line and returns it. Throws a typed input error (nothing appended) when the
  * home tripwire holds, the existing chain is broken (an edited log is never extended), or the file cannot be written.
- * `o`: { repo, action, now?, tool_use_id?, session_id?, permission_mode?, scope? } (`scope` only for consent-request: { phase, gate, target_sha256, question_hash, doc }).
+ * `o`: { repo, action, now?, tool_use_id?, session_id?, permission_mode?, scope?, oskar? } (`scope` only for consent-request: { phase, gate, target_sha256, question_hash, doc };
+ * `oskar` only for consent-request with a scope: { owner_qid, delegation_path, delegation_sha256, oskar_id }, the line then carries channel 'oskar' too).
  */
 function appendAudit(o) {
   OH.assertWritable();
@@ -310,6 +347,7 @@ function appendAudit(o) {
       ts: o.now || new Date().toISOString(), repo: o.repo, action: o.action,
       tool_use_id: field(o.tool_use_id), session_id: field(o.session_id), permission_mode: field(o.permission_mode),
       ...(o.scope === undefined ? {} : scopeOf(o)),
+      ...(o.oskar === undefined ? {} : oskarOf(o)),
       prev: chain.state === STATE.OK ? chain.tip : null,
     };
     if (!validLine(line)) throw C.inputError('audit: line is off-format; nothing written', 'audit_input');
@@ -323,4 +361,4 @@ function appendAudit(o) {
   });
 }
 
-module.exports = { SCOPE_KEYS, lineOf, AUDIT_FILE, LOCK_FILE, STORE_LOCK_FILE, EGRESS_LOCK_FILE, ensureHome, LINE_KEYS, STATE, ACTION, GRANT_ACTIONS, auditPath, readChain, verifyAudit, verifyLineOf, appendAudit, lineSha, withLock, withStoreLock, takeoverStale };
+module.exports = { SCOPE_KEYS, OSKAR_KEYS, OSKAR_CHANNEL, validOskarFields, lineOf, AUDIT_FILE, LOCK_FILE, STORE_LOCK_FILE, EGRESS_LOCK_FILE, ensureHome, LINE_KEYS, STATE, ACTION, GRANT_ACTIONS, auditPath, readChain, verifyAudit, verifyLineOf, appendAudit, lineSha, withLock, withStoreLock, takeoverStale };

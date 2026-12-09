@@ -13,7 +13,8 @@
 //   verifyRequestAudit(marker, key, auditFile?) -> { ok: true } | { ok: false, reason: 'request_unverified', detail }   (FR-023)
 //       The marker's `audit` names a line of the owner audit chain (verifyLineOf: in the chain, this repository key, action consent-request, not revoked) whose
 //       tool_use_id, session_id, phase, gate, target hash, question hash and doc equal the marker's field by field (F3): a marker rewritten for another target,
-//       phase or gate by hand no longer matches its line and is `request_unverified`.
+//       phase or gate by hand no longer matches its line and is `request_unverified`. The five Oskar keys (channel, owner_qid, delegation_path, delegation_sha256,
+//       oskar_id; spec 041 FR-013) must be equal on both sides too: both absent (a dialog request) or all present and equal; any difference is `request_unverified`.
 //   lifeRefusal(o, m, lines) -> null | the refusal   the request can still release a spawn: not expired (24 h, no spawn yet), inside the 3-spawn budget, not closed by a pass.
 //   spawnRefusal(o, lines) -> null | { ok: false, reason, detail }   (FR-024, FR-026) the ONE rule set of the spawn, run inside the egress lock by `xprov run` (check and
 //       append are one critical section) and before the snapshot by the gate. o: { root, request, gate, phase, round, planPath?, indexPath?, sent?, auditFile?, now? }, `lines` the
@@ -122,6 +123,8 @@ function verifyRequestAudit(marker, key, auditFile) {
   const want = scopeOfMarker(marker);
   const differs = AU.SCOPE_KEYS.filter((k) => line[k] !== want[k]);
   if (differs.length > 0) return unverified(`the audit line of the request does not carry the marker's ${differs.join(', ')} (a marker rewritten for another target, phase or gate, or a line without a scope)`);
+  const oskarDiffers = AU.OSKAR_KEYS.filter((k) => line[k] !== marker[k]);
+  if (oskarDiffers.length > 0) return unverified(`the audit line of the request does not carry the marker's Oskar fields (${oskarDiffers.join(', ')}): a marker claiming channel oskar needs the same five fields in its chain line, and a dialog marker or line carries none`);
   return VERIFIED;
 }
 
