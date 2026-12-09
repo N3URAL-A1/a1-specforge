@@ -28,3 +28,11 @@ gate0: a1-feature-verify 381/0, a1-vault-fallback 24/0, lint-tests class_count=0
 ci: run 48264296519 (head 017022e, wave 4, PR #198) → success, 9/9 jobs green
 gate0: waves 5-7 → a1-owner 631/0, run-routing-doc 7/0, a1-feature-verify 381/0, a1-vault-fallback 24/0, a1-gates-lint 117/0, a1-workflow-lint 129/0, lint-tests class_count=0, check-groups ok (70 suites), wave checks ok
 note: W5 verify compares pin to the lineage in the answer, no live tmux probe in verify (answer written before an Oskar restart stays valid until re-pin); for Samuel at W8
+## Wave 8 review rounds + CI (2026-12-09)
+ci: run 48272962249 (head d03724a, waves 5-7) → failure: a1-kritis-profile golden prompts (own defect: pointer edits in 03-clarify.md and the Rene agent); fixed in 639b97e by restoring both byte-identical to base d683f76
+review round 1: Reinhard REQUEST CHANGES (2 MAJOR), Samuel no BLOCKER (2 MAJOR, 5 MINOR); all fixed in 9 commits (head 07388ea): repeated single-valued flags rejected, routing doc honest about the dialog-only list, source hardened (qid in record, mtime >= created, robert time window, vault_root pinned in the answer record), consume marker u-<qid>, live pane check via /proc, list-panes -s, shared tmux binary and clean env
+review round 2: Samuel PASS (0 BLOCKER/MAJOR); Reinhard 1 MAJOR (byte pin read git history, red in shallow clone and git archive). Round limit reached: owner decision via Oskar (Robert chose "small round 3", record 2026-12-09-spec-040-review-round-limit-runde-3)
+review round 3 (fix diff 639b97e..8276a0b only): Reinhard APPROVE (0 BLOCKER/MAJOR/MINOR, 2 NITs: closeSync branch not injected, missing hash tool message)
+ci: run 48280246154 (head 8276a0b, PR #198) → success, 9/9 jobs green (checks, fixtures-rest, fixtures-xprov, 4x snapshot-locale-xprov/heavy/rest)
+gate0 (round 3): a1-owner 725/0, run-routing-doc 17/0 (also green in a clone --depth 1 and a git archive extract), a1-kritis-profile 228/0, a1-feature-verify 381/0, a1-workflow-lint 129/0, a1-gates-lint 117/0, lint-tests new=0, gates lint [], check-groups ok (70 suites), wave checks ok
+acceptance: SC-001 corpus 43 refusal rows accepted=0; SC-004 route=dialog rc=3 32 ms 0 files; SC-006 static require-graph plus spy case (no host-level unshare run, per Oskar)
