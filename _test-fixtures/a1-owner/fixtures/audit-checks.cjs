@@ -122,4 +122,13 @@ t('owner-audit loads no network module and no child_process', () => {
   for (const bad of ['child_process', 'net', 'http', 'https', 'http2', 'tls', 'dns', 'dgram']) assert.ok(!g.includes(bad), `${bad} in ${g}`);
 });
 
+t('the events pin and remind are accepted; every other name is still refused', () => {
+  const { dir } = scene('au-ev');
+  assert.deepStrictEqual(A.append({ qid: null, event: 'pin', reason: 'ok', source: 'pin' }), { ok: true });
+  assert.deepStrictEqual(A.append({ qid: qid(), event: 'remind', reason: 'ok', source: 'remind' }), { ok: true });
+  assert.deepStrictEqual(A.append({ qid: qid(), event: 'pin2', reason: 'ok', source: 'x' }), { ok: false, reason: 'bad_event' });
+  assert.deepStrictEqual(A.EVENTS, ['ask', 'answer', 'verify', 'withdraw', 'refusal', 'pin', 'remind']);
+  assert.strictEqual(lines(dir).length, 2);
+});
+
 done();

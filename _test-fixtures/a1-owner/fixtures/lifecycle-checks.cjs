@@ -29,6 +29,7 @@ function owner(args, env) {
 const clock = (min) => ({ A1_OWNER_NOW: at(min) });
 const seed = (label, over) => { const s = scene(label); const q = question(over); assert.ok(S.writeQuestion(q).ok); return { ...s, q }; };
 const dirFiles = (dir) => fs.readdirSync(dir).sort();
+const snapshotNoAudit = (dir) => dirFiles(dir).filter((f) => f !== 'owner-audit.jsonl').map((f) => `${f}:${fs.readFileSync(path.join(dir, f), 'utf8')}`).join('|');
 const snapshot = (dir) => dirFiles(dir).map((f) => `${f}:${fs.readFileSync(path.join(dir, f), 'utf8')}`).join('|');
 
 // ---- status ----
@@ -92,10 +93,10 @@ t('status never advises the dialog while the question is open', () => {
 // ---- remind ----
 t('remind before the reminder is due is refused not_due and records nothing', () => {
   const { dir, q } = seed('rm-early');
-  const before = snapshot(dir);
+  const before = snapshotNoAudit(dir);
   const r = owner(['remind', q.qid], clock(59));
   assert.strictEqual(r.rc, 1); assert.strictEqual(r.out, 'not_due\n');
-  assert.strictEqual(snapshot(dir), before);
+  assert.strictEqual(snapshotNoAudit(dir), before);
 });
 t('remind at 61 minutes records one reminder and prints the marker text; status then shows no reminder_due', () => {
   const { dir, q } = seed('rm-ok');
@@ -113,10 +114,10 @@ t('remind at 61 minutes records one reminder and prints the marker text; status 
 t('a second remind exits 1 already_reminded and keeps the first reminder record', () => {
   const { dir, q } = seed('rm-twice');
   assert.strictEqual(owner(['remind', q.qid], clock(61)).rc, 0);
-  const before = snapshot(dir);
+  const before = snapshotNoAudit(dir);
   const r = owner(['remind', q.qid], clock(90));
   assert.strictEqual(r.rc, 1); assert.strictEqual(r.out, 'already_reminded\n');
-  assert.strictEqual(snapshot(dir), before);
+  assert.strictEqual(snapshotNoAudit(dir), before);
 });
 t('remind leaves the question record byte for byte unchanged', () => {
   const { dir, q } = seed('rm-qkeep');
@@ -208,6 +209,35 @@ t('an unparseable A1_OWNER_NOW in test mode is refused bad_clock, never falls ba
 t('the lifecycle module spawns nothing and reads no answer text', () => {
   const src = fs.readFileSync(path.join(process.env.A1_REPO_ROOT, '_shared/lib/owner-lifecycle.cjs'), 'utf8');
   assert.ok(!/child_process/.test(src));
+});
+
+// ---- remind audit (orchestrator decision, wave 4) ----
+const auditOf = (dir) => { const f = path.join(dir, 'owner-audit.jsonl'); return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter((l) => l).map((l) => JSON.parse(l)) : []; };
+t('remind success writes one audit line (event remind, ok, sha, no question text)', () => {
+  const { dir, q } = seed('rm-aud1');
+  assert.strictEqual(owner(['remind', q.qid], clock(61)).rc, 0);
+  const log = auditOf(dir);
+  assert.strictEqual(log.length, 1, JSON.stringify(log));
+  assert.strictEqual(log[0].event, 'remind'); assert.strictEqual(log[0].reason, 'ok');
+  assert.strictEqual(log[0].qid, q.qid); assert.strictEqual(log[0].question_sha256, q.question_sha256);
+  assert.ok(!fs.readFileSync(path.join(dir, 'owner-audit.jsonl'), 'utf8').includes('plan A'));
+});
+t('remind refusals write one audit line each (not_due, already_reminded, unknown qid, bad qid)', () => {
+  const { dir, q } = seed('rm-aud2');
+  owner(['remind', q.qid], clock(30));
+  assert.strictEqual(owner(['remind', q.qid], clock(61)).rc, 0);
+  owner(['remind', q.qid], clock(90));
+  const ghost = newQid();
+  owner(['remind', ghost], clock(90));
+  owner(['remind', 'not-a-qid'], clock(90));
+  const log = auditOf(dir);
+  assert.deepStrictEqual(log.map((l) => `${l.event}:${l.reason}`), ['remind:not_due', 'remind:ok', 'remind:already_reminded', 'remind:no_question', 'remind:bad_qid']);
+  assert.strictEqual(log[3].qid, ghost); assert.strictEqual(log[4].qid, null);
+});
+t('a usage error (no qid) writes no audit line', () => {
+  const { dir } = seed('rm-aud3');
+  assert.strictEqual(owner(['remind'], clock(90)).rc, 2);
+  assert.deepStrictEqual(auditOf(dir), []);
 });
 
 done();

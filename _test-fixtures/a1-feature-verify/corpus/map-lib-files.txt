@@ -118,6 +118,7 @@ owner-proctree.cjs
 owner-route.cjs
 owner-store.cjs
 owner-text.cjs
+owner-verify.cjs
 pack.cjs
 phantom.cjs
 postmortem-fields.cjs

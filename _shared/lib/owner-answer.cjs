@@ -26,7 +26,7 @@
 //   { version, oskar_id, pinned, lineage } 0600 through the store (replaces; an Oskar restart pins a new id).
 //
 // Clock: A1_OWNER_NOW (an ISO time) only when the owner-home module exports TEST_MODE === true; else the real clock.
-// Every outcome appends one audit line (owner-audit), except a successful pin: the audit event list has no `pin`.
+// Every outcome appends one audit line (owner-audit); a successful pin is event `pin` (qid null, source `pin`, the id is not logged).
 // No stdin, no network. The only environment reads: A1_OWNER_NOW (test mode), A1_VAULT_ROOT.
 // ---------------------------------------------------------------------------
 
@@ -197,6 +197,7 @@ function pin(args) {
   if (!OSKAR_ID_RE.test(id) || !text.refuseSecret([id]).ok) return refuse('bad_id', null, 'pin');
   const w = store.writePin({ version: 1, oskar_id: id, pinned: nowIso(), lineage: lineage(hit) });
   if (!w.ok) return refuse(w.reason === 'store_unsafe' ? 'store_unsafe' : 'write_failed', null, 'pin');
+  note('pin', null, 'ok', 'pin');
   out('pinned');
 }
 

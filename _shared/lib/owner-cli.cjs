@@ -13,7 +13,7 @@
 //   ask         0  route=oskar (record written) · 3 route=dialog (no record) · 4 dialog_only (refused class, no record)
 //               2  usage
 //   answer      0  answer recorded · 5 not_oskar (F1 does not hold) · 1 refused (reason on stdout) · 2 usage
-//   verify      0  ONLY on accept (decision on stdout, question consumed); 1 with exactly one reason from the fixed
+//   verify      0  ONLY on accept (`verified` + `decision=...` on stdout, question consumed); 1 with exactly one reason from the fixed
 //               list (no_question, no_answer_record, qid_mismatch, question_tampered, expired, withdrawn,
 //               already_used, not_oskar, pin_mismatch, peer_mismatch, bad_source, store_unsafe); 2 usage
 //   status, list, remind, withdraw, pin   0 ok · 1 refused (reason on stdout) · 2 usage
@@ -35,6 +35,7 @@ const HANDLERS = Object.freeze({
   status: (args) => require('./owner-lifecycle.cjs').handlers.status(args),
   list: (args) => require('./owner-lifecycle.cjs').handlers.list(args),
   remind: (args) => require('./owner-lifecycle.cjs').handlers.remind(args),
+  verify: (args) => require('./owner-verify.cjs').run(args),
 });
 
 function fail(sub, reason) {

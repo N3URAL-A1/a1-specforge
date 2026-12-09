@@ -61,5 +61,15 @@ t('usage errors exit 2: no id, two ids, a flag', () => {
   assert.strictEqual(S.readPin().ok, false);
 });
 
+t('a successful pin writes one audit line (event pin, ok); the id itself is not in the log; a refusal is a refusal line', () => {
+  const { dir } = scene('pn7');
+  const res = O.inPane(workOf(dir), [['pin', 'oskar-secretish-id'], ['pin', 'two words']]);
+  assert.deepStrictEqual(res.map((r) => r.rc), [0, 1]);
+  const log = O.auditLines(dir);
+  assert.deepStrictEqual(log.map((l) => `${l.event}:${l.reason}`), ['pin:ok', 'refusal:bad_id']);
+  assert.strictEqual(log[0].qid, null);
+  assert.ok(!fs.readFileSync(path.join(dir, 'owner-audit.jsonl'), 'utf8').includes('oskar-secretish-id'));
+});
+
 process.on('exit', O.cleanup);
 done();

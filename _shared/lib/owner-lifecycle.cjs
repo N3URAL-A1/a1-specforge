@@ -21,6 +21,7 @@
 // unparseable value is refused `bad_clock` and never falls back to the real clock. Exit codes: 0 ok, 1 refused (one
 // reason on stdout), 2 usage. Reasons: no_question, bad_qid, bad_record, store_unsafe, bad_clock, not_due,
 // already_reminded, expired, answered, used, withdrawn (plus the store's own).
+// Audit: every remind (success and refusal) appends one line, event `remind` (qid, reason, sha; no question text).
 // No child process, no network. Records are never mutated.
 // ---------------------------------------------------------------------------
 
@@ -29,6 +30,7 @@ const path = require('path');
 const OH = require('./xprov-owner-home.cjs');
 const store = require('./owner-store.cjs');
 const text = require('./owner-text.cjs');
+const audit = require('./owner-audit.cjs');
 
 const MINUTE_MS = 60000;
 const REMINDER_AFTER_MS = 60 * MINUTE_MS;
@@ -139,16 +141,32 @@ function listCmd(args, now) {
   return { rc: EXIT_OK, out: lines.join('') };
 }
 
-function remindCmd(args, now) {
-  if (args.length !== 1) return usage();
-  const v = inspect(args[0], now);
-  if (!v.ok) return refused(v.reason);
+/** One audit line per remind (success and refusal); a failing audit never changes the command result. */
+function noteRemind(qid, reason, sha) {
+  const entry = { event: 'remind', qid: store.QID_RE.test(String(qid)) ? qid : null, reason, source: 'remind' };
+  if (sha) entry.question_sha256 = sha;
+  const r = audit.append(entry);
+  if (!r.ok) process.stderr.write(`owner: audit line not written (${r.reason})\n`);
+}
+
+function remindOutcome(v) {
   if (v.state !== 'open') return refused(v.state);
   if (v.reminded) return refused('already_reminded');
   if (!v.reminderDue) return refused('not_due');
   const dir = store.ensureStateDir();
   if (!dir.ok) return refused(dir.reason);
-  const w = writeReminder(dir.dir, v, now);
+  return { v, write: dir.dir };
+}
+
+function remindCmd(args, now) {
+  if (args.length !== 1) return usage();
+  const v = inspect(args[0], now);
+  if (!v.ok) { noteRemind(args[0], v.reason); return refused(v.reason); }
+  const gate = remindOutcome(v);
+  const sha = v.record.question_sha256;
+  if (gate.rc !== undefined) { noteRemind(args[0], gate.out.trim(), sha); return gate; }
+  const w = writeReminder(gate.write, v, now);
+  noteRemind(args[0], w.ok ? 'ok' : w.reason, sha);
   return w.ok ? { rc: EXIT_OK, out: `${reminderText(v)}\n` } : refused(w.reason);
 }
 

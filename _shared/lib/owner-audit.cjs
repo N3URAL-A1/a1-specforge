@@ -6,7 +6,8 @@
 //   append({ qid, event, reason, source, question_sha256? }) -> { ok: true } | { ok: false, reason }
 //
 // One JSON line per call in `<state dir>/owner-audit.jsonl`: { time, qid, event, reason, source, question_sha256 }.
-// `event` is one of ask, answer, verify, withdraw, refusal. The line carries the question's sha256 and NEVER its text:
+// `event` is one of ask, answer, verify, withdraw, refusal, pin, remind (pin: a successful `owner pin`; remind: every `owner remind`,
+// success and refusal). The line carries the question's sha256 and NEVER its text:
 // a field named anything else (`question`, `options`, ...) is refused (`bad_field`). `reason` and `source` are cleaned
 // (control and line-break characters, 300-character clip); text matched by the xprov secret filter is replaced by
 // `redacted:<pattern name>`. The file is opened O_APPEND | O_NOFOLLOW, created 0600, and refused (`store_unsafe`) when it
@@ -21,7 +22,7 @@ const store = require('./owner-store.cjs');
 const text = require('./owner-text.cjs');
 
 const FILE_NAME = 'owner-audit.jsonl';
-const EVENTS = Object.freeze(['ask', 'answer', 'verify', 'withdraw', 'refusal']);
+const EVENTS = Object.freeze(['ask', 'answer', 'verify', 'withdraw', 'refusal', 'pin', 'remind']);
 const FIELDS = Object.freeze(['qid', 'event', 'reason', 'source', 'question_sha256']);
 const F = fs.constants;
 
