@@ -18,13 +18,14 @@ const CONSENT_HELP = `    consent question|ensure|record|revoke  --kind consent|
                   no --kind flag, --via-oskar and --transcript belong to consent request and to nothing else.)
                   oskar-ask writes ONE owner question of class consent-request for the pinned Oskar and prints
                   {ok, route: "oskar", qid, message}; it writes nothing and exits 1 route_dialog when no pinned Oskar answers here.
+                  Every other refusal writes no question and leaves one owner-audit line (ask, no qid, no text). The message names the tools as <a1-tools>.
                   The claim runs the owner checks, rebuilds the target, compares the binding, applies the Vodafone check and the
                   recommendation yardstick, lets a dialog answer win, and consumes the question last; it writes the same three
                   artefacts as a dialog claim (audit line, marker, index row) plus five Oskar keys.
                   Exit codes. oskar-ask: 0 route oskar; 1 route_dialog, plan_missing, request_not_possible, owner_home_mismatch,
                   vodafone_repo, not_recommended, dialog_in_progress, store_unsafe; 2 usage error (unknown flag, --kind, bad
-                  --spec-size or --doc). request --via-oskar: 0 claimed or already_claimed; 1 request_not_confirmed (Oskar said No),
-                  head_unusable, transcript_required, no_question, wrong_class, withdrawn, expired, already_used, no_answer_record, qid_mismatch,
+                  --spec-size or --doc, a --session that looks like a secret). request --via-oskar: 0 claimed or already_claimed; 1 request_not_confirmed (Oskar said No),
+                  head_unusable, owner_home_mismatch, plan_missing, request_not_possible, transcript_required, no_question, wrong_class, withdrawn, expired, already_used, no_answer_record, qid_mismatch,
                   question_tampered, not_oskar, pin_mismatch, peer_mismatch, bad_source, delegation_mismatch, delegation_missing,
                   target_changed, not_recommended, vodafone_repo, dialog_answer_present, request_unverified, request_unwritable,
                   busy, store_unsafe; 2 usage error (--transcript without --via-oskar, a qid that is not 32 lower-case hex).
