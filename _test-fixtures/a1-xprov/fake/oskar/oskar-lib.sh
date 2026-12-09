@@ -92,6 +92,12 @@ xp_oskar_transcript() {
 xp_oskar_vault() {
   local root="$1" repo="$2" hub="$3" real
   [[ -n "${A1_FX_ROOT:-}" && -n "$root" ]] || return 2
+  # The root is checked BEFORE the first mkdir (review round 1): no `..` component, and the nearest EXISTING ancestor resolves below the suite root.
+  local probe="$root" near
+  [[ "/$root/" != *"/../"* ]] || { echo "FAIL  harness: the fixture vault root $root holds a .. component" >&2; return 2; }
+  while [[ ! -d "$probe" ]]; do probe="$(dirname "$probe")"; [[ "$probe" != "/" && "$probe" != "." ]] || return 2; done
+  near="$(cd "$probe" && pwd -P)" || return 2
+  [[ "$near" == "$A1_FX_ROOT"/* ]] || { echo "FAIL  harness: the fixture vault $root is not below the suite root" >&2; return 2; }
   mkdir -p "$root/project" "$root/record" || return 2
   real="$(cd "$root" && pwd -P)" || return 2
   [[ "$real" == "$A1_FX_ROOT"/* ]] || { echo "FAIL  harness: the fixture vault $real is not below the suite root" >&2; return 2; }

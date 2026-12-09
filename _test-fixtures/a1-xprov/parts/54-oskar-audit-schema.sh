@@ -59,6 +59,9 @@ assert_eq "H4 hub dup.md names cluster: vodafone twice" "$(grep -c '^cluster: vo
 assert_eq "H4 hub body.md names cluster: vodafone only after the frontmatter" "$(awk 'BEGIN{n=0} /^---$/{n++; next} n<2 && /^cluster: vodafone/{c++} END{print c+0}' "$XP_OSKAR_DIR/hubs/body.md")" "0"
 V54="$TMP54/vault"; xp_oskar_vault "$V54" repo54 vf && [[ -f "$V54/project/repo54.md" && -f "$V54/record/2026-12-09-oskar-entscheidet-codex-pruefung.md" ]] && ok "H4 xp_oskar_vault builds a fixture vault below the suite root" || bad "H4 xp_oskar_vault did not build the vault"
 xp_oskar_vault "$TMP54/../../../elsewhere54" repo54 vf >/dev/null 2>&1; assert_rc "H4 xp_oskar_vault refuses a root outside the suite root" 2 $?
+ELSE54="$(cd "$TMP54/../../.." && pwd -P)/elsewhere54"
+[[ ! -e "$ELSE54" ]] && ok "H4 xp_oskar_vault created nothing outside the suite root (the check runs before mkdir)" || bad "H4 xp_oskar_vault created $ELSE54 before refusing"
+xp_oskar_vault "$TMP54/vault-new/deep/er" repo54 none >/dev/null 2>&1; assert_rc "H4 xp_oskar_vault accepts a new nested root below the suite root" 0 $?
 QID54=0123456789abcdef0123456789abcdef
 xp_oskar_transcript top-level-envelope.jsonl.tpl "$QID54" bridge:session_X "$TMP54/tr.jsonl"
 assert_eq "H4 a transcript template renders with the qid and the sender id" "$(grep -c "owner-answer:$QID54" "$TMP54/tr.jsonl")" "1"
