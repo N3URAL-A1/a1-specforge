@@ -502,11 +502,11 @@ features:
   - id: 049-owner-questions-via-oskar
     milestone: continuous
     title: "Owner questions on the aiserver go to Oskar by SendMessage instead of an AskUserQuestion dialog (scope: aiserver sessions with a running Oskar; fallback to the dialog; Oskar answer counts as owner answer only with provenance check)"
-    status: planned
-    stage: null
+    status: done
+    stage: done
     depends_on: []
-    started: null
-    finished: null
+    started: 2026-12-09
+    finished: 2026-12-09
     spec_path: project/a1-specforge/spec/040-owner-questions-via-oskar.md
     plan_path: null
   - id: 050-suite-time-rule-and-runner-red
@@ -706,6 +706,9 @@ None.
 - **2026-12-09** — feature '049-owner-questions-via-oskar' added — new feature via `product add-feature`
 - **2026-12-09** — feature.md created for '049-owner-questions-via-oskar' — formal spec/plan attached via `product feature-init`
 - **2026-12-09** — feature '050-suite-time-rule-and-runner-red' added — new feature via `product add-feature`
+- **2026-12-09** — 049-owner-questions-via-oskar -> merge — stage transition via `product stage`
+- **2026-12-09** — 049-owner-questions-via-oskar -> origin-cleanup — stage transition via `product stage`
+- **2026-12-09** — 049-owner-questions-via-oskar -> done — stage transition via `product stage`
 
 ## Appendix — migrated details
 

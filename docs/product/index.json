@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-09T07:32:18.723Z",
+  "generated": "2026-12-09T12:34:07.455Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -623,11 +623,11 @@
       "id": "049-owner-questions-via-oskar",
       "milestone": "continuous",
       "title": "Owner questions on the aiserver go to Oskar by SendMessage instead of an AskUserQuestion dialog (scope: aiserver sessions with a running Oskar; fallback to the dialog; Oskar answer counts as owner answer only with provenance check)",
-      "status": "planned",
-      "stage": null,
+      "status": "done",
+      "stage": "done",
       "depends_on": [],
-      "started": null,
-      "finished": null,
+      "started": "2026-12-09",
+      "finished": "2026-12-09",
       "spec_path": "project/a1-specforge/spec/040-owner-questions-via-oskar.md",
       "plan_path": null
     },
