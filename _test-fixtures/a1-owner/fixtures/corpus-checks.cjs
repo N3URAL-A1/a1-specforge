@@ -278,6 +278,28 @@ for (const [what, patch] of [['question text', { question: 'Proceed with the rol
   });
 }
 
+// ---- D-1 helper: every read site of an owner environment variable ----
+const stripComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/[^\n]*/g, '$1');
+const READ_RE = /\b(?:process\.)?env\.(A1_OWNER_[A-Z_]+|A1_VAULT_ROOT)\b/g;
+const GATE_RE = /TEST_MODE\s*(?:===|!==)\s*true|\bisTestMode\(\)/;
+const RECORDED_ROOT_PATH = { file: 'owner-answer.cjs', fn: 'vaultRoot', name: 'A1_VAULT_ROOT' };   // answer time only; verify uses the recorded root
+/** Read sites that are neither inside a top-level declaration that holds a TEST_MODE gate nor the documented recorded-root path. */
+function ungatedReads(file, src) {
+  const defsGate = /const isTestMode\s*=\s*\(\)\s*=>\s*OH\.TEST_MODE\s*===\s*true/.test(src);
+  const chunks = src.split(/\n(?=(?:async\s+)?function\s|const\s|let\s|module\.exports)/);
+  const bad = [];
+  for (const chunk of chunks) {
+    const fn = (/^(?:async\s+)?function\s+(\w+)/.exec(chunk) || [])[1];
+    for (const m of chunk.matchAll(READ_RE)) {
+      if (m[1] === RECORDED_ROOT_PATH.name && file === RECORDED_ROOT_PATH.file && fn === RECORDED_ROOT_PATH.fn) continue;
+      const gate = GATE_RE.exec(chunk);
+      const gated = gate !== null && (!/isTestMode\(\)/.test(gate[0]) || defsGate || /OH\.TEST_MODE/.test(chunk));
+      if (!gated) bad.push(`${m[1]} in ${fn || 'top level'}`);
+    }
+  }
+  return bad;
+}
+
 // ---- D-1: no environment variable does anything in the live tree ----
 {
   const LIVE = path.join(process.env.A1_REPO_ROOT, '_shared/lib');
@@ -285,7 +307,7 @@ for (const [what, patch] of [['question text', { question: 'Proceed with the rol
   const hostile = () => {
     const base = mkWork('c-d1');
     return {
-      A1_OWNER_STATE_DIR: path.join(base, 'evil-state'), A1_OWNER_TMUX_SOCKET: path.join(base, 'evil.sock'), A1_OWNER_NOW: '2001-01-01T00:00:00Z',
+      A1_OWNER_STATE_DIR: path.join(base, 'evil-state'), A1_OWNER_TMUX_SOCKET: path.join(base, 'evil.sock'), A1_OWNER_NOW: '2001-01-01T00:00:00Z', A1_OWNER_TMUX_BIN: path.join(base, 'evil-tmux'),
       TEST_MODE: '1', NODE_ENV: 'test', A1_OWNER_TEST_MODE: '1', A1_TEST_MODE: '1', HOME: path.join(base, 'fake-home'), A1_FX_ROOT: process.env.A1_FX_ROOT,
     };
   };
@@ -314,12 +336,35 @@ for (const [what, patch] of [['question text', { question: 'Proceed with the rol
     const r = live(`${head}const o=j('xprov-owner-home.cjs');let reason=null;try{o.assertWritable()}catch(e){reason=e.reason}console.log(JSON.stringify({m:o.homeMismatch()!==null,reason}))`);
     assert.deepStrictEqual(r, { m: true, reason: 'owner_home_mismatch' });
   });
-  t('D-1: no owner source reads an environment override outside a TEST_MODE gate, and none reads NODE_ENV or a test-mode variable', () => {
+  t('D-1: A1_OWNER_TMUX_BIN is ignored in the live tree: the tmux binary is one of the fixed paths', () => {
+    const r = live(`${head}console.log(JSON.stringify({b:j('owner-proctree.cjs').tmuxBinary(process.env)}))`);
+    assert.ok(r.b === null || ['/usr/bin/tmux', '/usr/local/bin/tmux', '/opt/homebrew/bin/tmux', '/bin/tmux'].includes(r.b), String(r.b));
+  });
+  t('D-1: route.socketArgs ignores A1_OWNER_TMUX_SOCKET in the live tree (no -S)', () => {
+    assert.deepStrictEqual(live(`${head}console.log(JSON.stringify(j('owner-route.cjs').socketArgs(process.env)))`), { ok: true, args: [] });
+  });
+  t('D-1: ask.nowMs ignores A1_OWNER_NOW in the live tree: the clock is the real one', () => {
+    assert.deepStrictEqual(live(`${head}console.log(JSON.stringify({near:Math.abs(j('owner-ask.cjs').nowMs()-Date.now())<60000}))`), { near: true });
+  });
+  t('D-1: answer.nowIso ignores A1_OWNER_NOW in the live tree: the clock is the real one', () => {
+    assert.deepStrictEqual(live(`${head}console.log(JSON.stringify({near:Math.abs(Date.parse(j('owner-answer.cjs').nowIso())-Date.now())<60000}))`), { near: true });
+  });
+  t('D-1: no owner source reads a test-mode variable, and EVERY read site of A1_OWNER_* / A1_VAULT_ROOT sits behind a TEST_MODE gate (or is the recorded-root path)', () => {
     for (const f of fs.readdirSync(LIVE).filter((n) => /^owner-.*\.cjs$/.test(n))) {
-      const src = fs.readFileSync(path.join(LIVE, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
+      const src = stripComments(fs.readFileSync(path.join(LIVE, f), 'utf8'));
       assert.ok(!/NODE_ENV|A1_OWNER_TEST_MODE|A1_TEST_MODE|process\.env\.TEST_MODE/.test(src), `${f} reads a test-mode variable`);
-      if (/A1_OWNER_(STATE_DIR|TMUX_SOCKET|NOW)/.test(src)) assert.ok(/TEST_MODE\s*(===|!==)\s*true/.test(src), `${f} reads an override without a TEST_MODE === true gate`);
+      assert.deepStrictEqual(ungatedReads(f, src), [], `${f}: ungated read site`);
     }
+  });
+  t('D-1 control: the read-site scan reports a planted ungated read, a read outside the gate\'s function, and an A1_VAULT_ROOT read outside owner-answer vaultRoot()', () => {
+    const gated = "const isTestMode = () => OH.TEST_MODE === true;\nfunction a(env) {\n  if (isTestMode()) return env.A1_OWNER_NOW;\n  return 1;\n}\n";
+    assert.deepStrictEqual(ungatedReads('owner-x.cjs', gated), []);
+    assert.strictEqual(ungatedReads('owner-x.cjs', gated.replace('if (isTestMode()) return', 'return')).length, 1);
+    assert.strictEqual(ungatedReads('owner-x.cjs', `${gated}function b() {\n  return process.env.A1_OWNER_STATE_DIR;\n}\n`).length, 1);   // gated in a(), not in b()
+    assert.strictEqual(ungatedReads('owner-verify.cjs', 'function v() {\n  return process.env.A1_VAULT_ROOT;\n}\n').length, 1);
+    assert.strictEqual(ungatedReads('owner-answer.cjs', 'function other() {\n  return process.env.A1_VAULT_ROOT;\n}\n').length, 1);
+    assert.deepStrictEqual(ungatedReads('owner-answer.cjs', 'function vaultRoot() {\n  return process.env.A1_VAULT_ROOT;\n}\n'), []);
+    assert.strictEqual(ungatedReads('owner-x.cjs', 'function c(env) {\n  return env.A1_OWNER_TMUX_BIN;\n}\n').length, 1);
   });
   t('D-1 control: in the tree copy (fixture owner-home) the same variables DO take effect, so the live rows above test something', () => {
     const r = spawnSync(process.execPath, ['-e', "const L=process.argv[1];console.log(JSON.stringify({tm:require(L+'/xprov-owner-home.cjs').TEST_MODE===true,d:require(L+'/owner-store.cjs').stateDir()}))", path.join(process.env.A1_TREE, '_shared/lib')], { encoding: 'utf8', env: { ...process.env } });

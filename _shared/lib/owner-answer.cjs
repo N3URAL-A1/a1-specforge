@@ -239,4 +239,4 @@ function pin(args) {
   out('pinned');
 }
 
-module.exports = { answer, pin, sourceOk };
+module.exports = { answer, pin, sourceOk, nowIso };

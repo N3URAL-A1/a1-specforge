@@ -179,4 +179,4 @@ function run(args) {
   return undefined;
 }
 
-module.exports = { run, dialogOnlyReason, validate, EXIT_DIALOG, EXIT_DIALOG_ONLY };
+module.exports = { run, dialogOnlyReason, validate, nowMs, EXIT_DIALOG, EXIT_DIALOG_ONLY };
