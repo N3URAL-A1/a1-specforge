@@ -448,6 +448,27 @@
       "timeout_ms": 30000
     },
     {
+      "id": "owner",
+      "title": "a1-tools owner",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/owner-audit.cjs",
+        "_shared/lib/owner-cli.cjs",
+        "_shared/lib/owner-store.cjs",
+        "_shared/lib/owner-text.cjs"
+      ],
+      "reach": [
+        "bash",
+        "-c",
+        "node -e 'require(\"./_shared/lib/owner-audit.cjs\")' && node _shared/a1-tools.cjs owner bogus 2>&1"
+      ],
+      "expect": {
+        "exit": 2,
+        "stdout": "owner bogus: usage error: unknown subcommand \\(expected ask, answer, pin"
+      },
+      "timeout_ms": 30000
+    },
+    {
       "id": "pack",
       "title": "a1-tools pack",
       "kind": "cli",
