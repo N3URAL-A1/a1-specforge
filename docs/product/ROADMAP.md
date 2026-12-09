@@ -512,12 +512,12 @@ features:
   - id: 050-suite-time-rule-and-runner-red
     milestone: continuous
     title: "a1-fix: spec 027 FR-010 time rule for sandbox runs (sandbox factor, with test) and issue #186 (a1-suite-runner X3/X4-sigint, WD5b sandbox-red); removes the recurring merge on CI evidence for the two known reds"
-    status: planned
-    stage: null
+    status: done
+    stage: done
     depends_on:
       - 049-owner-questions-via-oskar
-    started: null
-    finished: null
+    started: 2026-12-09
+    finished: 2026-12-09
     spec_path: null
     plan_path: null
 next: 006-specforge-kritis-profile
@@ -606,15 +606,6 @@ None.
 
 ## Changelog
 
-- **2026-11-09** — feature.md created for '025-codex-architecture-only' — formal spec/plan attached via `product feature-init`
-- **2026-11-10** — feature '026-fast-fixture-suites' added — new feature via `product add-feature`
-- **2026-11-10** — feature.md created for '026-fast-fixture-suites' — formal spec/plan attached via `product feature-init`
-- **2026-11-11** — 025-codex-architecture-only -> complete — stage transition via `product stage`
-- **2026-11-11** — 025-codex-architecture-only -> review — stage transition via `product stage`
-- **2026-11-11** — 025-codex-architecture-only -> verify — stage transition via `product stage`
-- **2026-11-11** — 025-codex-architecture-only -> merge — stage transition via `product stage`
-- **2026-11-11** — 025-codex-architecture-only -> origin-cleanup — stage transition via `product stage`
-- **2026-11-11** — 025-codex-architecture-only -> done — stage transition via `product stage`
 - **2026-11-12** — 026-fast-fixture-suites -> complete — stage transition via `product stage`
 - **2026-11-12** — 026-fast-fixture-suites -> review — stage transition via `product stage`
 - **2026-11-12** — 026-fast-fixture-suites -> verify — stage transition via `product stage`
@@ -709,6 +700,12 @@ None.
 - **2026-12-09** — 049-owner-questions-via-oskar -> merge — stage transition via `product stage`
 - **2026-12-09** — 049-owner-questions-via-oskar -> origin-cleanup — stage transition via `product stage`
 - **2026-12-09** — 049-owner-questions-via-oskar -> done — stage transition via `product stage`
+- **2026-12-09** — 050-suite-time-rule-and-runner-red -> complete — stage transition via `product stage`
+- **2026-12-09** — 050-suite-time-rule-and-runner-red -> review — stage transition via `product stage`
+- **2026-12-09** — 050-suite-time-rule-and-runner-red -> verify — stage transition via `product stage`
+- **2026-12-09** — 050-suite-time-rule-and-runner-red -> merge — stage transition via `product stage`
+- **2026-12-09** — 050-suite-time-rule-and-runner-red -> origin-cleanup — stage transition via `product stage`
+- **2026-12-09** — 050-suite-time-rule-and-runner-red -> done — stage transition via `product stage`
 
 ## Appendix — migrated details
 

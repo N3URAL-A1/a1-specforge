@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-09T12:34:07.455Z",
+  "generated": "2026-12-09T15:54:03.421Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -635,13 +635,13 @@
       "id": "050-suite-time-rule-and-runner-red",
       "milestone": "continuous",
       "title": "a1-fix: spec 027 FR-010 time rule for sandbox runs (sandbox factor, with test) and issue #186 (a1-suite-runner X3/X4-sigint, WD5b sandbox-red); removes the recurring merge on CI evidence for the two known reds",
-      "status": "planned",
-      "stage": null,
+      "status": "done",
+      "stage": "done",
       "depends_on": [
         "049-owner-questions-via-oskar"
       ],
-      "started": null,
-      "finished": null,
+      "started": "2026-12-09",
+      "finished": "2026-12-09",
       "spec_path": null,
       "plan_path": null
     }

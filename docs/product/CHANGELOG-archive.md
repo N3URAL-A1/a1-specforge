@@ -107,3 +107,12 @@ Rotated entries beyond the 100-entry ROADMAP.md Changelog window (append-only, o
 - **2026-11-08** — feature '024-ux-studio' added — new feature via `product add-feature`
 - **2026-11-08** — feature.md created for '024-ux-studio' — formal spec/plan attached via `product feature-init`
 - **2026-11-09** — feature '025-codex-architecture-only' added — new feature via `product add-feature`
+- **2026-11-09** — feature.md created for '025-codex-architecture-only' — formal spec/plan attached via `product feature-init`
+- **2026-11-10** — feature '026-fast-fixture-suites' added — new feature via `product add-feature`
+- **2026-11-10** — feature.md created for '026-fast-fixture-suites' — formal spec/plan attached via `product feature-init`
+- **2026-11-11** — 025-codex-architecture-only -> complete — stage transition via `product stage`
+- **2026-11-11** — 025-codex-architecture-only -> review — stage transition via `product stage`
+- **2026-11-11** — 025-codex-architecture-only -> verify — stage transition via `product stage`
+- **2026-11-11** — 025-codex-architecture-only -> merge — stage transition via `product stage`
+- **2026-11-11** — 025-codex-architecture-only -> origin-cleanup — stage transition via `product stage`
+- **2026-11-11** — 025-codex-architecture-only -> done — stage transition via `product stage`
