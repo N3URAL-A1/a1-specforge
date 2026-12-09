@@ -206,7 +206,7 @@ Use the **Agent** tool with `subagent_type: "a1-vincente-vibe-optimizer"` and
 > - If a wave carries > 5 FRs: split into two waves.
 > - If the right agent is unclear: suggest with comment `(uncertain: …)`.
 > - If you need an answer from the user and `AskUserQuestion` is unavailable, return a numbered question queue instead of guessing
->   (`01-discover.md` Step 3, question relay).
+>   (`01-discover.md` Step 3, question relay; route per `_shared/owner-question-routing.md`).
 > - No wave may introduce a DB schema change without a migration task in that same wave.
 > - Infra/server specs: every AC that rests on a runtime property (reboot survival, sandbox, firewall, real launch
 >   mode, prod role) gets its own wave step "live measurement": command, expected output, who runs it (the owner when

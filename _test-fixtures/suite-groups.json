@@ -39,6 +39,7 @@
       "a1-metrics/run-tests.sh",
       "a1-modernize-roundtrip/run-tests.sh",
       "a1-owner/run-tests.sh",
+      "a1-owner/run-routing-doc.sh",
       "a1-pack/run-tests.sh",
       "a1-phantom/run-tests.sh",
       "a1-plan-major-coverage/run-tests.sh",

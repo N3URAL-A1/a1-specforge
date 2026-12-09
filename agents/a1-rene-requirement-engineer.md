@@ -30,7 +30,7 @@ The spec file has YAML frontmatter managed by `a1-tools.cjs spec` (id, project, 
 - Acceptance Scenarios become the Verify checklist in Phase 6.
 
 # Phase 1 — Discover
-Structured interview, **one question per turn** via AskUserQuestion. Cover the ten mandatory topics from your brief (Problem, Primary User, User Journey, Acceptance Criteria, Success Metrics, Out of Scope, Edge Cases, Compliance, Dependencies, Priority).
+Structured interview, **one question per turn** via AskUserQuestion (when Oskar runs, the orchestrator may route per `_shared/owner-question-routing.md`). Cover the ten mandatory topics from your brief (Problem, Primary User, User Journey, Acceptance Criteria, Success Metrics, Out of Scope, Edge Cases, Compliance, Dependencies, Priority).
 
 - Ask a targeted follow-up before moving on if an answer is vague.
 - After each answer: append it as a bullet under the matching `## Discovery — <Topic>` header in the spec file (Edit — never overwrite existing bullets).

@@ -17,7 +17,7 @@ XREVIEW_DIR=".a1/phases/<phase_name>/xreview"; mkdir -p "$XREVIEW_DIR"; SIZE_ARG
 node <repo>/_shared/a1-tools.cjs xprov recommend --phase <phase_name> $SIZE_ARGS > "$XREVIEW_DIR/recommend.last-run.json"; RC=$?; echo "xprov recommend exit=$RC"
 node <repo>/_shared/a1-tools.cjs xprov consent question --kind request --phase <phase_name> $SIZE_ARGS > "$XREVIEW_DIR/request-question.json"; RC=$?; echo "xprov consent question exit=$RC"
 ```
-Question exit 0: put exactly the printed `header`, `question`, `labels` (No first, one question, no `answers`) with AskUserQuestion; the hook records the answer. Exit 1: ask nothing, print `ℹ Codex not requested for PLAN.md: Claude-only review.`, take the `not_applicable` row. Then claim:
+Consent is dialog only, never routed to Oskar (`_shared/owner-question-routing.md`). Question exit 0: put exactly the printed `header`, `question`, `labels` (No first, one question, no `answers`) with AskUserQuestion; the hook records the answer. Exit 1: ask nothing, print `ℹ Codex not requested for PLAN.md: Claude-only review.`, take the `not_applicable` row. Then claim:
 ```bash
 node <repo>/_shared/a1-tools.cjs xprov consent request --phase <phase_name> $SIZE_ARGS > "$XREVIEW_DIR/request-claim.last-run.json"; RC=$?; echo "xprov consent request exit=$RC"
 ```
