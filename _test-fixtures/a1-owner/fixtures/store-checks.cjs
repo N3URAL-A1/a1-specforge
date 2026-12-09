@@ -289,6 +289,19 @@ t('m1: a transition that changes nothing removes its OWN marker; a marker that i
   assert.strictEqual(fs.readFileSync(target, 'utf8'), 'keep');
   assert.ok(fs.lstatSync(path.join(dir, `u-${rec2.qid}`)).isSymbolicLink());
 });
+t('round 3: a failed write of the claim marker (after the exclusive open) removes the marker; the question stays open and a later transition works', () => {
+  const { dir } = scene('claimfail');
+  const rec = question(); S.writeQuestion(rec);
+  const real = fs.writeSync; let hit = 0;
+  fs.writeSync = (...a) => { hit += 1; if (hit === 1) throw Object.assign(new Error('injected ENOSPC'), { code: 'ENOSPC' }); return real(...a); };
+  let r;
+  try { r = S.transition(rec.qid, 'open', 'used'); } finally { fs.writeSync = real; }
+  assert.strictEqual(hit >= 1, true, 'the injected failure never fired');
+  assert.deepStrictEqual(r, { ok: false, reason: 'store_unsafe' });
+  assert.ok(!fs.existsSync(path.join(dir, `u-${rec.qid}`)), 'the failed claim left its marker');
+  assert.strictEqual(S.readQuestion(rec.qid).record.state, 'open');
+  assert.strictEqual(S.transition(rec.qid, 'open', 'used').ok, true);
+});
 t('m1: a failed non-exclusive write (pin.json is a directory) leaks no temp file', () => {
   const { dir } = scene('tmpleak');
   S.writeQuestion(question());

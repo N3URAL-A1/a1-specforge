@@ -308,11 +308,14 @@ const sleepMs = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0
 /** { ok: true, marker } for the one winner, { ok: false, lost: true } when the marker exists, { ok: false, lost: false } otherwise. */
 function claim(dir, qid) {
   const marker = path.join(dir, `u-${qid}`);
+  let created = false;
   try {
     const fd = fs.openSync(marker, F.O_WRONLY | F.O_CREAT | F.O_EXCL | F.O_NOFOLLOW, FILE_MODE);
+    created = true;   // from here the marker is OURS: any failure below must not leave it behind (it would block the question as busy)
     try { fs.writeSync(fd, String(process.pid)); } finally { fs.closeSync(fd); }
     return { ok: true, marker };
   } catch (e) {
+    if (created) dropQuietly(marker);
     return { ok: false, lost: Boolean(e && e.code === 'EEXIST') };
   }
 }
