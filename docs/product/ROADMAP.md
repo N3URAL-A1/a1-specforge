@@ -518,7 +518,7 @@ features:
       - 049-owner-questions-via-oskar
     started: 2026-12-09
     finished: 2026-12-09
-    spec_path: null
+    spec_path: project/a1-specforge/fixes/2026-12-09-suite-time-rule-xprov-timeout.md
     plan_path: null
 next: 006-specforge-kritis-profile
 ---
@@ -606,7 +606,6 @@ None.
 
 ## Changelog
 
-- **2026-11-12** — 026-fast-fixture-suites -> complete — stage transition via `product stage`
 - **2026-11-12** — 026-fast-fixture-suites -> review — stage transition via `product stage`
 - **2026-11-12** — 026-fast-fixture-suites -> verify — stage transition via `product stage`
 - **2026-11-12** — 026-fast-fixture-suites -> merge — stage transition via `product stage`
@@ -706,6 +705,7 @@ None.
 - **2026-12-09** — 050-suite-time-rule-and-runner-red -> merge — stage transition via `product stage`
 - **2026-12-09** — 050-suite-time-rule-and-runner-red -> origin-cleanup — stage transition via `product stage`
 - **2026-12-09** — 050-suite-time-rule-and-runner-red -> done — stage transition via `product stage`
+- **2026-12-09** — feature.md created for '050-suite-time-rule-and-runner-red' — formal spec/plan attached via `product feature-init`
 
 ## Appendix — migrated details
 

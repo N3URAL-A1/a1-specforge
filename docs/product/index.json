@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-09T15:54:03.421Z",
+  "generated": "2026-12-09T16:07:05.848Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -642,7 +642,7 @@
       ],
       "started": "2026-12-09",
       "finished": "2026-12-09",
-      "spec_path": null,
+      "spec_path": "project/a1-specforge/fixes/2026-12-09-suite-time-rule-xprov-timeout.md",
       "plan_path": null
     }
   ],
