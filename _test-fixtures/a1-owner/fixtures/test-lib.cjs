@@ -3,9 +3,11 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+// Scratch roots live below the guarded suite root A1_FX_ROOT (spec 040 FR-021), never below a fixed path.
+if (!process.env.A1_FX_ROOT) { console.error('FAIL  harness (a1-owner): A1_FX_ROOT is not set'); process.exit(2); }
+process.env.TMPDIR = process.env.A1_FX_ROOT;
 const { mkWork } = require(path.join(process.env.A1_REPO_ROOT, '_test-fixtures/lib/safe-tmp.cjs'));
 
-const SANDBOX_ROOT = '/var/tmp/ai-harness-7';
 let pass = 0;
 let fail = 0;
 
@@ -37,4 +39,4 @@ function requireGraph(entry) {
   return JSON.parse(out.trim().split('\n').pop());
 }
 
-module.exports = { assert, t, done, scene, lib, modeOf, requireGraph, SANDBOX_ROOT, fs, path, mkWork };
+module.exports = { assert, t, done, scene, lib, modeOf, requireGraph, fs, path, mkWork };

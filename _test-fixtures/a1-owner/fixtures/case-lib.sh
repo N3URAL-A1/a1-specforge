@@ -1,29 +1,50 @@
 #!/usr/bin/env bash
-# Shared setup of the a1-owner cases (wave 1). Source it; do not execute it.
+# Shared setup of the a1-owner unit cases (wave 1). Source it; do not execute it.
 #   . "$(cd "$(dirname "${BASH_SOURCE[0]}")/../fixtures" && pwd)/case-lib.sh" || exit 2
-#   owner_case_setup           # guard + tree copy; sets REPO_ROOT, FIXTURES, WORK, TREE; exports HOME, A1_TREE
-# A case stays runnable on its own: it needs only _test-fixtures/lib/tmp.sh and a TMPDIR below the sandbox root.
+#   owner_case_run <label> <test-file>     runs fixtures/<test-file> (a node test printing PASS/FAIL lines)
+#
+# Two modes, same case file:
+#   - sourced by run-tests.sh (functions ok/bad and the tree copy exist): the node test runs against the harness tree
+#     copy and every PASS/FAIL line is reported through ok/bad;
+#   - standalone (bash cases/<name>.sh): sets up its own guarded scratch root (lib/tmp.sh), the guard (lib/guard.sh),
+#     a tree copy with the fixture owner-home module (lib/owner-home-fake.cjs), prints the lines and exits with the status.
+# The sandbox is the guarded suite root A1_FX_ROOT (spec 039/040), never a fixed path.
 
-OWNER_SANDBOX_ROOT="/var/tmp/ai-harness-7"
+FIXTURES="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SUITE_DIR="$(cd "$FIXTURES/.." && pwd)"
 
-owner_case_setup() {
-  FIXTURES="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-  REPO_ROOT="$(cd "$FIXTURES/../../.." && pwd)"
+owner_case_standalone_setup() {
+  REPO_ROOT="$(cd "$SUITE_DIR/../.." && pwd)"
   . "$REPO_ROOT/_test-fixtures/lib/tmp.sh" || exit 2
-  local real_tmp real_root
-  real_tmp="$(cd "${TMPDIR:-/nonexistent}" 2>/dev/null && pwd -P)" || { echo "FAIL  harness (a1-owner): TMPDIR is not a directory" >&2; exit 2; }
-  real_root="$(cd "$OWNER_SANDBOX_ROOT" 2>/dev/null && pwd -P)" || { echo "FAIL  harness (a1-owner): sandbox root $OWNER_SANDBOX_ROOT missing" >&2; exit 2; }
-  if [[ "$real_tmp" != "$real_root" && "$real_tmp" != "$real_root"/* ]]; then
-    echo "FAIL  harness (a1-owner): TMPDIR $real_tmp is outside $OWNER_SANDBOX_ROOT; refusing to run" >&2; exit 2
-  fi
+  . "$SUITE_DIR/lib/guard.sh" || exit 2
+  export A1_FX_ROOT
   mk_workdir WORK a1-owner
-  case "$WORK" in "$real_root"/*) ;; *) echo "FAIL  harness (a1-owner): scratch root $WORK is outside the sandbox" >&2; exit 2 ;; esac
-  # The suite home is below the sandbox; HOME is never the passwd home here.
+  export TMPDIR="$A1_FX_ROOT"
   export HOME="$WORK/home"; mkdir -p "$HOME"
-  # Tree COPY with the owner-home module swapped: the only way into test mode (no env switch exists in production).
+  export A1_OWNER_STATE_DIR="$WORK/owner-state"
+  owner_guard_or_exit --require-state
   if [[ -L "$REPO_ROOT/_shared" ]]; then echo "FAIL  harness (a1-owner): _shared is a symlink" >&2; exit 2; fi
   TREE="$WORK/tree"; mkdir -p "$TREE"
   cp -R "$REPO_ROOT/_shared" "$TREE/_shared"
-  cp "$FIXTURES/owner-home-fake.cjs" "$TREE/_shared/lib/xprov-owner-home.cjs"
+  cp "$SUITE_DIR/lib/owner-home-fake.cjs" "$TREE/_shared/lib/xprov-owner-home.cjs"
+}
+
+owner_case_run() {
+  local label="$1" file="$2" out rc line harness=0
+  if declare -F bad >/dev/null 2>&1 && [[ -n "${OWNER_TOOLS:-}" && -n "${TREE:-}" ]]; then harness=1; else owner_case_standalone_setup; fi
   export A1_TREE="$TREE" A1_REPO_ROOT="$REPO_ROOT"
+  out="$(A1_FX_ROOT="$A1_FX_ROOT" node "$FIXTURES/$file" 2>&1)"; rc=$?
+  if [[ $harness -eq 1 ]]; then
+    while IFS= read -r line; do
+      case "$line" in
+        "PASS  "*) ok "$label: ${line#PASS  }" ;;
+        "FAIL  "*) bad "$label: ${line#FAIL  }" ;;
+      esac
+    done <<< "$out"
+    [[ $rc -eq 0 ]] || { case "$out" in *"FAIL  "*) ;; *) bad "$label: test process exited $rc without a FAIL line (${out:0:200})" ;; esac; }
+    return 0
+  fi
+  printf '%s\n' "$out"
+  if [[ $rc -eq 0 ]]; then echo "OK    a1-owner $label"; else echo "FAIL  a1-owner $label (exit $rc)"; fi
+  exit "$rc"
 }

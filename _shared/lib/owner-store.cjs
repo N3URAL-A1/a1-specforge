@@ -13,8 +13,13 @@
 // Where the directory lives (decision D-1): `ownerHome()` of xprov-owner-home.cjs (the passwd home, never $HOME).
 // `A1_OWNER_STATE_DIR` is honoured ONLY when the loaded owner-home module exports `TEST_MODE === true`; the
 // production module does not, and the test harness swaps it in a tree COPY (fixtures/owner-home-fake.cjs). No
-// environment variable can switch test mode on. In test mode the directory must additionally lie below
-// /var/tmp/ai-harness-7 (FR-021), else stateDir() throws `state_dir_outside_sandbox`.
+// environment variable can switch test mode on. In test mode the directory must additionally lie strictly below the
+// guarded suite root A1_FX_ROOT of _test-fixtures/lib/tmp.sh (FR-021: name a1-fx-root.*, marker .a1-fx-root with
+// root=<its realpath>, never / or the passwd home or an ancestor of it), after realpath; else (also when A1_FX_ROOT is
+// unset or unsafe) stateDir() throws `state_dir_outside_sandbox`.
+//
+// A state dir that lies inside a git work tree (a `.git` entry in the directory or any ancestor, fs only) is refused
+// with `store_unsafe`: a record there could be committed into a repo and sent to a snapshot.
 //
 // Safety (T9): the directory and every file are opened with O_NOFOLLOW and checked by fstat — regular file or
 // directory, owned by the effective uid, mode exactly 0600 / 0700, one hard link; anything else is `store_unsafe`.
@@ -35,10 +40,12 @@
 
 const crypto = require('crypto');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const OH = require('./xprov-owner-home.cjs');
 
-const SANDBOX_ROOT = '/var/tmp/ai-harness-7';
+const ROOT_PREFIX = 'a1-fx-root.';
+const ROOT_MARKER = '.a1-fx-root';
 const DIR_NAME = '.a1-owner';
 const DIR_MODE = 0o700;
 const FILE_MODE = 0o600;
@@ -73,11 +80,42 @@ function nearestRealPath(abs) {
   }
 }
 
+const realOrNull = (p) => { try { return fs.realpathSync(p); } catch (_e) { return null; } };
+const isAncestorOrSame = (a, b) => b === a || b.startsWith(a === path.sep ? a : `${a}${path.sep}`);
+
+/** The realpath of the guarded suite root A1_FX_ROOT, or null when unset or unsafe (fail closed). */
+function suiteRoot() {
+  const raw = process.env.A1_FX_ROOT;
+  if (!isStr(raw) || raw === '') return null;
+  const root = realOrNull(raw);
+  let pw = null;
+  try { pw = realOrNull(os.userInfo().homedir); } catch (_e) { pw = null; }
+  if (root === null || pw === null || root === path.sep || isAncestorOrSame(root, pw)) return null;
+  const base = path.basename(root);
+  if (!base.startsWith(ROOT_PREFIX) || base.length <= ROOT_PREFIX.length) return null;
+  const parent = path.dirname(root);
+  if (parent === path.sep || isAncestorOrSame(parent, pw)) return null;
+  try {
+    if (!fs.statSync(root).isDirectory()) return null;
+    const marker = path.join(root, ROOT_MARKER);
+    if (!fs.lstatSync(marker).isFile()) return null;
+    if (!fs.readFileSync(marker, 'utf8').split('\n').includes(`root=${root}`)) return null;
+  } catch (_e) { return null; }
+  return root;
+}
+
 function underSandbox(abs) {
-  let root = SANDBOX_ROOT;
-  try { root = fs.realpathSync(SANDBOX_ROOT); } catch (_e) { /* use the literal */ }
-  const real = nearestRealPath(path.resolve(abs));
-  return real.startsWith(`${root}${path.sep}`);
+  const root = suiteRoot();
+  if (root === null) return false;
+  return nearestRealPath(path.resolve(abs)).startsWith(`${root}${path.sep}`);
+}
+
+/** True when the directory or an ancestor holds a `.git` entry (file or directory). */
+function insideGitWorkTree(dir) {
+  for (let cur = path.resolve(dir); ; cur = path.dirname(cur)) {
+    try { fs.lstatSync(path.join(cur, '.git')); return true; } catch (e) { if (!e || e.code !== 'ENOENT') return true; }
+    if (path.dirname(cur) === cur) return false;
+  }
 }
 
 /** The state directory path. Throws (reason state_dir_outside_sandbox | store_unsafe) instead of returning a bad path. */
@@ -117,6 +155,7 @@ function openDirChecked(dir) {
 function resolveDir(create) {
   let dir;
   try { dir = stateDir(); } catch (e) { return fail(e.reason || 'store_unsafe'); }
+  if (insideGitWorkTree(dir)) return fail('store_unsafe');
   let exists = true;
   try { fs.lstatSync(dir); } catch (e) { if (e && e.code === 'ENOENT') exists = false; else return fail('store_unsafe'); }
   if (!exists) {
@@ -298,7 +337,7 @@ function transition(qid, from, to) {
 const newQid = () => crypto.randomBytes(QID_BYTES).toString('hex');
 
 module.exports = {
-  SANDBOX_ROOT, STATES, QID_RE, SHA_RE, FILE_MODE, DIR_MODE,
+  STATES, QID_RE, SHA_RE, FILE_MODE, DIR_MODE,
   stateDir, newQid, writeQuestion, readQuestion, writeAnswer, readAnswer, transition, readPin, writePin,
   ensureStateDir, fileUnsafe,
 };

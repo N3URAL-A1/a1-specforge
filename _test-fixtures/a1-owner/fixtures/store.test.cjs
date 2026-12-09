@@ -2,7 +2,7 @@
 // owner-store unit tests (spec 040 FR-002, wave 1): real exported functions, real files, real library objects.
 const crypto = require('crypto');
 const os = require('os');
-const { assert, t, done, scene, lib, modeOf, requireGraph, SANDBOX_ROOT, fs, path } = require('./test-lib.cjs');
+const { assert, t, done, scene, lib, modeOf, requireGraph, fs, path } = require('./test-lib.cjs');
 const { execFileSync } = require('child_process');
 
 const S = lib('owner-store.cjs');
@@ -33,15 +33,39 @@ t('stateDir default is <owner home>/.a1-owner when no override is set', () => {
   delete process.env.A1_OWNER_STATE_DIR;
   assert.strictEqual(S.stateDir(), path.join(process.env.HOME, '.a1-owner'));
 });
-t('stateDir honours A1_OWNER_STATE_DIR in test mode below the sandbox root', () => {
+t('stateDir honours A1_OWNER_STATE_DIR in test mode strictly below A1_FX_ROOT', () => {
   const { dir } = scene('sd-override');
   assert.strictEqual(S.stateDir(), dir);
 });
 t('stateDir refuses an override outside the sandbox even in test mode', () => {
   process.env.A1_OWNER_STATE_DIR = path.join(os.userInfo().homedir, '.a1-owner-elsewhere');
   assert.throws(() => S.stateDir(), (e) => e.reason === 'state_dir_outside_sandbox');
-  process.env.A1_OWNER_STATE_DIR = '/var/tmp/ai-harness-7/../ai-harness-7x/escape';
+  process.env.A1_OWNER_STATE_DIR = `${process.env.A1_FX_ROOT}/../escape`;
   assert.throws(() => S.stateDir(), (e) => e.reason === 'state_dir_outside_sandbox');
+});
+t('stateDir refuses when A1_FX_ROOT is unset, equals the state dir, is unsafe, or a symlink leads out of the root', () => {
+  const { work, dir } = scene('sd-root');
+  const root = process.env.A1_FX_ROOT;
+  const refuses = (why) => assert.throws(() => S.stateDir(), (e) => e.reason === 'state_dir_outside_sandbox', why);
+  try {
+    delete process.env.A1_FX_ROOT; process.env.A1_OWNER_STATE_DIR = dir; refuses('root unset');
+    process.env.A1_FX_ROOT = root; process.env.A1_OWNER_STATE_DIR = root; refuses('dir equals root');
+    process.env.A1_OWNER_STATE_DIR = path.dirname(root); refuses('dir is the parent of the root');
+    process.env.A1_OWNER_STATE_DIR = '/var/tmp/a1-owner-not-below-the-root/state'; refuses('dir outside root');
+    const escape = path.join(work, 'link-out'); fs.symlinkSync('/var/tmp', escape);
+    process.env.A1_OWNER_STATE_DIR = path.join(escape, 'state'); refuses('symlink out of root');
+    for (const bad of [path.join(work, 'not-a-root'), path.join(work, 'a1-fx-root.nomarker')]) {
+      fs.mkdirSync(bad); process.env.A1_FX_ROOT = bad; process.env.A1_OWNER_STATE_DIR = path.join(bad, 'state'); refuses(`unsafe root ${path.basename(bad)}`);
+    }
+    const plain = path.join(work, 'plainroot'); fs.mkdirSync(plain);
+    fs.writeFileSync(path.join(plain, '.a1-fx-root'), `pid=1\nroot=${fs.realpathSync(plain)}\n`);
+    process.env.A1_FX_ROOT = plain; process.env.A1_OWNER_STATE_DIR = path.join(plain, 'state'); refuses('valid marker but root not named a1-fx-root.*');
+    const wrong = path.join(work, 'a1-fx-root.wrongmarker'); fs.mkdirSync(wrong);
+    fs.writeFileSync(path.join(wrong, '.a1-fx-root'), `pid=1\nroot=${root}\n`);
+    process.env.A1_FX_ROOT = wrong; process.env.A1_OWNER_STATE_DIR = path.join(wrong, 'state'); refuses('marker names another root');
+    process.env.A1_FX_ROOT = '/'; process.env.A1_OWNER_STATE_DIR = '/state'; refuses('root is /');
+    process.env.A1_FX_ROOT = os.userInfo().homedir; process.env.A1_OWNER_STATE_DIR = path.join(os.userInfo().homedir, '.a1-owner'); refuses('root is the passwd home');
+  } finally { process.env.A1_FX_ROOT = root; }
 });
 t('production module: env variables alone never switch test mode or redirect the state dir', () => {
   const { dir } = scene('sd-prod');
@@ -289,16 +313,25 @@ t('a record with a Vodafone repo path stays in the state dir; the xprov snapshot
   const cls = SC.classifyPaths([relState]);
   assert.ok(cls && (cls.security_surface === true || (cls.matched && cls.matched.length >= 1)), 'an outside path must classify as unclassifiable (guarded), never as in-scope docs');
 });
-t('measurement: when the state dir lies INSIDE a repo, an untracked record is not in the xprov snapshot file list', () => {
+t('a state dir inside a git work tree is refused (store_unsafe) and nothing is written there', () => {
   const { work } = scene('snap-inside');
   const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
   const repo = path.join(work, 'home-repo'); fs.mkdirSync(repo);
   const git = (...a) => execFileSync('git', ['-C', repo, ...a], { env, encoding: 'utf8' });
   git('init', '-q', '-b', 'main'); fs.writeFileSync(path.join(repo, 'README.md'), 'hello\n'); git('add', 'README.md'); git('commit', '-q', '-m', 'init');
-  process.env.A1_OWNER_STATE_DIR = path.join(repo, '.a1-owner');
-  const rec = question(); assert.strictEqual(S.writeQuestion(rec).ok, true);
-  const scanned = lib('xprov-snapshot.cjs').scanTrackedFiles(repo);
-  assert.deepStrictEqual(scanned.tracked, ['README.md']);
+  const inside = path.join(repo, '.a1-owner');
+  process.env.A1_OWNER_STATE_DIR = inside;
+  const rec = question();
+  assert.deepStrictEqual(S.writeQuestion(rec), { ok: false, reason: 'store_unsafe' });
+  assert.deepStrictEqual(S.readQuestion(rec.qid), { ok: false, reason: 'store_unsafe' });
+  assert.strictEqual(S.transition(rec.qid, 'open', 'used').reason, 'store_unsafe');
+  assert.strictEqual(fs.existsSync(inside), false);
+  assert.deepStrictEqual(lib('xprov-snapshot.cjs').scanTrackedFiles(repo).tracked, ['README.md']);
+  // a nested path below the repo and a worktree-style `.git` FILE count too
+  const wt = path.join(work, 'wt'); fs.mkdirSync(wt); fs.writeFileSync(path.join(wt, '.git'), 'gitdir: /nowhere\n');
+  process.env.A1_OWNER_STATE_DIR = path.join(wt, 'deep', 'er', 'state');
+  assert.strictEqual(S.writeQuestion(question()).reason, 'store_unsafe');
+  assert.strictEqual(fs.existsSync(path.join(wt, 'deep')), false);
 });
 
 done();

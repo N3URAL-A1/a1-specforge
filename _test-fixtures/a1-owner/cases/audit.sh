@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# a1-owner case: audit (spec 040 FR-018): append-only log with sha, no question text.
-set -u
+# a1-owner case: audit (spec 040 wave 1). Runs fixtures/audit.test.cjs; works standalone and sourced by run-tests.sh.
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/../fixtures" && pwd)/case-lib.sh" || exit 2
-owner_case_setup
-node "$FIXTURES/audit.test.cjs"
-rc=$?
-if [[ $rc -eq 0 ]]; then echo "OK    a1-owner audit"; else echo "FAIL  a1-owner audit (exit $rc)"; fi
-exit $rc
+owner_case_run audit audit.test.cjs
