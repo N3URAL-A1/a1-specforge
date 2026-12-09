@@ -1,3 +1,140 @@
 #!/usr/bin/env bash
-# Part 58 — spec 041 (feature 051), shard d: adversarial corpus, snapshots, mutant battery. Sourced by run-tests.sh. Filled in wave 7.
-# Wave 0 stub (no assertions yet): the part file exists so the shard list XP_SHARD_D resolves; the wave named above fills it.
+# Part 58 — spec 041 (feature 051) wave 7: the adversarial corpus, byte snapshots, race, no-network proof and the mutant battery, shard d. Sourced by run-tests.sh.
+# fake/oskar/corpus-checks.cjs (with chain-lib.cjs) runs the real chain per case on the tree copy of make_oskar_tree: the fake orchestrator of the a1-owner suite on a
+# private socket below the suite root, its pane pinned as Oskar, the FIXTURE delegation pin, HOME below the suite root. Expectations are literals written from the spec.
+#   X1  corpus T1..T16 plus replay and misdirection (R1, R2, T5, T6): each case forges ONE element and is refused with its reason, 0 accepted claims, 0 request markers;
+#       a control with nothing forged is accepted; the protected stores are byte-identical before and after (and a planted change in each turns the snapshot red)  [FR-005, FR-019, SC-001]
+#   X2  race: 2, 2 and 4 parallel claims of one qid leave exactly one marker; a second claim is already_used, a second qid of the target already_claimed       [FR-014]
+#   X3  byte pins: hooks/hooks.json, 03-clarify.md, the Rene agent, xprov-hook-rules, xprov-consent-marker, owner-ask and owner-audit equal the base sha256      [FR-017]
+#   X4  no network: the static require graph of every module of the Oskar route reaches no net, http(s), dns, tls or child_process beyond the owner-route probes;
+#       the ask and the claim also run in a network namespace (`unshare -U --map-user=<own uid> -n`, like -rn but the uid stays) where the sandbox allows it (a named SKIP otherwise)                                                              [FR-021]
+#   X5  mutant arms (one production change on a tree copy each, an anchor miss is a FAIL): each guard of the ask, answer and claim turns its named case red
+
+mk_workdir TMP58 "a1x58"
+[[ -n "$TMP58" && -d "$TMP58" ]] || { echo "FAIL  part 58: mk_workdir failed" >&2; fail=$((fail + 1)); return 0 2>/dev/null || exit 1; }
+SAVED_HOME_58="$HOME"
+export HOME="$TMP58/home"; mkdir -p "$HOME"
+CC58="$XP_OSKAR_DIR/corpus-checks.cjs"
+ORG58=https://github.com/N3URAL-A1/fixture.git
+
+make_oskar_tree; T58="$TREE"
+make_phase p58; REPO58="$(cd "$PHASE_REPO" && pwd -P)"
+mkdir -p "$REPO58/docs/adr"; printf '# ADR\n\nBody of the decision.\n' > "$REPO58/docs/adr/d58.md"; printf '# ADR B\n\nBody of the other decision.\n' > "$REPO58/docs/adr/b58.md"
+git -C "$REPO58" add -A && git -C "$REPO58" commit -qm "fixture: adrs"
+git -C "$REPO58" remote add origin "$ORG58"
+write_permit "$REPO58" fixture record/2026-09-24-fixture.md
+make_phase p58y; REPOY58="$(cd "$PHASE_REPO" && pwd -P)"
+git -C "$REPOY58" remote add origin https://github.com/N3URAL-A1/fixture-y.git
+write_permit "$REPOY58" fixture record/2026-09-24-fixture.md
+
+if ! xp_oskar_orch_start; then bad "X1 harness: the fake orchestrator did not start"; export HOME="$SAVED_HOME_58"; return 0 2>/dev/null || exit 1; fi
+rm -f "$A1_OWNER_STATE_DIR/pin.json" 2>/dev/null
+xp_oskar_pin "$T58" oskar-56 || { bad "X1 harness: the fake orchestrator pane could not be pinned"; owner_fake_orch_stop; export HOME="$SAVED_HOME_58"; return 0 2>/dev/null || exit 1; }
+
+run58() { # <tree> [XP_ONLY] — sets A58_OUT, A58_RC
+  A58_OUT="$(XP_ONLY="${2:-}" A1_FX_ROOT="$A1_FX_ROOT" A1_XP_HUBS="$XP_OSKAR_DIR/hubs" A1_XP_CASES="$CASES" A1_XP_FAKE="$FAKE" A1_XP_RECORD="$XP_OSKAR_DIR/record" node "$CC58" "$1" "$REPO58" docs/adr/d58.md docs/adr/b58.md "$REPOY58" 2>&1)"; A58_RC=$?
+}
+
+# --- X1 / X2: the corpus, the snapshots, the race ---
+run58 "$T58"
+A58_PASS="$(printf '%s\n' "$A58_OUT" | grep -c '^PASS  ')"; A58_FAIL="$(printf '%s\n' "$A58_OUT" | grep -c '^FAIL  ')"
+assert_rc "X1 the corpus checks exit 0 on the tree copy" 0 "$A58_RC" "$(printf '%s\n' "$A58_OUT" | grep '^FAIL' | head -n 3)"
+[[ "$A58_PASS" -ge 55 && "$A58_FAIL" -eq 0 ]] && ok "X1 $A58_PASS corpus and invariant checks passed, 0 failed (at least 55 ran)" || bad "X1 corpus checks: $A58_PASS passed, $A58_FAIL failed (want >= 55 and 0)"
+while IFS= read -r l58; do [[ "$l58" == FAIL* ]] && bad "X1 ${l58#FAIL  }"; done <<< "$A58_OUT"
+printf '%s\n' "$A58_OUT" | grep -E '^(SKIP|INFO)' | sed 's/^/      /'
+assert_eq "X1 the fixture origin is restored" "$(git -C "$REPO58" config --get remote.origin.url)" "$ORG58"
+
+# --- X3: byte pins (FR-017). sha256 of the base commit's files (git show of the merge base 7e33164); a change to one of them is a plan violation. ---
+xp_pin58() { # <file> <sha256> — true when the file exists and has this sha256 (read only)
+  local got; got="$(sha256sum "$1" 2>/dev/null | cut -c1-64)"
+  [[ -n "$got" && "$got" == "$2" ]]
+}
+PINS58="3487a06f4b20eac83a5e4e779e1a9f40a0ac2ee011a4a7a73f9d8c84b562150f hooks/hooks.json
+056fdfe87ad7b1dd5196f2fe99f3844b3d7e410befa5373161ea4f1c30f7d3ac skills/a1-new-feature/workflows/03-clarify.md
+495d02c491727dc18547cb7d3cfaba7ce4b484cff033c189cd74de02965ad6e9 agents/a1-rene-requirement-engineer.md
+7518c7f71b3fb3996dbebeba2b7e0871273defab801eb84320fc7dcaae4a77d3 _shared/lib/xprov-hook-rules.cjs
+b3c2414bb8c013e1b5cf9edd4625d234f74b4c53dfced95207fe994aac877e77 _shared/lib/xprov-consent-marker.cjs
+ca1b278de8c5a0349bd63c3d6dd01bea5cb7c773f59e3678a25dbba8c8576eec _shared/lib/owner-ask.cjs
+69184c14c8ed384073699e3700e2557ebfbbd6e0e12a1e0a64a879d28e84f671 _shared/lib/owner-audit.cjs"
+while read -r want58 file58; do
+  xp_pin58 "$REPO_ROOT/$file58" "$want58" && ok "X3 $file58 is byte-identical to the base commit" || bad "X3 $file58 differs from the base commit (sha256 $want58)"
+done <<< "$PINS58"
+[[ "$(printf '%s\n' "$PINS58" | wc -l | tr -d ' ')" -eq 7 ]] && ok "X3 seven files are pinned" || bad "X3 the pin list does not hold seven files"
+printf 'changed\n' > "$TMP58/pin-probe.txt"
+if xp_pin58 "$TMP58/pin-probe.txt" "3487a06f4b20eac83a5e4e779e1a9f40a0ac2ee011a4a7a73f9d8c84b562150f" || xp_pin58 "$TMP58/no-such-file" "3487a06f4b20eac83a5e4e779e1a9f40a0ac2ee011a4a7a73f9d8c84b562150f"; then bad "X3 control: the pin compare accepted a different file or a missing file"; else ok "X3 control: the pin compare refuses a different file and a missing file"; fi
+
+# --- X4: no network (FR-021) ---
+NC58="$XP_OSKAR_DIR/network-checks.cjs"
+run_net58() { # <tree> [XP_ONLY] — sets N58_OUT, N58_RC
+  N58_OUT="$(XP_ONLY="${2:-}" A1_XP_SPY="$REPO_ROOT/_test-fixtures/a1-owner/fixtures/net-spy.cjs" A1_FX_ROOT="$A1_FX_ROOT" A1_XP_HUBS="$XP_OSKAR_DIR/hubs" A1_XP_CASES="$CASES" A1_XP_FAKE="$FAKE" A1_XP_RECORD="$XP_OSKAR_DIR/record" node "$NC58" "$1" "$REPO58" docs/adr/d58.md 2>&1)"; N58_RC=$?
+}
+run_net58 "$T58"
+N58_PASS="$(printf '%s\n' "$N58_OUT" | grep -c '^PASS  ')"; N58_FAIL="$(printf '%s\n' "$N58_OUT" | grep -c '^FAIL  ')"
+assert_rc "X4 the network checks exit 0 on the tree copy" 0 "$N58_RC" "$(printf '%s\n' "$N58_OUT" | grep '^FAIL' | head -n 3)"
+[[ "$N58_PASS" -ge 23 && "$N58_FAIL" -eq 0 ]] && ok "X4 $N58_PASS network checks passed, 0 failed (at least 23 ran)" || bad "X4 network checks: $N58_PASS passed, $N58_FAIL failed (want >= 23 and 0)"
+while IFS= read -r l58; do [[ "$l58" == FAIL* ]] && bad "X4 ${l58#FAIL  }"; done <<< "$N58_OUT"
+printf '%s\n' "$N58_OUT" | grep -E '^SKIP' | sed 's/^/      /'
+
+# --- X5: mutant arms. ONE production change on a tree copy per guard (a missed anchor is a FAIL: xp_mutant_arm); the listed case ids must go red (corpus-checks.cjs, XP_ONLY) ---
+mut58() { # <arm-name> <case ids, comma separated> <tree-relative-file> <anchor> <replacement> [<file> <anchor> <replacement> ...] (several triples: ALL are applied, for a guard that exists twice)
+  local arm="$1" ids="$2" id; shift 2
+  make_oskar_tree
+  while [[ $# -ge 3 ]]; do xp_mutant_arm "$arm" "$TREE/$1" "$2" "$3" || return 0; shift 3; done
+  run58 "$TREE" "$ids"
+  local -a want58; IFS=, read -ra want58 <<< "$ids"
+  for id in "${want58[@]}"; do
+    [[ "$A58_OUT" == *"FAIL  $id "* || "$A58_OUT" == *"FAIL  $id:"* ]] && ok "X5 mutant $arm: case $id goes red${XP58_VERBOSE:+ ($(printf '%s\n' "$A58_OUT" | grep -F "FAIL  $id" | head -n 1 | cut -c1-260))}" || bad "X5 mutant $arm: case $id did not go red (rc $A58_RC): $(printf '%s\n' "$A58_OUT" | grep -F "  $id " | head -n 1 | cut -c1-240)"
+  done
+  [[ "$A58_RC" -ne 0 ]] && ok "X5 mutant $arm: the corpus checks exit non-zero" || bad "X5 mutant $arm: the corpus checks still exit 0"
+}
+OV=_shared/lib/owner-verify.cjs; OA=_shared/lib/owner-answer.cjs; DEL=_shared/lib/xprov-oskar-delegation.cjs; CCL=_shared/lib/xprov-consent-oskar-claim.cjs; ASK=_shared/lib/xprov-consent-oskar.cjs
+mut58 "answer record not required" T1,T2a $OV $'const a = answerStage(qid, q);\n  if (!a.ok) return a;' 'const a = answerStage(qid, q);'
+mut58 "answer outside Oskar's tree accepted (tree check and pane identity check both removed)" T2a $OA 'if (!hit.ok) return notOskar(logQid, source);' '' $OA 'if (lin.pane_start === null) return notOskar(logQid, source);' ''
+mut58 "lineage of the answer not checked at the claim" T2b $OV "if (!lineageOk(a.record.lineage)) return refusal('not_oskar', ctx);" ''
+mut58 "delegation path allowlist removed" T3a,T3e $DEL "if (!PIN.DELEGATION_RECORDS.includes(src.path)) return fail('delegation_mismatch');" ''
+mut58 "relative path with .. accepted" T3b _shared/lib/owner-consent-class.cjs "if (rel.split('/').some((seg) => seg === '' || seg === '.' || seg === '..')) return bad;" ''
+mut58 "delegation sha256 pin list removed" T3c $DEL "if (!PIN.DELEGATION_RECORD_SHA256.includes(sha256)) return fail('delegation_mismatch');" ''
+mut58 "symlinked delegation record accepted (component check and O_NOFOLLOW both removed)" T3d $DEL "if (st.isSymbolicLink()) return 'delegation_mismatch';" '' $DEL 'F.O_RDONLY | F.O_NOFOLLOW | F.O_NONBLOCK' 'F.O_RDONLY | F.O_NONBLOCK'
+mut58 "edited delegation record accepted at the claim (pin list and stored compare both removed)" T4a $DEL "if (!PIN.DELEGATION_RECORD_SHA256.includes(sha256)) return fail('delegation_mismatch');" '' $OV "return same && rec.vault_root === del.root ? null : 'delegation_mismatch';" 'return null;'
+mut58 "delegation re-check at the claim removed (existence check and stored compare)" T4b $OV 'if (!del.ok) return del.reason;' '' $OV "return same && rec.vault_root === del.root ? null : 'delegation_mismatch';" 'return null;'
+mut58 "binding compare removed" T5a,T6a,T6b,T6c,T6d $CCL 'if (bd !== null && bd.refusal) return fin(bd.refusal);' ''
+mut58 "a No does not consume the qid" T5b $CCL $'    const bad = consumeOrRefuse(); if (bad !== null) return bad;\n    note(\'verify\', o.qid, NO_CHOICE_REASON, sha);' $'    note(\'verify\', o.qid, NO_CHOICE_REASON, sha);'
+mut58 "a Yes does not consume the qid (consume-last step removed)" T5c,T11 $CCL $'  const bad = consumeOrRefuse(); if (bad !== null) return bad;\n  const w = writeClaim(b, c, nowIso);' '  const w = writeClaim(b, c, nowIso);'
+mut58 "owner ask is no longer dialog-only" T7a _shared/lib/owner-ask.cjs 'if (only !== null) {' 'if (false) {'
+mut58 "--kind accepted by oskar-ask" T7b _shared/lib/xprov-consent.cjs "'oskar-ask': { repo: 'string', phase: 'string', doc: 'string', 'spec-size': 'string', session: 'string' }," "'oskar-ask': { repo: 'string', phase: 'string', doc: 'string', 'spec-size': 'string', session: 'string', kind: 'string' },"
+mut58 "dialog answer ignored at the claim" T8a $CCL 'if (dialogAnswered(b.key, b.question.hash, clock.ms)) return fin(' 'if (false) return fin('
+mut58 "dialog in progress ignored at the ask" T8b $ASK 'if (dialogInProgress(b.key)) return refuse(' 'if (false) return refuse('
+mut58 "generic owner verify accepts a consent question" T9 $OV "if (!claim && isConsent) return refusal('consent_class', ctx);" ''
+mut58 "the target is not rebuilt at the claim" T10a,T10b,T10c $CCL 'if (!b0.ok) return fin(b0);' ''
+mut58 "pane and pin liveness not checked at the claim" T10d $OV "if (!paneOk(pin.record, a.record.lineage) || !paneLive(pin.record)) return refusal('pin_mismatch', ctx);" ''
+mut58 "sender of the envelope not compared" T12a,T12b _shared/lib/owner-transcript.cjs 'env !== null && env.from === want.from && env.body.includes(marker)' 'env !== null && env.body.includes(marker)'
+mut58 "qid marker of the envelope not compared" T12d _shared/lib/owner-transcript.cjs 'env !== null && env.from === want.from && env.body.includes(marker)' 'env !== null && env.from === want.from'
+mut58 "transcript requirement removed in the claim AND in owner-verify" T12c $CCL 'if (o.transcript === undefined) {' 'if (false) {' $OV "if (claim && transcriptFile === undefined) return refusal('transcript_required');" ''
+mut58 "yardstick removed at the ask" T13a $ASK "if (b.recommendation.recommend !== 'yes' || b.recommendation.possible !== true) return refuse(" 'if (false) return refuse('
+mut58 "yardstick removed at the claim (the question-hash-only branch)" T13b $CCL ' || (bd !== null && bd.onlyQuestion))' ')'
+mut58 "vodafone check removed at the ask" T14a,T14d $ASK 'if (vf !== null) return refuse(' 'if (false) return refuse('
+mut58 "vodafone check removed at the claim" T14b $CCL 'if (vf !== null) return fin(' 'if (false) return fin('
+mut58 "buildFor refusal unchecked at the ask" T14c $ASK 'if (!b.ok) return b;' ''
+mut58 "foreign-owned transcript accepted" T15c $OV "if (strict && !ownRegularFile(file)) return refusal('peer_mismatch', ctx);" ''
+mut58 "symlinked transcript followed (owner-verify lstat and O_NOFOLLOW both removed)" T15b $OV "if (strict && !ownRegularFile(file)) return refusal('peer_mismatch', ctx);" '' _shared/lib/owner-transcript.cjs 'F.O_RDONLY | F.O_NOFOLLOW | F.O_NONBLOCK' 'F.O_RDONLY | F.O_NONBLOCK'
+mut58 "gate does not compare the Oskar fields" T16a _shared/lib/xprov-request-gate.cjs 'if (oskarDiffers.length > 0) return unverified(' 'if (false) return unverified('
+mut58 "gate does not require the chain line" T16b,T16c _shared/lib/xprov-request-gate.cjs "if (v.state !== AU.STATE.OK || line === null) return unverified(v.why || 'the audit line of the request is not in the chain');" ''
+mut58 "answer record bound to another qid accepted (store and verify compare removed)" R1 _shared/lib/owner-store.cjs "return r.ok && r.record.qid !== qid ? fail('bad_record') : r;" 'return r;' $OV "if (rec.qid !== qid) return refusal('qid_mismatch', q.ctx);" ''
+mut58 "answer question hash not compared" R2 $OV 'text.sha256Question(q.record) !== q.record.question_sha256 || rec.question_sha256 !== q.record.question_sha256' 'text.sha256Question(q.record) !== q.record.question_sha256'
+
+# network arms (FR-021): a planted socket, shell and require turn the static scan, the graph and the spy red
+mutnet58() { # <arm-name> <ids> <tree-relative-file> <anchor> <replacement>
+  local arm="$1" ids="$2" id; shift 2
+  make_oskar_tree
+  xp_mutant_arm "$arm" "$TREE/$1" "$2" "$3" || return 0
+  run_net58 "$TREE" "$ids"
+  local -a want58; IFS=, read -ra want58 <<< "$ids"
+  for id in "${want58[@]}"; do
+    [[ "$N58_OUT" == *"FAIL  $id "* || "$N58_OUT" == *"FAIL  $id:"* ]] && ok "X5 mutant $arm: check $id goes red" || bad "X5 mutant $arm: check $id did not go red (rc $N58_RC)"
+  done
+  [[ "$N58_RC" -ne 0 ]] && ok "X5 mutant $arm: the network checks exit non-zero" || bad "X5 mutant $arm: the network checks still exit 0"
+}
+mutnet58 "the claim requires net" "network A,network B" $CCL "const C = require('./xprov-common.cjs');" "const C = require('./xprov-common.cjs'); require('net');"
+mutnet58 "the claim opens a socket while the spy is loaded" "network A,network C" $CCL "const C = require('./xprov-common.cjs');" "const C = require('./xprov-common.cjs'); if (process.env.A1_NET_SPY_LOG) { try { require('net').connect(9, '192.0.2.1').on('error', () => {}); } catch (_e) { /* spy */ } }"
+mutnet58 "the ask starts a shell" "network A,network C" $ASK "const C = require('./xprov-common.cjs');" "const C = require('./xprov-common.cjs'); require('child_process').execSync('true');"
+export HOME="$SAVED_HOME_58"
