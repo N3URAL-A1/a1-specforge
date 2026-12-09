@@ -102,3 +102,26 @@ xp_oskar_vault() {
     *) cp "$XP_OSKAR_DIR/hubs/$hub.md" "$real/project/$repo.md" ;;
   esac
 }
+
+# xp_oskar_pin <tree> <oskar-id> — pins the pane of the RUNNING fake orchestrator (A1_OWNER_TMUX_SOCKET, private socket below the suite root) as Oskar:
+# the pane pid and its /proc start time, written through the owner store of the tree copy into A1_OWNER_STATE_DIR (below the suite root). Never a real pin.
+xp_oskar_pin() {
+  [[ -n "${A1_OWNER_TMUX_SOCKET:-}" && -n "${A1_FX_ROOT:-}" && -n "${A1_OWNER_STATE_DIR:-}" ]] || return 2
+  case "$A1_OWNER_TMUX_SOCKET" in "$A1_FX_ROOT"/*) ;; *) echo "FAIL  harness: the tmux socket is not below the suite root" >&2; return 2 ;; esac
+  A1_FX_ROOT="$A1_FX_ROOT" node -e '
+    const path = require("path"); const { execFileSync } = require("child_process");
+    const [tree, id] = process.argv.slice(1); const lib = (n) => require(path.join(tree, "_shared", "lib", n));
+    const out = execFileSync("tmux", ["-S", process.env.A1_OWNER_TMUX_SOCKET, "-f", "/dev/null", "list-panes", "-s", "-t", "=orchestrator", "-F", "#{pane_pid}"], { env: { PATH: process.env.PATH }, encoding: "utf8" });
+    const pid = Number(out.trim().split("\n")[0]); const start = lib("owner-proctree.cjs").readStartTime(pid);
+    if (!Number.isInteger(pid) || !Number.isInteger(start)) { console.error("no pane pid or start time"); process.exit(2); }
+    const w = lib("owner-store.cjs").writePin({ version: 1, oskar_id: id, pinned: new Date().toISOString(), pane_pid: pid, pane_start: start, lineage: { pane_pid: pid, pane_start: start, matched_pid: pid, cli_pid: process.pid, uid: process.geteuid() } });
+    if (!w.ok) { console.error("pin: " + w.reason); process.exit(2); }
+  ' "$1" "$2"
+}
+
+# xp_oskar_orch_start — the fake orchestrator of the a1-owner suite (lib/fake-orchestrator.sh, sourced, not copied) on a private socket below the suite root.
+xp_oskar_orch_start() {
+  # shellcheck source=/dev/null
+  . "$REPO_ROOT/_test-fixtures/a1-owner/lib/fake-orchestrator.sh" || return 2
+  owner_fake_orch_start "$@"
+}
