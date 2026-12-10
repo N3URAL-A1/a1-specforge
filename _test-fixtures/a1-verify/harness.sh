@@ -1,5 +1,5 @@
 # Shared harness of the a1-verify runners (run-tests.sh and run-hull.sh): environment, tmp workdir, vrun/check helpers, newproj/seal/cfg/stub.
-# Sourced, never run. Split out of run-tests.sh in spec 043 (the hull cases got their own runner to keep every runner under the 120 s budget).
+# Sourced, never run, after the runner sourced lib/tmp.sh (the lint wants that line in the entry itself). Split out of run-tests.sh in spec 043 (the hull cases got their own runner to keep every runner under the 120 s budget).
 unset A1_VAULT_ROOT A1_VAULT_WRITER_HOST A1_HOST_ID
 set -u
 
@@ -7,7 +7,6 @@ REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TOOLS="${A1_FX_TOOLS:-$REPO_ROOT/_shared/a1-tools.cjs}"
 CORPUS="$REPO_ROOT/_test-fixtures/a1-verify/corpus"
 
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/tmp.sh" || exit 2
 mk_workdir WORK a1-verify
 # node snippets delete through safe-tmp.cjs (rmTree) as children of this suite: opt in once, the guard checks the parent chain
 FXLIB_CJS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/safe-tmp.cjs"; export FXLIB_CJS

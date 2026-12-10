@@ -126,7 +126,7 @@
     "fixtures-xprov": 4
   },
   "timings": {
-    "measured": "2026-11-12",
+    "measured": "2026-12-10",
     "seconds": {
       "a1-xprov/run-tests-b.sh": 334,
       "a1-xprov/run-tests-c.sh": 353,
@@ -179,8 +179,8 @@
       "a1-lane-split/run-tests.sh": 1,
       "a1-lib-units/run-tests.sh": 0,
       "a1-modernize-roundtrip/run-tests.sh": 0,
-      "a1-outer-sandbox/run-activation.sh": 59,
-      "a1-outer-sandbox/run-tests.sh": 78,
+      "a1-outer-sandbox/run-activation.sh": 208,
+      "a1-outer-sandbox/run-tests.sh": 105,
       "a1-pack/run-tests.sh": 1,
       "a1-phantom/run-tests.sh": 0,
       "a1-pr-review/run-tests.sh": 1,

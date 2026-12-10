@@ -412,7 +412,7 @@ followed. Residual: an attribute pin cannot stop a filter that the repo's own .g
 sandbox those files are read-only, outside it only the caller can change them.
 
 Unix sockets (spec 043, fix round 1): a private network namespace does not stop a connect to a socket FILE. Where present, a tmpfs hides /var/snap,
-/var/lib/lxd, /var/lib/docker and /var/lib/libvirt; a bounded scan (one device, 8 levels, 20 s) of the root file system and of every --ro-path, --rw-path
+/var/lib/lxd, /var/lib/docker and /var/lib/libvirt; a bounded scan (one device, 8 levels, 20 s; not /usr /bin /sbin /lib* /boot) of the root file system and of every --ro-path, --rw-path
 and prefix dir covers each socket it finds with /dev/null (a connect is refused). A socket that cannot be covered safely (a control character in its name),
 more than 64 of them, or a scan that does not finish is exit 97 naming the socket. --rw-path must not overlap the common git dir, the git dir, a pointer
 file, this script's own directory or a --ro-path (exit 97). The helper is refused (exit 97) when it or its directory is writable by other users or by a

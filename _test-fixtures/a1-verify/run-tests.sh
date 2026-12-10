@@ -51,6 +51,7 @@
 #   verify-run.cjs runVerify(): skip rule not applied                                            : S1, S2, S3, S4, S6, S8, S9
 #   verify-run.cjs skipIncreaseDispositions(): unreadable store swallowed                        : S8
 #   disposition-store.cjs clearedFingerprints(): overturned entries clear                        : S6
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/tmp.sh" || exit 2
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/harness.sh" || exit 2
 
 REPORT_STUB='out=""; for a in "$@"; do case "$a" in --outputFile=*) out="${a#--outputFile=}";; --junitxml=*) out="${a#--junitxml=}";; esac; done

@@ -111,7 +111,7 @@ mh_mutant() { # mh_mutant <name> <case fn> <label prefix> <file under _shared/li
   case "$out" in *"FAIL  $want"*) ok "MH mutant $name: $want goes red" ;; *) bad "MH mutant $name: $want did not go red" ;; esac
 }
 mh_mutant "runner path taken for a hull plan" mh_required MH1 verify-runner-path.cjs "some((c) => c.hull)) return" "some((c) => c.hull && false)) return"
-mh_mutant "hull exit not mapped" mh_unavailable MH2 verify-wrapper.cjs "if (!cmd.hull || !hullFailed(cmd, r, stderrHead)) return;" "return;"
+mh_mutant "hull exit not mapped" mh_unavailable MH2 verify-wrapper.cjs "if (!hullFailed(cmd, r, stderrHead)) return;" "return;"
 mh_mutant "hull-file change not detected" mh_changed_hull MH4 verify-wrapper.cjs "return out.length > 0;" "return false;"
 mh_mutant "path inside the project accepted" mh_refuse_tree MH5 verify-wrapper.cjs "throw bad('lies inside the project tree" "void ('lies inside the project tree"
 mh_mutant "bootstrap without a hull runs bare" mh_bootstrap MH6 verify-run.cjs "const HULL_MISSING_REASON = 'outer_sandbox_bootstrap_hull';" "const HULL_MISSING_REASON = 'outer_sandbox_bootstrap_unused';"

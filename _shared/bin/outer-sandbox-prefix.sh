@@ -313,16 +313,18 @@ osbx_run_sandbox() {
 # Unix sockets reachable by path (spec 043 SEC-2) and the overlap rule of --rw-path (SEC-4).
 # ---------------------------------------------------------------------------------------------------------------------------
 OSBX_SOCK_DIRS=(/var/snap /var/lib/lxd /var/lib/docker /var/lib/libvirt)   # directories of daemons (lxd, docker, libvirt, snapd): hidden by a tmpfs where present
+OSBX_SOCK_SKIP=(/usr /bin /sbin /lib /lib32 /lib64 /boot)   # system trees of the package manager: no daemon keeps a socket there, and scanning /usr alone costs 100 ms per hull start
 OSBX_SOCK_MAX=64     # more sockets than this below the visible paths cannot be covered one by one: setup failure
 OSBX_SOCK_SECS=20    # time limit of the scan; a scan that does not finish is a setup failure
 
 # osbx_sock_mask: appends to the caller's bw a /dev/null cover for every unix socket file that is still reachable: found by a bounded scan of the root file system (one device,
-# at most 8 levels, without the paths that a tmpfs already hides: /proc /sys /dev /run /tmp /var/tmp /home ...) and of every directory the caller binds in (--ro-path, --rw-path,
+# at most 8 levels, without the system trees /usr /bin /sbin /lib* /boot and the paths that a tmpfs already hides: /proc /sys /dev /run /tmp /var/tmp /home ...) and of every directory the caller binds in (--ro-path, --rw-path,
 # the per-run prefix dirs). A connect to a covered path is refused (it is a character device), stat says so. A socket that cannot be covered safely (control characters in its
 # name) or too many of them: the reason names it, return 1 (the caller turns that into 97).
 osbx_sock_mask() {
   local PATH=$OSBX_HOST_PATH i s n=0 roots=(/) pr=() list=$OSBX_RUN/$OSBX_META/sockets rc e
   for ((i = 0; i + 1 < ${#bw[@]}; i++)); do [ "${bw[i]}" = --tmpfs ] && pr+=(-o -path "${bw[i+1]}"); done
+  for e in "${OSBX_SOCK_SKIP[@]}"; do pr+=(-o -path "$e"); done
   for e in ${ropaths[@]+"${ropaths[@]}"} ${rwpaths[@]+"${rwpaths[@]}"}; do roots+=("$e"); done
   for e in ${OSBX_PFX_DIRS[@]+"${OSBX_PFX_DIRS[@]}"}; do roots+=("${e%%|*}"); done
   ( cd / && timeout "$OSBX_SOCK_SECS" find "${roots[@]}" -xdev -maxdepth 8 \( -false "${pr[@]}" \) -prune -o -type s -print0 ) > "$list" 2>/dev/null; rc=$?
