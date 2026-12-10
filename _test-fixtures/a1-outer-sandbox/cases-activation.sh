@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Cases for `verify run` through the REAL hull and a real bwrap (spec 043 Wave 6: FR-015, FR-016, SC-004 at runner level). Sourced by run-tests.sh
+# after cases-prefix-real.sh (uses rh_case, rh_run's tools, RH_MODE, RH_PATH, px_commit, check, ok, bad, skp, mk_workdir, SUITE_DIR, REPO_ROOT). Prints a
+# named SKIP where no usable bwrap exists. Where only the user scope is missing, the pass-through stand-in of real-hull.sh is used (every mount,
+# namespace and environment effect is real, the caps are not).
+#
+# The fixture repo has a command (bin/chk.sh) with the shape of ai-server deploy/k3s/tests/run-all.sh line 11: it aborts unless it runs inside the
+# hull (A1_OUTER_SANDBOX=1 comes only from the hull's own --setenv) and unless realpath(TMPDIR) is below the repo's tmp prefix. The prefix is a
+# fixture directory below the case dir, never the real /var/tmp/ai-server. So: the run passes only when the runner really started the command
+# through the hull with the trusted config's prefix, and the same repo with the hull not required fails.
+#
+# Mutant arms (a copy of _shared with one change; the named label must go red):
+#   required ignored by the runner (no hull at all)   -> VRA1, VRA3      hull not applied to the head side (no --base) -> VRA3
+
+VRA_TOOLS="$REPO_ROOT/_shared/a1-tools.cjs"
+
+# vra_case <name> <outer_sandbox json, @PFX@ stands for the prefix>: repo with main (config + chk.sh) and branch feat (one source change); prefix $VRA_PFX; run dirs in $CASE/base
+vra_case() {
+  rh_case "$1"
+  VRA_PFX="$CASE/pfx/ai-server"
+  mkdir -p -m 755 "$CASE/pfx" && mkdir -m 700 "$VRA_PFX" "$CASE/base" "$CASE/vlock" || exit 2
+  mkdir -p "$CASE/wt/bin" "$CASE/wt/src" && printf 'module.exports = 1;\n' > "$CASE/wt/src/app.js" || exit 2
+  printf '%s\n' '#!/usr/bin/env bash' '[ "${A1_OUTER_SANDBOX:-}" = 1 ] || { echo "not inside the hull" >&2; exit 4; }' \
+    'PFX=$1' 'case "$(realpath "$TMPDIR")/" in "$PFX"/*) ;; *) echo "ABBRUCH - TMPDIR $TMPDIR is not under $PFX" >&2; exit 3;; esac' \
+    'T="$TMPDIR/chk.$$"; mkdir -m 700 -- "$T" && echo ok > "$T/f" || exit 5' > "$CASE/wt/bin/chk.sh" || exit 2
+  node -e 'console.log(JSON.stringify({ outer_sandbox: JSON.parse(process.argv[1].split("@PFX@").join(process.argv[2])), commands: [{ id: "chk", argv: ["bash", "bin/chk.sh", process.argv[2]] }] }))' "$2" "$VRA_PFX" > "$CASE/cfg.json" || exit 2
+  px_commit "$(cat "$CASE/cfg.json")"
+  local g=(git -C "$CASE/wt" -c commit.gpgsign=false -c user.name=t -c user.email=t@t)
+  "${g[@]}" checkout -q -b feat && printf 'module.exports = 2;\n' > "$CASE/wt/src/app.js" && "${g[@]}" commit -q -am head || exit 2
+}
+
+# vra_run [verify run args...]: the real runner in a cleared environment; JSON in $CASE/out, status in RC
+vra_run() {
+  env -i PATH="$RH_PATH" XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" HOME="$CASE/home" LANG=C.UTF-8 \
+    TMPDIR="$CASE/tmp" A1_OUTER_BASE="$CASE/base" A1_VERIFY_LOCK_DIR="$CASE/vlock" A1_VERIFY_LOCK_WAIT_MS=20000 \
+    node "${VRA_TOOLS_USED:-$VRA_TOOLS}" verify run --project "$CASE/wt" --phase fx "$@" >"$CASE/out" 2>"$CASE/err"
+  RC=$?
+}
+vra_js() { node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); console.log(eval(process.argv[2]))' "$CASE/out" "$1" 2>/dev/null; }
+vra_left() { echo "$(find "$VRA_PFX" -maxdepth 1 -name 'a1-outer-*' | wc -l | tr -d ' ')/$(ls -A "$CASE/base" | wc -l | tr -d ' ')"; }
+
+vra_base() {
+  if [[ "$RH_MODE" = none ]]; then rh_skip "VRA verify run through the real hull"; return 0; fi
+  vra_case vra1 '{"required":true,"tmp_prefixes":["@PFX@"]}'; mkdir -m 700 "$CASE/tmp" || exit 2
+  vra_run --base main
+  check "VRA1 verify run --base with a required hull and a tmp prefix: the command passes (it needs the hull and a TMPDIR below the prefix)" "$([[ "$RC" -eq 0 && "$(vra_js 'j.verdict')" = pass ]]; echo $?)" "rc=$RC out: $(head -c 500 "$CASE/out")" "err: $(head -c 500 "$CASE/err")"
+  check "VRA2 after the run no a1-outer-* entry is left below the prefix and no run dir in the base dir" "$([[ "$(vra_left)" = 0/0 ]]; echo $?)" "left (prefix/base): $(vra_left)"
+  vra_case vra1c '{"required":false,"tmp_prefixes":["@PFX@"]}'; mkdir -m 700 "$CASE/tmp" || exit 2
+  vra_run
+  check "VRA1c control: the same repo with the hull not required: the command aborts (not in the hull), verdict fail" "$([[ "$RC" -eq 1 && "$(vra_js 'j.verdict')" = fail ]]; echo $?)" "rc=$RC out: $(head -c 300 "$CASE/out")"
+  vra_case vra1d '{"required":true}'; mkdir -m 700 "$CASE/tmp" || exit 2
+  vra_run
+  check "VRA1e control (the 043b situation): the hull is required but no tmp_prefixes are declared: TMPDIR is <run>/tmp and the ai-server style check fails" "$([[ "$RC" -eq 1 && "$(vra_js 'j.verdict')" = fail ]]; echo $?)" "rc=$RC out: $(head -c 300 "$CASE/out")"
+}
+vra_base
+
+vra_worktree() {
+  if [[ "$RH_MODE" = none ]]; then rh_skip "VRA verify run (work tree) through the real hull"; return 0; fi
+  vra_case vra3 '{"required":true,"tmp_prefixes":["@PFX@"]}'; mkdir -m 700 "$CASE/tmp" || exit 2
+  vra_run
+  check "VRA3 verify run without --base (the command runs in the project work tree): through the hull, passes" "$([[ "$RC" -eq 0 && "$(vra_js 'j.verdict')" = pass ]]; echo $?)" "rc=$RC out: $(head -c 500 "$CASE/out")" "err: $(head -c 500 "$CASE/err")"
+  check "VRA4 the work tree is left as it was (no new entry, HEAD unchanged) and nothing is left below the prefix" "$([[ -z "$(git -C "$CASE/wt" status --porcelain)" && "$(vra_left)" = 0/0 ]]; echo $?)" "status: $(git -C "$CASE/wt" status --porcelain | head -3) left: $(vra_left)"
+}
+vra_worktree
+
+# mutant arms: the runner with one change; the real hull is the same
+vra_mutant() { # vra_mutant <name> <fn> <label> <file under _shared/lib> <anchor> <replacement>
+  local name=$1 fn=$2 want=$3 file=$4 anchor=$5 repl=$6 mdir out
+  [[ "$RH_MODE" = none ]] && return 0
+  mk_workdir mdir "vra-mutant"; cp -R "$REPO_ROOT/_shared" "$mdir/_shared" || exit 2
+  out="$(node -e '
+    const fs = require("fs"); const [f, a, r] = process.argv.slice(1); const s = fs.readFileSync(f, "utf8"); const n = s.split(a).length - 1;
+    if (n !== 1) { console.error("anchor found " + n + " times (want exactly 1): " + a); process.exit(3); }
+    fs.writeFileSync(f, s.replace(a, () => r));' "$mdir/_shared/lib/$file" "$anchor" "$repl" 2>&1)" || { bad "VRA mutant $name: the anchor was not applied" "$out"; return 0; }
+  out="$( VRA_TOOLS_USED="$mdir/_shared/a1-tools.cjs"; "$fn" 2>&1 )"
+  case "$out" in *"FAIL  $want"*) ok "VRA mutant $name: $want goes red" ;; *) bad "VRA mutant $name: $want did not go red" "$(printf '%s\n' "$out" | head -4)" ;; esac
+}
+vra_mutant "required ignored by the runner" vra_base VRA1 verify-wrapper.cjs "if (outer.required !== true && !named) return null;" "return null;"
+vra_mutant "required ignored by the runner (work tree run)" vra_worktree VRA3 verify-wrapper.cjs "if (outer.required !== true && !named) return null;" "return null;"
