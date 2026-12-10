@@ -291,20 +291,24 @@ function noteSpawn(label, id) {
  * their own. The writable snapshot (cwd) never holds the code that confines the payload.
  */
 function runCommand(cmd, cwd, tmp, label, env) {
-  const reportFile = path.join(tmp, `report-${label}`);
+  const rwDir = cmd.hull ? W.hullScratch(tmp, label) : null; // spec 043 FR-015: the report file of a hull command lives in a scratch dir bound read-write into the hull
+  const reportFile = rwDir ? path.join(rwDir, 'report') : path.join(tmp, `report-${label}`);
   const stdoutFile = path.join(tmp, `stdout-${label}`);
+  const errFile = cmd.hull ? path.join(tmp, `stderr-${label}`) : undefined; // what the hull says when it cannot start (read below, then removed)
   const ex = W.exportFor(cmd, tmp, label);
   const t0 = process.hrtime.bigint();
   let r;
   let discardError = null;
   try {
-    const argv = W.wrapArgv(cmd.wrapper || null, rep.injectFlags(cmd.kind, cmd.argv, reportFile, cmd.viaScript), ex ? ex.root : undefined); // spec 037 FR-003: the wrapper prefix is added last, after the reporter flags
+    const inner = W.wrapArgv(cmd.wrapper || null, rep.injectFlags(cmd.kind, cmd.argv, reportFile, cmd.viaScript), ex ? ex.root : undefined); // spec 037 FR-003: the wrapper prefix is added last, after the reporter flags
+    const argv = cmd.hull ? W.hullArgv(cmd, cwd, ex ? ex.root : null, rwDir, inner) : inner; // spec 043 FR-018: [hull..., --, ...wrapper.argv, --, ...argv]
     noteSpawn(label, cmd.id);
-    r = spawnGroup(argv, cwd, stdoutFile, cmd.timeoutMs, env);
+    r = spawnGroup(argv, cwd, stdoutFile, cmd.timeoutMs, cmd.hull ? W.hullEnv(env, cmd) : env, errFile);
   } finally {
     if (ex) { try { ex.release(); } catch (e) { discardError = e; } } // a spawn failure keeps its own error; a failed discard alone is reported below
   }
   if (discardError) throw new VerifyError('wrapper_unavailable', `cannot remove the wrapper export of command ${JSON.stringify(String(cmd.id).slice(0, 120))} (${discardError.code || discardError.message}); stopping`);
+  W.assertHullRan(cmd, r, errFile ? W.readHead(errFile) : ''); // spec 043 FR-017: exit 97 or 99 of the hull, before the wrapper's own mapping; never a retry or a bare run
   W.assertWrapperRan(cmd, r); // spec 037 FR-006: before the generic spawn_failed, and never a retry or a bare run
   const durationMs = Math.round(Number(process.hrtime.bigint() - t0) / 1e6);
   // FR-041: a command that cannot start (unknown runner) is an error of the tool, never a verdict.
@@ -449,6 +453,7 @@ const sideRecord = (ids, res) => ({ requested: ids.length, exit: res.exit, ms: r
  */
 function runnerSides(project, basePlan, headPlan, baseSha, ctx, rp) {
   if ([...basePlan.commands, ...headPlan.commands].some((c) => c.wrapper)) throw new VerifyError('wrapper_unavailable', 'the runner path cannot carry a wrapper'); // defence in depth: eligibility() already keeps it out
+  if ([...basePlan.commands, ...headPlan.commands].some((c) => c.hull)) throw new VerifyError('outer_sandbox_required', 'the runner path starts ids outside the outer sandbox hull; refusing'); // same: eligibility() keeps it out
   let waited = 0;
   const timeoutMs = headPlan.commands[0].timeoutMs;
   const deps = { spawnGroup, noteSpawn };
@@ -702,12 +707,14 @@ function runVerify(opts) {
   // Spec 037: the commit the wrapper `dir` is exported from: the merge-base (the HEAD commit in the bootstrap branch and without --base).
   // Every command whose wrapper has a dir carries that source and the tree id of the dir there (cache key) before the command hash is computed.
   const wrapperSha = opts.base !== undefined && !sel.bootstrap ? baseSha : head;
-  const bind = (c) => (c.wrapper && c.wrapper.dir ? { ...c, wrapper: W.bindSource(c.wrapper, project, wrapperSha) } : c);
+  const hull = W.hullSpec(outer, project); // spec 043 FR-015: from the TRUSTED record (merge-base), never the worktree file; null unless required
+  const bind = (c) => { const w = c.wrapper && c.wrapper.dir ? { ...c, wrapper: W.bindSource(c.wrapper, project, wrapperSha) } : c; return hull ? { ...w, hull } : w; };
   const withTimeout = (list) => list.map((c) => bind(opts.timeoutMs ? { ...c, timeoutMs: opts.timeoutMs } : c));
   const timed = { ...runPlan, flakyBase, commands: withTimeout(plan.commands) };
   const headSet = headCommands(project, runPlan, sel.compareBase && head ? head : null);
   const headTimed = { ...timed, commands: withTimeout(headSet.commands) };
   W.assertClosed(plan.wrapperPolicy, [...timed.commands, ...headTimed.commands]); // spec 037 FR-004, FR-011: before any spawn, before the lock
+  W.assertHullClosed(outer, [...timed.commands, ...headTimed.commands]); // spec 043 FR-015: required and a command without the hull: outer_sandbox_required, nothing started
   if (plan.wrapperPolicy.declared) W.assertSource(project, wrapperSha, plan.wrapperPolicy); // the dirs exist as trees at the export commit, no escaping link, no snapshot entry
   // Spec 037 review fix: what the run is judged by is known before the first spawn (it needs only git). A wrapper script is
   // executed from the snapshot of the side it runs on, so a changed one must never act before a disposition covers it.
@@ -727,7 +734,7 @@ function runVerify(opts) {
     throw e;
   }
   const runEnv = { ...process.env, A1_VERIFY_LOCK_TOKEN: lock.token };
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'a1-verify-'));
+  const tmp = fs.mkdtempSync(path.join(hull ? fs.realpathSync(os.tmpdir()) : os.tmpdir(), 'a1-verify-')); // a hull binds paths below it: canonical
   const release = vb.cleanupOnExit(tmp);
   vb.hostGitPins(project);   // the host-side git pins (git dir, common dir, work tree) are taken here, before the first payload spawn (spec 043 FR-007)
   const cleanBefore = head !== null && vb.dirtyPaths(statusPaths(project)).length === 0;

@@ -372,7 +372,11 @@ function envDigest(read) {
 
 function commandHash(commands, env) {
   // spec 037: the wrapper joins the key only when there is one, so a repo without a wrapper keeps its old keys; a bare cached result never serves a wrapped run
-  const norm = commands.map((c) => (c.wrapper ? [c.id, c.argv, c.kind, c.timeoutMs, [c.wrapper.argv, c.wrapper.guard_paths, ...(c.wrapper.dir ? [c.wrapper.dir, c.wrapper.tree || null] : [])]] : [c.id, c.argv, c.kind, c.timeoutMs]));
+  // spec 043: the hull joins the key only when there is one (its config ref), so a repo without outer_sandbox keeps its old keys; a bare cached result never serves a hull run
+  const norm = commands.map((c) => {
+    const key = c.wrapper ? [c.id, c.argv, c.kind, c.timeoutMs, [c.wrapper.argv, c.wrapper.guard_paths, ...(c.wrapper.dir ? [c.wrapper.dir, c.wrapper.tree || null] : [])]] : [c.id, c.argv, c.kind, c.timeoutMs];
+    return c.hull ? [...key, { outer_sandbox: c.hull.configRef }] : key;
+  });
   return crypto.createHash('sha256').update(JSON.stringify([norm, env || ''])).digest('hex').slice(0, 32);
 }
 
