@@ -35,7 +35,7 @@ if [[ $_show_harness -eq 1 ]]; then
   const q = store.readQuestion(qid);' 'no tmux, no pin read, no child process, no write, no audit line, no reminder marker'
   _show_mutant "tmux is started" $C 'const q = store.readQuestion(qid);' "require('child_process').spawnSync('tmux', ['-V']);
   const q = store.readQuestion(qid);" 'no tmux, no pin read, no child process, no write, no audit line, no reminder marker'
-  _show_mutant "vault_root printed" $H 'question_hash: clip(shortHash(b.question_hash)),' 'question_hash: clip(shortHash(b.question_hash)), vault_root: clip(b.vault_root),' 'consent: no vault_root, origin_sha256, binding repo, document text or absolute path; hashes 12; doc basename'
+  _show_mutant "vault_root printed" $H 'question_hash: hashOf(b.question_hash),' 'question_hash: hashOf(b.question_hash), vault_root: clip(b.vault_root),' 'consent: no vault_root, origin_sha256, binding repo, document text or absolute path; hashes 12; doc basename'
   _show_mutant "full hash printed" $H 'const shortHash = (v) => String(v).slice(0, HASH_CHARS);' 'const shortHash = (v) => String(v).slice(0, 64);' 'consent: no vault_root, origin_sha256, binding repo, document text or absolute path; hashes 12; doc basename'
   _show_mutant "doc printed with its path" $H 'doc: b.doc === null || b.doc === undefined ? NONE : clip(baseName(b.doc)),' 'doc: b.doc === null || b.doc === undefined ? NONE : clip(b.doc),' 'consent: no vault_root, origin_sha256, binding repo, document text or absolute path; hashes 12; doc basename'
   _show_mutant "repo printed with its path" $H 'repo: clip(baseName(r.repo)),' 'repo: clip(r.repo),' 'repo is the final path component in both classes'
@@ -44,5 +44,6 @@ if [[ $_show_harness -eq 1 ]]; then
   _show_mutant "answer data included" $C 'return { view: { record: q.record, state: derived.state } };' 'return { view: { record: { ...q.record, session_id: answer.ok ? `${answer.record.choice}|${answer.record.source}` : q.record.session_id }, state: derived.state } };' 'answered: no answer data in either form'
   _show_mutant "store reason passed through" $C "out: \`\${KNOWN_REASONS.includes(reason) ? reason : 'store_unsafe'}\\n\`" 'out: `${reason}\n`' 'outside-sandbox state dir maps to store_unsafe (one reason from the fixed list)'
   _show_mutant "an extra argument is accepted" $C "if (positional.length !== 1) return usageFail(positional.length === 0 ? 'missing <qid>' : 'extra argument');" "if (positional.length < 1) return usageFail('missing <qid>');" 'usage errors exit 2: nothing on stdout, the reason on stderr, nothing touched'
+  _show_mutant "missing hash printed as undefined" $H 'question_hash: hashOf(b.question_hash),' 'question_hash: clip(shortHash(b.question_hash)),' 'consent: a binding without question_hash or target_sha256 prints none (never the word undefined), in both forms'
   _show_mutant "options numbered from zero" $H 'option.${i + 1}=' 'option.${i}=' 'default form: literal snapshot, open decision'
 fi

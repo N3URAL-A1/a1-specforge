@@ -218,6 +218,17 @@ t('consent: doc none and spec_size none for a binding without them', () => {
   const d = show(w, [rec.qid]);
   assert.ok(d.out.includes('doc=none\n') && d.out.includes('spec_size=none\n'), d.out);
 });
+t('consent: a binding without question_hash or target_sha256 prints none (never the word undefined), in both forms', () => {
+  const { format } = lib('owner-show-format.cjs');
+  const w = world('show-con3'); const rec = seedIn(w, { class: 'consent-request' });
+  const { question_hash: _q, target_sha256: _t, ...rest } = rec.binding;
+  const view = { record: { ...rec, binding: rest }, state: 'open' };
+  const text = format(view); const json = format(view, { json: true });
+  assert.ok(text.ok && json.ok);
+  assert.ok(text.text.includes('target_sha256=none\nquestion_hash=none\n'), text.text);
+  assert.ok(!/undefined/.test(text.text) && !/undefined/.test(json.text), `${text.text}${json.text}`);
+  assert.deepStrictEqual([JSON.parse(json.text).binding.target_sha256, JSON.parse(json.text).binding.question_hash], ['none', 'none']);
+});
 t('repo is the final path component in both classes', () => {
   const w = world('show-repo');
   for (const cls of ['decision', 'consent-request']) {

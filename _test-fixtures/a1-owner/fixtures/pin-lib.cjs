@@ -7,6 +7,7 @@
 //                                    preload spec (fixtures/pin-preload.cjs) per run; returns [{ rc, out, spy, token }] and leaves the pane alive
 //   outsideRun(w, argv, opts)        the same from this process (outside the tree)
 //   withSecondPane(w, fn)            splits a second pane (a copy of bash named `claude`, waiting) next to pane 0.0 of =orchestrator, runs fn(otherPid), kills the pane
+//   roles(w)                         the role pids of the last run that planted fixtures (preload spec setup)
 //   panePidNow()                     the pid of the live pane
 //   probeRoute()                     owner-route.probe of the tree copy for the current pane and state dir
 // Spy and token logs are per run (truncated before each run).
@@ -26,13 +27,14 @@ function world(label) {
   const work = mkWork(label);
   const guard = path.join(work, 'g');   // state, sessions and sockets live below it: this is the watched tree; logs and pane output stay outside
   fs.mkdirSync(guard);
-  const w = { work, guard, state: path.join(guard, 'state'), sessions: path.join(guard, 'ss'), socks: path.join(guard, 'sk'), spyLog: path.join(work, 'spy.log'), tokenLog: path.join(work, 'token.log') };
+  const w = { work, guard, state: path.join(guard, 'state'), sessions: path.join(guard, 'ss'), socks: path.join(guard, 'sk'), spyLog: path.join(work, 'spy.log'), rolesLog: path.join(work, 'roles.json'), tokenLog: path.join(work, 'token.log') };
   process.env.A1_OWNER_STATE_DIR = w.state;
   return w;
 }
 
 function envFor(w, run) {
   const spec = { ...(run.preload || {}) };
+  if (spec.setup && !('rolesLog' in spec.setup)) spec.setup = { ...spec.setup, rolesLog: w.rolesLog };
   if (!('spyLog' in spec)) Object.assign(spec, { spyLog: w.spyLog, watch: w.guard });
   if (!('tokenLog' in spec)) spec.tokenLog = w.tokenLog;
   return {
@@ -108,6 +110,9 @@ function withSecondPane(w, fn) {
   } finally { try { O.tmux('kill-pane', '-t', id); } catch (_e) { /* already gone */ } }
 }
 
+/** The role pids (cli, mid, pane, other, above, dead) of the last run that had a setup. */
+const roles = (w) => JSON.parse(fs.readFileSync(w.rolesLog, 'utf8'));
+
 function panePidNow() {
   return Number(O.tmux('list-panes', '-t', '=orchestrator', '-F', '#{pane_pid}').trim().split('\n')[0]);
 }
@@ -119,4 +124,4 @@ function probeRoute() {
 /** Spy lines that mean "something was written or the watched tree changed". */
 const writes = (res) => res.spy.filter((l) => /^(write|changed):/.test(l));
 
-module.exports = { world, paneRun, withSecondPane, outsideRun, panePidNow, probeRoute, writes, lines, PRELOAD };
+module.exports = { world, paneRun, withSecondPane, roles, outsideRun, panePidNow, probeRoute, writes, lines, PRELOAD };

@@ -56,6 +56,8 @@ function clip(v) {
 const baseName = (v) => path.posix.basename(String(v));
 const shortHash = (v) => String(v).slice(0, HASH_CHARS);
 
+const hashOf = (v) => (v === null || v === undefined ? NONE : clip(shortHash(v)));
+
 /** The binding in short form: no vault_root, no origin_sha256, no binding repo, no document text. */
 function bindingOf(binding) {
   const b = isPlain(binding) ? binding : {};
@@ -64,8 +66,8 @@ function bindingOf(binding) {
     gate: clip(b.gate),
     doc: b.doc === null || b.doc === undefined ? NONE : clip(baseName(b.doc)),
     spec_size: b.spec_size === null || b.spec_size === undefined ? NONE : clip(b.spec_size),
-    target_sha256: clip(shortHash(b.target_sha256)),
-    question_hash: clip(shortHash(b.question_hash)),
+    target_sha256: hashOf(b.target_sha256),
+    question_hash: hashOf(b.question_hash),
   };
 }
 

@@ -9,6 +9,13 @@
 //          kind 'dir' / 'symlink' (target = content), a directory / a link. The session file name is <pid>.json, mode 0664.
 //          `pin` writes pin.json through the tree's own owner-store: `at` pane | dead (a reaped child) | above | mid, start time shifted by startDelta,
 //          mode (octal number) set afterwards. `at: 'other'` is a second live pane of =orchestrator (only when the case split one).
+//          Markers in a file's content (strings, resolved against the role's real pid): `@at` = the pid; `@start` / `@start+N` = the start time of that
+//          pid from /proc (the session file's procStart, a string) shifted by N; `@sock[:variant][@role]` = a path below the socket dir
+//          (A1_OWNER_SOCKS_DIR) named <pid>.sock of the role (default: the file's role), variants: (none) a real socket · other (a socket named
+//          <pid+1>.sock) · else (a socket in a sibling directory) · regular (a regular file) · missing (nothing there) · link (a symlink to a socket) ·
+//          letters (abc.sock) · dotted (a ".." segment) · relative (relative to the cwd) · slash (trailing slash) · double (a doubled slash).
+//          The same markers in the value of any environment variable of the CLI are resolved too (role default: pane); the role pids of the run are
+//          written to `rolesLog` (JSON) for the case to read afterwards.
 //   spyLog + watch     after setup, every fs write is logged `write:<fn>:<path>`, every access below `watch` `touch:<fn>:<path>`, and
 //                      `changed:watch` at exit when the byte picture of `watch` differs from the one taken after setup (followup-lib snapshotDir)
 //   foreign            regex source: lstat of a matching path reports uid + 1 (a file of another user, the real CLI and the real check stay in the loop)
@@ -47,11 +54,62 @@ function plant(dir, pid, f) {
   else { fs.writeFileSync(p, typeof f.content === 'string' ? f.content : JSON.stringify(f.content), { mode: 0o664 }); fs.chmodSync(p, 0o664); }
 }
 
+const SOCK_MARKER = /^@sock(?::([a-z]+))?(?:@([a-z0-9]+))?$/;
+const START_MARKER = /^@start(?:\+(-?\d+))?$/;
+
+/** A real socket file; the binding child runs WITHOUT this preload (a clean environment: NODE_OPTIONS would load it again, in every child). */
+function realSocket(dir, name) {
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, name);
+  try { if (fs.lstatSync(file).isSocket()) return file; } catch (_e) { /* not there yet */ }   // the environment and the file may name the same one
+  const code = 'const n=require("net");const s=n.createServer();s.on("error",()=>process.exit(3));s.listen(process.argv[1],()=>process.exit(0));';
+  const r = spawnSync(process.execPath, ['-e', code, file], { encoding: 'utf8', env: { PATH: process.env.PATH } });
+  if (r.status !== 0 || !fs.lstatSync(file).isSocket()) throw new Error(`pin-preload: could not create a socket at ${file}`);
+  return file;
+}
+
+/** The path a `@sock...` marker stands for; creates what the variant needs (a real socket, a regular file, a link). */
+function sockPath(variant, pid) {
+  const dir = process.env.A1_OWNER_SOCKS_DIR;
+  const real = realSocket;
+  const own = path.join(dir, `${pid}.sock`);
+  switch (variant || 'ok') {
+    case 'ok': return real(dir, `${pid}.sock`);
+    case 'other': return real(dir, `${pid + 1}.sock`);
+    case 'else': return real(path.join(path.dirname(dir), 'else'), `${pid}.sock`);
+    case 'letters': return real(dir, 'abc.sock');
+    case 'regular': fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(own, 'x'); return own;
+    case 'missing': return own;
+    case 'link': { const target = real(dir, `real-${pid}.sock`); try { fs.symlinkSync(target, own); } catch (e) { if (e.code !== 'EEXIST') throw e; } return own; }
+    case 'dotted': real(dir, `${pid}.sock`); return `${dir}/../${path.basename(dir)}/${pid}.sock`;
+    case 'relative': return path.relative(process.cwd(), real(dir, `${pid}.sock`));
+    case 'slash': return `${real(dir, `${pid}.sock`)}/`;
+    case 'double': real(dir, `${pid}.sock`); return `${dir}//${pid}.sock`;
+    default: throw new Error(`pin-preload: unknown socket variant ${variant}`);
+  }
+}
+
+/** One marker string -> its value for the role `defaultRole` (rolesNow: the role pids of this run); anything else is returned as it is. */
+function resolveMarker(v, defaultRole, rolesNow) {
+  if (typeof v !== 'string') return v;
+  const sm = SOCK_MARKER.exec(v);
+  if (sm) return sockPath(sm[1], pidOf(rolesNow, /^[0-9]+$/.test(sm[2] || '') ? Number(sm[2]) : (sm[2] || defaultRole)));
+  const tm = START_MARKER.exec(v);
+  if (tm) {
+    const proc = require(path.join(process.env.A1_TREE, '_shared/lib/owner-proctree.cjs'));
+    return String(proc.readStartTime(pidOf(rolesNow, defaultRole)) + Number(tm[1] || 0));
+  }
+  return v;
+}
+
 function setup(s) {
   const r = roles();
+  if (s.rolesLog) fs.writeFileSync(s.rolesLog, JSON.stringify(r));
+  for (const k of Object.keys(process.env)) if (typeof process.env[k] === 'string' && process.env[k].startsWith('@sock')) process.env[k] = resolveMarker(process.env[k], 'pane', r);
   for (const f of s.files || []) {
     const pid = pidOf(r, f.at);
-    const content = typeof f.content === 'object' && f.content !== null && f.content.pid === '@at' ? { ...f.content, pid } : f.content;
+    const marked = typeof f.content === 'object' && f.content !== null && !Array.isArray(f.content);
+    const content = marked ? Object.fromEntries(Object.entries(f.content).map(([k, v]) => [k, v === '@at' ? pid : resolveMarker(v, f.at, r)])) : f.content;
     plant(s.sessionsDir, pid, { ...f, content });
   }
   if (s.pin) {

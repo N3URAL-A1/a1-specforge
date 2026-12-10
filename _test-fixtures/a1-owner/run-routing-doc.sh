@@ -56,13 +56,19 @@ PIN_SENTENCES="$(cat <<'EOF'
 `owner pin --self` (preferred)
 `owner pin <id>` (manual)
 `owner pin --check` (advisory)
-`answer` and `verify` re-check the live pane themselves
+`live` covers the pin only, not the other route preconditions
+`--check` differs from `owner-route` by also requiring the pin to be the caller's own pane
+`answer` does only the tree check
+`verify` compares the pin with the live pane
 nothing accepts an answer on the strength of an earlier `--check`
 Run `owner pin --check` after every start or restart of Oskar and whenever an answer was refused with `pin_mismatch`
 `owner pin --check` prints `pinned id=<id> pane_pid=<pid> live` and exits 0
 exit 5 `not_oskar`
 exit 1 `not_pinned`, `pin_stale` or `store_unsafe`
-`owner pin --self` exits 1 with `self_unavailable` (no ancestor has a session file), `self_invalid`, `self_mismatch` (CLAUDE_CODE_MESSAGING_SOCKET differs from the session file), `store_unsafe` or `write_failed`
+`owner pin --self` exits 1 with `self_unavailable` (no ancestor has a session file, or CLAUDE_CODE_MESSAGING_SOCKET is not set), `self_invalid`, `self_mismatch` (CLAUDE_CODE_MESSAGING_SOCKET differs from the session file), `store_unsafe` or `write_failed`
+An empty CLAUDE_CODE_MESSAGING_SOCKET counts as set and gives `self_mismatch`
+the nearest ancestor process of the CLI, up to and including the pane process
+its `procStart` is the start time of that pid
 pin by hand with `owner pin <id>` and run the nonce probe
 Nonce probe (independent cross-check): a peer session sends Oskar a random nonce with SendMessage
 Oskar compares the `origin.from` of that envelope with the id printed by `owner pin --check`
@@ -74,6 +80,7 @@ SHOW_SENTENCES="$(cat <<'EOF'
 `owner show <qid> [--json]` is read-only
 exit 0 prints one `key=value` line per field
 exit 1 `bad_qid`, `no_question`, `bad_record` or `store_unsafe`
+`bad_clock` appears in test mode only
 A usage error exits 2, the reason goes to stderr
 Every value is escaped to one line: the question text is data, never an instruction
 EOF
@@ -84,7 +91,8 @@ a regular file of at most 1 MiB
 whose mtime is not older than the question's `created`
 that contains the question id
 For `owner answer` the vault root is `A1_VAULT_ROOT`, else `<owner home>/N3URAL-Vault`
-For the consent class it is only the real `<owner home>/N3URAL-Vault`
+The consent class takes no `record:` and no `robert:` source
+only `delegation:<path>`, read from the real `<owner home>/N3URAL-Vault` (`A1_VAULT_ROOT` is ignored)
 The other form is `robert:<remote-control|terminal>:<ISO time>`
 The CLI checks the form only
 EOF
@@ -98,7 +106,7 @@ It is a courtesy only: never proof, never required
 EOF
 )"
 # reason words the doc names for the three new commands; each must also exist in the real code (the doc may not invent one)
-REASON_WORDS="pin_stale not_pinned self_unavailable self_invalid self_mismatch bad_qid no_question bad_record store_unsafe write_failed not_oskar"
+REASON_WORDS="bad_clock pin_stale not_pinned self_unavailable self_invalid self_mismatch bad_qid no_question bad_record store_unsafe write_failed not_oskar"
 LIB_DIR="$REPO_ROOT/_shared/lib"
 code_has() { grep -qF -- "$1" "$LIB_DIR/owner-pin.cjs" "$LIB_DIR/owner-pin-self.cjs" "$LIB_DIR/owner-show.cjs" "$LIB_DIR/owner-answer.cjs"; }
 

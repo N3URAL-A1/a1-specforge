@@ -58,7 +58,7 @@ b3c2414bb8c013e1b5cf9edd4625d234f74b4c53dfced95207fe994aac877e77 _shared/lib/xpr
 632eb3be62e31cf089cd7b59359481df373bfd30de012dce6630d7ca09fa9430 _shared/lib/owner-ask.cjs
 69184c14c8ed384073699e3700e2557ebfbbd6e0e12a1e0a64a879d28e84f671 _shared/lib/owner-audit.cjs"
 while read -r want58 file58; do
-  xp_pin58 "$REPO_ROOT/$file58" "$want58" && ok "X3 $file58 is byte-identical to the base commit" || bad "X3 $file58 differs from the base commit (sha256 $want58)"
+  xp_pin58 "$REPO_ROOT/$file58" "$want58" && ok "X3 $file58 equals its pinned sha256" || bad "X3 $file58 differs from its pinned sha256 ($want58)"
 done <<< "$PINS58"
 [[ "$(printf '%s\n' "$PINS58" | wc -l | tr -d ' ')" -eq 7 ]] && ok "X3 seven files are pinned" || bad "X3 the pin list does not hold seven files"
 printf 'changed\n' > "$TMP58/pin-probe.txt"
