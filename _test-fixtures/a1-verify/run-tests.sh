@@ -799,6 +799,7 @@ check "D4 A1_VAULT_ROOT / A1_VAULT_WRITER_HOST / A1_HOST_ID are set in the owner
 . "$(dirname "${BASH_SOURCE[0]}")/cases-wrapper-export.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/cases-outer-sandbox.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/cases-hull-run.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/cases-hull-bootstrap.sh"
 
 echo "a1-verify: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]

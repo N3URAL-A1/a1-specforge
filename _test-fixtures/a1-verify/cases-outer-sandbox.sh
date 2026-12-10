@@ -83,8 +83,10 @@ or_bootstrap() {
   check "OR4 the head adds outer_sandbox, the base has none: fails, outer_sandbox_bootstrap and verify_config_changed named, record marked" 1 'j.reasons.includes("outer_sandbox_bootstrap")+"/"+j.reasons.includes("verify_config_changed")+"/"+j.outer_sandbox.bootstrap+"/"+j.outer_sandbox.config_ref+"/"+j.outer_sandbox.tmp_prefixes.length' "true/true/true/$OR_BASE/0"
   local fp; fp="$(js 'j.config_changed.fingerprint')"
   wdisp "$fp"
-  vrun "$P" --base main
-  check "OR4b with a committed, upheld config_change disposition the bootstrap run passes; it stays marked" 0 'j.verdict+"/"+j.outer_sandbox.bootstrap+"/"+j.reasons.includes("outer_sandbox_bootstrap")' "pass/true/false"
+  # spec 043 FR-019: a bootstrap run needs a hull from outside the PR tree: a known-good stub (it only runs the command; FR-019 itself is in cases-hull-bootstrap.sh)
+  local kgd="$WORK/or-kg"; mkdir -p "$kgd" && chmod 700 "$kgd" && printf '%s\n' '#!/usr/bin/env bash' 'dir=$1; shift; while [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done; shift' 'cd "$dir" && exec "$@"' > "$kgd/outer-sandbox.sh" && chmod 755 "$kgd/outer-sandbox.sh" || exit 2
+  vrun "$P" --base main --known-good-hull "$kgd/outer-sandbox.sh"
+  check "OR4b with a committed, upheld config_change disposition and a known-good hull the bootstrap run passes; it stays marked" 0 'j.verdict+"/"+j.outer_sandbox.bootstrap+"/"+j.reasons.includes("outer_sandbox_bootstrap")' "pass/true/false"
   newproj or5; stub ok 'echo ran >> "${A1_FX_CLOG:?}"; exit 0'; export A1_FX_CLOG="$WORK/clog-or5"; : > "$A1_FX_CLOG"
   seal; OR_BASE="$(git -C "$P" rev-parse main)"; or_head "$OR_GOOD"
   vrun "$P" --base main
