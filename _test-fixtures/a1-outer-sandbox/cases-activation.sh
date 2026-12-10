@@ -12,10 +12,10 @@
 # Mutant arms (a copy of _shared with one change; the named label must go red):
 #   required ignored by the runner (no hull at all)   -> VRA1, VRA3      hull not applied to the head side (no --base) -> VRA3
 #   per-run prefix dir not removed (hull copy)         -> SC7a, SC7b, SC7c, SC7d
-#   hull exit 95/96 not mapped by the runner           -> VRI1   hull killed at once on the timeout (no SIGTERM first) -> VRI2
+#   (the VRI arms moved to cases-integrity.sh, runner run-integrity.sh)
 #   required ignored by the runner (wrapper alone)     -> VRN1
 
-VRA_TOOLS="$REPO_ROOT/_shared/a1-tools.cjs"
+. "$SUITE_DIR/vra-lib.sh" || exit 2
 
 # vra_case <name> <outer_sandbox json, @PFX@ stands for the prefix>: repo with main (config + chk.sh) and branch feat (one source change); prefix $VRA_PFX; run dirs in $CASE/base
 vra_case() {
@@ -32,15 +32,6 @@ vra_case() {
   "${g[@]}" checkout -q -b feat && printf 'module.exports = 2;\n' > "$CASE/wt/src/app.js" && "${g[@]}" commit -q -am head || exit 2
 }
 
-# vra_run [verify run args...]: the real runner in a cleared environment; JSON in $CASE/out, status in RC
-vra_run() {
-  env -i PATH="$RH_PATH" XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" HOME="$CASE/home" LANG=C.UTF-8 \
-    TMPDIR="$CASE/tmp" A1_OUTER_BASE="$CASE/base" A1_VERIFY_LOCK_DIR="$CASE/vlock" A1_VERIFY_LOCK_WAIT_MS=20000 ${VRA_ENV[@]+"${VRA_ENV[@]}"} \
-    node "${VRA_TOOLS_USED:-$VRA_TOOLS}" verify run --project "$CASE/wt" --phase fx "$@" >"$CASE/out" 2>"$CASE/err"
-  RC=$?
-}
-vra_js() { node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); console.log(eval(process.argv[2]))' "$CASE/out" "$1" 2>/dev/null; }
-vra_left() { echo "$(find "$VRA_PFX" -maxdepth 1 -name 'a1-outer-*' | wc -l | tr -d ' ')/$(ls -A "$CASE/base" | wc -l | tr -d ' ')"; }
 
 vra_base() {
   if [[ "$RH_MODE" = none ]]; then rh_skip "VRA verify run through the real hull"; return 0; fi
@@ -66,18 +57,6 @@ vra_worktree() {
 }
 vra_worktree
 
-# mutant arms: the runner with one change; the real hull is the same
-vra_mutant() { # vra_mutant <name> <fn> <label> <file under _shared/lib> <anchor> <replacement>
-  local name=$1 fn=$2 want=$3 file=$4 anchor=$5 repl=$6 mdir out
-  [[ "$RH_MODE" = none ]] && return 0
-  mk_workdir mdir "vra-mutant"; cp -R "$REPO_ROOT/_shared" "$mdir/_shared" || exit 2
-  out="$(node -e '
-    const fs = require("fs"); const [f, a, r] = process.argv.slice(1); const s = fs.readFileSync(f, "utf8"); const n = s.split(a).length - 1;
-    if (n !== 1) { console.error("anchor found " + n + " times (want exactly 1): " + a); process.exit(3); }
-    fs.writeFileSync(f, s.replace(a, () => r));' "$mdir/_shared/lib/$file" "$anchor" "$repl" 2>&1)" || { bad "VRA mutant $name: the anchor was not applied" "$out"; return 0; }
-  out="$( VRA_TOOLS_USED="$mdir/_shared/a1-tools.cjs"; "$fn" 2>&1 )"
-  case "$out" in *"FAIL  $want"*) ok "VRA mutant $name: $want goes red" ;; *) bad "VRA mutant $name: $want did not go red" "$(printf '%s\n' "$out" | head -4)" ;; esac
-}
 vra_mutant "required ignored by the runner" vra_base VRA1 verify-wrapper.cjs "if (outer.required !== true && !named) return null;" "return null;"
 vra_mutant "required ignored by the runner (work tree run)" vra_worktree VRA3 verify-wrapper.cjs "if (outer.required !== true && !named) return null;" "return null;"
 
@@ -158,45 +137,6 @@ if [[ "$RH_MODE" != none ]]; then
   gm_mutant "systemd-run words not escaped" arg_runs ARG1 'esc+=("${w//\$/\$\$}")' 'esc+=("$w")'
 fi
 
-# ---------- VRI: the runner and the hull's integrity endings (Samuel SEC-1), REAL hull ----------
-# A payload that changes the pointer file of a committed gitlink makes the hull end with exit 95 (post-check). The runner must end the run with outer_sandbox_integrity: no second spawn
-# (no retry, no second side), no verdict, the hull's INTEGRITY line in the message. The same when the payload tampers and then sleeps past the runner's timeout: the hull gets SIGTERM
-# first, forwards it, runs its post-check and says 95; a plain timeout without tampering stays an ordinary timeout verdict. Nothing is left in the base dir either way.
-VRI_TOKEN="8$(( (RANDOM % 90) + 10 )).$(( RANDOM % 1000 ))"
-vri_case() { # vri_case <name> <payload body>: repo with a committed gitlink `sub` (own .git pointer file) and one required-hull command bin/t.sh; run in the work tree
-  rh_case "$1"; mkdir -m 700 "$CASE/base" "$CASE/vlock" "$CASE/tmp" || exit 2
-  local g=(git -C "$CASE/wt" -c commit.gpgsign=false -c user.name=t -c user.email=t@t)
-  mkdir -p "$CASE/wt/bin" "$CASE/wt/src" "$CASE/wt/sub" && printf 'module.exports = 1;\n' > "$CASE/wt/src/app.js" || exit 2
-  printf '#!/usr/bin/env bash\n%s\n' "$2" > "$CASE/wt/bin/t.sh" || exit 2
-  "${g[@]}" update-index --add --cacheinfo "160000,$("${g[@]}" rev-parse HEAD),sub" || exit 2
-  px_commit '{"outer_sandbox":{"required":true},"commands":[{"id":"t","argv":["bash","bin/t.sh"]}]}'
-  "${g[@]}" checkout -q -b feat && printf 'module.exports = 2;\n' > "$CASE/wt/src/app.js" && "${g[@]}" commit -q -am head || exit 2
-  printf 'gitdir: ../nowhere\n' > "$CASE/wt/sub/.git" || exit 2   # after the commits: git would try to open the nested repository
-  VRA_ENV=(A1_VERIFY_SPAWN_LOG="$CASE/spawns"); : > "$CASE/spawns"
-}
-vri_spawns() { wc -l < "$CASE/spawns" | tr -d ' '; }
-vri_procs() { pgrep -f -- "sleep $VRI_TOKEN" | wc -l | tr -d ' '; }
-VRI_TAMPER='printf "gitdir: /elsewhere\n" > sub/.git'
-
-vri_runs() {
-  local t0
-  if [[ "$RH_MODE" = none ]]; then rh_skip "VRI integrity endings through the real hull"; return 0; fi
-  vri_case vri1 "$VRI_TAMPER"; vra_run
-  check "VRI1 the payload rewrites a gitlink's .git file: the hull says 95, the runner stops with outer_sandbox_integrity (INTEGRITY line in the message), exit 2" "$([[ "$RC" -eq 2 && "$(vra_js 'j.error')" = outer_sandbox_integrity && "$(vra_js '/INTEGRITY/.test(j.message)')" = true ]]; echo $?)" "rc=$RC out: $(head -c 500 "$CASE/out")"
-  check "VRI1b one spawn only (no retry of the red command, no second side) and nothing left in the base dir" "$([[ "$(vri_spawns)" -eq 1 && "$(ls -A "$CASE/base" | wc -l | tr -d ' ')" = 0 ]]; echo $?)" "spawns=$(vri_spawns) base: $(ls -A "$CASE/base")"
-  vri_case vri2 "$VRI_TAMPER; exec sleep $VRI_TOKEN"; t0=$SECONDS; vra_run --timeout-ms 2000
-  check "VRI2 tamper, then sleep past the runner's timeout: SIGTERM first, the hull's post-check runs and says 95: outer_sandbox_integrity" "$([[ "$RC" -eq 2 && "$(vra_js 'j.error')" = outer_sandbox_integrity && "$(vra_js '/INTEGRITY/.test(j.message)')" = true ]]; echo $?)" "rc=$RC out: $(head -c 500 "$CASE/out")"
-  check "VRI2b no run dir and no payload process left, and the run was back within the grace period" "$([[ "$(ls -A "$CASE/base" | wc -l | tr -d ' ')" = 0 && "$(vri_procs)" = 0 && $((SECONDS - t0)) -lt 45 ]]; echo $?)" "base: $(ls -A "$CASE/base") procs=$(vri_procs) elapsed=$((SECONDS - t0))"
-  vri_case vri3 "exec sleep $VRI_TOKEN"; vra_run --timeout-ms 2000
-  check "VRI3 control: a plain timeout (nothing tampered): the ordinary verdict fail/timeout, no error, nothing left" "$([[ "$RC" -eq 1 && "$(vra_js 'j.verdict+"/"+j.reason')" = fail/timeout && "$(ls -A "$CASE/base" | wc -l | tr -d ' ')" = 0 && "$(vri_procs)" = 0 ]]; echo $?)" "rc=$RC out: $(head -c 400 "$CASE/out")"
-  vri_case vri4 "true"; vra_run
-  check "VRI4 control: nothing tampered, exit 0: pass" "$([[ "$RC" -eq 0 && "$(vra_js 'j.verdict')" = pass ]]; echo $?)" "rc=$RC out: $(head -c 400 "$CASE/out")"
-  VRA_ENV=()
-}
-vri_runs
-vra_mutant "hull exit 95/96 not mapped by the runner" vri_runs VRI1 verify-wrapper.cjs "HULL_INTEGRITY_EXITS.includes(r.status) && " "false && "
-vra_mutant "hull killed at once on the timeout (no SIGTERM first)" vri_runs VRI2 verify-run.cjs "if (spec.termGraceMs > 0) {" "if (false) {"
-
 # ---------- VRN: the 037 wrapper INSIDE the real hull, with a real nested bwrap (Reinhard M1, FR-018) ----------
 # The runner starts [hull..., --, wrapper, --, command]. The wrapper comes from a private export bound read-only into the hull; it refuses to run outside the hull (A1_OUTER_SANDBOX=1
 # comes only from the hull's own --setenv) and starts the command in a bwrap of its own (a stand-in for a real test-sandbox wrapper), nested in the hull's. The command proves both layers:
@@ -214,13 +154,18 @@ vrn_case() {
   px_commit '{"outer_sandbox":{"required":true},"wrapper":{"dir":"bin","argv":["{wrapper_dir}/wrap"]},"commands":[{"id":"t","argv":["bash","bin/t.sh"]}]}'
   "${g[@]}" checkout -q -b feat && printf 'module.exports = 2;\n' > "$CASE/wt/src/app.js" && "${g[@]}" commit -q -am head || exit 2
 }
+VRN_OK=0   # 1 once the nesting probe passed and VRN1 really ran: the mutant arm below is only meaningful then
 vrn_runs() {
   if [[ "$RH_MODE" = none ]]; then rh_skip "VRN wrapper inside the real hull"; return 0; fi
   rh_case vrn-probe; mkdir -m 700 "$CASE/base" || exit 2
   rh_run "$CASE/wt" -- bwrap --ro-bind / / --dev /dev --proc /proc --unshare-uts --hostname nested -- hostname
   if [[ "$RC" -ne 0 || "$(cat "$CASE/out")" != nested ]]; then skp "VRN a bwrap nested inside the hull cannot be started on this host (probe: rc=$RC out=$(head -c 80 "$CASE/out") err=$(head -c 120 "$CASE/err")); FR-018 stays covered by the argv cases of a1-verify (HW1..HW5)"; return 0; fi
-  vrn_case; vra_run
+  VRN_OK=1; vrn_case; vra_run
   check "VRN1 wrapper and required hull: the wrapper runs inside the hull and starts the command in a bwrap of its own (hostname nested, hull marker set): pass" "$([[ "$RC" -eq 0 && "$(vra_js 'j.verdict')" = pass ]]; echo $?)" "rc=$RC out: $(head -c 500 "$CASE/out")" "err: $(head -c 300 "$CASE/err")"
 }
 vrn_runs
-vra_mutant "required ignored by the runner (wrapper alone)" vrn_runs VRN1 verify-wrapper.cjs "if (outer.required !== true && !named) return null;" "return null;"
+if [[ "$RH_MODE" != none && "$VRN_OK" -ne 1 ]]; then
+  skp "VRN mutant arm 'required ignored by the runner (wrapper alone)': VRN1 did not run here (no nested bwrap), so no mutant can turn it red"
+else
+  vra_mutant "required ignored by the runner (wrapper alone)" vrn_runs VRN1 verify-wrapper.cjs "if (outer.required !== true && !named) return null;" "return null;"
+fi

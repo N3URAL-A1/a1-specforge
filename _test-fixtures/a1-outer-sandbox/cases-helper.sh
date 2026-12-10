@@ -29,7 +29,7 @@ hp_run() {
   local e=()
   while [[ $# -gt 0 && "$1" != -- ]]; do e+=("$1"); shift; done
   shift
-  env -i PATH="$OSBX_PATH" HOME="$CASE/home" LANG=C.UTF-8 A1_OUTER_BASE="$CASE/base" STUB_LOG="$CASE/log" ${e[@]+"${e[@]}"} \
+  env -i PATH="$OSBX_PATH" A1_OUTER_HOST_PATH="${OSBX_HOST:-$OSBX_PATH}" HOME="$CASE/home" LANG=C.UTF-8 A1_OUTER_BASE="$CASE/base" STUB_LOG="$CASE/log" ${e[@]+"${e[@]}"} \
     bash "$CASE/hull/outer-sandbox.sh" "$@" >"$CASE/out" 2>"$CASE/err"
   RC=$?
 }
@@ -61,7 +61,7 @@ hp_missing() {
   check_rc "HP3 helper missing next to the hull: exit 97 (setup failure), nothing else runs" 97
   check "HP3b stderr names the helper" "$(grep -q "$HP_NAME" "$CASE/err"; echo $?)" "err: $(cat "$CASE/err")"
   # sourced (the test seam): the shell survives, the status is the hull's setup code
-  env -i PATH="$OSBX_PATH" bash -c '. "$1"; echo "after-source rc=$?"' _ "$CASE/hull/outer-sandbox.sh" >"$CASE/out" 2>"$CASE/err"
+  env -i PATH="$OSBX_PATH" A1_OUTER_HOST_PATH="${OSBX_HOST:-$OSBX_PATH}" bash -c '. "$1"; echo "after-source rc=$?"' _ "$CASE/hull/outer-sandbox.sh" >"$CASE/out" 2>"$CASE/err"
   check "HP3c sourcing the hull without its helper returns 97 and does not kill the shell" "$(grep -q '^after-source rc=97$' "$CASE/out"; echo $?)" "out: $(cat "$CASE/out") err: $(cat "$CASE/err")"
 }
 hp_missing

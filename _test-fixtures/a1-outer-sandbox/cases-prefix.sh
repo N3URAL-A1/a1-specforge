@@ -150,7 +150,7 @@ px_matrix_owner
 PXG_VICTIM_FILE="keep-me"
 px_guard_run() { # px_guard_run <target> -- <registry words>; status in RC
   local target=$1; shift 2
-  env -i PATH="$OSBX_PATH" HOME="$CASE/home" LANG=C.UTF-8 BASEDIR="$CASE/base" TARGET="$target" bash -c '. "$1" || exit 2; shift; OSBX_BASE=$BASEDIR; OSBX_PFX_DIRS=("$@"); osbx_rm_prefix_dir "$TARGET"; exit $?' \
+  env -i PATH="$OSBX_PATH" A1_OUTER_HOST_PATH="${OSBX_HOST:-$OSBX_PATH}" HOME="$CASE/home" LANG=C.UTF-8 BASEDIR="$CASE/base" TARGET="$target" bash -c '. "$1" || exit 2; shift; OSBX_BASE=$BASEDIR; OSBX_PFX_DIRS=("$@"); osbx_rm_prefix_dir "$TARGET"; exit $?' \
     osbx-guard "$SCRIPT" "$@" >"$CASE/out" 2>"$CASE/err"
   RC=$?
 }

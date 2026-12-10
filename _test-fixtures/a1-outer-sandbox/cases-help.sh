@@ -27,6 +27,7 @@ HLP_PHRASES=(
   'bootstrap hull reason|outer_sandbox_bootstrap_hull'
   'integrity reason|outer_sandbox_integrity'
   'hull line rule|only when the hull printed its'
+  'socket residual|a socket created after the start'
   'known-good flag|--known-good-hull'
   'residual: no disk quota|no disk quota'
   'residual: network on|network "on" the payload has the full network'

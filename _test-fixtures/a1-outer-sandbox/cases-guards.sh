@@ -222,7 +222,7 @@ check "E1c inside: A1_VAULT_ROOT is the worktree's .a1/learnings" "$(grep -qx "A
 check "E2 no secret from the caller's environment inside or in the bwrap argv" "$(! grep -Eq 'SECRET_X|AWS_SECRET|GH_TOKEN|secret-gh' "$CASE/out" "$CASE/log/bwrap.main.argv"; echo $?)"
 check "E3 outside: the host-side processes (systemd-run, bwrap) never see A1_OUTER_SANDBOX" "$(! grep -q 'A1_OUTER_SANDBOX' "$CASE/log/bwrap.hostenv"; echo $?)" "host env: $(grep A1_OUTER "$CASE/log/bwrap.hostenv")"
 case_start env-caller
-after="$(env -i PATH="$OSBX_PATH" HOME="$CASE/home" A1_OUTER_BASE="$CASE/base" STUB_LOG="$CASE/log" bash -c 'bash "$1" "$2" -- true >/dev/null 2>&1; echo "rc=$?"; printenv A1_OUTER_SANDBOX || echo "unset"' _ "$SCRIPT" "$CASE/wt")"
+after="$(env -i PATH="$OSBX_PATH" A1_OUTER_HOST_PATH="${OSBX_HOST:-$OSBX_PATH}" HOME="$CASE/home" A1_OUTER_BASE="$CASE/base" STUB_LOG="$CASE/log" bash -c 'bash "$1" "$2" -- true >/dev/null 2>&1; echo "rc=$?"; printenv A1_OUTER_SANDBOX || echo "unset"' _ "$SCRIPT" "$CASE/wt")"
 check "E4 the caller's environment after the script returns has no A1_OUTER_SANDBOX" "$([[ "$after" == "rc=0
 unset" ]]; echo $?)" "after: $after"
 

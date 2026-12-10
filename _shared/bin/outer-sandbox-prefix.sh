@@ -220,7 +220,8 @@ osbx_parse_opts() {
 # osbx_bw_build COMMAND...: builds the bwrap argv in the caller's array bw: the mounts, the namespaces, the cleared environment and the command. Reads the caller's wt, common,
 # gitdir, plain, pf, ropaths and rwpaths. Returns 97 when a mount point cannot be made.
 osbx_bw_build() {
-  local hh seen=" " pp dd e gh_dir rp f
+  local hh seen=" " pp dd e gh_dir rp f OSBX_ENV_BIN
+  OSBX_ENV_BIN=$(command -v env) || OSBX_ENV_BIN=/usr/bin/env   # absolute, from the fixed host PATH: the caller's PATH never picks the first program of the sandbox
   # tmpfs over /tmp, /var/tmp and /run: nothing of other users or other runs below them is visible; the run dir's home/tmp, the
   # worktree and its .git are bound back AFTER the tmpfs (the later mount wins), also when they lie below /var/tmp
   bw=(bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp)
@@ -272,10 +273,10 @@ osbx_bw_build() {
   fi
   osbx_sock_mask || return $OSBX_EXIT_SETUP   # every other socket reachable below a bind-visible path is covered, last: the later mount wins
   bw+=(--unshare-pid --unshare-ipc --unshare-uts --die-with-parent --new-session
-       --clearenv --setenv PATH "$PATH" --setenv HOME "$OSBX_RUN/home" --setenv TMPDIR "${OSBX_TMPDIR:-$OSBX_SHORT_TMP}"
+       --clearenv --setenv PATH "$OSBX_CALLER_PATH" --setenv HOME "$OSBX_RUN/home" --setenv TMPDIR "${OSBX_TMPDIR:-$OSBX_SHORT_TMP}"
        --setenv LANG "${LANG:-C.UTF-8}" --setenv A1_VAULT_ROOT "$wt/.a1/learnings" --setenv A1_OUTER_SANDBOX 1
        --setenv A1_GATE_LOG_LOCK_DIR "$OSBX_RUN/tmp/gate-log.lock.d"
-       --chdir "$wt" -- env --default-signal=INT,QUIT -- "$@")
+       --chdir "$wt" -- "$OSBX_ENV_BIN" --default-signal=INT,QUIT -- "$@")
 }
 
 # osbx_run_sandbox: starts the sandbox under the user scope, waits for it, then compares the git state of the work tree with the baseline (exit 95 when it changed). Reads the

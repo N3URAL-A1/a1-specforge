@@ -8,6 +8,7 @@
 # Mutant arms (a copy of _shared with one change; the named label must go red):
 #   exit 95/96 not mapped                      -> HI1, HI2        stderr tail not read (the INTEGRITY line is lost)   -> HI1
 #   hull killed at once on the timeout         -> HI4             hard kill not an integrity error                    -> HI5
+#   signal to the runner kills the hull at once -> HI8
 #   own exit 95 of a payload taken for the hull's -> HI3          exit 97 without a hull line taken for the hull's    -> HI7
 
 # hi_tools: hr_tools, then the stub hull that plays the endings named by STUB_MODE (see the case list)
@@ -16,6 +17,7 @@ hi_tools() {
   cat > "$(dirname "$TOOLS")/bin/outer-sandbox.sh" <<'STUB'
 #!/usr/bin/env bash
 log=${HR_LOG:?}; echo "ARGV $*" >> "$log"
+[ -z "${HI_GPID:-}" ] || echo "$PPID" > "$HI_GPID"   # the hull is a direct child of the runner's group runner
 dir=$1; shift; while [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done; shift
 noise() { head -c 20000 /dev/zero | tr '\0' x >&2; echo >&2; }
 case "${STUB_MODE:-}" in
@@ -83,6 +85,26 @@ hi_timeout() {
 }
 hi_timeout
 
+# HI8 (Samuel R2-6): a SIGINT to the runner's group runner is handled like the timeout for a hull: SIGTERM first (the hull runs its post-check), SIGKILL only after the grace period.
+# The stub hull writes its parent pid (the group runner) to HI_GPID; the test checks that pid's command line before it signals it.
+hi_signal() {
+  local rp gp n=0; export A1_VERIFY_HULL_GRACE_MS=3000
+  hi_proj hi8 "[ -e \"$WORK/hi8-once\" ] && exit 0; : > \"$WORK/hi8-once\"; exec sleep $HI_TOKEN"; HI_GPID="$WORK/hi8-gpid"; : > "$HI_GPID"; export HI_GPID
+  ( cd "$P" && STUB_MODE=termok exec node "$TOOLS" verify run --project "$P" --phase fx --timeout-ms 60000 >"$WORK/hi8.out" 2>/dev/null ) &
+  rp=$!
+  while [[ $n -lt 150 && "$(hi_procs)" -lt 1 ]]; do sleep 0.2; n=$((n + 1)); done
+  sleep 0.5; gp="$(cat "$HI_GPID")"
+  if [[ "$gp" =~ ^[0-9]+$ ]] && tr '\0' ' ' < "/proc/$gp/cmdline" 2>/dev/null | grep -q -- '--group-runner'; then
+    kill -INT "$gp"; wait "$rp" 2>/dev/null
+    [[ "$(wc -l < "$HI_MARK" | tr -d ' ')" = 1 ]] && ok "HI8 SIGINT to the group runner: the hull got SIGTERM first and ran its post-check (no SIGKILL at once)" || bad "HI8 marker: '$(cat "$HI_MARK")'"
+  else
+    bad "HI8 setup: the hull's parent '$gp' is not the group runner"; kill "$rp" 2>/dev/null; wait "$rp" 2>/dev/null
+  fi
+  [[ "$(hi_procs)" = 0 ]] && ok "HI8b no payload process left after the signal" || bad "HI8b procs=$(hi_procs)"
+  unset A1_VERIFY_HULL_GRACE_MS HI_GPID
+}
+hi_signal
+
 hi_mutant() { or_mutant "$@"; }
 hi_mutant "exit 95/96 not mapped" hi_exits HI1 verify-wrapper.cjs "HULL_INTEGRITY_EXITS.includes(r.status) && " "false && "
 hi_mutant "stderr tail not read" hi_exits HI1 verify-wrapper.cjs "const tailFrom = Math.max(size - HULL_HEAD_BYTES, HULL_HEAD_BYTES);" "const tailFrom = size;"
@@ -90,3 +112,4 @@ hi_mutant "hull killed at once on the timeout" hi_timeout HI4b verify-run.cjs "i
 hi_mutant "hard kill not an integrity error" hi_timeout HI5 verify-wrapper.cjs "if (r.hardKilled === true || (typeof r.signal === 'string' && r.signal !== ''))" "if (false)"
 hi_mutant "own exit 95 taken for the hull's" hi_own HI3 verify-wrapper.cjs "HULL_INTEGRITY_EXITS.includes(r.status) && HULL_MESSAGE_RE.test(stderrHead)" "HULL_INTEGRITY_EXITS.includes(r.status)"
 hi_mutant "exit 97 without a hull line taken for the hull's" hi_own HI7 verify-wrapper.cjs "HULL_EXITS.includes(r.status) && HULL_MESSAGE_RE.test(stderrHead)" "HULL_EXITS.includes(r.status)"
+hi_mutant "signal to the runner kills the hull at once" hi_signal HI8 verify-run.cjs "if (spec.termGraceMs > 0 && child.pid && child.exitCode === null) {" "if (false) {"

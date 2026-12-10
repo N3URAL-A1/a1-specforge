@@ -143,7 +143,7 @@ case_start() {
 
 # run_osbx <script args...>: runs the script with a cleared environment; stdout/stderr in $CASE/out, $CASE/err; status in RC.
 run_osbx() {
-  env -i PATH="$OSBX_PATH" HOME="$CASE/home" LANG=C.UTF-8 A1_OUTER_BASE="$CASE/base" STUB_LOG="$CASE/log" \
+  env -i PATH="$OSBX_PATH" A1_OUTER_HOST_PATH="${OSBX_HOST:-$OSBX_PATH}" HOME="$CASE/home" LANG=C.UTF-8 A1_OUTER_BASE="$CASE/base" STUB_LOG="$CASE/log" \
     ${OSBX_ENV[@]+"${OSBX_ENV[@]}"} bash "$SCRIPT" "$@" >"$CASE/out" 2>"$CASE/err"
   RC=$?
 }
@@ -155,7 +155,7 @@ spawn_osbx() {
   if command -v perl >/dev/null 2>&1; then starter=(perl -e '$SIG{INT}="DEFAULT"; $SIG{QUIT}="DEFAULT"; $SIG{HUP}="DEFAULT"; exec @ARGV or die "exec: $!"')
   elif command -v python3 >/dev/null 2>&1; then starter=(python3 -I -c 'import os,signal,sys; signal.signal(signal.SIGINT, signal.SIG_DFL); signal.signal(signal.SIGQUIT, signal.SIG_DFL); signal.signal(signal.SIGHUP, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])')
   fi
-  ${starter[@]+"${starter[@]}"} env -i PATH="$OSBX_PATH" HOME="$CASE/home" LANG=C.UTF-8 A1_OUTER_BASE="$CASE/base" STUB_LOG="$CASE/log" \
+  ${starter[@]+"${starter[@]}"} env -i PATH="$OSBX_PATH" A1_OUTER_HOST_PATH="${OSBX_HOST:-$OSBX_PATH}" HOME="$CASE/home" LANG=C.UTF-8 A1_OUTER_BASE="$CASE/base" STUB_LOG="$CASE/log" \
     ${OSBX_ENV[@]+"${OSBX_ENV[@]}"} bash "$SCRIPT" "$@" >"$CASE/out${SPAWN_TAG:-}" 2>"$CASE/err${SPAWN_TAG:-}" &
   SPID=$!
 }

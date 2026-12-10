@@ -28,7 +28,7 @@ NET_RESOLVE_NAME="resolve"
 # function that prints <config answer> and the DNS dir replaced by $CASE/resolve (so "bound or not" is measurable on every host).
 src_osbx() {
   local ans=$1; shift
-  env -i PATH="$OSBX_PATH" HOME="$CASE/home" LANG=C.UTF-8 A1_OUTER_BASE="$CASE/base" STUB_LOG="$CASE/log" NETANS="$ans" RESDIR="$CASE/$NET_RESOLVE_NAME" \
+  env -i PATH="$OSBX_PATH" A1_OUTER_HOST_PATH="${OSBX_HOST:-$OSBX_PATH}" HOME="$CASE/home" LANG=C.UTF-8 A1_OUTER_BASE="$CASE/base" STUB_LOG="$CASE/log" NETANS="$ans" RESDIR="$CASE/$NET_RESOLVE_NAME" \
     ${OSBX_ENV[@]+"${OSBX_ENV[@]}"} bash -c '. "$1" || exit 2; shift; outer_config_network() { echo "$NETANS"; }; OSBX_RESOLVE_DIR=$RESDIR; osbx_main "$@"; exit $?' \
     osbx-src "$SCRIPT" "$@" >"$CASE/out" 2>"$CASE/err"
   RC=$?

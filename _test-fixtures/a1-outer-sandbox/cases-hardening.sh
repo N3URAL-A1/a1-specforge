@@ -47,7 +47,7 @@ ss_runs() {
 ss_runs
 gm_mutant "socket scan not applied" ss_runs SS1 'osbx_sock_mask || return $OSBX_EXIT_SETUP' 'true'
 gm_mutant "daemon directories not hidden" ss_runs SS2 'OSBX_SOCK_DIRS=(/var/snap /var/lib/lxd /var/lib/docker /var/lib/libvirt)' 'OSBX_SOCK_DIRS=()'
-gm_mutant "control characters accepted" ss_runs SS3 '*[[:cntrl:]]*) osbx_err "cannot cover the socket' '*[X]*) osbx_err "cannot cover the socket'
+gm_mutant "control characters accepted" ss_runs SS3 '*[[:cntrl:]]*) osbx_err "cannot cover the socket' '*[[:cntrl:]][[:cntrl:]][[:cntrl:]][[:cntrl:]]*) osbx_err "cannot cover the socket'
 gm_mutant "no cap on the sockets covered" ss_runs SS3b 'OSBX_SOCK_MAX=64' 'OSBX_SOCK_MAX=9999'
 
 sd_runs() {
@@ -80,7 +80,7 @@ rw_runs() {
   check_rc "RW4 --rw-path below a --ro-path (it would make the read-only tree writable): exit 97" 97
   run_osbx "$CASE/wt" --ro-path "$CASE/ro/inner" --rw-path "$CASE/ro" -- true
   check_rc "RW4b --rw-path above a --ro-path: exit 97" 97
-  env -i PATH="$OSBX_PATH" HOME="$CASE/home" LANG=C.UTF-8 A1_OUTER_BASE="$CASE/base" STUB_LOG="$CASE/log" bash "$CASE/hull/outer-sandbox.sh" "$CASE/wt" --rw-path "$CASE/hull" -- true >"$CASE/out" 2>"$CASE/err"; RC=$?
+  env -i PATH="$OSBX_PATH" A1_OUTER_HOST_PATH="${OSBX_HOST:-$OSBX_PATH}" HOME="$CASE/home" LANG=C.UTF-8 A1_OUTER_BASE="$CASE/base" STUB_LOG="$CASE/log" bash "$CASE/hull/outer-sandbox.sh" "$CASE/wt" --rw-path "$CASE/hull" -- true >"$CASE/out" 2>"$CASE/err"; RC=$?
   check_rc "RW5 --rw-path equal to the hull's own directory (script and helper would be writable): exit 97" 97
 }
 rw_runs
@@ -108,16 +108,29 @@ hg_runs
 gm_mutant "helper group-write check removed" hg_runs HG1 'if osbx_unsafe_mode "$h"; then' 'if false; then'
 gm_mutant "hull directory check removed" hg_runs HG3 '! osbx_unsafe_mode "$OSBX_SELF_DIR"' 'true'
 
-# HP: a PATH that names a directory with fake host tools in front must not get them run by the git state checks
+# HP: a PATH that names a directory with fake host tools in front must not get them run by the hull (git state checks, mkdir, realpath, stat, bwrap, systemd-run ...): osbx_main works on the fixed host PATH from its first line (Samuel R2-1)
 hpath_runs() {
   local t
   case_start hpa; mkdir -p "$CASE/evil" "$CASE/wt/sub"; chmod 755 "$CASE/evil"
-  for t in git find sha256sum ls sort; do printf '#!/usr/bin/env bash\necho %s >> "%s"\nexec "$(PATH=/usr/bin:/bin command -v %s)" "$@"\n' "$t" "$CASE/marks/evil-ran" "$t" > "$CASE/evil/$t"; chmod 755 "$CASE/evil/$t"; done
-  OSBX_PATH="$CASE/evil:$STUBS:$TOOLS"
+  for t in git find sha256sum ls sort uname mkdir realpath stat bwrap systemd-run env timeout rm; do printf '#!/usr/bin/env bash\necho %s >> "%s"\nexec "$(PATH=/usr/bin:/bin command -v %s)" "$@"\n' "$t" "$CASE/marks/evil-ran" "$t" > "$CASE/evil/$t"; chmod 755 "$CASE/evil/$t"; done
+  OSBX_PATH="$CASE/evil:$STUBS:$TOOLS"; OSBX_HOST="$STUBS:$TOOLS"   # the caller's PATH has the fake tools in front; the hull's host tools come from its fixed path (the test seam names the stubs)
   run_osbx "$CASE/wt" -- true
   check_rc "HP0 the run itself works with fake tools in front of PATH" 0
-  check "HP1 none of git, find, sha256sum, ls, sort was taken from the caller's PATH by the hull's host-side checks" "$([[ ! -s "$CASE/marks/evil-ran" ]]; echo $?)" "ran: $(sort -u "$CASE/marks/evil-ran" 2>/dev/null | tr '\n' ' ')"
-  OSBX_PATH="$STUBS:$TOOLS"
+  check "HP1 none of the fake host tools was taken from the caller's PATH by the hull's host-side checks" "$([[ ! -s "$CASE/marks/evil-ran" ]]; echo $?)" "ran: $(sort -u "$CASE/marks/evil-ran" 2>/dev/null | tr '\n' ' ')"
+  OSBX_PATH="$STUBS:$TOOLS"; OSBX_HOST=""
 }
 hpath_runs
-gm_mutant "caller PATH used for the host tools" hpath_runs HP1 'OSBX_HOST_PATH=/usr/bin:/bin' 'OSBX_HOST_PATH=$PATH'
+gm_mutant "caller PATH used for the host tools" hpath_runs HP1 'OSBX_HOST_PATH=${A1_OUTER_HOST_PATH:-/usr/bin:/bin}' 'OSBX_HOST_PATH=$PATH'
+gm_mutant "osbx_main keeps the caller's PATH" hpath_runs HP1 'PATH=$OSBX_HOST_PATH   # R2-1' ':'
+
+# HV: the test seam A1_OUTER_HOST_PATH takes absolute directories only (a relative or empty entry would put the work tree or the current directory on the hull's tool path)
+hv_runs() {
+  case_start hv
+  OSBX_ENV=(A1_OUTER_HOST_PATH="rel/bin:/usr/bin"); run_osbx "$CASE/wt" -- true
+  check "HV1 a relative entry in A1_OUTER_HOST_PATH: exit 97, nothing started" "$([[ "$RC" -eq 97 ]] && grep -q 'absolute directories' "$CASE/err"; echo $?)" "rc=$RC err: $(head -c 300 "$CASE/err")"
+  OSBX_ENV=(A1_OUTER_HOST_PATH="/usr/bin::/bin"); run_osbx "$CASE/wt" -- true
+  check_rc "HV2 an empty entry (current directory): exit 97" 97
+  OSBX_ENV=()
+}
+hv_runs
+gm_mutant "relative host path accepted" hv_runs HV1 '*::*|*:[!/]*) osbx_err "refusing: A1_OUTER_HOST_PATH' 'x) osbx_err "refusing: A1_OUTER_HOST_PATH'

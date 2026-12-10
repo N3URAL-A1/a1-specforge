@@ -25,7 +25,7 @@ OSBX_EXIT_CLEANUP=96
 OSBX_EXIT_SETUP=97
 OSBX_EXIT_NOSANDBOX=99
 OSBX_EXIT_INTEGRITY=95
-OSBX_HOST_PATH=/usr/bin:/bin   # the host-side git state checks (find, sha256sum, ls, sort, git ...) look their tools up here, never on the caller's PATH (spec 043 SEC-6)
+OSBX_HOST_PATH=${A1_OUTER_HOST_PATH:-/usr/bin:/bin}   # test seam A1_OUTER_HOST_PATH (absolute directories only, checked in osbx_main); unset in every real use. # the host-side git state checks (find, sha256sum, ls, sort, git ...) look their tools up here, never on the caller's PATH (spec 043 SEC-6)
 OSBX_KILL_GRACE_SECS=10
 OSBX_RESOLVE_DIR=/run/systemd/resolve   # DNS stub of systemd-resolved; bound only while the network is on (spec 043 FR-012)
 OSBX_NET=off     # "on" only when the trusted config or A1_OUTER_NETWORK=1 asked for it (osbx_net_decide)
@@ -57,13 +57,13 @@ osbx_helper_no() { echo "outer-sandbox: helper '$1' $2; refusing to run" >&2; re
 # osbx_unsafe_mode PATH: 0 when PATH (file or directory, symlinks followed) is writable by other users, or by a group that is not the caller's own primary group (the private group
 # of a default checkout, umask 002, stays accepted) - the runner's known-good check refuses every group write; here the checkout of the hull itself must keep working.
 osbx_unsafe_mode() {
-  local m g; m=$(stat -L -c '%a %g' -- "$1" 2>/dev/null) || return 0; g=${m#* }; m=${m% *}
+  local PATH=$OSBX_HOST_PATH m g; m=$(stat -L -c '%a %g' -- "$1" 2>/dev/null) || return 0; g=${m#* }; m=${m% *}
   case "$m" in *[2367]) return 0;; esac   # other users may write
   case "${m%?}" in *[2367]) [ "$g" = "$(id -g)" ] || return 0;; esac
   return 1
 }
 osbx_load_helper() {
-  local self h m
+  local PATH=$OSBX_HOST_PATH self h m   # runs before osbx_main: the fixed host PATH here too
   self=$(realpath -- "${BASH_SOURCE[0]}" 2>/dev/null) || { echo "outer-sandbox: cannot resolve the path of this script; refusing to run" >&2; return 97; }
   OSBX_SELF_DIR=${self%/*}
   h="$OSBX_SELF_DIR/$OSBX_HELPER_NAME"
@@ -414,7 +414,9 @@ sandbox those files are read-only, outside it only the caller can change them.
 Unix sockets (spec 043, fix round 1): a private network namespace does not stop a connect to a socket FILE. Where present, a tmpfs hides /var/snap,
 /var/lib/lxd, /var/lib/docker and /var/lib/libvirt; a bounded scan (one device, 8 levels, 20 s; not /usr /bin /sbin /lib* /boot) of the root file system and of every --ro-path, --rw-path
 and prefix dir covers each socket it finds with /dev/null (a connect is refused). A socket that cannot be covered safely (a control character in its name),
-more than 64 of them, or a scan that does not finish is exit 97 naming the socket. --rw-path must not overlap the common git dir, the git dir, a pointer
+more than 64 of them, or a scan that does not finish is exit 97 naming the socket.
+Residual: the scan runs once before the start and does not look into the worktree or the git dir, so a socket created after the start and a daemon socket inside the
+worktree or the git dir (for example a git fsmonitor daemon started by the payload) stay reachable. --rw-path must not overlap the common git dir, the git dir, a pointer
 file, this script's own directory or a --ro-path (exit 97). The helper is refused (exit 97) when it or its directory is writable by other users or by a
 group that is not the caller's own, or when they belong to another user. The host-side tools of the git state checks (find, sha256sum, ls, sort, git) are
 looked up on the fixed PATH /usr/bin:/bin, never on the caller's PATH. An unexpected answer of the systemd-run dollar probe is exit 97. The runner counts an
@@ -610,6 +612,7 @@ osbx_usage() {
 # EXIT trap: remove the run dir, turn a refused removal into exit 96 (never silent, never forced).
 osbx_on_exit() {
   local rc=$?
+  local PATH=$OSBX_HOST_PATH   # the EXIT trap runs after osbx_main returned: the caller's PATH is back by then
   trap - EXIT
   [ -z "$OSBX_KILLER" ] || kill "$OSBX_KILLER" 2>/dev/null
   local e d
@@ -649,6 +652,10 @@ osbx_on_signal() {
 osbx_main() {
   set -u
   local wt_arg wt gwt top common gitdir rc mem secs gh_dir
+  # every tool of the hull itself (mkdir, realpath, stat, bwrap, systemd-run, ...) is looked up on the fixed host PATH from here on; the caller's PATH goes only into the sandbox (--setenv PATH)
+  local OSBX_CALLER_PATH=$PATH
+  case ":$OSBX_HOST_PATH:" in *::*|*:[!/]*) osbx_err "refusing: A1_OUTER_HOST_PATH must name absolute directories only"; return $OSBX_EXIT_SETUP;; esac
+  local PATH=$OSBX_HOST_PATH   # R2-1
   case "${1:-}" in -h|--help) osbx_help; return 0;; esac
   if [ "$(uname -s 2>/dev/null)" != Linux ]; then osbx_err "Linux only (bwrap, systemd-run, GNU coreutils)"; return $OSBX_EXIT_NOSANDBOX; fi
   # the marker and every token-like variable exist only where this script puts them (inside, by --setenv)

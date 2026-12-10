@@ -152,7 +152,7 @@ RUN_V="${home_v%/home}"
 check "A9 only the run dir's home and tmp are bound writable (not the run dir itself), the worktree too" "$(argv_seq "$A" --bind "$RUN_V/home" "$RUN_V/home" && argv_seq "$A" --bind "$RUN_V/tmp" "$RUN_V/tmp" && argv_seq "$A" --bind "$CASE/wt" "$CASE/wt" && ! argv_seq "$A" --bind "$RUN_V" "$RUN_V"; echo $?)" "binds: $(awk '$0=="--bind"{getline s; print s}' "$A" | tr '\n' ' ')"
 check "A9a nothing bound anywhere names the run dir's meta dir or the marker (the payload cannot reach them)" "$(! grep -q "$RUN_V/meta" "$A" && ! grep -q 'a1-outer-run' "$A"; echo $?)"
 check "A10 the common .git is bound read-only" "$(argv_seq "$A" --ro-bind "$CASE/wt/.git" "$CASE/wt/.git"; echo $?)"
-check "A11 the command comes after --, behind the signal reset (env --default-signal=INT,QUIT --)" "$(tail -5 "$A" | head -1 | grep -qx -- '--' && argv_seq "$A" -- env --default-signal=INT,QUIT -- true; echo $?)" "tail: $(tail -5 "$A" | tr '\n' ' ')"
+check "A11 the command comes after --, behind the signal reset (env, found on the hull's fixed host PATH and given by its absolute path, --default-signal=INT,QUIT --)" "$(tail -5 "$A" | head -1 | grep -qx -- '--' && argv_seq "$A" -- "$TOOLS/env" --default-signal=INT,QUIT -- true; echo $?)" "tail: $(tail -5 "$A" | tr '\n' ' ')"
 
 # ---------- concurrent runs: separate run dirs ----------
 case_start concurrent
