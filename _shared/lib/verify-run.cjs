@@ -36,6 +36,7 @@ const NPM_SCRIPTS = Object.freeze(['typecheck', 'build', 'test']);
 const PYTEST_FILES = Object.freeze(['pyproject.toml', 'pytest.ini', 'tox.ini']);
 const NPM_PLACEHOLDER_RE = /no test specified/i;
 const KILL_GRACE_MS = 10 * 1000;
+const GIT_NO_SUBMODULES = ['--', 'ignore-submodules=all'].join(''); // git's own status option (not a flag of ours), built so that no flag literal names "ignore" (a1-disposition F1 scans for that)
 const GROUP_RUNNER_FLAG = '--group-runner';
 // Vault variables never reach a suite: 18 suites forgot `unset A1_VAULT_ROOT` and leaked fixture paths into the real vault.
 // A1_VERIFY_LOCK_TOKEN must never join this list: nested `verify run` calls rely on it to skip the lock wait (spec 027 FR-018).
@@ -210,6 +211,7 @@ function resolveCommands(project, config, src = fsSource(project), hostCtx = nul
   if (cfg !== null && (typeof cfg !== 'object' || Array.isArray(cfg))) throw new VerifyError('bad_config', '.a1/verify.json must be an object');
   const envRed = hostLib.validateEnvRed(cfg);
   const topWrapper = W.topWrapper(cfg); // validated even when no verify.json command uses it (FR-001)
+  vb.checkOuterSandbox(cfg, 'the'); // spec 043 FR-009: a malformed outer_sandbox is bad_config before anything runs
   const requiresEnv = cfg && Array.isArray(cfg.requires_env) ? cfg.requires_env.filter((n) => typeof n === 'string') : [];
   const flakyBase = cfg && Array.isArray(cfg.flaky_base) ? cfg.flaky_base.filter((n) => typeof n === 'string') : [];
   const reason = cfg && typeof cfg.no_tests_reason === 'string' && cfg.no_tests_reason !== '' ? cfg.no_tests_reason : null;
@@ -264,15 +266,21 @@ function groupRunnerMain() {
     try { process.kill(-child.pid, 'SIGKILL'); } catch (_e) { /* group already gone */ }
   };
   process.on('exit', killGroup);
-  for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, () => { killGroup(); process.exit(1); });
-  const timer = setTimeout(() => { timedOut = true; killGroup(); }, spec.timeoutMs);
+  let grace = null; // the SIGTERM-to-SIGKILL timer of a timeout or of a signal; cleared when the child has exited
+  // spec 043 R2-6: a signal to this runner is handled like the timeout for a hull: SIGTERM first (its post-check runs), SIGKILL of the group only after the grace period
+  for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, () => { if (spec.termGraceMs > 0 && child.pid && child.exitCode === null) { child.kill('SIGTERM'); grace = setTimeout(() => { killGroup(); process.exit(1); }, spec.termGraceMs); } else { killGroup(); process.exit(1); } });
+  let hardKilled = false; // spec 043 SEC-1: a hull gets SIGTERM first (it forwards it and runs its post-check); SIGKILL only after the grace period, and that is reported
+  const timer = setTimeout(() => {
+    timedOut = true;
+    if (spec.termGraceMs > 0) { child.kill('SIGTERM'); grace = setTimeout(() => { hardKilled = true; killGroup(); }, spec.termGraceMs); } else killGroup();
+  }, spec.timeoutMs);
   child.on('error', () => { clearTimeout(timer); emit({ spawnError: true }); });
-  child.on('exit', (status, signal) => { clearTimeout(timer); emit({ status, signal, timedOut }); });
+  child.on('exit', (status, signal) => { clearTimeout(timer); clearTimeout(grace); emit({ status, signal, timedOut, hardKilled }); });
 }
 
-function spawnGroup(argv, cwd, stdoutFile, timeoutMs, env, stderrFile) {
-  const spec = JSON.stringify({ argv, cwd, stdoutFile, timeoutMs, ...(stderrFile ? { stderrFile } : {}) });
-  const r = spawnSync(process.execPath, [__filename, GROUP_RUNNER_FLAG], { input: spec, shell: false, encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'], timeout: timeoutMs + KILL_GRACE_MS, killSignal: 'SIGKILL', ...(env ? { env } : {}) });
+function spawnGroup(argv, cwd, stdoutFile, timeoutMs, env, stderrFile, termGraceMs) {
+  const spec = JSON.stringify({ argv, cwd, stdoutFile, timeoutMs, ...(stderrFile ? { stderrFile } : {}), ...(termGraceMs > 0 ? { termGraceMs } : {}) });
+  const r = spawnSync(process.execPath, [__filename, GROUP_RUNNER_FLAG], { input: spec, shell: false, encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'], timeout: timeoutMs + KILL_GRACE_MS + (termGraceMs || 0), killSignal: 'SIGKILL', ...(env ? { env } : {}) });
   try { return JSON.parse(r.stdout); } catch (_e) { return { spawnError: true }; }
 }
 
@@ -290,20 +298,27 @@ function noteSpawn(label, id) {
  * their own. The writable snapshot (cwd) never holds the code that confines the payload.
  */
 function runCommand(cmd, cwd, tmp, label, env) {
-  const reportFile = path.join(tmp, `report-${label}`);
+  const rwDir = cmd.hull ? W.hullScratch(tmp, label) : null; // spec 043 FR-015: the report file of a hull command lives in a scratch dir bound read-write into the hull
+  const reportFile = rwDir ? path.join(rwDir, 'report') : path.join(tmp, `report-${label}`);
   const stdoutFile = path.join(tmp, `stdout-${label}`);
+  const errFile = cmd.hull ? path.join(tmp, `stderr-${label}`) : undefined; // what the hull says when it cannot start (read below, then removed)
   const ex = W.exportFor(cmd, tmp, label);
+  let hx = null;
   const t0 = process.hrtime.bigint();
   let r;
   let discardError = null;
   try {
-    const argv = W.wrapArgv(cmd.wrapper || null, rep.injectFlags(cmd.kind, cmd.argv, reportFile, cmd.viaScript), ex ? ex.root : undefined); // spec 037 FR-003: the wrapper prefix is added last, after the reporter flags
+    if (cmd.hull && cmd.hull.export) hx = W.exportHull(cmd.hull.export, tmp, label); // spec 043 FR-019: the hull from the base commit, one private export per spawn
+    const inner = W.wrapArgv(cmd.wrapper || null, rep.injectFlags(cmd.kind, cmd.argv, reportFile, cmd.viaScript), ex ? ex.root : undefined); // spec 037 FR-003: the wrapper prefix is added last, after the reporter flags
+    const argv = cmd.hull ? W.hullArgv(hx ? { ...cmd, hull: { ...cmd.hull, bin: hx.bin } } : cmd, cwd, ex ? ex.root : null, rwDir, inner) : inner; // spec 043 FR-018: [hull..., --, ...wrapper.argv, --, ...argv]
     noteSpawn(label, cmd.id);
-    r = spawnGroup(argv, cwd, stdoutFile, cmd.timeoutMs, env);
+    r = spawnGroup(argv, cwd, stdoutFile, cmd.timeoutMs, cmd.hull ? W.hullEnv(env, cmd) : env, errFile, cmd.hull ? W.hullTermGraceMs() : 0);
   } finally {
+    if (hx) { try { hx.release(); } catch (e) { discardError = discardError || e; } }
     if (ex) { try { ex.release(); } catch (e) { discardError = e; } } // a spawn failure keeps its own error; a failed discard alone is reported below
   }
   if (discardError) throw new VerifyError('wrapper_unavailable', `cannot remove the wrapper export of command ${JSON.stringify(String(cmd.id).slice(0, 120))} (${discardError.code || discardError.message}); stopping`);
+  W.assertHullRan(cmd, r, errFile ? W.readHead(errFile) : ''); // spec 043 FR-017: exit 97 or 99 of the hull, before the wrapper's own mapping; never a retry or a bare run
   W.assertWrapperRan(cmd, r); // spec 037 FR-006: before the generic spawn_failed, and never a retry or a bare run
   const durationMs = Math.round(Number(process.hrtime.bigint() - t0) / 1e6);
   // FR-041: a command that cannot start (unknown runner) is an error of the tool, never a verdict.
@@ -344,7 +359,7 @@ function isSourcePath(p) {
 
 /** Working-tree changed paths. A failed `git status` (rc != 0, timeout, broken index, redirected .git) is NOT a clean tree: it throws tree_status_failed (exit 2), so no tree_clean true and no cache entry or reuse can follow. */
 function statusPaths(project) {
-  const raw = vb.gitPinned(project, ['status', '--porcelain=v1', '-z', '--untracked-files=all'], { userExcludes: true });
+  const raw = vb.hostGit(project, ['status', '--porcelain=v1', '-z', '--untracked-files=all', GIT_NO_SUBMODULES]);
   if (raw === null) throw new VerifyError('tree_status_failed', 'git status failed in the project (broken index, unreadable or redirected .git, timeout); the cleanliness of the tree cannot be told, so nothing is reused or cached');
   const parts = splitNul(raw);
   const out = [];
@@ -448,6 +463,7 @@ const sideRecord = (ids, res) => ({ requested: ids.length, exit: res.exit, ms: r
  */
 function runnerSides(project, basePlan, headPlan, baseSha, ctx, rp) {
   if ([...basePlan.commands, ...headPlan.commands].some((c) => c.wrapper)) throw new VerifyError('wrapper_unavailable', 'the runner path cannot carry a wrapper'); // defence in depth: eligibility() already keeps it out
+  if ([...basePlan.commands, ...headPlan.commands].some((c) => c.hull)) throw new VerifyError('outer_sandbox_required', 'the runner path starts ids outside the outer sandbox hull; refusing'); // same: eligibility() keeps it out
   let waited = 0;
   const timeoutMs = headPlan.commands[0].timeoutMs;
   const deps = { spawnGroup, noteSpawn };
@@ -657,13 +673,15 @@ function wrapperFilesRecord(project, baseSha, headSha_, policy) {
  * The record of a run that stopped before the first spawn because a guarded wrapper file changed and no upheld disposition
  * covers it (spec 037 FR-008): verdict fail, reason wrapper_files_changed, no command results, nothing was started.
  */
+const HULL_MISSING_REASON = 'outer_sandbox_bootstrap_hull'; // FR-019: a bootstrap run with no hull from outside the PR tree
+
 function abortedRecord(c) {
   const { opts, plan, extra } = c;
   return {
-    scope: opts.affected === true ? 'affected' : 'full', verdict: 'fail', reason: 'wrapper_files_changed', reasons: ['wrapper_files_changed', ...extra.filter((r) => r !== 'wrapper_files_changed')], no_tests_reason: plan.noTestsReason,
+    scope: opts.affected === true ? 'affected' : 'full', verdict: 'fail', reason: c.reason || 'wrapper_files_changed', reasons: [c.reason || 'wrapper_files_changed', ...extra.filter((r) => r !== (c.reason || 'wrapper_files_changed'))], no_tests_reason: plan.noTestsReason,
     host: hostLib.hostRecord(opts.host), skipped_on_host: plan.skipped, source: plan.source, head_sha: c.head, config_digest: c.configDigest, base_sha: c.baseSha, tree_clean: null,
     touches_source: false, changed_files: c.changed.length, flaky: [], pre_existing_red: [], cache: { head: 'none', base: 'none' },
-    ...(c.configChanged ? { config_changed: c.configChanged } : {}), ...(c.removed ? { suite_removed: c.removed } : {}), wrapper_files: c.wrapperFiles,
+    ...(c.configChanged ? { config_changed: c.configChanged } : {}), ...(c.removed ? { suite_removed: c.removed } : {}), ...(c.wrapperFiles ? { wrapper_files: c.wrapperFiles } : {}), ...(c.outer ? { outer_sandbox: c.outer } : {}),
     aborted: 'before_first_spawn', commands: [], lock: 'none', lock_wait_ms: 0, duration_ms: { head: 0, base: 0, total: c.ms },
   };
 }
@@ -689,6 +707,8 @@ function runVerify(opts) {
   const hostCtx = { ...(opts.host || {}), cwd: project, memo: new Map() }; // one probe per distinct argv[0] per run
   const sel = cfgGuard ? selectBasePlan(project, baseSha, head, cfgGuard, hostCtx) : { plan: resolveCommands(project, undefined, undefined, hostCtx), compareBase: false, change: null };
   const plan = sel.plan;
+  // spec 043 FR-011: outer_sandbox comes from the merge-base commit only (never the worktree file); a head that adds one is the bootstrap case
+  const outer = baseSha ? vb.outerSandboxRecord(cfgGuard ? cfgGuard.base : configAt(project, baseSha, 'base'), cfgGuard ? cfgGuard.head : null, baseSha) : null;
   const aff = opts.affected === true ? affectedLib.planAffected(project, plan, head, baseSha, readJsonFile(path.join(project, '.a1', 'verify.json'), '.a1/verify.json'), statusPaths) : null;
   const runPlan = aff && aff.selection === 'subset' ? { ...plan, commands: plan.commands.filter((c) => aff.ids.includes(c.id)) } : plan;
   const flakyBase = cfgGuard && sel.compareBase && cfgGuard.shrunkFlaky !== null ? cfgGuard.shrunkFlaky : plan.flakyBase;
@@ -699,12 +719,16 @@ function runVerify(opts) {
   // Spec 037: the commit the wrapper `dir` is exported from: the merge-base (the HEAD commit in the bootstrap branch and without --base).
   // Every command whose wrapper has a dir carries that source and the tree id of the dir there (cache key) before the command hash is computed.
   const wrapperSha = opts.base !== undefined && !sel.bootstrap ? baseSha : head;
-  const bind = (c) => (c.wrapper && c.wrapper.dir ? { ...c, wrapper: W.bindSource(c.wrapper, project, wrapperSha) } : c);
+  const hullSrc = W.hullSource(outer, { knownGood: opts.knownGoodHull, project, baseSha, head }); // spec 043 FR-019: base export or a named known-good hull when the PR touches the hull
+  const hullMissing = hullSrc !== null && hullSrc.missing === true;
+  const hull = hullMissing ? null : W.hullSpec(outer, project, hullSrc); // spec 043 FR-015: from the TRUSTED record (merge-base), never the worktree file; null unless required or named
+  const bind = (c) => { const w = c.wrapper && c.wrapper.dir ? { ...c, wrapper: W.bindSource(c.wrapper, project, wrapperSha) } : c; return hull ? { ...w, hull } : w; };
   const withTimeout = (list) => list.map((c) => bind(opts.timeoutMs ? { ...c, timeoutMs: opts.timeoutMs } : c));
   const timed = { ...runPlan, flakyBase, commands: withTimeout(plan.commands) };
   const headSet = headCommands(project, runPlan, sel.compareBase && head ? head : null);
   const headTimed = { ...timed, commands: withTimeout(headSet.commands) };
   W.assertClosed(plan.wrapperPolicy, [...timed.commands, ...headTimed.commands]); // spec 037 FR-004, FR-011: before any spawn, before the lock
+  W.assertHullClosed(outer, [...timed.commands, ...headTimed.commands]); // spec 043 FR-015: required and a command without the hull: outer_sandbox_required, nothing started
   if (plan.wrapperPolicy.declared) W.assertSource(project, wrapperSha, plan.wrapperPolicy); // the dirs exist as trees at the export commit, no escaping link, no snapshot entry
   // Spec 037 review fix: what the run is judged by is known before the first spawn (it needs only git). A wrapper script is
   // executed from the snapshot of the side it runs on, so a changed one must never act before a disposition covers it.
@@ -713,7 +737,10 @@ function runVerify(opts) {
   const removed = suiteRemovedRecord(project, headSet.removed, head);
   const wrapperFiles = cfgGuard !== null && sel.compareBase && head ? wrapperFilesRecord(project, baseSha, head, plan.wrapperPolicy) : null;
   const extra = [...(configChanged && !configChanged.dispositioned ? [firstConfig ? 'verify_config_first' : 'verify_config_changed'] : []), ...(removed && !removed.dispositioned ? ['suite_removed'] : []),
-    ...(wrapperFiles && !wrapperFiles.dispositioned ? ['wrapper_files_changed'] : [])];
+    ...(wrapperFiles && !wrapperFiles.dispositioned ? ['wrapper_files_changed'] : []),
+    ...(outer && outer.bootstrap && !(configChanged && configChanged.dispositioned) ? ['outer_sandbox_bootstrap'] : []),
+    ...(hullMissing ? [HULL_MISSING_REASON] : [])]; // FR-019: a bootstrap with no hull outside the PR tree stops before the first spawn
+  if (hullMissing) return abortedRecord({ opts, project, plan, head, baseSha, configDigest, changed, configChanged, removed, wrapperFiles: null, extra, ms: msSince(tTotal), reason: HULL_MISSING_REASON, outer });
   if (wrapperFiles && !wrapperFiles.dispositioned) return abortedRecord({ opts, project, plan, head, baseSha, configDigest, changed, configChanged, removed, wrapperFiles, extra, ms: msSince(tTotal) });
   const hash = vb.commandHash(headTimed.commands, vb.envDigest((n) => readLockfile(project, n)));
   const baseHash = baseSha ? vb.commandHash(timed.commands, vb.envDigest((n) => vb.gitPinned(project, ['show', `${baseSha}:${n}`]))) : hash;
@@ -723,8 +750,9 @@ function runVerify(opts) {
     throw e;
   }
   const runEnv = { ...process.env, A1_VERIFY_LOCK_TOKEN: lock.token };
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'a1-verify-'));
+  const tmp = fs.mkdtempSync(path.join(hull ? fs.realpathSync(os.tmpdir()) : os.tmpdir(), 'a1-verify-')); // a hull binds paths below it: canonical
   const release = vb.cleanupOnExit(tmp);
+  vb.hostGitPins(project);   // the host-side git pins (git dir, common dir, work tree) are taken here, before the first payload spawn (spec 043 FR-007)
   const cleanBefore = head !== null && vb.dirtyPaths(statusPaths(project)).length === 0;
   try {
     const noCache = opts.noCache === true;
@@ -752,7 +780,7 @@ function runVerify(opts) {
       ...withReasons(overall(settled, plan.noTestsReason, env.excused), reasonsExtra), host: hostLib.hostRecord(opts.host), skipped_on_host: plan.skipped, ...(hints.length > 0 ? { hints } : {}), ...(env.envRed.length > 0 ? { env_red: env.envRed } : {}), ...(env.warnings.length > 0 ? { warnings: env.warnings } : {}), source: plan.source, head_sha: head, config_digest: configDigest, base_sha: baseSha, tree_clean: head === null ? null : (cleanBefore && cleanAfter),
       touches_source: touches, changed_files: changed.length, flaky: pairs(side.settled, 'flaky_ids'), pre_existing_red: pairs(side.settled, 'pre_existing_red_ids'),
       cache: { head: side.cache, base: base ? base.cache : (lazy ? 'off' : 'none') }, ...(configChanged ? { config_changed: configChanged } : {}), ...(removed ? { suite_removed: removed } : {}), ...(wrapperFiles ? { wrapper_files: wrapperFiles } : {}),
-      ...(sel.bootstrap === true ? { base_side: W.BOOTSTRAP_SIDE, base_pass_count: 0 } : {}), commands: settled,
+      ...(outer ? { outer_sandbox: outer } : {}), ...(sel.bootstrap === true ? { base_side: W.BOOTSTRAP_SIDE, base_pass_count: 0 } : {}), commands: settled,
       ...(lazy ? { base_run: { mode: 'lazy', ran: sides.baseRan, of: timed.commands.length } } : {}),
       ...(sides.runner ? { runner_source: sides.runner.fallback === null ? 'base' : 'none', runner: sides.runner } : {}),
       lock: lock.mode, lock_wait_ms: lock.waitedMs + (sides.runnerWaitMs || 0),

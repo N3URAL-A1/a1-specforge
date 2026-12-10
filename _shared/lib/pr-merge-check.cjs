@@ -26,7 +26,7 @@ const { pendingOrOverturned, reviewIntegrity, entriesAt, DispositionError } = re
 const G = require('./pr-merge-guards.cjs');
 const CE = require('./pr-ci-evidence.cjs');
 
-const KNOWN_FLAGS = { pr: 'string', base: 'string', bug: 'string', project: 'string', slug: 'string', 'no-ci-evidence': 'bool' };
+const KNOWN_FLAGS = { pr: 'string', base: 'string', bug: 'string', project: 'string', slug: 'string', 'no-ci-evidence': 'bool', 'known-good-hull': 'string' };
 const MAX_ARG_LENGTH = 4096;
 const GH_TIMEOUT_MS = 60 * 1000;
 const GH_MAX_BYTES = 8 * 1024 * 1024;
@@ -66,7 +66,7 @@ function parseArgs(args) {
   if (!PR_RE.test(flags.pr || '')) throw new MergeCheckError('usage', '--pr <number> is required (a positive integer)');
   if (flags.bug !== undefined && !BUG_RE.test(flags.bug)) throw new MergeCheckError('usage', '--bug must be a plain fix-report id (letters, digits, dot, dash, underscore)');
   if (flags.slug !== undefined && !SLUG_RE.test(flags.slug)) throw new MergeCheckError('usage', '--slug must be a plain project slug');
-  return { pr: flags.pr, base: flags.base, bug: flags.bug, slug: flags.slug, noCiEvidence: flags['no-ci-evidence'] === true, project: path.resolve(process.cwd(), flags.project || '.') };
+  return { pr: flags.pr, base: flags.base, bug: flags.bug, slug: flags.slug, noCiEvidence: flags['no-ci-evidence'] === true, knownGoodHull: flags['known-good-hull'], project: path.resolve(process.cwd(), flags.project || '.') };
 }
 
 /** Runs the gh seam. Returns { status, stdout, stderr }; a binary that cannot start is a MergeCheckError (exit 2). */
@@ -235,6 +235,7 @@ function ciDecision(opts, baseRef, baseSha) {
 
 /** @returns {{exit:number, report:object}}; throws VerifyError / MergeCheckError / DispositionError (exit 2). */
 function mergeCheck(opts) {
+  vb.hostGitPins(opts.project); // spec 043 FR-007: the host-side git pins (git dir, common dir, work tree) are taken before any suite runs
   const baseRef = resolveBaseRef(opts);
   const baseSha = resolveMergeBase(opts.project, baseRef);
   const guards = guardReasons(opts, baseSha);
@@ -242,7 +243,7 @@ function mergeCheck(opts) {
   const headMoved = ci.used && prHeadSha(opts.pr, opts.project) !== guards.prHead; // TOCTOU: CI was read for a head that is no longer the PR head
   const record = ci.used
     ? { verdict: 'ci_evidence', cache: null, pre_existing_red: [], flaky: [], config_changed: null, suite_removed: null, head_sha: guards.prHead, commands: [], host: null, skipped_on_host: null, hints: ciHostHints(opts.project) }
-    : runVerify({ project: opts.project, base: baseRef, noCache: true, lazyBase: true, runner: true });
+    : runVerify({ project: opts.project, base: baseRef, noCache: true, lazyBase: true, runner: true, knownGoodHull: opts.knownGoodHull });
   const checks = requiredChecks(opts.pr, opts.project);
   const bugOk = opts.bug !== undefined && bugResolves(opts, baseSha);
   const reasons = [
@@ -262,6 +263,7 @@ function mergeCheck(opts) {
       verdict: record.verdict, cache: record.cache, pre_existing_red: record.pre_existing_red, flaky: record.flaky, config_changed: record.config_changed || null, suite_removed: record.suite_removed || null,
       host: record.host || null, skipped_on_host: record.skipped_on_host || null, ...(record.hints && record.hints.length > 0 ? { hints: record.hints } : {}),
       ...(record.base_side ? { base_side: record.base_side, base_pass_count: record.base_pass_count } : {}), ...(record.wrapper_files ? { wrapper_files: record.wrapper_files } : {}),
+      ...(record.outer_sandbox ? { outer_sandbox: record.outer_sandbox } : {}),
       ...(record.env_red && record.env_red.length > 0 ? { env_red: record.env_red } : {}), ...(record.warnings && record.warnings.length > 0 ? { warnings: record.warnings } : {}),
     },
     ci_evidence: { used: ci.used, why: ci.why, checks: ci.checks },

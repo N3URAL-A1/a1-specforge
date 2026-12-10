@@ -13,6 +13,7 @@ const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const D = require('./disposition-store.cjs');
+const vb = require('./verify-base.cjs');
 
 const SHA_RE = /^[0-9a-f]{40}$/;
 const GIT_MAX_BUFFER = 16 * 1024 * 1024;
@@ -36,9 +37,16 @@ function gitText(project, args) {
   } catch (_e) { return null; }
 }
 
-/** Paths `git status` lists (tracked changes and untracked files), -z parsed; null when git fails. */
+/**
+ * Paths `git status` lists (tracked changes and untracked files), -z parsed; null when git fails (also when the host-side pins are unknown).
+ * Spec 043 FR-007: the same pins as verify-base.cjs hostGit (the status of verify run), because a payload of a hull-less or earlier run may
+ * have touched the worktree: attributes are read from the EMPTY tree (a payload-written .gitattributes cannot attach a clean filter), the git
+ * dir, common dir and work tree come from the state taken at the first call of this process (a rewritten `.git` file cannot redirect it),
+ * no lazy fetch, no optional locks, and submodules are never entered (--ignore-submodules=all). `pr merge-check` takes the pins (hostGitPins) at its start,
+ * before any suite runs.
+ */
 function statusPaths(project) {
-  const out = gitText(project, ['status', '--porcelain=v1', '-z', '--untracked-files=all']);
+  const out = vb.hostGit(project, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=all']);
   if (out === null) return null;
   const parts = out.split('\0');
   const paths = [];

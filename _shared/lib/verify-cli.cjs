@@ -18,7 +18,7 @@ const { assertSafeOut } = require('./verify-base.cjs');
 const { cmdVerifyCheck } = require('./verify-check.cjs');
 const { writeReportCopy, cmdVerifyReuse } = require('./verify-reuse.cjs');
 
-const KNOWN_FLAGS = { project: 'string', base: 'string', out: 'string', 'timeout-ms': 'string', 'no-cache': 'bool', affected: 'bool' };
+const KNOWN_FLAGS = { project: 'string', base: 'string', out: 'string', 'timeout-ms': 'string', 'no-cache': 'bool', affected: 'bool', 'known-good-hull': 'string' };
 const MAX_ARG_LENGTH = 4096;
 
 /** Report a failure and exit 2 once the streams drained. Callers `return fail(...)`. */
@@ -38,7 +38,7 @@ function parseArgs(args) {
     timeoutMs = Number(flags['timeout-ms']);
     if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_TIMEOUT_MS) throw new VerifyError('usage', '--timeout-ms must be an integer in 1..86400000');
   }
-  return { project: path.resolve(process.cwd(), flags.project || '.'), base: flags.base, out: flags.out, timeoutMs, noCache: flags['no-cache'] === true, affected: flags.affected === true };
+  return { project: path.resolve(process.cwd(), flags.project || '.'), base: flags.base, out: flags.out, timeoutMs, noCache: flags['no-cache'] === true, affected: flags.affected === true, knownGoodHull: flags['known-good-hull'] };
 }
 
 /** Writes `verify_run` into the frontmatter of `file`, keeping every other key and the body. */
@@ -94,7 +94,7 @@ function cmdVerify(sub, rest) {
   if (sub === 'feature') {
     return require('./verify-feature-cli.cjs').cmdVerifyFeature(rest);
   }
-  return emitExit(2, '', 'usage: a1-tools verify run [--project <dir>] [--base <ref>] [--out <VERIFICATION.md>] [--timeout-ms <n>] [--no-cache] [--affected] | verify check <VERIFICATION.md> | verify reuse --head <sha> [--project <dir>] | verify map (init [--write] | check | sync [--prune]) [--project <dir>] | verify feature (<id> | --all | --affected) [--base <ref>] [--out <VERIFICATION.md>] [--no-cache] [--project <dir>] | verify affected-map (--traces <dir> [--allow-red <id,...>] | --check | --list-ids) [--project <dir>]\n');
+  return emitExit(2, '', 'usage: a1-tools verify run [--project <dir>] [--base <ref>] [--out <VERIFICATION.md>] [--timeout-ms <n>] [--no-cache] [--affected] [--known-good-hull <file>] | verify check <VERIFICATION.md> | verify reuse --head <sha> [--project <dir>] | verify map (init [--write] | check | sync [--prune]) [--project <dir>] | verify feature (<id> | --all | --affected) [--base <ref>] [--out <VERIFICATION.md>] [--no-cache] [--project <dir>] | verify affected-map (--traces <dir> [--allow-red <id,...>] | --check | --list-ids) [--project <dir>]\n');
 }
 
 module.exports = { cmdVerify, writeOut };

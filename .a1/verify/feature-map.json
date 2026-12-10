@@ -259,6 +259,7 @@
       "title": "a1-tools gates",
       "kind": "cli",
       "paths": [
+        "_shared/lib/gate-log.cjs",
         "_shared/lib/gates-cli.cjs",
         "_shared/lib/gates-lint.cjs",
         "_shared/lib/help-gates.cjs",
@@ -958,6 +959,8 @@
       "title": "a1-tools verify",
       "kind": "cli",
       "paths": [
+        "_shared/bin/outer-sandbox-prefix.sh",
+        "_shared/bin/outer-sandbox.sh",
         "_shared/lib/help-merge-check.cjs",
         "_shared/lib/help-verify.cjs",
         "_shared/lib/verify-affected.cjs",

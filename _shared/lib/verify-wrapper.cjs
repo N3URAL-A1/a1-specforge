@@ -7,7 +7,7 @@
 // private read-only export of that directory taken from the BASE commit (the HEAD commit in the bootstrap branch) before every
 // spawn: the wrapper does not run from the writable snapshot. Without `dir` the wrapper is external (bwrap, /usr/bin/x).
 // Protection level (stated in the help): this guards against changes through the cwd and the snapshot and against accidental
-// damage. Against malicious code of the same uid only an isolating wrapper (the shipped hull, feature 043b) protects.
+// damage. Against malicious code of the same uid only an isolating wrapper (the shipped hull, spec 043 / feature 047) protects.
 // Which file the declaration is read from is decided by the caller (verify-run.cjs): with --base only the merge-base file.
 // Nothing here mutates its input; every function returns new values.
 
@@ -374,6 +374,246 @@ function assertWrapperRan(cmd, r) {
   if (REFUSED_EXITS.includes(r.status)) throw new VerifyError('wrapper_refused', `wrapper ${name} refused command ${quote(cmd.id)} (exit ${r.status})`);
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// The outer sandbox hull (spec 043 FR-015..FR-018). When the TRUSTED config (the merge-base's, see verify-base.cjs outerSandboxRecord) says
+// `outer_sandbox.required: true`, every verify command is spawned as `[hull, <dir>, options..., --, ...wrapper.argv, --, ...argv]`: the hull outside,
+// the 037 wrapper (from the base export) inside, the runner and merge-check process outside (no gh token, no gate-log lock override). The hull is
+// the file next to the runner code (never a path from the environment or PATH); there is no switch that skips it.
+// ---------------------------------------------------------------------------------------------------------------------------------------
+const HULL_BIN = path.join(__dirname, '..', 'bin', 'outer-sandbox.sh');
+const HULL_EXITS = Object.freeze([97, 99]);                                    // setup failure, no usable sandbox: the hull never started the command
+const HULL_INTEGRITY_EXITS = Object.freeze([95, 96]);                          // git state of the work tree changed (95), run dir not removable (96): the hull's own post-check
+const HULL_TERM_GRACE_MS = 30 * 1000;                                          // after SIGTERM the hull forwards it (10 s kill grace) and runs its post-check; SIGKILL only after this
+const HULL_GRACE_ENV = 'A1_VERIFY_HULL_GRACE_MS';                              // test seam of the runner process (never of the payload); bounded, shortens only
+const HULL_GRACE_MAX_MS = 60 * 1000;
+const HULL_SAID_RE = /^outer-sandbox: (?:INTEGRITY|LEFTOVER|exit 9[0-9]).*$/gm; // the lines that explain exit 95/96
+const HULL_SAID_MAX = 700;
+const HULL_MESSAGE_RE = /^(outer-sandbox: |Usage: outer-sandbox\.sh)/m;         // what the hull itself prints (told apart from a wrapper's own 97/99)
+const HULL_ENV_DROP = Object.freeze(['A1_OUTER_NETWORK', 'A1_OUTER_GH', 'A1_OUTER_GH_DIR', 'A1_OUTER_HOST_PATH']); // maintainer opt-ins of the manual mode and the hull's own test seam never reach a per-command hull
+const HULL_DEFAULT_SECS = 1800;                                                // RuntimeMaxSec default of the hull (A1_TEST_SECS)
+const HULL_CAP_MARGIN_SECS = 120;                                              // the hull cap stays above the runner's timeout: the runner's fires first
+const MS_PER_SEC = 1000;
+const HULL_HEAD_BYTES = 8192;
+const HULL_LINE_MAX = 200;
+
+/** The hull script next to this code, canonical, a regular executable file; else outer_sandbox_unavailable (nothing is started). */
+function hullFile() {
+  try {
+    const real = fs.realpathSync(HULL_BIN);
+    const st = fs.statSync(real);
+    if (st.isFile() && (st.mode & 0o111) !== 0) return real;
+  } catch (_e) { /* named below */ }
+  throw new VerifyError('outer_sandbox_unavailable', 'the outer sandbox hull (_shared/bin/outer-sandbox.sh) is missing or not executable; required is true, so nothing is started');
+}
+
+/**
+ * The hull a run uses: only when the trusted `outer` record says required (never the worktree or head file), or when a hull source was named for a
+ * bootstrap run (see hullSource); else null.
+ * @param {{required: boolean, config_ref: string}|null} outer the run record's outer_sandbox
+ * @param {string} project canonical project directory (the git work tree the hull reads the config from)
+ * @param {{bin?: string, export?: {project: string, sha: string}}|null} [src] from hullSource: a known-good file or an export of the base commit
+ * @returns {{bin: string|null, export?: object, configRef: string, project: string}|null} `bin` is null while the hull is still to be exported (per spawn)
+ */
+function hullSpec(outer, project, src) {
+  if (!outer) return null;
+  const named = !!src && (typeof src.bin === 'string' || !!src.export);
+  if (outer.required !== true && !named) return null;
+  const common = { configRef: outer.config_ref, project };
+  if (src && src.export) return Object.freeze({ ...common, bin: null, export: Object.freeze({ ...src.export }) });
+  return Object.freeze({ ...common, bin: src && typeof src.bin === 'string' ? src.bin : hullFile() });
+}
+
+// FR-019: which hull may run when the PR itself touches the hull -------------------------------------------------------------------------
+const HULL_PATHS = Object.freeze(['_shared/bin/outer-sandbox.sh', '_shared/bin/outer-sandbox-prefix.sh']); // the script and its sourced helper, in this order
+const WRITABLE_BY_OTHERS = 0o022;
+const HULL_EXPORT_FILE_MODE = 0o555;
+const HULL_EXPORT_DIR_MODE = 0o500;
+const unavailable = (message) => new VerifyError('outer_sandbox_unavailable', `${message}; nothing was started`);
+
+/** Do the hull files differ between the merge-base and HEAD (a file added, changed or removed)? Fail closed when git cannot tell. */
+function hullChanged(project, baseSha, head) {
+  if (!baseSha || !head) return false;
+  const out = vb.gitPinned(project, ['diff', '--name-only', '-z', '--no-renames', baseSha, head, '--', ...HULL_PATHS]);
+  if (out === null) throw unavailable('cannot compare the hull files between the merge-base and HEAD');
+  return out.length > 0;
+}
+
+/**
+ * A hull file named by the maintainer (`--known-good-hull`): absolute, canonical, a regular executable file, owned by you or root, in a
+ * directory that is owned the same way, neither writable by group or others, and not inside the project's git work tree (the PR tree).
+ * @returns {string} the canonical path
+ * @throws {VerifyError} outer_sandbox_unavailable
+ */
+function checkKnownGood(file, project) {
+  const bad = (why) => unavailable(`--known-good-hull ${quote(file)} ${why}`);
+  if (typeof file !== 'string' || !path.isAbsolute(file)) throw bad('must be an absolute path');
+  let real;
+  let st;
+  let dirSt;
+  try { real = fs.realpathSync(file); st = fs.statSync(real); dirSt = fs.statSync(path.dirname(real)); } catch (_e) { throw bad('does not exist'); }
+  const top = (vb.gitPinned(project, ['rev-parse', '--show-toplevel']) || '').trim();
+  const roots = [fs.realpathSync(project), ...(top ? [fs.realpathSync(top)] : [])];
+  const inside = roots.some((r) => real === r || real.startsWith(r + path.sep));
+  if (inside) throw bad('lies inside the project tree (the PR tree); name a copy outside it');
+  if (!st.isFile() || (st.mode & 0o111) === 0) throw bad('is not an executable regular file');
+  const me = process.getuid();
+  if ([st, dirSt].some((x) => x.uid !== me && x.uid !== 0)) throw bad('or its directory is not owned by you or root');
+  if ((st.mode & WRITABLE_BY_OTHERS) !== 0) throw bad('is writable by group or others');
+  if ((dirSt.mode & WRITABLE_BY_OTHERS) !== 0) throw bad('has a directory that is writable by group or others');
+  return real;
+}
+
+/** The base commit as the hull source: an export per spawn (see exportHull); none at all when the base has no hull. */
+function baseHullSource(project, sha, bootstrap) {
+  if (vb.gitPinned(project, ['cat-file', '-e', `${sha}:${HULL_PATHS[0]}`]) !== null) return { export: { project, sha } };
+  if (bootstrap) return { missing: true };
+  throw unavailable(`the base commit has no hull (${HULL_PATHS[0]}), outer_sandbox.required is true and the PR changes the hull; name a known-good copy with --known-good-hull <file>`);
+}
+
+/**
+ * FR-019, the bootstrap rule. A PR that adds `outer_sandbox` (bootstrap) or changes the hull files while the BASE requires the hull must not be
+ * checked by the hull of its own tree: the hull is the one named with --known-good-hull, else an export of the BASE commit; the head side then runs
+ * with the network off (a trusted config that says `network: "on"` is refused for such a run). A named hull is validated on every run.
+ * @param {object|null} outer the run record's outer_sandbox (trusted base values)
+ * @param {{knownGood?: string, project: string, baseSha: string|null, head: string|null}} c
+ * @returns {{bin: string}|{export: object}|{missing: true}|null} null: nothing special (the runner's own hull when required, else none); missing: a bootstrap with no hull to use
+ */
+function hullSource(outer, c) {
+  const known = c.knownGood === undefined ? null : checkKnownGood(c.knownGood, c.project);
+  const noteIgnored = (k) => { if (k !== null) process.stderr.write('verify: --known-good-hull is ignored: the trusted config has no outer_sandbox record that requires the hull or changes it, so no hull is started\n'); return null; };
+  if (!outer) return noteIgnored(known);
+  const bootstrap = outer.bootstrap === true;
+  const needsTrusted = bootstrap || (outer.required === true && hullChanged(c.project, c.baseSha, c.head));
+  if (needsTrusted && outer.network === 'on') throw unavailable('the trusted outer_sandbox config says network "on", but the head side of a bootstrap or hull-changing check must run with the network off');
+  if (known !== null && (outer.required === true || needsTrusted)) return { bin: known };
+  if (needsTrusted) return baseHullSource(c.project, c.baseSha, bootstrap);
+  return noteIgnored(known);
+}
+
+/**
+ * The base commit's hull files in a fresh private directory under `tmp` (files 0555, directory 0500), created before and removed after every
+ * spawn; the helper is optional (a hull that sources it fails with exit 97, which is outer_sandbox_unavailable).
+ * @returns {{bin: string, release: () => void}}
+ */
+function exportHull(src, tmp, label) {
+  const root = fs.mkdtempSync(path.join(tmp, `hx-${label}-`));
+  const unregister = vb.cleanupOnExit(root);
+  const drop = () => { try { vb.rmTree(root, tmp); } finally { unregister(); } };
+  try {
+    for (const rel of HULL_PATHS) {
+      const text = vb.gitPinned(src.project, ['show', `${src.sha}:${rel}`]);
+      if (text !== null) fs.writeFileSync(path.join(root, path.basename(rel)), text, { mode: HULL_EXPORT_FILE_MODE });
+    }
+    if (!fs.existsSync(path.join(root, path.basename(HULL_PATHS[0])))) throw unavailable('the hull file is missing at the base commit');
+    fs.chmodSync(root, HULL_EXPORT_DIR_MODE);
+  } catch (e) {
+    try { drop(); } catch (_e2) { /* the export error is the one to report */ }
+    throw e;
+  }
+  return { bin: path.join(root, path.basename(HULL_PATHS[0])), release: drop };
+}
+
+/** FR-015: with required true every command carries the hull; one that does not would run outside it: outer_sandbox_required naming it, before any spawn. */
+function assertHullClosed(outer, commands) {
+  if (!outer || outer.required !== true) return;
+  const open = commands.find((c) => !c.hull);
+  if (open) throw new VerifyError('outer_sandbox_required', `outer_sandbox.required is true but command ${quote(open.id)} would run outside the outer sandbox; nothing was started`);
+}
+
+/** The hull's time cap for a command: its default, raised above the runner's timeout so the runner always fires first (037 nested-cap rule). */
+function hullCapSecs(timeoutMs) {
+  const secs = Number.isFinite(timeoutMs) ? Math.ceil(timeoutMs / MS_PER_SEC) + HULL_CAP_MARGIN_SECS : 0;
+  return Math.max(HULL_DEFAULT_SECS, secs);
+}
+
+/** The environment of a hull spawn: the caller's, without the manual-mode opt-ins (network, gh), with the cap above the command's timeout. A new object. */
+function hullEnv(env, cmd) {
+  const kept = Object.entries(env || process.env).filter(([k]) => !HULL_ENV_DROP.includes(k));
+  return { ...Object.fromEntries(kept), A1_TEST_SECS: String(hullCapSecs(cmd.timeoutMs)), A1_OUTER_NODE: process.execPath }; // the hull reads the config with the node that runs the runner, found on no PATH
+}
+
+/** A private, empty scratch directory for one spawn (the command's report file is written there, bound read-write into the hull). */
+function hullScratch(tmp, label) {
+  const dir = path.join(tmp, `hull-${label}`);
+  fs.mkdirSync(dir, { mode: 0o700 });
+  return dir;
+}
+
+/**
+ * `[hull, <dir>, options..., --, ...inner]`; inner is `wrapArgv(...)`, so the wrapper stays inside the hull. A command in the project tree itself runs
+ * as a git work tree; one in a snapshot (verify run --base, merge-check) as a plain directory with the config read from the project.
+ * Every option is passed on both sides of a comparison alike (the same config ref, caps, scratch rules).
+ * @param {string|null} exportRoot the wrapper export (bound read-only), or null
+ */
+function hullArgv(cmd, cwd, exportRoot, rwDir, inner) {
+  const plain = fs.realpathSync(cwd) !== cmd.hull.project;
+  const opts = [...(plain ? ['--config-repo', cmd.hull.project] : []), '--config-ref', cmd.hull.configRef, ...(exportRoot ? ['--ro-path', exportRoot] : []), '--rw-path', rwDir];
+  return [cmd.hull.bin, cwd, ...opts, ARGV_SEPARATOR, ...inner];
+}
+
+/** The grace period between SIGTERM and SIGKILL for a hull spawn (the hull's post-check runs inside it). A valid A1_VERIFY_HULL_GRACE_MS of the runner's own environment shortens it. */
+function hullTermGraceMs() {
+  const v = Number(process.env[HULL_GRACE_ENV]);
+  return Number.isInteger(v) && v >= 1 && v <= HULL_GRACE_MAX_MS ? Math.min(v, HULL_TERM_GRACE_MS) : HULL_TERM_GRACE_MS;
+}
+
+/**
+ * The first and the last bytes of a stderr capture, or '' (missing or unreadable). The hull says its piece at the END (post-check, cleanup), after whatever the payload wrote,
+ * so the tail matters as much as the head. The file is removed afterwards.
+ */
+function readHead(file) {
+  let fd = null;
+  try {
+    fd = fs.openSync(file, 'r');
+    const size = fs.fstatSync(fd).size;
+    const buf = Buffer.alloc(HULL_HEAD_BYTES);
+    const head = buf.toString('utf8', 0, fs.readSync(fd, buf, 0, buf.length, 0));
+    const tailFrom = Math.max(size - HULL_HEAD_BYTES, HULL_HEAD_BYTES);
+    if (tailFrom >= size) return head;
+    const tail = Buffer.alloc(size - tailFrom);
+    return `${head}\n${tail.toString('utf8', 0, fs.readSync(fd, tail, 0, tail.length, tailFrom))}`;
+  } catch (_e) { return ''; } finally {
+    if (fd !== null) fs.closeSync(fd);
+    try { fs.rmSync(file, { force: true }); } catch (_e) { /* the run's tmp dir is removed at the end anyway */ }
+  }
+}
+
+/** Exit 97 or 99 of a command started through the hull is the hull's only when the hull said so on stderr (a suite or a wrapper may exit 97/99 itself). */
+function hullFailed(cmd, r, stderrHead) {
+  if (r.spawnError === true) return true;
+  return HULL_EXITS.includes(r.status) && HULL_MESSAGE_RE.test(stderrHead);
+}
+
+/** Spec 043 SEC-1: the hull's own explanation of an integrity ending (INTEGRITY, LEFTOVER and exit lines), control characters removed, capped. */
+function hullSaid(stderrHead) {
+  const lines = (stderrHead.match(HULL_SAID_RE) || []).map((l) => l.replace(/[\u0000-\u001f\u007f]/g, '?'));
+  return lines.join(' | ').slice(0, HULL_SAID_MAX);
+}
+
+/** An integrity ending of a hull spawn: exit 95/96 with the hull's line, a hard kill after the grace period, or the hull killed by a signal (no post-check ran). */
+function hullIntegrity(r, stderrHead) {
+  if (r.hardKilled === true || (typeof r.signal === 'string' && r.signal !== '')) return 'the hull did not finish its post-check (it was killed)';
+  if (HULL_INTEGRITY_EXITS.includes(r.status) && HULL_MESSAGE_RE.test(stderrHead)) return `the hull exited ${r.status}`;
+  return null;
+}
+
+/**
+ * FR-017: a hull that cannot start the command (bwrap, scope, --unshare-net, a bind target, a prefix or the base dir missing: exit 97 or 99) is
+ * `outer_sandbox_unavailable` naming the exit code and the command. Throws, so the run stops: never retried, never run outside the hull.
+ * @param {{id: string, hull?: object, wrapper?: object|null}} cmd
+ * @param {{spawnError?: boolean, status?: number|null}} r the spawn result
+ * @param {string} stderrHead the first bytes of the spawn's stderr
+ */
+function assertHullRan(cmd, r, stderrHead) {
+  if (!cmd.hull) return;
+  const why = hullIntegrity(r, stderrHead);
+  if (why !== null) throw new VerifyError('outer_sandbox_integrity', `${why} for command ${quote(cmd.id)}: ${hullSaid(stderrHead) || 'no explanation on stderr'}; the git state or the run dir cannot be trusted, no verdict, no retry; inspect the work tree by hand`);
+  if (!hullFailed(cmd, r, stderrHead)) return;
+  const line = (stderrHead.match(/^outer-sandbox: .*$/m) || [''])[0].replace(/[\u0000-\u001f\u007f]/g, '?').slice(0, HULL_LINE_MAX);
+  const what = r.spawnError === true ? 'could not be started' : `exited ${r.status}`;
+  throw new VerifyError('outer_sandbox_unavailable', `the outer sandbox hull ${what} for command ${quote(cmd.id)}${line ? ` (${line})` : ''}; the command was not run and is never run outside the hull`);
+}
+
 const BOOTSTRAP_SIDE = 'base_skipped_bootstrap';
 
-module.exports = { BOOTSTRAP_SIDE, wrapperFilesChange, wrapperPolicy, effectiveGuardPaths, symlinkTarget, assertSource, bindSource, exportDir, exportFor, exportsDir, DIR_TOKEN, bootstrapFingerprint, assertClosed, assertWrapperRan, parseWrapper, topWrapper, commandWrapper, applyTop, wrapArgv, ARGV_SEPARATOR };
+module.exports = { hullSource, hullChanged, checkKnownGood, exportHull, hullSpec, assertHullClosed, hullEnv, hullScratch, hullArgv, hullCapSecs, readHead, hullTermGraceMs, assertHullRan, BOOTSTRAP_SIDE, wrapperFilesChange, wrapperPolicy, effectiveGuardPaths, symlinkTarget, assertSource, bindSource, exportDir, exportFor, exportsDir, DIR_TOKEN, bootstrapFingerprint, assertClosed, assertWrapperRan, parseWrapper, topWrapper, commandWrapper, applyTop, wrapArgv, ARGV_SEPARATOR };
