@@ -382,6 +382,12 @@ function assertWrapperRan(cmd, r) {
 // ---------------------------------------------------------------------------------------------------------------------------------------
 const HULL_BIN = path.join(__dirname, '..', 'bin', 'outer-sandbox.sh');
 const HULL_EXITS = Object.freeze([97, 99]);                                    // setup failure, no usable sandbox: the hull never started the command
+const HULL_INTEGRITY_EXITS = Object.freeze([95, 96]);                          // git state of the work tree changed (95), run dir not removable (96): the hull's own post-check
+const HULL_TERM_GRACE_MS = 30 * 1000;                                          // after SIGTERM the hull forwards it (10 s kill grace) and runs its post-check; SIGKILL only after this
+const HULL_GRACE_ENV = 'A1_VERIFY_HULL_GRACE_MS';                              // test seam of the runner process (never of the payload); bounded, shortens only
+const HULL_GRACE_MAX_MS = 60 * 1000;
+const HULL_SAID_RE = /^outer-sandbox: (?:INTEGRITY|LEFTOVER|exit 9[0-9]).*$/gm; // the lines that explain exit 95/96
+const HULL_SAID_MAX = 700;
 const HULL_MESSAGE_RE = /^(outer-sandbox: |Usage: outer-sandbox\.sh)/m;         // what the hull itself prints (told apart from a wrapper's own 97/99)
 const HULL_ENV_DROP = Object.freeze(['A1_OUTER_NETWORK', 'A1_OUTER_GH', 'A1_OUTER_GH_DIR']); // maintainer opt-ins of the manual mode never reach a per-command hull
 const HULL_DEFAULT_SECS = 1800;                                                // RuntimeMaxSec default of the hull (A1_TEST_SECS)
@@ -544,23 +550,50 @@ function hullArgv(cmd, cwd, exportRoot, rwDir, inner) {
   return [cmd.hull.bin, cwd, ...opts, ARGV_SEPARATOR, ...inner];
 }
 
-/** The first bytes of a stderr capture, or '' (missing or unreadable). The file is removed afterwards. */
+/** The grace period between SIGTERM and SIGKILL for a hull spawn (the hull's post-check runs inside it). A valid A1_VERIFY_HULL_GRACE_MS of the runner's own environment shortens it. */
+function hullTermGraceMs() {
+  const v = Number(process.env[HULL_GRACE_ENV]);
+  return Number.isInteger(v) && v >= 1 && v <= HULL_GRACE_MAX_MS ? Math.min(v, HULL_TERM_GRACE_MS) : HULL_TERM_GRACE_MS;
+}
+
+/**
+ * The first and the last bytes of a stderr capture, or '' (missing or unreadable). The hull says its piece at the END (post-check, cleanup), after whatever the payload wrote,
+ * so the tail matters as much as the head. The file is removed afterwards.
+ */
 function readHead(file) {
   let fd = null;
   try {
     fd = fs.openSync(file, 'r');
+    const size = fs.fstatSync(fd).size;
     const buf = Buffer.alloc(HULL_HEAD_BYTES);
-    return buf.toString('utf8', 0, fs.readSync(fd, buf, 0, buf.length, 0));
+    const head = buf.toString('utf8', 0, fs.readSync(fd, buf, 0, buf.length, 0));
+    const tailFrom = Math.max(size - HULL_HEAD_BYTES, HULL_HEAD_BYTES);
+    if (tailFrom >= size) return head;
+    const tail = Buffer.alloc(size - tailFrom);
+    return `${head}\n${tail.toString('utf8', 0, fs.readSync(fd, tail, 0, tail.length, tailFrom))}`;
   } catch (_e) { return ''; } finally {
     if (fd !== null) fs.closeSync(fd);
     try { fs.rmSync(file, { force: true }); } catch (_e) { /* the run's tmp dir is removed at the end anyway */ }
   }
 }
 
-/** Exit 97 or 99 of a command started through the hull is the hull's (the way 037 treats a wrapper); with a wrapper inside, the hull must have said so on stderr. */
+/** Exit 97 or 99 of a command started through the hull is the hull's only when the hull said so on stderr (a suite or a wrapper may exit 97/99 itself). */
 function hullFailed(cmd, r, stderrHead) {
   if (r.spawnError === true) return true;
-  return HULL_EXITS.includes(r.status) && (!cmd.wrapper || HULL_MESSAGE_RE.test(stderrHead));
+  return HULL_EXITS.includes(r.status) && HULL_MESSAGE_RE.test(stderrHead);
+}
+
+/** Spec 043 SEC-1: the hull's own explanation of an integrity ending (INTEGRITY, LEFTOVER and exit lines), control characters removed, capped. */
+function hullSaid(stderrHead) {
+  const lines = (stderrHead.match(HULL_SAID_RE) || []).map((l) => l.replace(/[\u0000-\u001f\u007f]/g, '?'));
+  return lines.join(' | ').slice(0, HULL_SAID_MAX);
+}
+
+/** An integrity ending of a hull spawn: exit 95/96 with the hull's line, a hard kill after the grace period, or the hull killed by a signal (no post-check ran). */
+function hullIntegrity(r, stderrHead) {
+  if (r.hardKilled === true || (typeof r.signal === 'string' && r.signal !== '')) return 'the hull did not finish its post-check (it was killed)';
+  if (HULL_INTEGRITY_EXITS.includes(r.status) && HULL_MESSAGE_RE.test(stderrHead)) return `the hull exited ${r.status}`;
+  return null;
 }
 
 /**
@@ -571,7 +604,10 @@ function hullFailed(cmd, r, stderrHead) {
  * @param {string} stderrHead the first bytes of the spawn's stderr
  */
 function assertHullRan(cmd, r, stderrHead) {
-  if (!cmd.hull || !hullFailed(cmd, r, stderrHead)) return;
+  if (!cmd.hull) return;
+  const why = hullIntegrity(r, stderrHead);
+  if (why !== null) throw new VerifyError('outer_sandbox_integrity', `${why} for command ${quote(cmd.id)}: ${hullSaid(stderrHead) || 'no explanation on stderr'}; the git state or the run dir cannot be trusted, no verdict, no retry; inspect the work tree by hand`);
+  if (!hullFailed(cmd, r, stderrHead)) return;
   const line = (stderrHead.match(/^outer-sandbox: .*$/m) || [''])[0].replace(/[\u0000-\u001f\u007f]/g, '?').slice(0, HULL_LINE_MAX);
   const what = r.spawnError === true ? 'could not be started' : `exited ${r.status}`;
   throw new VerifyError('outer_sandbox_unavailable', `the outer sandbox hull ${what} for command ${quote(cmd.id)}${line ? ` (${line})` : ''}; the command was not run and is never run outside the hull`);
@@ -579,4 +615,4 @@ function assertHullRan(cmd, r, stderrHead) {
 
 const BOOTSTRAP_SIDE = 'base_skipped_bootstrap';
 
-module.exports = { hullSource, hullChanged, checkKnownGood, exportHull, hullSpec, assertHullClosed, hullEnv, hullScratch, hullArgv, hullCapSecs, readHead, assertHullRan, BOOTSTRAP_SIDE, wrapperFilesChange, wrapperPolicy, effectiveGuardPaths, symlinkTarget, assertSource, bindSource, exportDir, exportFor, exportsDir, DIR_TOKEN, bootstrapFingerprint, assertClosed, assertWrapperRan, parseWrapper, topWrapper, commandWrapper, applyTop, wrapArgv, ARGV_SEPARATOR };
+module.exports = { hullSource, hullChanged, checkKnownGood, exportHull, hullSpec, assertHullClosed, hullEnv, hullScratch, hullArgv, hullCapSecs, readHead, hullTermGraceMs, assertHullRan, BOOTSTRAP_SIDE, wrapperFilesChange, wrapperPolicy, effectiveGuardPaths, symlinkTarget, assertSource, bindSource, exportDir, exportFor, exportsDir, DIR_TOKEN, bootstrapFingerprint, assertClosed, assertWrapperRan, parseWrapper, topWrapper, commandWrapper, applyTop, wrapArgv, ARGV_SEPARATOR };

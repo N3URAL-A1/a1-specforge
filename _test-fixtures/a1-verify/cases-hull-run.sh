@@ -8,6 +8,8 @@
 #   hull not applied on the base side            -> HR1c          required ignored (no hull at all)        -> HR1, HR1b
 #   hull exit 97 not mapped                      -> HR3           opt-ins of the manual mode not dropped   -> HR4
 #   fail-closed check removed                    -> HR2           cache key without the hull marker        -> HR6
+#   hull line not required with a wrapper        -> HW3           hull exit taken for the wrapper's        -> HW4
+#   hull option order changed (wrapper before)   -> HW1           wrapper export not bound read-only       -> HW1
 
 # hr_tools: a copy of _shared with the recording stub as the hull; sets TOOLS and HR_LOG
 hr_tools() {
@@ -83,13 +85,58 @@ hr_runner() {
 }
 hr_runner
 
+# FR-018 (Reinhard M1): a declared 037 wrapper plus `required: true`. The stub hull logs its argv; the argv must be [hull..., --, ...wrapper.argv, --, ...argv] on the base AND the head
+# side with the same caps, the wrapper export root is bound read-only (--ro-path equals the directory the wrapper runs from), and the two exits 97 are told apart by the hull's own line:
+# the wrapper's exit 97 without a hull line is wrapper_refused, a hull line with exit 97 is outer_sandbox_unavailable.
+hw_proj() { # hw_proj <label> [wrapper script body]: wrapper project (recording bin/wrap, or the given body, committed on main) with a required hull and the stub hull
+  HW_BODY="${2:-}"; WSETUP_HOOK='[[ -z "$HW_BODY" ]] || printf "#!/usr/bin/env bash\n%s\n" "$HW_BODY" > "$P/bin/wrap"'
+  wsetup "$1" "{\"wrapper\":$WAP,\"outer_sandbox\":{\"required\":true},\"commands\":[{\"id\":\"a\",\"argv\":[\"./bin/ok\"]}]}"; unset WSETUP_HOOK
+  wcommit_head; hr_tools
+}
+hw_argv() {
+  hw_proj hw1
+  vrun "$P" --base main
+  check_rc "HW1 wrapper and required hull: the run passes" 0
+  local lines n_ok n_caps
+  lines="$(grep '^ARGV ' "$HR_LOG")"
+  n_ok="$(printf '%s\n' "$lines" | grep -c -- ' --rw-path [^ ]* -- [^ ]*/wrap -- \./bin/ok$')"
+  [[ "$n_ok" -ge 2 && "$(printf '%s\n' "$lines" | wc -l)" -eq "$n_ok" ]] && ok "HW1b every hull call is [hull dir options -- <wrapper> -- ./bin/ok]: base and head side ($n_ok calls)" || bad "HW1b hull argv: $lines"
+  n_caps="$(grep '^ENV ' "$HR_LOG" | sort -u | wc -l | tr -d ' ')"
+  [[ "$n_caps" -eq 1 ]] && ok "HW1c both sides run with the same caps (one distinct ENV line)" || bad "HW1c ENV lines: $(grep '^ENV ' "$HR_LOG" | sort -u)"
+  local want got
+  while IFS= read -r want; do
+    got="$(printf '%s' "$want" | sed -n 's/.* --ro-path \([^ ]*\) .* -- \([^ ]*\)\/wrap -- .*/\1 \2/p')"
+    [[ -n "$got" && "${got% *}" = "${got#* }" ]] || { bad "HW1d --ro-path is not the directory of the wrapper: $want"; return 0; }
+  done <<< "$lines"
+  ok "HW1d on every call --ro-path equals the directory the wrapper runs from (the private wrapper export, read-only)"
+  [[ "$(wlog | tr ';' '\n' | grep -c '^base|wrap')" -ge 1 && "$(wlog | tr ';' '\n' | grep -c '^head|wrap')" -ge 1 ]] && ok "HW1e the wrapper really ran on both sides (it logged base| and head|)" || bad "HW1e wrapper log: $(wlog)"
+}
+hw_argv
+
+hw_exits() {
+  hw_proj hw3 'exit 97'
+  vrun "$P" --base main
+  check "HW3 the WRAPPER exits 97 and the hull says nothing: wrapper_refused (037), not outer_sandbox_unavailable" 2 'j.error' "wrapper_refused"
+  hw_proj hw4 'while [ "$1" != -- ]; do shift; done; shift; exec "$@"'
+  STUB_HULL_RC=97 vrun "$P" --base main
+  check "HW4 the HULL exits 97 (its own line on stderr) with a wrapper declared: outer_sandbox_unavailable" 2 'j.error' "outer_sandbox_unavailable"
+  hw_proj hw5 'exit 98'
+  vrun "$P" --base main
+  check "HW5 the wrapper exits 98: wrapper_refused as well" 2 'j.error' "wrapper_refused"
+}
+hw_exits
+
 hr_mutant() { # hr_mutant <name> <fn> <label> <lib file> <anchor> <replacement>
   or_mutant "$@"
 }
 hr_mutant "hull dropped on the plain (snapshot) side" hr_run HR1c verify-wrapper.cjs "...(plain ? ['--config-repo', cmd.hull.project] : [])" "''"
 hr_mutant "required ignored" hr_run HR1 verify-wrapper.cjs "if (outer.required !== true && !named) return null;" "return null;"
-hr_mutant "hull exit not mapped" hr_closed HR3 verify-wrapper.cjs "if (!cmd.hull || !hullFailed(cmd, r, stderrHead)) return;" "return;"
+hr_mutant "hull exit not mapped" hr_closed HR3 verify-wrapper.cjs "if (!hullFailed(cmd, r, stderrHead)) return;" "return;"
 hr_mutant "fail-closed check removed" hr_closed HR2 verify-wrapper.cjs "throw new VerifyError('outer_sandbox_unavailable', 'the outer sandbox hull (_shared" "return process.execPath; throw new VerifyError('outer_sandbox_unavailable', 'the outer sandbox hull (_shared"
 hr_mutant "opt-ins not dropped" hr_env HR4 verify-wrapper.cjs "const HULL_ENV_DROP = Object.freeze(['A1_OUTER_NETWORK', 'A1_OUTER_GH', 'A1_OUTER_GH_DIR']);" "const HULL_ENV_DROP = Object.freeze([]);"
 hr_mutant "hull marker missing from the key" hr_hash HR6 verify-base.cjs "return c.hull ? [...key, { outer_sandbox: c.hull.configRef }] : key;" "return key;"
 hr_mutant "runner path taken for a hull plan" hr_runner HR7 verify-runner-path.cjs "some((c) => c.hull)) return" "some((c) => c.hull && false)) return"
+hr_mutant "hull line not required with a wrapper" hw_exits HW3 verify-wrapper.cjs "HULL_EXITS.includes(r.status) && HULL_MESSAGE_RE.test(stderrHead)" "HULL_EXITS.includes(r.status)"
+hr_mutant "hull exit taken for the wrapper's" hw_exits HW4 verify-wrapper.cjs "if (!hullFailed(cmd, r, stderrHead)) return;" "return;"
+hr_mutant "wrapper export not bound read-only" hw_argv HW1 verify-wrapper.cjs "...(exportRoot ? ['--ro-path', exportRoot] : [])" "''"
+hr_mutant "wrapper placed before the hull options" hw_argv HW1 verify-wrapper.cjs "return [cmd.hull.bin, cwd, ...opts, ARGV_SEPARATOR, ...inner];" "return [cmd.hull.bin, cwd, ARGV_SEPARATOR, ...inner, ...opts];"

@@ -266,14 +266,19 @@ function groupRunnerMain() {
   };
   process.on('exit', killGroup);
   for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, () => { killGroup(); process.exit(1); });
-  const timer = setTimeout(() => { timedOut = true; killGroup(); }, spec.timeoutMs);
+  let hardKilled = false; // spec 043 SEC-1: a hull gets SIGTERM first (it forwards it and runs its post-check); SIGKILL only after the grace period, and that is reported
+  let grace = null;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    if (spec.termGraceMs > 0) { child.kill('SIGTERM'); grace = setTimeout(() => { hardKilled = true; killGroup(); }, spec.termGraceMs); } else killGroup();
+  }, spec.timeoutMs);
   child.on('error', () => { clearTimeout(timer); emit({ spawnError: true }); });
-  child.on('exit', (status, signal) => { clearTimeout(timer); emit({ status, signal, timedOut }); });
+  child.on('exit', (status, signal) => { clearTimeout(timer); clearTimeout(grace); emit({ status, signal, timedOut, hardKilled }); });
 }
 
-function spawnGroup(argv, cwd, stdoutFile, timeoutMs, env, stderrFile) {
-  const spec = JSON.stringify({ argv, cwd, stdoutFile, timeoutMs, ...(stderrFile ? { stderrFile } : {}) });
-  const r = spawnSync(process.execPath, [__filename, GROUP_RUNNER_FLAG], { input: spec, shell: false, encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'], timeout: timeoutMs + KILL_GRACE_MS, killSignal: 'SIGKILL', ...(env ? { env } : {}) });
+function spawnGroup(argv, cwd, stdoutFile, timeoutMs, env, stderrFile, termGraceMs) {
+  const spec = JSON.stringify({ argv, cwd, stdoutFile, timeoutMs, ...(stderrFile ? { stderrFile } : {}), ...(termGraceMs > 0 ? { termGraceMs } : {}) });
+  const r = spawnSync(process.execPath, [__filename, GROUP_RUNNER_FLAG], { input: spec, shell: false, encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'], timeout: timeoutMs + KILL_GRACE_MS + (termGraceMs || 0), killSignal: 'SIGKILL', ...(env ? { env } : {}) });
   try { return JSON.parse(r.stdout); } catch (_e) { return { spawnError: true }; }
 }
 
@@ -305,7 +310,7 @@ function runCommand(cmd, cwd, tmp, label, env) {
     const inner = W.wrapArgv(cmd.wrapper || null, rep.injectFlags(cmd.kind, cmd.argv, reportFile, cmd.viaScript), ex ? ex.root : undefined); // spec 037 FR-003: the wrapper prefix is added last, after the reporter flags
     const argv = cmd.hull ? W.hullArgv(hx ? { ...cmd, hull: { ...cmd.hull, bin: hx.bin } } : cmd, cwd, ex ? ex.root : null, rwDir, inner) : inner; // spec 043 FR-018: [hull..., --, ...wrapper.argv, --, ...argv]
     noteSpawn(label, cmd.id);
-    r = spawnGroup(argv, cwd, stdoutFile, cmd.timeoutMs, cmd.hull ? W.hullEnv(env, cmd) : env, errFile);
+    r = spawnGroup(argv, cwd, stdoutFile, cmd.timeoutMs, cmd.hull ? W.hullEnv(env, cmd) : env, errFile, cmd.hull ? W.hullTermGraceMs() : 0);
   } finally {
     if (hx) { try { hx.release(); } catch (e) { discardError = discardError || e; } }
     if (ex) { try { ex.release(); } catch (e) { discardError = e; } } // a spawn failure keeps its own error; a failed discard alone is reported below

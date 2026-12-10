@@ -12,6 +12,7 @@
 # Mutant arms (a copy of _shared with one change; the named label must go red):
 #   required ignored by the runner (no hull at all)   -> VRA1, VRA3      hull not applied to the head side (no --base) -> VRA3
 #   per-run prefix dir not removed (hull copy)         -> SC7a, SC7b, SC7c, SC7d
+#   hull exit 95/96 not mapped by the runner           -> VRI1   hull killed at once on the timeout (no SIGTERM first) -> VRI2
 
 VRA_TOOLS="$REPO_ROOT/_shared/a1-tools.cjs"
 
@@ -33,7 +34,7 @@ vra_case() {
 # vra_run [verify run args...]: the real runner in a cleared environment; JSON in $CASE/out, status in RC
 vra_run() {
   env -i PATH="$RH_PATH" XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" HOME="$CASE/home" LANG=C.UTF-8 \
-    TMPDIR="$CASE/tmp" A1_OUTER_BASE="$CASE/base" A1_VERIFY_LOCK_DIR="$CASE/vlock" A1_VERIFY_LOCK_WAIT_MS=20000 \
+    TMPDIR="$CASE/tmp" A1_OUTER_BASE="$CASE/base" A1_VERIFY_LOCK_DIR="$CASE/vlock" A1_VERIFY_LOCK_WAIT_MS=20000 ${VRA_ENV[@]+"${VRA_ENV[@]}"} \
     node "${VRA_TOOLS_USED:-$VRA_TOOLS}" verify run --project "$CASE/wt" --phase fx "$@" >"$CASE/out" 2>"$CASE/err"
   RC=$?
 }
@@ -155,3 +156,42 @@ arg_runs
 if [[ "$RH_MODE" != none ]]; then
   gm_mutant "systemd-run words not escaped" arg_runs ARG1 'esc+=("${w//\$/\$\$}")' 'esc+=("$w")'
 fi
+
+# ---------- VRI: the runner and the hull's integrity endings (Samuel SEC-1), REAL hull ----------
+# A payload that changes the pointer file of a committed gitlink makes the hull end with exit 95 (post-check). The runner must end the run with outer_sandbox_integrity: no second spawn
+# (no retry, no second side), no verdict, the hull's INTEGRITY line in the message. The same when the payload tampers and then sleeps past the runner's timeout: the hull gets SIGTERM
+# first, forwards it, runs its post-check and says 95; a plain timeout without tampering stays an ordinary timeout verdict. Nothing is left in the base dir either way.
+VRI_TOKEN="8$(( (RANDOM % 90) + 10 )).$(( RANDOM % 1000 ))"
+vri_case() { # vri_case <name> <payload body>: repo with a committed gitlink `sub` (own .git pointer file) and one required-hull command bin/t.sh; run in the work tree
+  rh_case "$1"; mkdir -m 700 "$CASE/base" "$CASE/vlock" "$CASE/tmp" || exit 2
+  local g=(git -C "$CASE/wt" -c commit.gpgsign=false -c user.name=t -c user.email=t@t)
+  mkdir -p "$CASE/wt/bin" "$CASE/wt/src" "$CASE/wt/sub" && printf 'module.exports = 1;\n' > "$CASE/wt/src/app.js" || exit 2
+  printf '#!/usr/bin/env bash\n%s\n' "$2" > "$CASE/wt/bin/t.sh" || exit 2
+  "${g[@]}" update-index --add --cacheinfo "160000,$("${g[@]}" rev-parse HEAD),sub" || exit 2
+  px_commit '{"outer_sandbox":{"required":true},"commands":[{"id":"t","argv":["bash","bin/t.sh"]}]}'
+  "${g[@]}" checkout -q -b feat && printf 'module.exports = 2;\n' > "$CASE/wt/src/app.js" && "${g[@]}" commit -q -am head || exit 2
+  printf 'gitdir: ../nowhere\n' > "$CASE/wt/sub/.git" || exit 2   # after the commits: git would try to open the nested repository
+  VRA_ENV=(A1_VERIFY_SPAWN_LOG="$CASE/spawns"); : > "$CASE/spawns"
+}
+vri_spawns() { wc -l < "$CASE/spawns" | tr -d ' '; }
+vri_procs() { pgrep -f -- "sleep $VRI_TOKEN" | wc -l | tr -d ' '; }
+VRI_TAMPER='printf "gitdir: /elsewhere\n" > sub/.git'
+
+vri_runs() {
+  local t0
+  if [[ "$RH_MODE" = none ]]; then rh_skip "VRI integrity endings through the real hull"; return 0; fi
+  vri_case vri1 "$VRI_TAMPER"; vra_run
+  check "VRI1 the payload rewrites a gitlink's .git file: the hull says 95, the runner stops with outer_sandbox_integrity (INTEGRITY line in the message), exit 2" "$([[ "$RC" -eq 2 && "$(vra_js 'j.error')" = outer_sandbox_integrity && "$(vra_js '/INTEGRITY/.test(j.message)')" = true ]]; echo $?)" "rc=$RC out: $(head -c 500 "$CASE/out")"
+  check "VRI1b one spawn only (no retry of the red command, no second side) and nothing left in the base dir" "$([[ "$(vri_spawns)" -eq 1 && "$(ls -A "$CASE/base" | wc -l | tr -d ' ')" = 0 ]]; echo $?)" "spawns=$(vri_spawns) base: $(ls -A "$CASE/base")"
+  vri_case vri2 "$VRI_TAMPER; exec sleep $VRI_TOKEN"; t0=$SECONDS; vra_run --timeout-ms 2000
+  check "VRI2 tamper, then sleep past the runner's timeout: SIGTERM first, the hull's post-check runs and says 95: outer_sandbox_integrity" "$([[ "$RC" -eq 2 && "$(vra_js 'j.error')" = outer_sandbox_integrity && "$(vra_js '/INTEGRITY/.test(j.message)')" = true ]]; echo $?)" "rc=$RC out: $(head -c 500 "$CASE/out")"
+  check "VRI2b no run dir and no payload process left, and the run was back within the grace period" "$([[ "$(ls -A "$CASE/base" | wc -l | tr -d ' ')" = 0 && "$(vri_procs)" = 0 && $((SECONDS - t0)) -lt 45 ]]; echo $?)" "base: $(ls -A "$CASE/base") procs=$(vri_procs) elapsed=$((SECONDS - t0))"
+  vri_case vri3 "exec sleep $VRI_TOKEN"; vra_run --timeout-ms 2000
+  check "VRI3 control: a plain timeout (nothing tampered): the ordinary verdict fail/timeout, no error, nothing left" "$([[ "$RC" -eq 1 && "$(vra_js 'j.verdict+"/"+j.reason')" = fail/timeout && "$(ls -A "$CASE/base" | wc -l | tr -d ' ')" = 0 && "$(vri_procs)" = 0 ]]; echo $?)" "rc=$RC out: $(head -c 400 "$CASE/out")"
+  vri_case vri4 "true"; vra_run
+  check "VRI4 control: nothing tampered, exit 0: pass" "$([[ "$RC" -eq 0 && "$(vra_js 'j.verdict')" = pass ]]; echo $?)" "rc=$RC out: $(head -c 400 "$CASE/out")"
+  VRA_ENV=()
+}
+vri_runs
+vra_mutant "hull exit 95/96 not mapped by the runner" vri_runs VRI1 verify-wrapper.cjs "HULL_INTEGRITY_EXITS.includes(r.status) && " "false && "
+vra_mutant "hull killed at once on the timeout (no SIGTERM first)" vri_runs VRI2 verify-run.cjs "if (spec.termGraceMs > 0) {" "if (false) {"

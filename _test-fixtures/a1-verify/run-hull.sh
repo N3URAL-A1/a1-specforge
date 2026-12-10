@@ -7,6 +7,7 @@
 . "$(dirname "${BASH_SOURCE[0]}")/cases-outer-sandbox.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/cases-hull-run.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/cases-hull-bootstrap.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/cases-hull-integrity.sh"
 
 echo "a1-verify (hull): $pass passed, $fail failed"
 [[ $fail -eq 0 ]]
