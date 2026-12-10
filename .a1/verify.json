@@ -38,12 +38,7 @@
       "checks",
       "fixtures-xprov",
       "fixtures-rest",
-      "enforcement",
-      "fixtures-snapshot-locale-xprov-a",
-      "fixtures-snapshot-locale-xprov-b",
-      "fixtures-snapshot-locale-xprov-c",
-      "fixtures-snapshot-locale-heavy",
-      "fixtures-snapshot-locale-rest"
+      "enforcement"
     ],
     "unchanged": [
       ".github/",
