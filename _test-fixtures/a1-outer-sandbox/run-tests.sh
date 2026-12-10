@@ -227,6 +227,7 @@ fi
 . "$SUITE_DIR/cases-network.sh"
 . "$SUITE_DIR/cases-prefix.sh"
 . "$SUITE_DIR/cases-prefix-real.sh"
+. "$SUITE_DIR/cases-helper.sh"
 
 echo "a1-outer-sandbox: $pass passed, $fail failed, $skip skipped"
 [[ $fail -eq 0 ]]
