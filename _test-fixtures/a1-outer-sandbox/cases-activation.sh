@@ -11,6 +11,7 @@
 #
 # Mutant arms (a copy of _shared with one change; the named label must go red):
 #   required ignored by the runner (no hull at all)   -> VRA1, VRA3      hull not applied to the head side (no --base) -> VRA3
+#   per-run prefix dir not removed (hull copy)         -> SC7a, SC7b, SC7c, SC7d
 
 VRA_TOOLS="$REPO_ROOT/_shared/a1-tools.cjs"
 
@@ -77,3 +78,42 @@ vra_mutant() { # vra_mutant <name> <fn> <label> <file under _shared/lib> <anchor
 }
 vra_mutant "required ignored by the runner" vra_base VRA1 verify-wrapper.cjs "if (outer.required !== true && !named) return null;" "return null;"
 vra_mutant "required ignored by the runner (work tree run)" vra_worktree VRA3 verify-wrapper.cjs "if (outer.required !== true && !named) return null;" "return null;"
+
+# ---------- SC-007: cleanup after four kinds of run through the REAL hull with a declared tmp prefix ----------
+# normal, failing, time-cap killed (the real RuntimeMaxSec of a real user scope; skipped by name with the pass-through stand-in) and SIGINT:
+# afterwards no run dir in the base dir, no a1-outer-* entry below the prefix and no process of the payload (found by a token in its argv) is left.
+sc7_case() { # sc7_case <name>: config repo with the prefix $SC_PFX; sets SC_TOKEN (a sleep duration nobody else uses)
+  rh_case "$1"
+  SC_PFX="$CASE/pfx/ai-server"; SC_TOKEN="6$(( (RANDOM % 90) + 10 )).$(( RANDOM % 1000 ))"
+  mkdir -p -m 755 "$CASE/pfx" && mkdir -m 700 "$SC_PFX" "$CASE/base" || exit 2
+  px_commit "$(px_json "$SC_PFX")"
+}
+sc7_left() { echo "$(find "$SC_PFX" -maxdepth 1 -name 'a1-outer-*' | wc -l | tr -d ' ')/$(ls -A "$CASE/base" | wc -l | tr -d ' ')/$(pgrep -f -- "sleep $SC_TOKEN" | wc -l | tr -d ' ')"; }
+
+sc7_runs() {
+  if [[ "$RH_MODE" = none ]]; then rh_skip "SC7 cleanup after four kinds of run"; return 0; fi
+  sc7_case sc7-ok;  rh_run "$CASE/wt" -- true
+  check "SC7a normal run: exit 0, 0 prefix entries, 0 run dirs, 0 payload processes" "$([[ "$RC" -eq 0 && "$(sc7_left)" = 0/0/0 ]]; echo $?)" "rc=$RC left (prefix/base/procs): $(sc7_left) err: $(head -c 300 "$CASE/err")"
+  sc7_case sc7-fail; rh_run "$CASE/wt" -- bash -c "sleep $SC_TOKEN & exit 7"
+  check "SC7b failing run (exit 7, a background sleep started): the exit code passes through; 0 entries, 0 run dirs, 0 payload processes" "$([[ "$RC" -eq 7 && "$(sc7_left)" = 0/0/0 ]]; echo $?)" "rc=$RC left (prefix/base/procs): $(sc7_left)"
+  if [[ "$RH_MODE" = full ]]; then
+    sc7_case sc7-cap; RH_ENV=(A1_TEST_SECS=2); rh_run "$CASE/wt" -- sleep "$SC_TOKEN"; RH_ENV=()
+    check "SC7c time-cap killed run (RuntimeMaxSec=2 of the real scope): not exit 0; 0 entries, 0 run dirs, 0 payload processes" "$([[ "$RC" -ne 0 && "$(sc7_left)" = 0/0/0 ]]; echo $?)" "rc=$RC left (prefix/base/procs): $(sc7_left) err: $(head -c 300 "$CASE/err")"
+  else
+    skp "SC7c time-cap run: needs the real user scope (RH_MODE=$RH_MODE has no RuntimeMaxSec)"
+  fi
+  sc7_case sc7-int
+  local starter=(perl -e '$SIG{INT}="DEFAULT"; $SIG{TERM}="DEFAULT"; exec @ARGV or die "exec: $!"') pid i=0
+  command -v perl >/dev/null 2>&1 || { skp "SC7d SIGINT run: no perl to start the hull with default signal dispositions"; return 0; }
+  "${starter[@]}" env -i PATH="$RH_PATH" XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" HOME="$CASE/home" LANG=C.UTF-8 \
+    A1_OUTER_BASE="$CASE/base" bash "$SCRIPT" "$CASE/wt" -- sleep "$SC_TOKEN" >"$CASE/out" 2>"$CASE/err" &
+  pid=$!
+  while [[ "$(pgrep -f -- "sleep $SC_TOKEN" | wc -l)" -lt 1 && $i -lt 100 ]]; do sleep 0.1; i=$((i + 1)); done
+  kill -INT "$pid" 2>/dev/null; wait "$pid"; RC=$?; i=0
+  while [[ "$(pgrep -f -- "sleep $SC_TOKEN" | wc -l)" -gt 0 && $i -lt 150 ]]; do sleep 0.1; i=$((i + 1)); done
+  check "SC7d SIGINT run: the hull ends non-zero; 0 entries, 0 run dirs, 0 payload processes" "$([[ "$RC" -ne 0 && "$(sc7_left)" = 0/0/0 ]]; echo $?)" "rc=$RC left (prefix/base/procs): $(sc7_left) err: $(head -c 300 "$CASE/err")"
+}
+sc7_runs
+if [[ "$RH_MODE" != none ]]; then
+  gm_mutant "per-run prefix dir not removed after the run" sc7_runs SC7a 'osbx_rm_prefix_dir "$d" || { osbx_err "LEFTOVER prefix dir' 'true || { osbx_err "LEFTOVER prefix dir'
+fi
