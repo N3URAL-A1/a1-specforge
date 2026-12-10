@@ -401,14 +401,109 @@ function hullFile() {
 }
 
 /**
- * The hull a run uses: only when the trusted `outer` record says required (never the worktree or head file), else null.
+ * The hull a run uses: only when the trusted `outer` record says required (never the worktree or head file), or when a hull source was named for a
+ * bootstrap run (see hullSource); else null.
  * @param {{required: boolean, config_ref: string}|null} outer the run record's outer_sandbox
  * @param {string} project canonical project directory (the git work tree the hull reads the config from)
- * @returns {{bin: string, configRef: string, project: string}|null}
+ * @param {{bin?: string, export?: {project: string, sha: string}}|null} [src] from hullSource: a known-good file or an export of the base commit
+ * @returns {{bin: string|null, export?: object, configRef: string, project: string}|null} `bin` is null while the hull is still to be exported (per spawn)
  */
-function hullSpec(outer, project) {
-  if (!outer || outer.required !== true) return null;
-  return Object.freeze({ bin: hullFile(), configRef: outer.config_ref, project });
+function hullSpec(outer, project, src) {
+  if (!outer) return null;
+  const named = !!src && (typeof src.bin === 'string' || !!src.export);
+  if (outer.required !== true && !named) return null;
+  const common = { configRef: outer.config_ref, project };
+  if (src && src.export) return Object.freeze({ ...common, bin: null, export: Object.freeze({ ...src.export }) });
+  return Object.freeze({ ...common, bin: src && typeof src.bin === 'string' ? src.bin : hullFile() });
+}
+
+// FR-019: which hull may run when the PR itself touches the hull -------------------------------------------------------------------------
+const HULL_PATHS = Object.freeze(['_shared/bin/outer-sandbox.sh', '_shared/bin/outer-sandbox-prefix.sh']); // the script and its sourced helper, in this order
+const WRITABLE_BY_OTHERS = 0o022;
+const HULL_EXPORT_FILE_MODE = 0o555;
+const HULL_EXPORT_DIR_MODE = 0o500;
+const unavailable = (message) => new VerifyError('outer_sandbox_unavailable', `${message}; nothing was started`);
+
+/** Do the hull files differ between the merge-base and HEAD (a file added, changed or removed)? Fail closed when git cannot tell. */
+function hullChanged(project, baseSha, head) {
+  if (!baseSha || !head) return false;
+  const out = vb.gitPinned(project, ['diff', '--name-only', '-z', '--no-renames', baseSha, head, '--', ...HULL_PATHS]);
+  if (out === null) throw unavailable('cannot compare the hull files between the merge-base and HEAD');
+  return out.length > 0;
+}
+
+/**
+ * A hull file named by the maintainer (`--known-good-hull`): absolute, canonical, a regular executable file, owned by you or root, in a
+ * directory that is owned the same way, neither writable by group or others, and not inside the project's git work tree (the PR tree).
+ * @returns {string} the canonical path
+ * @throws {VerifyError} outer_sandbox_unavailable
+ */
+function checkKnownGood(file, project) {
+  const bad = (why) => unavailable(`--known-good-hull ${quote(file)} ${why}`);
+  if (typeof file !== 'string' || !path.isAbsolute(file)) throw bad('must be an absolute path');
+  let real;
+  let st;
+  let dirSt;
+  try { real = fs.realpathSync(file); st = fs.statSync(real); dirSt = fs.statSync(path.dirname(real)); } catch (_e) { throw bad('does not exist'); }
+  const top = (vb.gitPinned(project, ['rev-parse', '--show-toplevel']) || '').trim();
+  const roots = [fs.realpathSync(project), ...(top ? [fs.realpathSync(top)] : [])];
+  const inside = roots.some((r) => real === r || real.startsWith(r + path.sep));
+  if (inside) throw bad('lies inside the project tree (the PR tree); name a copy outside it');
+  if (!st.isFile() || (st.mode & 0o111) === 0) throw bad('is not an executable regular file');
+  const me = process.getuid();
+  if ([st, dirSt].some((x) => x.uid !== me && x.uid !== 0)) throw bad('or its directory is not owned by you or root');
+  if ((st.mode & WRITABLE_BY_OTHERS) !== 0) throw bad('is writable by group or others');
+  if ((dirSt.mode & WRITABLE_BY_OTHERS) !== 0) throw bad('has a directory that is writable by group or others');
+  return real;
+}
+
+/** The base commit as the hull source: an export per spawn (see exportHull); none at all when the base has no hull. */
+function baseHullSource(project, sha, bootstrap) {
+  if (vb.gitPinned(project, ['cat-file', '-e', `${sha}:${HULL_PATHS[0]}`]) !== null) return { export: { project, sha } };
+  if (bootstrap) return { missing: true };
+  throw unavailable(`the base commit has no hull (${HULL_PATHS[0]}), outer_sandbox.required is true and the PR changes the hull; name a known-good copy with --known-good-hull <file>`);
+}
+
+/**
+ * FR-019, the bootstrap rule. A PR that adds `outer_sandbox` (bootstrap) or changes the hull files while the BASE requires the hull must not be
+ * checked by the hull of its own tree: the hull is the one named with --known-good-hull, else an export of the BASE commit; the head side then runs
+ * with the network off (a trusted config that says `network: "on"` is refused for such a run). A named hull is validated on every run.
+ * @param {object|null} outer the run record's outer_sandbox (trusted base values)
+ * @param {{knownGood?: string, project: string, baseSha: string|null, head: string|null}} c
+ * @returns {{bin: string}|{export: object}|{missing: true}|null} null: nothing special (the runner's own hull when required, else none); missing: a bootstrap with no hull to use
+ */
+function hullSource(outer, c) {
+  const known = c.knownGood === undefined ? null : checkKnownGood(c.knownGood, c.project);
+  if (!outer) return null;
+  const bootstrap = outer.bootstrap === true;
+  const needsTrusted = bootstrap || (outer.required === true && hullChanged(c.project, c.baseSha, c.head));
+  if (needsTrusted && outer.network === 'on') throw unavailable('the trusted outer_sandbox config says network "on", but the head side of a bootstrap or hull-changing check must run with the network off');
+  if (known !== null && (outer.required === true || needsTrusted)) return { bin: known };
+  if (needsTrusted) return baseHullSource(c.project, c.baseSha, bootstrap);
+  return null;
+}
+
+/**
+ * The base commit's hull files in a fresh private directory under `tmp` (files 0555, directory 0500), created before and removed after every
+ * spawn; the helper is optional (a hull that sources it fails with exit 97, which is outer_sandbox_unavailable).
+ * @returns {{bin: string, release: () => void}}
+ */
+function exportHull(src, tmp, label) {
+  const root = fs.mkdtempSync(path.join(tmp, `hx-${label}-`));
+  const unregister = vb.cleanupOnExit(root);
+  const drop = () => { try { vb.rmTree(root, tmp); } finally { unregister(); } };
+  try {
+    for (const rel of HULL_PATHS) {
+      const text = vb.gitPinned(src.project, ['show', `${src.sha}:${rel}`]);
+      if (text !== null) fs.writeFileSync(path.join(root, path.basename(rel)), text, { mode: HULL_EXPORT_FILE_MODE });
+    }
+    if (!fs.existsSync(path.join(root, path.basename(HULL_PATHS[0])))) throw unavailable('the hull file is missing at the base commit');
+    fs.chmodSync(root, HULL_EXPORT_DIR_MODE);
+  } catch (e) {
+    try { drop(); } catch (_e2) { /* the export error is the one to report */ }
+    throw e;
+  }
+  return { bin: path.join(root, path.basename(HULL_PATHS[0])), release: drop };
 }
 
 /** FR-015: with required true every command carries the hull; one that does not would run outside it: outer_sandbox_required naming it, before any spawn. */
@@ -484,4 +579,4 @@ function assertHullRan(cmd, r, stderrHead) {
 
 const BOOTSTRAP_SIDE = 'base_skipped_bootstrap';
 
-module.exports = { hullSpec, assertHullClosed, hullEnv, hullScratch, hullArgv, hullCapSecs, readHead, assertHullRan, BOOTSTRAP_SIDE, wrapperFilesChange, wrapperPolicy, effectiveGuardPaths, symlinkTarget, assertSource, bindSource, exportDir, exportFor, exportsDir, DIR_TOKEN, bootstrapFingerprint, assertClosed, assertWrapperRan, parseWrapper, topWrapper, commandWrapper, applyTop, wrapArgv, ARGV_SEPARATOR };
+module.exports = { hullSource, hullChanged, checkKnownGood, exportHull, hullSpec, assertHullClosed, hullEnv, hullScratch, hullArgv, hullCapSecs, readHead, assertHullRan, BOOTSTRAP_SIDE, wrapperFilesChange, wrapperPolicy, effectiveGuardPaths, symlinkTarget, assertSource, bindSource, exportDir, exportFor, exportsDir, DIR_TOKEN, bootstrapFingerprint, assertClosed, assertWrapperRan, parseWrapper, topWrapper, commandWrapper, applyTop, wrapArgv, ARGV_SEPARATOR };

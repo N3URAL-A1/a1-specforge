@@ -296,15 +296,18 @@ function runCommand(cmd, cwd, tmp, label, env) {
   const stdoutFile = path.join(tmp, `stdout-${label}`);
   const errFile = cmd.hull ? path.join(tmp, `stderr-${label}`) : undefined; // what the hull says when it cannot start (read below, then removed)
   const ex = W.exportFor(cmd, tmp, label);
+  let hx = null;
   const t0 = process.hrtime.bigint();
   let r;
   let discardError = null;
   try {
+    if (cmd.hull && cmd.hull.export) hx = W.exportHull(cmd.hull.export, tmp, label); // spec 043 FR-019: the hull from the base commit, one private export per spawn
     const inner = W.wrapArgv(cmd.wrapper || null, rep.injectFlags(cmd.kind, cmd.argv, reportFile, cmd.viaScript), ex ? ex.root : undefined); // spec 037 FR-003: the wrapper prefix is added last, after the reporter flags
-    const argv = cmd.hull ? W.hullArgv(cmd, cwd, ex ? ex.root : null, rwDir, inner) : inner; // spec 043 FR-018: [hull..., --, ...wrapper.argv, --, ...argv]
+    const argv = cmd.hull ? W.hullArgv(hx ? { ...cmd, hull: { ...cmd.hull, bin: hx.bin } } : cmd, cwd, ex ? ex.root : null, rwDir, inner) : inner; // spec 043 FR-018: [hull..., --, ...wrapper.argv, --, ...argv]
     noteSpawn(label, cmd.id);
     r = spawnGroup(argv, cwd, stdoutFile, cmd.timeoutMs, cmd.hull ? W.hullEnv(env, cmd) : env, errFile);
   } finally {
+    if (hx) { try { hx.release(); } catch (e) { discardError = discardError || e; } }
     if (ex) { try { ex.release(); } catch (e) { discardError = e; } } // a spawn failure keeps its own error; a failed discard alone is reported below
   }
   if (discardError) throw new VerifyError('wrapper_unavailable', `cannot remove the wrapper export of command ${JSON.stringify(String(cmd.id).slice(0, 120))} (${discardError.code || discardError.message}); stopping`);
@@ -663,13 +666,15 @@ function wrapperFilesRecord(project, baseSha, headSha_, policy) {
  * The record of a run that stopped before the first spawn because a guarded wrapper file changed and no upheld disposition
  * covers it (spec 037 FR-008): verdict fail, reason wrapper_files_changed, no command results, nothing was started.
  */
+const HULL_MISSING_REASON = 'outer_sandbox_bootstrap_hull'; // FR-019: a bootstrap run with no hull from outside the PR tree
+
 function abortedRecord(c) {
   const { opts, plan, extra } = c;
   return {
-    scope: opts.affected === true ? 'affected' : 'full', verdict: 'fail', reason: 'wrapper_files_changed', reasons: ['wrapper_files_changed', ...extra.filter((r) => r !== 'wrapper_files_changed')], no_tests_reason: plan.noTestsReason,
+    scope: opts.affected === true ? 'affected' : 'full', verdict: 'fail', reason: c.reason || 'wrapper_files_changed', reasons: [c.reason || 'wrapper_files_changed', ...extra.filter((r) => r !== (c.reason || 'wrapper_files_changed'))], no_tests_reason: plan.noTestsReason,
     host: hostLib.hostRecord(opts.host), skipped_on_host: plan.skipped, source: plan.source, head_sha: c.head, config_digest: c.configDigest, base_sha: c.baseSha, tree_clean: null,
     touches_source: false, changed_files: c.changed.length, flaky: [], pre_existing_red: [], cache: { head: 'none', base: 'none' },
-    ...(c.configChanged ? { config_changed: c.configChanged } : {}), ...(c.removed ? { suite_removed: c.removed } : {}), wrapper_files: c.wrapperFiles,
+    ...(c.configChanged ? { config_changed: c.configChanged } : {}), ...(c.removed ? { suite_removed: c.removed } : {}), ...(c.wrapperFiles ? { wrapper_files: c.wrapperFiles } : {}), ...(c.outer ? { outer_sandbox: c.outer } : {}),
     aborted: 'before_first_spawn', commands: [], lock: 'none', lock_wait_ms: 0, duration_ms: { head: 0, base: 0, total: c.ms },
   };
 }
@@ -707,7 +712,9 @@ function runVerify(opts) {
   // Spec 037: the commit the wrapper `dir` is exported from: the merge-base (the HEAD commit in the bootstrap branch and without --base).
   // Every command whose wrapper has a dir carries that source and the tree id of the dir there (cache key) before the command hash is computed.
   const wrapperSha = opts.base !== undefined && !sel.bootstrap ? baseSha : head;
-  const hull = W.hullSpec(outer, project); // spec 043 FR-015: from the TRUSTED record (merge-base), never the worktree file; null unless required
+  const hullSrc = W.hullSource(outer, { knownGood: opts.knownGoodHull, project, baseSha, head }); // spec 043 FR-019: base export or a named known-good hull when the PR touches the hull
+  const hullMissing = hullSrc !== null && hullSrc.missing === true;
+  const hull = hullMissing ? null : W.hullSpec(outer, project, hullSrc); // spec 043 FR-015: from the TRUSTED record (merge-base), never the worktree file; null unless required or named
   const bind = (c) => { const w = c.wrapper && c.wrapper.dir ? { ...c, wrapper: W.bindSource(c.wrapper, project, wrapperSha) } : c; return hull ? { ...w, hull } : w; };
   const withTimeout = (list) => list.map((c) => bind(opts.timeoutMs ? { ...c, timeoutMs: opts.timeoutMs } : c));
   const timed = { ...runPlan, flakyBase, commands: withTimeout(plan.commands) };
@@ -724,7 +731,9 @@ function runVerify(opts) {
   const wrapperFiles = cfgGuard !== null && sel.compareBase && head ? wrapperFilesRecord(project, baseSha, head, plan.wrapperPolicy) : null;
   const extra = [...(configChanged && !configChanged.dispositioned ? [firstConfig ? 'verify_config_first' : 'verify_config_changed'] : []), ...(removed && !removed.dispositioned ? ['suite_removed'] : []),
     ...(wrapperFiles && !wrapperFiles.dispositioned ? ['wrapper_files_changed'] : []),
-    ...(outer && outer.bootstrap && !(configChanged && configChanged.dispositioned) ? ['outer_sandbox_bootstrap'] : [])];
+    ...(outer && outer.bootstrap && !(configChanged && configChanged.dispositioned) ? ['outer_sandbox_bootstrap'] : []),
+    ...(hullMissing ? [HULL_MISSING_REASON] : [])]; // FR-019: a bootstrap with no hull outside the PR tree stops before the first spawn
+  if (hullMissing) return abortedRecord({ opts, project, plan, head, baseSha, configDigest, changed, configChanged, removed, wrapperFiles: null, extra, ms: msSince(tTotal), reason: HULL_MISSING_REASON, outer });
   if (wrapperFiles && !wrapperFiles.dispositioned) return abortedRecord({ opts, project, plan, head, baseSha, configDigest, changed, configChanged, removed, wrapperFiles, extra, ms: msSince(tTotal) });
   const hash = vb.commandHash(headTimed.commands, vb.envDigest((n) => readLockfile(project, n)));
   const baseHash = baseSha ? vb.commandHash(timed.commands, vb.envDigest((n) => vb.gitPinned(project, ['show', `${baseSha}:${n}`]))) : hash;
