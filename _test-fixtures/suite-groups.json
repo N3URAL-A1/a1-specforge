@@ -5,6 +5,8 @@
   ],
   "ci_jobs": {
     "fixtures-xprov": [
+      "a1-outer-sandbox/run-activation.sh",
+      "a1-outer-sandbox/run-integrity.sh",
       "a1-verify/run-tests.sh",
       "a1-xprov/run-tests-b.sh",
       "a1-xprov/run-tests-c.sh",
@@ -42,7 +44,6 @@
       "a1-modernize-roundtrip/run-tests.sh",
       "a1-owner/run-tests.sh",
       "a1-owner/run-routing-doc.sh",
-      "a1-outer-sandbox/run-activation.sh",
       "a1-outer-sandbox/run-tests.sh",
       "a1-pack/run-tests.sh",
       "a1-phantom/run-tests.sh",
@@ -126,7 +127,7 @@
     "fixtures-xprov": 4
   },
   "timings": {
-    "measured": "2026-12-10",
+    "measured": "2026-11-12; partial re-measure 2026-12-10: only the a1-verify and a1-outer-sandbox runners",
     "seconds": {
       "a1-xprov/run-tests-b.sh": 334,
       "a1-xprov/run-tests-c.sh": 353,
@@ -139,7 +140,7 @@
       "a1-vault-cockpit/run-tests.sh": 25,
       "a1-cli-output/run-tests.sh": 20,
       "a1-verify/run-affected.sh": 74,
-      "a1-verify/run-hull.sh": 45,
+      "a1-verify/run-hull.sh": 79,
       "a1-verify/run-tests.sh": 97,
       "a1-feature-verify/run-tests.sh": 85,
       "a1-pr-merge-check/run-tests.sh": 40,
@@ -179,7 +180,8 @@
       "a1-lane-split/run-tests.sh": 1,
       "a1-lib-units/run-tests.sh": 0,
       "a1-modernize-roundtrip/run-tests.sh": 0,
-      "a1-outer-sandbox/run-activation.sh": 208,
+      "a1-outer-sandbox/run-activation.sh": 71,
+      "a1-outer-sandbox/run-integrity.sh": 69,
       "a1-outer-sandbox/run-tests.sh": 105,
       "a1-pack/run-tests.sh": 1,
       "a1-phantom/run-tests.sh": 0,
