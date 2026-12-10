@@ -113,7 +113,7 @@ if [[ -n "${LK_TOKEN_SENTINEL:-}" ]]; then   # leak-assert planted a sentinel to
 else
   ok "LKP1 outer token present: nested under the outer lock (private dir not used)"; ok "LKP2 outer token present: skipped"
 fi
-LKP3=""; for s in a1-verify a1-pr-merge-check a1-metrics a1-probe a1-exit2-audit; do grep -q 'vlock_private "\$' "$REPO_ROOT/_test-fixtures/$s/run-tests.sh" || LKP3="$LKP3 $s"; done
+LKP3=""; for s in a1-verify a1-pr-merge-check a1-metrics a1-probe a1-exit2-audit; do grep -qs 'vlock_private "\$' "$REPO_ROOT/_test-fixtures/$s/run-tests.sh" "$REPO_ROOT/_test-fixtures/$s/harness.sh" || LKP3="$LKP3 $s"; done
 [[ -z "$LKP3" ]] && ok "LKP3 all five suites that spawn verify run / merge-check call vlock_private in their harness head" || bad "LKP3 missing in:$LKP3"
 # LKP4: the helper itself: token present -> untouched; no token -> private dir; restore -> back to the head values
 LKP4="$(env -u A1_VERIFY_LOCK_DIR -u A1_VERIFY_LOCK_WAIT_MS -u A1_VERIFY_LOCK_TOKEN bash -c '. "$1"; vlock_private /w; a="$A1_VERIFY_LOCK_DIR"; export A1_VERIFY_LOCK_DIR=/x; vlock_restore; echo "$a $A1_VERIFY_LOCK_DIR"; A1_VERIFY_LOCK_TOKEN=0123456789abcdef0123456789abcdef; unset A1_VERIFY_LOCK_DIR; vlock_private /w; echo "[${A1_VERIFY_LOCK_DIR-unset}]"' _ "$REPO_ROOT/_test-fixtures/lib/vlock.sh")"
