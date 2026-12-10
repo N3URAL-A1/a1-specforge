@@ -235,6 +235,7 @@ function ciDecision(opts, baseRef, baseSha) {
 
 /** @returns {{exit:number, report:object}}; throws VerifyError / MergeCheckError / DispositionError (exit 2). */
 function mergeCheck(opts) {
+  vb.hostGitPins(opts.project); // spec 043 FR-007: the host-side git pins (git dir, common dir, work tree) are taken before any suite runs
   const baseRef = resolveBaseRef(opts);
   const baseSha = resolveMergeBase(opts.project, baseRef);
   const guards = guardReasons(opts, baseSha);
