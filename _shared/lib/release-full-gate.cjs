@@ -32,6 +32,8 @@ async function readManifest(api, repo, file, sha) {
 // isRelease: the manifest versions differ between the merge base and the head. A manifest present on only one
 // side counts as a release (fail closed); an unreadable manifest throws (the caller fails the check).
 async function isRelease({ api, repo, baseSha, headSha }) {
+  // plugin.json must exist at the head: a wrong path or a masked 404 must not read as "no release".
+  if ((await readManifest(api, repo, RELEASE_FILES[0], headSha)) === null) throw new Error(`manifest_missing ${RELEASE_FILES[0]}@${headSha}`);
   for (const f of RELEASE_FILES) {
     const [a, b] = await Promise.all([readManifest(api, repo, f, baseSha), readManifest(api, repo, f, headSha)]);
     if (a === null && b === null) continue;

@@ -90,7 +90,10 @@ const same = { [mf('.claude-plugin/plugin.json', SHA)]: plugin('1.24.0'), [mf('.
   r = await run(table({ [mf('.claude-plugin/marketplace.json', MB)]: nf, [mf('.claude-plugin/marketplace.json', SHA)]: market('1.24.0'), [mf('.claude-plugin/plugin.json', SHA)]: plugin('1.24.0') }));
   eq('G10 manifest added by the PR is a release', r.release, true);
   r = await run(table({ ...same, [mf('.claude-plugin/marketplace.json', MB)]: nf, [mf('.claude-plugin/marketplace.json', SHA)]: nf }));
-  eq('G10 manifest absent on both sides is skipped', [r.ok, r.release], [true, false]);
+  eq('G10 marketplace.json absent on both sides is skipped', [r.ok, r.release], [true, false]);
+  let miss = false;
+  try { await run(table({ [mf('.claude-plugin/plugin.json', SHA)]: nf })); } catch (e) { miss = /manifest_missing/.test(e.message); }
+  eq('G10b plugin.json absent at the head fails closed (throws)', miss, true);
 
   // G11 compare answers that cannot be trusted are refused, not passed
   r = await run(table({ [`/repos/${REPO}/compare/main...${SHA}`]: { merge_base_commit: { sha: MB } } }));

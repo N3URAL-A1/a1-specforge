@@ -37,6 +37,8 @@ check('W1c job checks grants actions: read and pull-requests: read', /actions: r
 
 const extra = Object.keys(groups.ci_extra_jobs || {});
 check('W2 there are extra jobs to pin', extra.length >= 6);
+const ver = JSON.parse(fs.readFileSync(path.join(root, '.a1/verify.json'), 'utf8'));
+eq('W2d ci_evidence.full_only equals the ci_extra_jobs names', [...ver.ci_evidence.full_only].sort(), [...extra].sort());
 for (const j of extra) {
   const b = jobBlock(j);
   const ifs = (b || []).filter((l) => /^    if:/.test(l));
