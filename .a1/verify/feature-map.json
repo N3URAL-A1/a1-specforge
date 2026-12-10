@@ -458,8 +458,12 @@
         "_shared/lib/owner-cli.cjs",
         "_shared/lib/owner-consent-class.cjs",
         "_shared/lib/owner-lifecycle.cjs",
+        "_shared/lib/owner-pin-self.cjs",
+        "_shared/lib/owner-pin.cjs",
         "_shared/lib/owner-proctree.cjs",
         "_shared/lib/owner-route.cjs",
+        "_shared/lib/owner-show-format.cjs",
+        "_shared/lib/owner-show.cjs",
         "_shared/lib/owner-store.cjs",
         "_shared/lib/owner-text.cjs",
         "_shared/lib/owner-transcript.cjs",
@@ -468,7 +472,7 @@
       "reach": [
         "bash",
         "-c",
-        "node -e 'require(\"./_shared/lib/owner-answer.cjs\");require(\"./_shared/lib/owner-ask.cjs\");require(\"./_shared/lib/owner-audit.cjs\");require(\"./_shared/lib/owner-cli.cjs\");require(\"./_shared/lib/owner-consent-class.cjs\");require(\"./_shared/lib/owner-lifecycle.cjs\");require(\"./_shared/lib/owner-proctree.cjs\");require(\"./_shared/lib/owner-route.cjs\");require(\"./_shared/lib/owner-store.cjs\");require(\"./_shared/lib/owner-text.cjs\");require(\"./_shared/lib/owner-transcript.cjs\");require(\"./_shared/lib/owner-verify.cjs\")' && B=\"$(node -e 'const s=require(\"./_shared/lib/owner-store.cjs\");const fs=require(\"fs\");let r=\"absent\";try{const d=s.stateDir();r=fs.readdirSync(d).sort().join()+\"|\"+fs.statSync(d).mtimeMs}catch(e){}console.log(r)')\" && OUT=\"$(env -u A1_HOST_ID node _shared/a1-tools.cjs owner ask --question probe --option a --option b --recommended a 2>/dev/null)\"; RC=$?; A=\"$(node -e 'const s=require(\"./_shared/lib/owner-store.cjs\");const fs=require(\"fs\");let r=\"absent\";try{const d=s.stateDir();r=fs.readdirSync(d).sort().join()+\"|\"+fs.statSync(d).mtimeMs}catch(e){}console.log(r)')\"; if [ \"$RC\" != 3 ] || [ \"$OUT\" != route=dialog ] || [ \"$A\" != \"$B\" ]; then echo \"owner ask probe failed: rc=$RC out=$OUT\"; exit 1; fi; node _shared/a1-tools.cjs owner bogus 2>&1"
+        "node -e 'require(\"./_shared/lib/owner-answer.cjs\");require(\"./_shared/lib/owner-ask.cjs\");require(\"./_shared/lib/owner-audit.cjs\");require(\"./_shared/lib/owner-cli.cjs\");require(\"./_shared/lib/owner-consent-class.cjs\");require(\"./_shared/lib/owner-lifecycle.cjs\");require(\"./_shared/lib/owner-pin-self.cjs\");require(\"./_shared/lib/owner-pin.cjs\");require(\"./_shared/lib/owner-proctree.cjs\");require(\"./_shared/lib/owner-route.cjs\");require(\"./_shared/lib/owner-show-format.cjs\");require(\"./_shared/lib/owner-show.cjs\");require(\"./_shared/lib/owner-store.cjs\");require(\"./_shared/lib/owner-text.cjs\");require(\"./_shared/lib/owner-transcript.cjs\");require(\"./_shared/lib/owner-verify.cjs\")' && B=\"$(node -e 'const s=require(\"./_shared/lib/owner-store.cjs\");const fs=require(\"fs\");let r=\"absent\";try{const d=s.stateDir();r=fs.readdirSync(d).sort().join()+\"|\"+fs.statSync(d).mtimeMs}catch(e){}console.log(r)')\" && OUT=\"$(env -u A1_HOST_ID node _shared/a1-tools.cjs owner ask --question probe --option a --option b --recommended a 2>/dev/null)\"; RC=$?; A=\"$(node -e 'const s=require(\"./_shared/lib/owner-store.cjs\");const fs=require(\"fs\");let r=\"absent\";try{const d=s.stateDir();r=fs.readdirSync(d).sort().join()+\"|\"+fs.statSync(d).mtimeMs}catch(e){}console.log(r)')\"; if [ \"$RC\" != 3 ] || [ \"$OUT\" != route=dialog ] || [ \"$A\" != \"$B\" ]; then echo \"owner ask probe failed: rc=$RC out=$OUT\"; exit 1; fi; node _shared/a1-tools.cjs owner bogus 2>&1"
       ],
       "expect": {
         "exit": 2,
