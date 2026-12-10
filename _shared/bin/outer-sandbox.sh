@@ -25,6 +25,8 @@ OSBX_EXIT_SETUP=97
 OSBX_EXIT_NOSANDBOX=99
 OSBX_EXIT_INTEGRITY=95
 OSBX_KILL_GRACE_SECS=10
+OSBX_RESOLVE_DIR=/run/systemd/resolve   # DNS stub of systemd-resolved; bound only while the network is on (spec 043 FR-012)
+OSBX_NET=off     # "on" only when the trusted config or A1_OUTER_NETWORK=1 asked for it (osbx_net_decide)
 
 OSBX_BASE=""     # canonical base dir (set by osbx_main, read by the removal guard)
 OSBX_RUN=""      # the run dir this process created and must remove
@@ -309,19 +311,27 @@ environment with an allowlist, HOME and TMPDIR in a private mode-700 run dir) un
 scope with a memory and a time cap. Only <worktree> is writable (its common .git is read-only).
 The run dir is removed on every way out; a removal the guard refuses is reported and never forced.
 
-A1_OUTER_OFFLINE=1 is MANDATORY for any run that executes foreign code (for example npm ci). The script
-refuses (exit 97) an install command unless A1_OUTER_OFFLINE=1 is set: npm ci|install|i|add|install-test,
-pnpm install|i|add, yarn (bare, install, add), bun install|i|add, pip|pip3 install, python -m pip install,
-uv sync|add|pip install; also behind an env prefix and as the first words of sh|bash -c or -lc. Dependencies
-must be fetched OUTSIDE the sandbox first, the run itself then has no network. Only the first words are
+Network (spec 043 FR-012, an amendment of spec 037: the hull no longer stays online): the sandbox has NO network by default
+(bwrap --unshare-net: a private network namespace with a loopback of its own; the host's localhost services, its abstract unix
+sockets and the outside are unreachable; /run/systemd/resolve is not bound). The network is on only when the trusted base config says
+network "on" or the maintainer sets A1_OUTER_NETWORK=1 for that run; the script then prints one WARNING line naming the exposure.
+Filesystem unix sockets of the host (D-Bus, docker, X11, ssh-agent) are hidden by the tmpfs over /run, /tmp, /var/tmp and /home;
+a socket below the worktree or a declared prefix is the repo's own choice and stays reachable.
+
+Install commands (npm ci|install|i|add|install-test, pnpm install|i|add, yarn (bare, install, add), bun install|i|add,
+pip|pip3 install, python -m pip install, uv sync|add|pip install; also behind an env prefix and as the first words of sh|bash -c or -lc)
+are refused with exit 97 only while the network is ON: they execute foreign code with a network. With the network off they run and
+fail by themselves (nothing can be fetched). Dependencies must be fetched OUTSIDE the sandbox first. Only the first words are
 inspected (not 'cd x && npm ci', not a script that runs npm, not npx, pnpm dlx, pnpm exec, yarn dlx, bunx, not
-'env -S "..."', not 'sh -o option -c ...', not other tools); every other way to run foreign code is the
+'env -S "..."', not 'sh -o option -c ...', not other tools): other ways to run foreign code are not detected and are the
 caller's responsibility.
 
 gh is OPT-IN: without A1_OUTER_GH=1 no gh config and no token is in the sandbox. With A1_OUTER_GH=1
 the script binds ~/.config/gh read-only (so gh works for own, reviewed code, for example merge-check).
 Known Issue: read-only does not stop reading: code in the sandbox can read the gh token. The script
-prints one warning line when it does this. Never combine A1_OUTER_GH=1 with foreign code.
+prints one warning line when it does this. Never combine A1_OUTER_GH=1 with foreign code. gh needs the network: A1_OUTER_GH=1 with
+the network off is refused with exit 97 (there is nothing to reach); the whole-merge-check mode needs A1_OUTER_GH=1 and A1_OUTER_NETWORK=1
+together, with both warnings. The script never binds a token directory or the vault.
 
 Git inside the sandbox is read-only: the common .git AND the whole per-worktree git dir (index, HEAD,
 config.worktree ...) are bound read-only, so git add, git commit, git checkout and git stash do not work in the
@@ -336,19 +346,20 @@ reported by find or git. A worktree flagged 95 must get NO host git status (or a
 walks into submodules) before it is inspected by hand and cleaned up: a planted nested repository with
 core.fsmonitor would run code outside the sandbox.
 
-Known Issue: network. By default the sandbox has the host's network (merge-check needs gh and the
-network). A command in it can reach localhost services and ABSTRACT unix sockets (they are not
-protected by the file system; for example an X11 server started without -auth, seen on this host).
-A1_OUTER_OFFLINE=1 closes this (--unshare-net) and is the choice for any run that needs no network.
+Known Issue: network ON. With A1_OUTER_NETWORK=1 (or network "on" in the config) a command in the sandbox shares the host's network:
+it can reach localhost services and ABSTRACT unix sockets (they are not protected by the file system; for example an X11 server
+started without -auth, seen on this host) and the outside. Use it only for own, reviewed code (merge-check with gh).
 Host-side advice: start Xvnc/Xorg with -nolisten local and with -auth, and bind local services to
 sockets with permissions, not to open abstract names.
 
 Environment variables read:
   A1_OUTER_BASE     base dir for the run dirs (default /var/tmp/a1-outer-<uid>); must be owned by the
                     caller and not group/world writable
-  A1_OUTER_OFFLINE  1 = run without network (bwrap --unshare-net); exactly the value 1. Use it for EVERY run
-                    that needs no network; the default is online (see Known Issue: network)
-  A1_OUTER_GH       1 = bind the gh config dir read-only (exactly the value 1; anything else = off)
+  A1_OUTER_NETWORK  1 = run WITH the host network (no --unshare-net, DNS bound, one WARNING line); exactly the value 1. The default
+                    is no network. Needed for A1_OUTER_GH=1 (see Known Issue: network ON)
+  A1_OUTER_OFFLINE  DEPRECATED (offline is the default now). 1 = no network, exactly the value 1, and it wins over A1_OUTER_NETWORK=1;
+                    accepted with one deprecation note on stderr. Any other value changes nothing
+  A1_OUTER_GH       1 = bind the gh config dir read-only (exactly the value 1; anything else = off); refused (97) with the network off
   A1_OUTER_GH_DIR   gh config dir to bind (default <passwd home>/.config/gh); bound only if it exists
   A1_TEST_MEM       memory cap (MemoryMax), digits with optional K, M, G or T (default 4G); swap is always 0
   A1_TEST_SECS      time cap in seconds (RuntimeMaxSec, default 1800)
@@ -375,7 +386,7 @@ Before the sandbox starts the script appends the pattern .a1/phases/*/gate-log.j
 <common .git>/info/exclude if it is missing (gate-log.cjs cannot do it inside; nothing else is touched).
 
 Exit codes: the command's own status; 97 usage or setup failure (also an invalid cap, a refused
-install command, a refused base dir); 99 no usable sandbox (bwrap or systemd-run --user --scope
+install command while the network is on, A1_OUTER_GH=1 with the network off, a refused base dir); 99 no usable sandbox (bwrap or systemd-run --user --scope
 missing or failing its probe, nothing is run); 96 cleanup refused (the leftover run dir is named on
 stderr; a refused cleanup wins over the command's status); 95 a git pointer file of the worktree
 (<wt>/.git when it is a file, and in a linked worktree <gitdir>/commondir, <gitdir>/gitdir,
@@ -455,6 +466,34 @@ osbx_is_install_cmd() {
     esac
   done
   return 1
+}
+
+# outer_config_network: "on" when the trusted base config (outer_sandbox.network) asks for the network, else "off". Wave 3 stub (always
+# off): Wave 4 replaces it with the reader of the merge-base config. The tests replace it by sourcing this file.
+outer_config_network() { echo off; }
+
+# osbx_net_decide WORDS...: sets OSBX_NET (on|off) and applies the rules that hang on it (spec 043 FR-003, FR-012, FR-013). Network on only
+# for network "on" in the trusted config or A1_OUTER_NETWORK=1 (exactly 1); A1_OUTER_OFFLINE=1 (deprecated) always means off and wins.
+# Returns 1 (reason on stderr) for an install command while the network is on and for A1_OUTER_GH=1 while it is off; nothing is created yet.
+osbx_net_decide() {
+  OSBX_NET=off
+  if [ "${A1_OUTER_OFFLINE:-}" = 1 ]; then
+    osbx_err "note: A1_OUTER_OFFLINE is deprecated: the sandbox has no network by default now; it still forces the network off. Use A1_OUTER_NETWORK=1 to switch the network on."
+  elif [ "${A1_OUTER_NETWORK:-}" = 1 ] || [ "$(outer_config_network)" = on ]; then
+    OSBX_NET=on
+  fi
+  if [ "$OSBX_NET" = on ] && osbx_is_install_cmd "$@"; then
+    osbx_err "refusing to run an install command ('$1 ${2:-}') while the network is on: it executes foreign code with a network. Fetch the dependencies outside the sandbox first, then run without network (the default)."
+    return 1
+  fi
+  if [ "${A1_OUTER_GH:-}" = 1 ] && [ "$OSBX_NET" != on ]; then
+    osbx_err "refusing A1_OUTER_GH=1 with the network off: gh has nothing to reach. Set A1_OUTER_NETWORK=1 as well (own, reviewed code only) or drop A1_OUTER_GH=1."
+    return 1
+  fi
+  if [ "$OSBX_NET" = on ]; then
+    osbx_err "WARNING: the network is ON (A1_OUTER_NETWORK=1 or network \"on\" in the config): code in the sandbox can reach localhost services, abstract unix sockets and the outside. Own, reviewed code only."
+  fi
+  return 0
 }
 
 # osbx_probe: bwrap and systemd-run --user --scope must exist and work, else return 99 and run nothing.
@@ -585,10 +624,7 @@ osbx_main() {
   mem=${A1_TEST_MEM:-4G}; secs=${A1_TEST_SECS:-1800}
   osbx_valid_mem "$mem" || { osbx_err "invalid A1_TEST_MEM '$mem' (digits with optional K, M, G or T, no leading zero)"; return $OSBX_EXIT_SETUP; }
   osbx_valid_secs "$secs" || { osbx_err "invalid A1_TEST_SECS '$secs' (seconds, digits, no leading zero)"; return $OSBX_EXIT_SETUP; }
-  if [ "${A1_OUTER_OFFLINE:-}" != 1 ] && osbx_is_install_cmd "$@"; then
-    osbx_err "refusing to run an install command ('$1 ${2:-}') without A1_OUTER_OFFLINE=1: it executes foreign code and the default has network access. Fetch the dependencies outside the sandbox first, then run with A1_OUTER_OFFLINE=1."
-    return $OSBX_EXIT_SETUP
-  fi
+  osbx_net_decide "$@" || return $OSBX_EXIT_SETUP
 
   wt=$(realpath -- "$wt_arg" 2>/dev/null)
   [ -n "$wt" ] && [ -d "$wt" ] || { osbx_err "worktree '$wt_arg' is not a directory"; return $OSBX_EXIT_SETUP; }
@@ -624,8 +660,12 @@ osbx_main() {
   local bw=(bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp)
   if osbx_tmpfs_vartmp; then bw+=(--tmpfs /var/tmp); fi
   bw+=(--tmpfs /run)
-  [ "${A1_OUTER_OFFLINE:-}" != 1 ] || bw+=(--unshare-net)
-  [ -d /run/systemd/resolve ] && bw+=(--ro-bind /run/systemd/resolve /run/systemd/resolve)
+  # the network is OFF unless osbx_net_decide turned it on: a private net namespace, and no DNS bind (FR-012)
+  if [ "$OSBX_NET" = on ]; then
+    [ -d "$OSBX_RESOLVE_DIR" ] && bw+=(--ro-bind "$OSBX_RESOLVE_DIR" "$OSBX_RESOLVE_DIR")
+  else
+    bw+=(--unshare-net)
+  fi
   # tmpfs over the base dir hides the other run dirs; only this run's dir is bound back
   bw+=(--tmpfs /home)
   # a HOME outside /home (passwd entry or the caller's HOME) is hidden as well
