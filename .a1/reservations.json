@@ -20,10 +20,12 @@
         ".a1/verify.json",
         "_test-fixtures/a1-verify/",
         "_test-fixtures/a1-pr-merge-check/",
-        "_test-fixtures/a1-suite-runner/"
+        "_test-fixtures/a1-suite-runner/",
+        "_shared/bin/outer-sandbox-prefix.sh",
+        "_shared/lib/pr-merge-guards.cjs"
       ],
       "by": "047-outer-sandbox-hull",
-      "at": "2026-12-10T03:07:10.849Z",
+      "at": "2026-12-10T04:42:51.783Z",
       "stage": "started"
     }
   ]
