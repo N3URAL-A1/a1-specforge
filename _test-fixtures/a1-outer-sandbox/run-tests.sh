@@ -46,7 +46,7 @@ while [ "$i" -lt "$n" ]; do
     --setenv) envs+=("${args[$((i+1))]}=${args[$((i+2))]}"); i=$((i+3));;
     --chdir) ch=${args[$((i+1))]}; i=$((i+2));;
     --ro-bind|--bind|--ro-bind-try|--bind-try) i=$((i+3));;
-    --tmpfs|--dev|--proc) i=$((i+2));;
+    --tmpfs|--dev|--proc|--remount-ro|--dir) i=$((i+2));;
     --) i=$((i+1)); break;;
     --*) i=$((i+1));;
     *) break;;

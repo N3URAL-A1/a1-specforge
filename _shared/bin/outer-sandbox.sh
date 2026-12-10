@@ -11,7 +11,8 @@
 # Sourcing this file defines the functions only (the tests call osbx_rm_run_dir directly); it runs main
 # only when executed.
 #
-# Options between the worktree and the `--`: --ro-path <dir> (repeatable), a read-only bind (spec 043 FR-008).
+# Options between the worktree and the `--`: --ro-path <dir> (repeatable), a read-only bind (spec 043 FR-008); --config-ref <commit>, the
+# commit that .a1/verify.json (key outer_sandbox: network, tmp_prefixes) is read from instead of the merge-base (spec 043 FR-009..FR-011).
 #
 # Exit codes: the command's own status; 97 setup failure; 99 no usable sandbox; 96 cleanup refused (the
 # leftover run dir is named on stderr); 95 the git state of the worktree is not trustworthy (a pointer file, gitlink or
@@ -27,6 +28,12 @@ OSBX_EXIT_INTEGRITY=95
 OSBX_KILL_GRACE_SECS=10
 OSBX_RESOLVE_DIR=/run/systemd/resolve   # DNS stub of systemd-resolved; bound only while the network is on (spec 043 FR-012)
 OSBX_NET=off     # "on" only when the trusted config or A1_OUTER_NETWORK=1 asked for it (osbx_net_decide)
+OSBX_CONFIG_REF=""    # --config-ref: the commit the config is read from (empty: the merge-base of HEAD and the default branch)
+OSBX_CFG_NET=off      # outer_sandbox.network of the trusted config
+OSBX_CFG_PREFIXES=()  # outer_sandbox.tmp_prefixes of the trusted config (shape checked, not yet the file system)
+OSBX_PFX_DIRS=()      # "<per-run dir>|<dev:inode>|<prefix>" of every per-run prefix dir this process created: the only ones it may remove
+OSBX_TMPDIR=""        # TMPDIR inside the sandbox when a prefix is declared (below the first one); empty: <run dir>/tmp
+OSBX_C=""             # the canonical path osbx_rm_pre checked
 
 OSBX_BASE=""     # canonical base dir (set by osbx_main, read by the removal guard)
 OSBX_RUN=""      # the run dir this process created and must remove
@@ -83,11 +90,9 @@ osbx_forbidden() {
 
 osbx_refuse() { osbx_err "refusing to remove '$1': $2"; return 1; }
 
-# osbx_rm_run_dir PATH: removes PATH only if it is a run dir this script could have made: absolute, not a
-# symlink, canonical, not protected, directly below $OSBX_BASE, named run.XXXXXX, owned by the caller and
-# carrying the marker file. Anything else: reason on stderr, return 1, nothing removed.
-osbx_rm_run_dir() {
-  local p=${1:-} c name parent
+# osbx_rm_pre PATH: the checks both removals share: absolute, not a symlink, canonical, not protected. Sets OSBX_C to the canonical path.
+osbx_rm_pre() {
+  local p=${1:-} c
   [ -n "$p" ] || { osbx_refuse "" "empty path"; return 1; }
   case "$p" in /*) ;; *) osbx_refuse "$p" "not an absolute path"; return 1;; esac
   if [ -L "$p" ]; then osbx_refuse "$p" "it is a symlink"; return 1; fi
@@ -95,6 +100,24 @@ osbx_rm_run_dir() {
   [ -n "$c" ] || { osbx_refuse "$p" "cannot resolve it"; return 1; }
   if osbx_forbidden "$c"; then osbx_refuse "$p" "$OSBX_WHY"; return 1; fi
   [ "$c" = "$p" ] || { osbx_refuse "$p" "not canonical (resolves to '$c')"; return 1; }
+  OSBX_C=$c
+}
+
+# osbx_wipe DIR: the one recursive removal of this script (DIR passed the guards of its caller). The sandboxed command may have made
+# read-only or mode-000 dirs: restore access first, one chmod per directory before find reads it (never follows symlinks).
+osbx_wipe() {
+  find "$1" -type d -exec chmod u+rwx {} \; 2>/dev/null || true
+  rm -rf --one-file-system -- "$1" || { osbx_err "removal of '$1' failed"; return 1; }
+  [ ! -e "$1" ] || { osbx_err "'$1' is still there after removal"; return 1; }
+  return 0
+}
+
+# osbx_rm_run_dir PATH: removes PATH only if it is a run dir this script could have made: absolute, not a
+# symlink, canonical, not protected, directly below $OSBX_BASE, named run.XXXXXX, owned by the caller and
+# carrying the marker file. Anything else: reason on stderr, return 1, nothing removed.
+osbx_rm_run_dir() {
+  local p=${1:-} c name parent
+  osbx_rm_pre "$p" || return 1; c=$OSBX_C
   [ -n "$OSBX_BASE" ] || { osbx_refuse "$p" "no base dir is set"; return 1; }
   if osbx_forbidden "$OSBX_BASE"; then osbx_refuse "$p" "the base dir '$OSBX_BASE' is a $OSBX_WHY"; return 1; fi
   parent=${c%/*}; name=${c##*/}
@@ -107,12 +130,25 @@ osbx_rm_run_dir() {
   [ -d "$c" ] || { osbx_refuse "$p" "not a directory"; return 1; }
   [ -f "$c/$OSBX_META/$OSBX_MARKER" ] || { osbx_refuse "$p" "no marker file ($OSBX_META/$OSBX_MARKER) in it"; return 1; }
   [ "$(stat -c %u -- "$c" 2>/dev/null)" = "$(id -u)" ] || { osbx_refuse "$p" "not owned by this user"; return 1; }
-  # the sandboxed command may have made read-only or mode-000 dirs: restore access first (never follows symlinks)
-  # one chmod per directory, run before find reads that directory: a mode-000 dir is opened up before its children are listed
-  find "$c" -type d -exec chmod u+rwx {} \; 2>/dev/null || true
-  rm -rf --one-file-system -- "$c" || { osbx_err "removal of '$c' failed"; return 1; }
-  [ ! -e "$c" ] || { osbx_err "'$c' is still there after removal"; return 1; }
-  return 0
+  osbx_wipe "$c"
+}
+
+# osbx_rm_prefix_dir DIR: the guarded removal of a per-run prefix dir (spec 043 FR-009): DIR must be one this process created (registered with
+# its device and inode), absolute, no symlink anywhere in the path, canonical, not protected, directly below its registered prefix, named
+# a1-outer-<runid>, still the same directory and owned by the caller. Anything else: reason on stderr, return 1, nothing removed.
+osbx_rm_prefix_dir() {
+  local d=${1:-} e rec="" ino pfx c
+  for e in ${OSBX_PFX_DIRS[@]+"${OSBX_PFX_DIRS[@]}"}; do [ "${e%%|*}" = "$d" ] && rec=$e; done
+  [ -n "$rec" ] || { osbx_refuse "$d" "not a per-run dir this process created"; return 1; }
+  ino=${rec#*|}; pfx=${ino#*|}; ino=${ino%%|*}
+  osbx_rm_pre "$d" || return 1; c=$OSBX_C
+  [ "${c%/*}" = "$pfx" ] || { osbx_refuse "$d" "not directly below its prefix '$pfx'"; return 1; }
+  case "${c##*/}" in a1-outer-??????) ;; *) osbx_refuse "$d" "name is not a1-outer-<runid>"; return 1;; esac
+  [ -e "$c" ] || return 0
+  [ -d "$c" ] || { osbx_refuse "$d" "not a directory"; return 1; }
+  [ "$(stat -c %d:%i -- "$c" 2>/dev/null)" = "$ino" ] || { osbx_refuse "$d" "not the directory this run created (device and inode differ)"; return 1; }
+  [ "$(stat -c %u -- "$c" 2>/dev/null)" = "$(id -u)" ] || { osbx_refuse "$d" "not owned by this user"; return 1; }
+  osbx_wipe "$c"
 }
 
 # osbx_pointer_files WT GITDIR: the git pointer files that sandboxed code must not change, one per line.
@@ -298,12 +334,23 @@ osbx_ensure_exclude() {
 
 osbx_help() {
   cat <<'HELP'
-Usage: outer-sandbox.sh <worktree> [--ro-path <dir>]... -- <command...>
+Usage: outer-sandbox.sh <worktree> [--ro-path <dir>]... [--config-ref <commit>] -- <command...>
        outer-sandbox.sh --help
 
 --ro-path <dir> (repeatable) binds the existing, canonical, absolute directory <dir> READ-ONLY into the sandbox, after the tmpfs and the
 worktree bind. The 043 runner passes the wrapper export ({wrapper_dir}) this way: the payload can neither patch the running wrapper nor
 replace it. A path that is relative, missing, "/", or not canonical (a symlink or ".." in it) ends with exit 97 naming it.
+
+Config and tmp prefixes (spec 043 FR-009..FR-011): the key outer_sandbox {required, tmp_prefixes, network} of .a1/verify.json is read from a git
+object: the merge-base commit of HEAD and the default branch (origin/main, main, master), or the commit named by --config-ref <commit>; NEVER from
+the worktree files (a change in the branch does not change its own run). No ref, no file or an unresolvable --config-ref: the defaults (network off,
+no prefixes). An invalid shape is exit 97. For each tmp prefix (absolute, canonical) the script creates <prefix>/a1-outer-<runid> (mode 700), hides
+the prefix by a tmpfs, binds ONLY that dir back writable, keeps the rest of the prefix read-only and removes the dir afterwards with the guarded
+removal. TMPDIR is <first prefix>/a1-outer-<runid>/tmp (the other prefixes get a per-run dir of their own, bound the same way); without a prefix it is
+<run dir>/tmp. A prefix that is not absolute or canonical, has '..' or a symlink in its path, is /, a system directory, /var/tmp, HOME or above or
+below it, overlaps the worktree, a git dir, the base dir or another prefix, belongs to another user, is group or world writable, or is missing
+without an existing parent that you own (parents are never created) ends with exit 97 naming it: there is no fallback to <run dir>/tmp. A missing
+prefix is created (mode 700) and stays after the run.
 
 Runs <command> in <worktree> inside bwrap (read-only root, tmpfs over /home, /tmp, /var/tmp and /run and over a
 HOME outside /home, cleared
@@ -386,7 +433,7 @@ Before the sandbox starts the script appends the pattern .a1/phases/*/gate-log.j
 <common .git>/info/exclude if it is missing (gate-log.cjs cannot do it inside; nothing else is touched).
 
 Exit codes: the command's own status; 97 usage or setup failure (also an invalid cap, a refused
-install command while the network is on, A1_OUTER_GH=1 with the network off, a refused base dir); 99 no usable sandbox (bwrap or systemd-run --user --scope
+install command while the network is on, A1_OUTER_GH=1 with the network off, a refused base dir, an invalid outer_sandbox or tmp prefix); 99 no usable sandbox (bwrap or systemd-run --user --scope
 missing or failing its probe, nothing is run); 96 cleanup refused (the leftover run dir is named on
 stderr; a refused cleanup wins over the command's status); 95 a git pointer file of the worktree
 (<wt>/.git when it is a file, and in a linked worktree <gitdir>/commondir, <gitdir>/gitdir,
@@ -468,9 +515,117 @@ osbx_is_install_cmd() {
   return 1
 }
 
-# outer_config_network: "on" when the trusted base config (outer_sandbox.network) asks for the network, else "off". Wave 3 stub (always
-# off): Wave 4 replaces it with the reader of the merge-base config. The tests replace it by sourcing this file.
-outer_config_network() { echo off; }
+# outer_config_network: "on" when the trusted config (outer_sandbox.network, read by osbx_cfg_load) asks for the network, else "off".
+outer_config_network() { echo "$OSBX_CFG_NET"; }
+
+# The shape of outer_sandbox as the hull checks it (stdin: the JSON text; stdout: "network <off|on>" and one "prefix <path>" per prefix; a
+# violation: message on stderr, exit 3). The runner checks the same shape (verify-base.cjs checkOuterSandbox); the file system rules are the hull's.
+OSBX_CFG_JS='const fail=(m)=>{console.error("outer_sandbox: "+m);process.exit(3)};let t="";process.stdin.on("data",(d)=>{t+=d}).on("end",()=>{
+let c;try{c=JSON.parse(t)}catch(e){fail("the config is not valid JSON")}
+const o=c!==null&&typeof c==="object"&&!Array.isArray(c)?c.outer_sandbox:undefined;if(o===undefined)return;
+if(o===null||typeof o!=="object"||Array.isArray(o))fail("must be an object");
+for(const k of Object.keys(o))if(!["required","tmp_prefixes","network"].includes(k))fail("unknown key "+JSON.stringify(k));
+if(o.required!==undefined&&typeof o.required!=="boolean")fail("required must be a boolean");
+const n=o.network===undefined?"off":o.network;if(n!=="off"&&n!=="on")fail("network must be \"off\" or \"on\"");
+const p=o.tmp_prefixes===undefined?[]:o.tmp_prefixes;
+if(!Array.isArray(p)||p.length>8||p.some((x)=>typeof x!=="string"||x===""||/[\0\n]/.test(x)))fail("tmp_prefixes must be an array of at most 8 non-empty strings");
+console.log("network "+n);p.forEach((x)=>console.log("prefix "+x))});'
+
+# osbx_cfg_ref WT GITDIR: prints the commit the config is read from: --config-ref, else the merge-base of HEAD and the default branch (the runner's
+# candidates). Nothing printed = no trusted commit: the defaults apply. Never the worktree files (spec 043 FR-011).
+osbx_cfg_ref() {
+  local c sha
+  if [ -n "$OSBX_CONFIG_REF" ]; then
+    osbx_git_in "$1" "$2" rev-parse --verify --quiet "$OSBX_CONFIG_REF^{commit}" 2>/dev/null \
+      || osbx_err "note: --config-ref '$OSBX_CONFIG_REF' does not resolve to a commit; the built-in defaults apply (network off, no tmp prefixes)"
+    return 0
+  fi
+  for c in origin/main main master; do
+    sha=$(osbx_git_in "$1" "$2" rev-parse --verify --quiet "$c^{commit}" 2>/dev/null) || continue
+    osbx_git_in "$1" "$2" merge-base "$sha" HEAD 2>/dev/null; return 0
+  done
+}
+# osbx_cfg_blob WT GITDIR SHA: .a1/verify.json at SHA as a git object (raw bytes, no filter), at most 1 MiB + 1 byte.
+osbx_cfg_blob() { osbx_git_in "$1" "$2" cat-file blob "$3:.a1/verify.json" 2>/dev/null | head -c 1048577; }
+
+# osbx_cfg_load WT GITDIR: reads outer_sandbox from the trusted commit into OSBX_CFG_NET and OSBX_CFG_PREFIXES. No ref, no file or no outer_sandbox:
+# the defaults (network off, no prefixes). A config that is too big, or an invalid outer_sandbox: reason on stderr, return 1 (exit 97).
+osbx_cfg_load() {
+  local sha text out l
+  OSBX_CFG_NET=off; OSBX_CFG_PREFIXES=()
+  sha=$(osbx_cfg_ref "$1" "$2"); [ -n "$sha" ] || return 0
+  text=$(osbx_cfg_blob "$1" "$2" "$sha")
+  [ "${#text}" -le 1048576 ] || { osbx_err "refusing: .a1/verify.json at ${sha:0:12} is larger than 1 MiB"; return 1; }
+  case "$text" in *outer_sandbox*|*\\*) ;; *) return 0;; esac   # no mention (a JSON escape could spell it): nothing to read, no node needed
+  command -v node >/dev/null 2>&1 || { osbx_err "refusing: node is needed to read outer_sandbox from .a1/verify.json at ${sha:0:12} and was not found in PATH"; return 1; }
+  out=$(printf '%s' "$text" | node -e "$OSBX_CFG_JS") || { osbx_err "refusing: .a1/verify.json at ${sha:0:12} holds an invalid outer_sandbox"; return 1; }
+  while IFS= read -r l; do
+    case "$l" in "network "*) OSBX_CFG_NET=${l#network };; "prefix "*) OSBX_CFG_PREFIXES+=("${l#prefix }");; esac
+  done <<<"$out"
+}
+
+# 0 when the mode of $1 has a group or world write bit; 0 when A and B ($1, $2) are the same path or one lies below the other: osbx_disjoint is the opposite.
+osbx_gw_writable() { local m; m=$(stat -c %a -- "$1" 2>/dev/null); case "${m%?}" in *[2367]) return 0;; esac; case "$m" in *[2367]) return 0;; esac; return 1; }
+osbx_disjoint() { case "$1/" in "$2/"*) return 1;; esac; case "$2/" in "$1/"*) return 1;; esac; return 0; }
+osbx_owned() { [ "$(stat -c %u -- "$1" 2>/dev/null)" = "$(id -u)" ]; }
+osbx_pfx_no() { osbx_err "refusing tmp prefix '$1': $2"; return 1; }
+
+OSBX_SYS_BELOW=(/bin /boot /dev /etc /lib /lib32 /lib64 /proc /root /run /sbin /sys /usr /var/lib /var/log)   # a prefix below these is refused (the exact names: osbx_system_dir)
+
+# osbx_prefix_check PREFIX LABEL=PATH...: 0 when PREFIX may be a tmp prefix (spec 043 FR-010): absolute, no `..`, canonical, not /, no symlink in the
+# chain, not a system directory (or below the system trees), not HOME or above or below it, disjoint from every LABEL=PATH (worktree, git dirs, base
+# dir, earlier prefixes), an existing directory owned by the caller without group/world write, or missing with an existing parent that is.
+# Otherwise the prefix and the reason on stderr and 1. The file system is only read; parents are never created.
+osbx_prefix_check() {
+  local p=$1 a h d s; shift
+  case "$p" in /*) ;; *) osbx_pfx_no "$p" "not an absolute path"; return;; esac
+  case "/$p/" in */../*) osbx_pfx_no "$p" "contains '..'"; return;; esac
+  case "$p" in /) osbx_pfx_no "$p" "is /"; return;; esac
+  case "$p/" in *//*|*/./*) osbx_pfx_no "$p" "not canonical ('.', '//' or a trailing '/' in it)"; return;; esac
+  osbx_system_dir "$p" && { osbx_pfx_no "$p" "is a system directory"; return; }
+  for s in "${OSBX_SYS_BELOW[@]}"; do case "$p/" in "$s/"*) osbx_pfx_no "$p" "lies below the system directory '$s'"; return;; esac; done
+  for h in "${HOME:-}" "$(osbx_passwd_home)"; do
+    [ -n "$h" ] && h=$(osbx_canon "$h") && [ -n "$h" ] || continue
+    [ "$p" = "$h" ] && { osbx_pfx_no "$p" "is HOME"; return; }
+    case "$h/" in "$p/"*) osbx_pfx_no "$p" "is an ancestor of HOME ($h)"; return;; esac
+    case "$p/" in "$h/"*) osbx_pfx_no "$p" "lies below HOME ($h)"; return;; esac
+  done
+  d=$p; while [ -n "$d" ]; do
+    [ -L "$d" ] && { osbx_pfx_no "$p" "has a symlink component '$d'"; return; }
+    d=${d%/*}
+  done
+  for a in "$@"; do osbx_disjoint "$p" "${a#*=}" || { osbx_pfx_no "$p" "overlaps the ${a%%=*} '${a#*=}'"; return; }; done
+  if [ -e "$p" ]; then
+    [ -d "$p" ] || { osbx_pfx_no "$p" "not a directory"; return; }
+    osbx_owned "$p" || { osbx_pfx_no "$p" "has another owner"; return; }
+    osbx_gw_writable "$p" && { osbx_pfx_no "$p" "is group or world writable"; return; }
+  else
+    d=${p%/*}; [ -n "$d" ] || d=/
+    [ -d "$d" ] || { osbx_pfx_no "$p" "does not exist and its parent '$d' does not exist (parents are never created)"; return; }
+    osbx_owned "$d" || { osbx_pfx_no "$p" "does not exist and its parent '$d' has another owner"; return; }
+    osbx_gw_writable "$d" && { osbx_pfx_no "$p" "does not exist and its parent '$d' is group or world writable"; return; }
+  fi
+  return 0
+}
+
+# osbx_prefix_make WT COMMON GITDIR: for each declared prefix: check it, create it (mode 700) when missing, create <prefix>/a1-outer-<runid> (700) and
+# its tmp, and register the per-run dir (device and inode) for the guarded removal. TMPDIR is below the FIRST prefix; the others get a per-run dir
+# of their own, bound the same way. A refusal returns 1: no fallback to <run dir>/tmp. A missing prefix stays after the run (it may be shared).
+osbx_prefix_make() {
+  local p d id=${OSBX_RUN##*.} avoid=("worktree=$1" "common git dir=$2" "git dir=$3" "base dir=$OSBX_BASE")
+  OSBX_TMPDIR=""
+  for p in ${OSBX_CFG_PREFIXES[@]+"${OSBX_CFG_PREFIXES[@]}"}; do
+    osbx_prefix_check "$p" "${avoid[@]}" || return 1
+    avoid+=("tmp prefix=$p")
+    [ -d "$p" ] || ( umask 077; mkdir -m 700 -- "$p" ) 2>/dev/null || { osbx_err "cannot create tmp prefix '$p'"; return 1; }
+    d="$p/a1-outer-$id"
+    ( umask 077; mkdir -m 700 -- "$d" ) 2>/dev/null || { osbx_err "cannot create '$d' (it exists, or the prefix is not writable)"; return 1; }
+    OSBX_PFX_DIRS+=("$d|$(stat -c %d:%i -- "$d")|$p")
+    ( umask 077; mkdir -m 700 -- "$d/tmp" ) 2>/dev/null || { osbx_err "cannot create '$d/tmp'"; return 1; }
+    [ -n "$OSBX_TMPDIR" ] || OSBX_TMPDIR="$d/tmp"
+  done
+  return 0
+}
 
 # osbx_net_decide WORDS...: sets OSBX_NET (on|off) and applies the rules that hang on it (spec 043 FR-003, FR-012, FR-013). Network on only
 # for network "on" in the trusted config or A1_OUTER_NETWORK=1 (exactly 1); A1_OUTER_OFFLINE=1 (deprecated) always means off and wins.
@@ -509,7 +664,7 @@ osbx_probe() {
 }
 
 osbx_usage() {
-  echo "Usage: outer-sandbox.sh <worktree> [--ro-path <dir>]... -- <command...>" >&2
+  echo "Usage: outer-sandbox.sh <worktree> [--ro-path <dir>]... [--config-ref <commit>] -- <command...>" >&2
   echo "       outer-sandbox.sh --help" >&2
 }
 
@@ -531,6 +686,11 @@ osbx_on_exit() {
   local rc=$?
   trap - EXIT
   [ -z "$OSBX_KILLER" ] || kill "$OSBX_KILLER" 2>/dev/null
+  local e d
+  for e in ${OSBX_PFX_DIRS[@]+"${OSBX_PFX_DIRS[@]}"}; do
+    d=${e%%|*}
+    osbx_rm_prefix_dir "$d" || { osbx_err "LEFTOVER prefix dir '$d' was not removed; inspect it and remove it by hand (command exit status was $rc)"; rc=$OSBX_EXIT_CLEANUP; }
+  done
   if [ -n "$OSBX_RUN" ]; then
     if ! osbx_rm_run_dir "$OSBX_RUN"; then
       osbx_err "LEFTOVER run dir '$OSBX_RUN' was not removed; inspect it and remove it by hand (command exit status was $rc)"
@@ -562,7 +722,7 @@ osbx_on_signal() {
 
 # osbx_prepare_base: validates or creates the base dir; sets OSBX_BASE (canonical). Returns 1 with a message.
 osbx_prepare_base() {
-  local raw=${A1_OUTER_BASE:-/var/tmp/a1-outer-$(id -u)} mode g o
+  local raw=${A1_OUTER_BASE:-/var/tmp/a1-outer-$(id -u)}
   case "$raw" in /*) ;; *) osbx_err "base dir '$raw' is not an absolute path"; return 1;; esac
   if [ -L "$raw" ]; then osbx_err "base dir '$raw' is a symlink"; return 1; fi
   if [ ! -e "$raw" ]; then
@@ -573,11 +733,7 @@ osbx_prepare_base() {
   OSBX_BASE=$(osbx_canon "$raw")
   if osbx_forbidden "$OSBX_BASE"; then osbx_err "base dir '$raw' is a $OSBX_WHY"; OSBX_BASE=""; return 1; fi
   [ "$(stat -c %u -- "$OSBX_BASE" 2>/dev/null)" = "$(id -u)" ] || { osbx_err "base dir '$OSBX_BASE' has another owner"; OSBX_BASE=""; return 1; }
-  mode=$(stat -c %a -- "$OSBX_BASE" 2>/dev/null)
-  g=${mode%?}; g=${g: -1}; o=${mode: -1}
-  case "$g$o" in
-    [2367]?|?[2367]) osbx_err "base dir '$OSBX_BASE' is group or world writable (mode $mode)"; OSBX_BASE=""; return 1;;
-  esac
+  if osbx_gw_writable "$OSBX_BASE"; then osbx_err "base dir '$OSBX_BASE' is group or world writable (mode $(stat -c %a -- "$OSBX_BASE" 2>/dev/null))"; OSBX_BASE=""; return 1; fi
   return 0
 }
 
@@ -613,6 +769,8 @@ osbx_main() {
     case "$1" in
       --ro-path) [ $# -ge 3 ] && [ "$2" != -- ] || { osbx_err "--ro-path needs a directory"; osbx_usage; return $OSBX_EXIT_SETUP; }
                  ropaths+=("$2"); shift 2;;
+      --config-ref) { [ $# -ge 3 ] && [ "$2" != -- ] && case "$2" in -*) false;; esac; } || { osbx_err "--config-ref needs a commit (not starting with '-')"; osbx_usage; return $OSBX_EXIT_SETUP; }
+                    OSBX_CONFIG_REF=$2; shift 2;;
       *) osbx_err "unknown option '$1'"; osbx_usage; return $OSBX_EXIT_SETUP;;
     esac
   done
@@ -624,7 +782,6 @@ osbx_main() {
   mem=${A1_TEST_MEM:-4G}; secs=${A1_TEST_SECS:-1800}
   osbx_valid_mem "$mem" || { osbx_err "invalid A1_TEST_MEM '$mem' (digits with optional K, M, G or T, no leading zero)"; return $OSBX_EXIT_SETUP; }
   osbx_valid_secs "$secs" || { osbx_err "invalid A1_TEST_SECS '$secs' (seconds, digits, no leading zero)"; return $OSBX_EXIT_SETUP; }
-  osbx_net_decide "$@" || return $OSBX_EXIT_SETUP
 
   wt=$(realpath -- "$wt_arg" 2>/dev/null)
   [ -n "$wt" ] && [ -d "$wt" ] || { osbx_err "worktree '$wt_arg' is not a directory"; return $OSBX_EXIT_SETUP; }
@@ -637,6 +794,8 @@ osbx_main() {
   common=$(cd "$wt" && realpath -- "$(osbx_git_run -- rev-parse --git-common-dir)") || return $OSBX_EXIT_SETUP
   gitdir=$(cd "$wt" && realpath -- "$(osbx_git_run -- rev-parse --git-dir)") || return $OSBX_EXIT_SETUP
   OSBX_COMMON=$common
+  osbx_cfg_load "$wt" "$gitdir" || return $OSBX_EXIT_SETUP   # the trusted config (merge-base or --config-ref), before the network decision needs it
+  osbx_net_decide "$@" || return $OSBX_EXIT_SETUP
 
   osbx_probe || return $?
   osbx_prepare_base || return $OSBX_EXIT_SETUP
@@ -646,6 +805,7 @@ osbx_main() {
   trap 'osbx_defer 2' INT
   trap 'osbx_defer 15' TERM
   osbx_make_run_dir || return $OSBX_EXIT_SETUP
+  osbx_prefix_make "$wt" "$common" "$gitdir" || return $OSBX_EXIT_SETUP   # a refusal ends the run: no fallback to <run dir>/tmp
   osbx_ensure_exclude "$common"
 
   local pf=() f
@@ -669,7 +829,7 @@ osbx_main() {
   # tmpfs over the base dir hides the other run dirs; only this run's dir is bound back
   bw+=(--tmpfs /home)
   # a HOME outside /home (passwd entry or the caller's HOME) is hidden as well
-  local hh seen=" "
+  local hh seen=" " pp dd e
   for hh in "$(osbx_passwd_home)" "${HOME:-}"; do
     [ -n "$hh" ] || continue
     hh=$(osbx_canon "$hh"); [ -n "$hh" ] || continue
@@ -682,6 +842,9 @@ osbx_main() {
   # the whole per-worktree gitdir (index, HEAD, config.worktree ...) is read-only: git add/commit inside the sandbox do not work.
   # Second layer: the pointer files that exist are overlaid read-only once more and hashed
   for f in ${pf[@]+"${pf[@]}"}; do [ -f "$f" ] && bw+=(--ro-bind "$f" "$f"); done
+  # one private per-run dir per declared prefix: the prefix is hidden by a tmpfs, ONLY the per-run dir is bound back (writable), the rest of the
+  # prefix stays read-only (nothing of other runs or other tools below it is visible or writable)
+  for e in ${OSBX_PFX_DIRS[@]+"${OSBX_PFX_DIRS[@]}"}; do dd=${e%%|*}; pp=${e##*|}; bw+=(--tmpfs "$pp" --bind "$dd" "$dd" --remount-ro "$pp"); done
   # read-only directories the caller asked for (the wrapper export of the 043 runner): bound last among the file system binds, so the later
   # mount wins over the tmpfs and over the worktree bind; read-only means the payload can neither patch nor replace what runs around it
   for rp in ${ropaths[@]+"${ropaths[@]}"}; do bw+=(--ro-bind "$rp" "$rp"); done
@@ -694,7 +857,7 @@ osbx_main() {
     fi
   fi
   bw+=(--unshare-pid --unshare-ipc --unshare-uts --die-with-parent --new-session
-       --clearenv --setenv PATH "$PATH" --setenv HOME "$OSBX_RUN/home" --setenv TMPDIR "$OSBX_RUN/tmp"
+       --clearenv --setenv PATH "$PATH" --setenv HOME "$OSBX_RUN/home" --setenv TMPDIR "${OSBX_TMPDIR:-$OSBX_RUN/tmp}"
        --setenv LANG "${LANG:-C.UTF-8}" --setenv A1_VAULT_ROOT "$wt/.a1/learnings" --setenv A1_OUTER_SANDBOX 1
        --setenv A1_GATE_LOG_LOCK_DIR "$OSBX_RUN/tmp/gate-log.lock.d"
        --chdir "$wt" -- env --default-signal=INT,QUIT -- "$@")

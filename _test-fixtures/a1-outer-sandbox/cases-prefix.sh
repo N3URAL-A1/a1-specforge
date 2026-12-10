@@ -68,8 +68,9 @@ px_stub_layout() {
 }
 px_stub_layout
 
-# the payload of the parallel case: leave a mark, wait for the other run's mark, then print TMPDIR and the names below the prefix
-PX_PAR='touch "$1"; i=0; until [ -e "$2" ] || [ "$i" -gt 100 ]; do sleep 0.1; i=$((i+1)); done; printenv TMPDIR; ls -A "$3"'
+# the payload of the parallel case: leave a mark, wait for the other run's mark, print TMPDIR and the names below the prefix, then keep the dir
+# alive until the other run has listed as well (a second barrier: neither run may remove its dir before both have looked)
+PX_PAR='touch "$1"; w() { i=0; until [ -e "$1" ] || [ "$i" -gt 100 ]; do sleep 0.1; i=$((i+1)); done; }; w "$2"; printenv TMPDIR; ls -A "$3"; touch "$1.done"; w "$2.done"'
 px_stub_parallel() {
   px_case px-par
   SPAWN_TAG=A spawn_osbx "$CASE/wt" -- bash -c "$PX_PAR" _ "$CASE/marks/a" "$CASE/marks/b" "$PX_P"; local pa=$SPID
@@ -88,7 +89,7 @@ px_stub_several() {
   px_commit "$(px_json "$p1" "$p2")"
   run_osbx "$CASE/wt" -- bash -c 'printenv TMPDIR; ls -A "$1" "$2"' _ "$p1" "$p2"
   local id; id=$(px_runid)
-  check "PX6 several prefixes: TMPDIR is below the FIRST one, both per-run dirs exist during the run" "$([[ "$(sed -n 1p "$CASE/out")" = "$p1/a1-outer-$id/tmp" && "$(grep -c "a1-outer-$id" "$CASE/out")" -eq 2 ]]; echo $?)" "out: $(cat "$CASE/out")"
+  check "PX6 several prefixes: TMPDIR is below the FIRST one, both per-run dirs exist during the run" "$([[ "$(sed -n 1p "$CASE/out")" = "$p1/a1-outer-$id/tmp" && "$(grep -c "^a1-outer-$id$" "$CASE/out")" -eq 2 ]]; echo $?)" "out: $(cat "$CASE/out")"
   check "PX6b both are bound, each with its own tmpfs and read-only remount" "$(argv_seq "$CASE/log/bwrap.main.argv" --tmpfs "$p1" --bind "$p1/a1-outer-$id" "$p1/a1-outer-$id" --remount-ro "$p1" && argv_seq "$CASE/log/bwrap.main.argv" --tmpfs "$p2" --bind "$p2/a1-outer-$id" "$p2/a1-outer-$id" --remount-ro "$p2"; echo $?)"
   check "PX6c both are removed afterwards" "$([[ "$(px_left "$p1")" = 0 && "$(px_left "$p2")" = 0 ]]; echo $?)"
 }
@@ -115,7 +116,8 @@ px_refused() {
   local label=$1 re=$2; shift 2
   px_commit "$(px_json "$@")"
   run_osbx "$CASE/wt" -- bash -c 'touch "$1"' _ "$CASE/marks/ran"
-  check "$label: exit 97, '$1' and the reason named, nothing started, no fallback to <run>/tmp" "$([[ "$RC" -eq 97 ]] && nothing_started && grep -qF -- "$1" "$CASE/err" && grep -Eqi -- "$re" "$CASE/err"; echo $?)" "rc=$RC re=$re" "err: $(head -c 500 "$CASE/err")"
+  local last=${*: -1}   # the prefix that is expected to be refused (the last one named)
+  check "$label: exit 97, '$last' and the reason named, nothing started, no fallback to <run>/tmp" "$([[ "$RC" -eq 97 ]] && nothing_started && grep -qF -- "$last" "$CASE/err" && grep -Eqi -- "$re" "$CASE/err"; echo $?)" "rc=$RC re=$re" "err: $(head -c 500 "$CASE/err")"
 }
 px_matrix_lexical() {
   px_case pxr-rel;     px_refused "PXR1 relative path" 'absolute' "pfx/ai-server"
@@ -187,7 +189,7 @@ px_stub_guard() {
   # another directory (other inode) at the registered path
   case_start pxg-3; mkdir -m 700 "$CASE/pfx" "$CASE/pfx/a1-outer-ABCDEF" || exit 2
   d="$CASE/pfx/a1-outer-ABCDEF"; reg="$d|$(px_ino "$d")|$CASE/pfx"
-  rmdir "$d" && mkdir -m 700 "$d" && echo precious > "$d/keep" || exit 2
+  mv "$d" "$d.old" && mkdir -m 700 "$d" && echo precious > "$d/keep" || exit 2   # the old dir stays alive, so the new one cannot reuse its inode number
   px_guard_run "$d" -- "$reg"
   check "PXG3 another directory (other inode) sits at the registered path: refused, content untouched" "$([[ "$RC" -eq 1 && -f "$d/keep" ]]; echo $?)" "rc=$RC err: $(cat "$CASE/err")"
   # a dir of the right name that was never registered; a registered dir with a foreign name; a registered HOME ancestor
@@ -275,7 +277,7 @@ px_shape() { # px_shape <label> <verify.json text> <what the message must name>
   check "$1: exit 97, nothing started, the message names $3" "$([[ "$RC" -eq 97 ]] && nothing_started && grep -Eqi -- "$3" "$CASE/err"; echo $?)" "rc=$RC err: $(head -c 400 "$CASE/err")"
 }
 px_stub_shape() {
-  px_shape "PXS1 not valid JSON" '{ not json' 'not valid JSON'
+  px_shape "PXS1 not valid JSON (that names outer_sandbox)" '{ "outer_sandbox": not json' 'not valid JSON'
   px_shape "PXS2 unknown key inside outer_sandbox" '{"outer_sandbox":{"tmp_prefix":["/x"]}}' 'unknown key'
   px_shape "PXS3 network other than off/on" '{"outer_sandbox":{"network":"maybe"}}' 'network'
   px_shape "PXS4 tmp_prefixes not an array" '{"outer_sandbox":{"tmp_prefixes":"/x"}}' 'tmp_prefixes'
@@ -304,7 +306,7 @@ if [[ -f "$SCRIPT" ]]; then
   gm_mutant "TMPDIR hard <run>/tmp (043b)" px_stub_layout PX1 '--setenv TMPDIR "${OSBX_TMPDIR:-$OSBX_RUN/tmp}"' '--setenv TMPDIR "$OSBX_RUN/tmp"'
   gm_mutant "whole prefix bound instead of the subdir" px_stub_layout PX2c '--bind "$dd" "$dd" --remount-ro' '--bind "$pp" "$pp" --remount-ro'
   gm_mutant "removal guard: symlink and canonical checks bypassed" px_stub_guard PXG1 'osbx_rm_pre "$d" || return 1' 'OSBX_C=$d'
-  gm_mutant "removal guard: registry and inode check dropped" px_stub_guard PXG4 '[ -n "$rec" ] || { osbx_refuse "$d" "not a per-run dir this process created"; return 1; }' ':' '[ "$(stat -c %d:%i -- "$c" 2>/dev/null)" = "$ino" ] ||' 'true ||'
-  gm_mutant "removal guard: inode check dropped" px_stub_guard PXG3 '[ "$(stat -c %d:%i -- "$c" 2>/dev/null)" = "$ino" ] ||' 'true ||'
+  gm_mutant "removal guard: registry, prefix-parent and inode check dropped" px_stub_guard PXG4 '[ -n "$rec" ] || { osbx_refuse "$d" "not a per-run dir this process created"; return 1; }' ':' '[ "$(stat -c %d:%i -- "$c" 2>/dev/null)" = "$ino" ] ||' 'true ||' '[ "${c%/*}" = "$pfx" ] ||' 'true ||'
+  gm_mutant "removal guard: inode check dropped" px_stub_guard PXG3 '[ "$(stat -c %d:%i -- "$c" 2>/dev/null)" = "$ino" ] ||' 'true ||' '[ "${c%/*}" = "$pfx" ] ||' 'true ||'
   gm_mutant "unknown key accepted" px_stub_shape PXS2 'if(!["required","tmp_prefixes","network"].includes(k))' 'if(false)'
 fi

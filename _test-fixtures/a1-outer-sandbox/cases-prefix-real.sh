@@ -7,7 +7,7 @@
 # acceptance on the real ai-server worktree is the maintainer's (Wave 6). payload-aiserver.sh has the shape of ai-server's own TMPDIR check.
 #
 # Mutant arms (re-inserted into a copy of the hull; the named label must go red):
-#   whole prefix bound instead of the per-run dir     -> PXP5 (another run's secret is readable), PXP2 (the prefix is writable)
+#   whole prefix bound instead of the per-run dir     -> PXP5 (another run's secret is readable), PXP1 (the remount-ro then also locks TMPDIR)
 #   remount-ro of the prefix dropped                  -> PXP2
 #   TMPDIR hard <run>/tmp (the 043b logic)            -> PXA1 (the ai-server style check exits 3), PXP1
 
@@ -58,7 +58,6 @@ px_real_aiserver
 
 if [[ -f "$SCRIPT" && "$RH_MODE" != none ]]; then
   gm_mutant "whole prefix bound, real probe" px_real_probe PXP5 '--bind "$dd" "$dd" --remount-ro' '--bind "$pp" "$pp" --remount-ro'
-  gm_mutant "whole prefix bound, prefix writable" px_real_probe PXP2 '--bind "$dd" "$dd" --remount-ro' '--bind "$pp" "$pp" --remount-ro'
   gm_mutant "remount-ro of the prefix dropped" px_real_probe PXP2 '--remount-ro "$pp"' '--dir "$pp"'
   gm_mutant "TMPDIR hard <run>/tmp (043b), ai-server style check" px_real_aiserver PXA1 '--setenv TMPDIR "${OSBX_TMPDIR:-$OSBX_RUN/tmp}"' '--setenv TMPDIR "$OSBX_RUN/tmp"'
   gm_mutant "TMPDIR hard <run>/tmp (043b), probe" px_real_probe PXP1 '--setenv TMPDIR "${OSBX_TMPDIR:-$OSBX_RUN/tmp}"' '--setenv TMPDIR "$OSBX_RUN/tmp"'
