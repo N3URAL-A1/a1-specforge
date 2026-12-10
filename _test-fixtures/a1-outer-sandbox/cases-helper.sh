@@ -19,6 +19,7 @@ hp_case() {
   case_start "$1"
   mkdir -m 755 "$CASE/hull" "$CASE/evil" || exit 2
   cp "$SCRIPT" "$CASE/hull/outer-sandbox.sh" || exit 2
+  sed -i "s|^OSBX_FIXED_PATH=.*|OSBX_FIXED_PATH=$STUBS:$TOOLS|" "$CASE/hull/outer-sandbox.sh"   # the loader uses the fixed path only: this copy points it at the stat stub (HP5e)
   if [[ -f "${SCRIPT%/*}/$HP_NAME" ]]; then cp "${SCRIPT%/*}/$HP_NAME" "$CASE/hull/$HP_NAME" || exit 2; fi
   HP_MARK="$CASE/marks/helper-loaded"; HP_EVIL="$CASE/marks/evil-loaded"
   if [[ -f "$CASE/hull/$HP_NAME" ]]; then printf '\nprintf loaded >> "%s"\n' "$HP_MARK" >> "$CASE/hull/$HP_NAME"; fi

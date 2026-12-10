@@ -133,7 +133,7 @@ hr_mutant "hull dropped on the plain (snapshot) side" hr_run HR1c verify-wrapper
 hr_mutant "required ignored" hr_run HR1 verify-wrapper.cjs "if (outer.required !== true && !named) return null;" "return null;"
 hr_mutant "hull exit not mapped" hr_closed HR3 verify-wrapper.cjs "if (!hullFailed(cmd, r, stderrHead)) return;" "return;"
 hr_mutant "fail-closed check removed" hr_closed HR2 verify-wrapper.cjs "throw new VerifyError('outer_sandbox_unavailable', 'the outer sandbox hull (_shared" "return process.execPath; throw new VerifyError('outer_sandbox_unavailable', 'the outer sandbox hull (_shared"
-hr_mutant "opt-ins not dropped" hr_env HR4 verify-wrapper.cjs "const HULL_ENV_DROP = Object.freeze(['A1_OUTER_NETWORK', 'A1_OUTER_GH', 'A1_OUTER_GH_DIR']);" "const HULL_ENV_DROP = Object.freeze([]);"
+hr_mutant "opt-ins not dropped" hr_env HR4 verify-wrapper.cjs "const HULL_ENV_DROP = Object.freeze(['A1_OUTER_NETWORK', 'A1_OUTER_GH', 'A1_OUTER_GH_DIR', 'A1_OUTER_HOST_PATH']);" "const HULL_ENV_DROP = Object.freeze([]);"
 hr_mutant "hull marker missing from the key" hr_hash HR6 verify-base.cjs "return c.hull ? [...key, { outer_sandbox: c.hull.configRef }] : key;" "return key;"
 hr_mutant "runner path taken for a hull plan" hr_runner HR7 verify-runner-path.cjs "some((c) => c.hull)) return" "some((c) => c.hull && false)) return"
 hr_mutant "hull line not required with a wrapper" hw_exits HW3 verify-wrapper.cjs "HULL_EXITS.includes(r.status) && HULL_MESSAGE_RE.test(stderrHead)" "HULL_EXITS.includes(r.status)"

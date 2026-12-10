@@ -120,8 +120,20 @@ hpath_runs() {
   OSBX_PATH="$STUBS:$TOOLS"; OSBX_HOST=""
 }
 hpath_runs
-gm_mutant "caller PATH used for the host tools" hpath_runs HP1 'OSBX_HOST_PATH=${A1_OUTER_HOST_PATH:-/usr/bin:/bin}' 'OSBX_HOST_PATH=$PATH'
+gm_mutant "caller PATH used for the host tools" hpath_runs HP1 'OSBX_HOST_PATH=${A1_OUTER_HOST_PATH:-$OSBX_FIXED_PATH}' 'OSBX_HOST_PATH=$PATH'
 gm_mutant "osbx_main keeps the caller's PATH" hpath_runs HP1 'PATH=$OSBX_HOST_PATH   # R2-1' ':'
+
+# HL (Samuel R3-1): the helper loader runs at script load, before osbx_main could check the test seam: it must never take a tool from the seam (A1_OUTER_HOST_PATH=.:/usr/bin and a ./realpath in the cwd)
+hl_runs() {
+  local t
+  case_start hl; mkdir -p "$CASE/evilcwd"; chmod 755 "$CASE/evilcwd"
+  for t in realpath stat id; do printf '#!/usr/bin/env bash\necho %s >> "%s"\nexec "$(PATH=/usr/bin:/bin command -v %s)" "$@"\n' "$t" "$CASE/marks/loader-ran" "$t" > "$CASE/evilcwd/$t"; chmod 755 "$CASE/evilcwd/$t"; done
+  ( cd "$CASE/evilcwd" && env -i PATH="$STUBS:$TOOLS" HOME="$CASE/home" LANG=C.UTF-8 A1_OUTER_HOST_PATH=.:/usr/bin bash "$SCRIPT" --help >"$CASE/out" 2>"$CASE/err" ); RC=$?
+  check "HL1 A1_OUTER_HOST_PATH=.:/usr/bin with fake realpath, stat, id in the cwd: the loader ran none of them" "$([[ ! -s "$CASE/marks/loader-ran" ]]; echo $?)" "ran: $(sort -u "$CASE/marks/loader-ran" 2>/dev/null | tr '\n' ' ') rc=$RC"
+}
+hl_runs
+gm_mutant "loader takes its tools from the seam" hl_runs HL1 'local PATH=$OSBX_FIXED_PATH self h m' 'local PATH=$OSBX_HOST_PATH self h m'
+gm_mutant "unsafe-mode check takes its tools from the seam" hl_runs HL1 'local PATH=$OSBX_FIXED_PATH m g;' 'local PATH=$OSBX_HOST_PATH m g;'
 
 # HV: the test seam A1_OUTER_HOST_PATH takes absolute directories only (a relative or empty entry would put the work tree or the current directory on the hull's tool path)
 hv_runs() {

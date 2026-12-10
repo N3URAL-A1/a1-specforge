@@ -25,7 +25,8 @@ OSBX_EXIT_CLEANUP=96
 OSBX_EXIT_SETUP=97
 OSBX_EXIT_NOSANDBOX=99
 OSBX_EXIT_INTEGRITY=95
-OSBX_HOST_PATH=${A1_OUTER_HOST_PATH:-/usr/bin:/bin}   # test seam A1_OUTER_HOST_PATH (absolute directories only, checked in osbx_main); unset in every real use. # the host-side git state checks (find, sha256sum, ls, sort, git ...) look their tools up here, never on the caller's PATH (spec 043 SEC-6)
+OSBX_FIXED_PATH=/usr/bin:/bin   # the helper loader runs at load, before osbx_main can check the seam: it always uses this (Samuel R3-1)
+OSBX_HOST_PATH=${A1_OUTER_HOST_PATH:-$OSBX_FIXED_PATH}   # test seam A1_OUTER_HOST_PATH (absolute directories only, checked in osbx_main); unset in every real use. # the host-side git state checks (find, sha256sum, ls, sort, git ...) look their tools up here, never on the caller's PATH (spec 043 SEC-6)
 OSBX_KILL_GRACE_SECS=10
 OSBX_RESOLVE_DIR=/run/systemd/resolve   # DNS stub of systemd-resolved; bound only while the network is on (spec 043 FR-012)
 OSBX_NET=off     # "on" only when the trusted config or A1_OUTER_NETWORK=1 asked for it (osbx_net_decide)
@@ -57,13 +58,13 @@ osbx_helper_no() { echo "outer-sandbox: helper '$1' $2; refusing to run" >&2; re
 # osbx_unsafe_mode PATH: 0 when PATH (file or directory, symlinks followed) is writable by other users, or by a group that is not the caller's own primary group (the private group
 # of a default checkout, umask 002, stays accepted) - the runner's known-good check refuses every group write; here the checkout of the hull itself must keep working.
 osbx_unsafe_mode() {
-  local PATH=$OSBX_HOST_PATH m g; m=$(stat -L -c '%a %g' -- "$1" 2>/dev/null) || return 0; g=${m#* }; m=${m% *}
+  local PATH=$OSBX_FIXED_PATH m g; m=$(stat -L -c '%a %g' -- "$1" 2>/dev/null) || return 0; g=${m#* }; m=${m% *}
   case "$m" in *[2367]) return 0;; esac   # other users may write
   case "${m%?}" in *[2367]) [ "$g" = "$(id -g)" ] || return 0;; esac
   return 1
 }
 osbx_load_helper() {
-  local PATH=$OSBX_HOST_PATH self h m   # runs before osbx_main: the fixed host PATH here too
+  local PATH=$OSBX_FIXED_PATH self h m   # runs before osbx_main: the fixed host PATH here too
   self=$(realpath -- "${BASH_SOURCE[0]}" 2>/dev/null) || { echo "outer-sandbox: cannot resolve the path of this script; refusing to run" >&2; return 97; }
   OSBX_SELF_DIR=${self%/*}
   h="$OSBX_SELF_DIR/$OSBX_HELPER_NAME"

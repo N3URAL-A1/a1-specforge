@@ -17,6 +17,7 @@ hi_tools() {
   cat > "$(dirname "$TOOLS")/bin/outer-sandbox.sh" <<'STUB'
 #!/usr/bin/env bash
 log=${HR_LOG:?}; echo "ARGV $*" >> "$log"
+echo "SEAM ${A1_OUTER_HOST_PATH-unset}" >> "$log"   # what the runner leaves in the hull's environment
 [ -z "${HI_GPID:-}" ] || echo "$PPID" > "$HI_GPID"   # the hull is a direct child of the runner's group runner
 dir=$1; shift; while [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done; shift
 noise() { head -c 20000 /dev/zero | tr '\0' x >&2; echo >&2; }
@@ -105,6 +106,16 @@ hi_signal() {
 }
 hi_signal
 
+# HI9 (Samuel R3-2): the hull's test seam A1_OUTER_HOST_PATH of the runner's own environment never reaches a hull spawn
+hi_seam() {
+  export A1_OUTER_HOST_PATH=/tmp/not-a-tool-dir
+  hi_proj hi9 'exit 0'
+  vrun "$P"
+  unset A1_OUTER_HOST_PATH
+  grep -q '^SEAM unset$' "$HR_LOG" && ok "HI9 A1_OUTER_HOST_PATH set in the runner's environment: the hull spawn does not see it" || bad "HI9 hull log: $(grep SEAM "$HR_LOG" | tr '\n' ' ')"
+}
+hi_seam
+
 hi_mutant() { or_mutant "$@"; }
 hi_mutant "exit 95/96 not mapped" hi_exits HI1 verify-wrapper.cjs "HULL_INTEGRITY_EXITS.includes(r.status) && " "false && "
 hi_mutant "stderr tail not read" hi_exits HI1 verify-wrapper.cjs "const tailFrom = Math.max(size - HULL_HEAD_BYTES, HULL_HEAD_BYTES);" "const tailFrom = size;"
@@ -113,3 +124,4 @@ hi_mutant "hard kill not an integrity error" hi_timeout HI5 verify-wrapper.cjs "
 hi_mutant "own exit 95 taken for the hull's" hi_own HI3 verify-wrapper.cjs "HULL_INTEGRITY_EXITS.includes(r.status) && HULL_MESSAGE_RE.test(stderrHead)" "HULL_INTEGRITY_EXITS.includes(r.status)"
 hi_mutant "exit 97 without a hull line taken for the hull's" hi_own HI7 verify-wrapper.cjs "HULL_EXITS.includes(r.status) && HULL_MESSAGE_RE.test(stderrHead)" "HULL_EXITS.includes(r.status)"
 hi_mutant "signal to the runner kills the hull at once" hi_signal HI8 verify-run.cjs "if (spec.termGraceMs > 0 && child.pid && child.exitCode === null) {" "if (false) {"
+hi_mutant "seam passed on to the hull" hi_seam HI9 verify-wrapper.cjs "'A1_OUTER_GH_DIR', 'A1_OUTER_HOST_PATH']" "'A1_OUTER_GH_DIR']"

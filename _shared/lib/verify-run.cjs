@@ -265,10 +265,10 @@ function groupRunnerMain() {
     try { process.kill(-child.pid, 'SIGKILL'); } catch (_e) { /* group already gone */ }
   };
   process.on('exit', killGroup);
+  let grace = null; // the SIGTERM-to-SIGKILL timer of a timeout or of a signal; cleared when the child has exited
   // spec 043 R2-6: a signal to this runner is handled like the timeout for a hull: SIGTERM first (its post-check runs), SIGKILL of the group only after the grace period
-  for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, () => { if (spec.termGraceMs > 0 && child.pid && child.exitCode === null) { child.kill('SIGTERM'); setTimeout(() => { killGroup(); process.exit(1); }, spec.termGraceMs); } else { killGroup(); process.exit(1); } });
+  for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, () => { if (spec.termGraceMs > 0 && child.pid && child.exitCode === null) { child.kill('SIGTERM'); grace = setTimeout(() => { killGroup(); process.exit(1); }, spec.termGraceMs); } else { killGroup(); process.exit(1); } });
   let hardKilled = false; // spec 043 SEC-1: a hull gets SIGTERM first (it forwards it and runs its post-check); SIGKILL only after the grace period, and that is reported
-  let grace = null;
   const timer = setTimeout(() => {
     timedOut = true;
     if (spec.termGraceMs > 0) { child.kill('SIGTERM'); grace = setTimeout(() => { hardKilled = true; killGroup(); }, spec.termGraceMs); } else killGroup();
