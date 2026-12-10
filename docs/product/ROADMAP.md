@@ -480,14 +480,14 @@ features:
   - id: 047-outer-sandbox-hull
     milestone: continuous
     title: "Fixed repo outer sandbox for verify/merge-check (outer-sandbox.sh hull, gate-log lock override, run-dir cleanup rules, bootstrap sandbox) plus gitlink/index fixes; follow-up of 043 wrapper logic (formerly called 043b)"
-    status: planned
-    stage: null
+    status: in-flight
+    stage: started
     depends_on:
       - 043-test-sandbox-wrapper
-    started: null
+    started: 2026-12-10
     finished: null
-    spec_path: null
-    plan_path: null
+    spec_path: project/a1-specforge/spec/043-outer-sandbox-hull.md
+    plan_path: project/a1-specforge/plans/043-outer-sandbox-hull-wave-plan.md
   - id: 048-product-edit-title
     milestone: continuous
     title: "product edit --title: retitle a roadmap feature through the CLI (keeps ROADMAP.md, index.json and feature.md in sync); then retitle 043 to its wrapper-logic-only scope"
@@ -628,8 +628,6 @@ None.
 
 ## Changelog
 
-- **2026-11-12** — feature '027-lean-pipeline' added — new feature via `product add-feature`
-- **2026-11-12** — feature.md created for '027-lean-pipeline' — formal spec/plan attached via `product feature-init`
 - **2026-11-14** — feature '028-measured-gap-checks' added — new feature via `product add-feature`
 - **2026-11-14** — feature.md created for '028-measured-gap-checks' — formal spec/plan attached via `product feature-init`
 - **2026-11-14** — 028-measured-gap-checks -> started — stage transition via `product stage`
@@ -728,6 +726,8 @@ None.
 - **2026-12-10** — 052-owner-cli-followups -> merge — stage transition via `product stage`
 - **2026-12-10** — 052-owner-cli-followups -> origin-cleanup — stage transition via `product stage`
 - **2026-12-10** — 052-owner-cli-followups -> done — stage transition via `product stage`
+- **2026-12-10** — feature.md created for '047-outer-sandbox-hull' — formal spec/plan attached via `product feature-init`
+- **2026-12-10** — 047-outer-sandbox-hull -> started — stage transition via `product stage`
 
 ## Appendix — migrated details
 
