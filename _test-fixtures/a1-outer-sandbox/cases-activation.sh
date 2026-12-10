@@ -117,3 +117,41 @@ sc7_runs
 if [[ "$RH_MODE" != none ]]; then
   gm_mutant "per-run prefix dir not removed after the run" sc7_runs SC7a 'osbx_rm_prefix_dir "$d" || { osbx_err "LEFTOVER prefix dir' 'true || { osbx_err "LEFTOVER prefix dir'
 fi
+
+# ---------- SK: unix socket paths below the hull's TMPDIR (a1-owner fixtures: followup-lib socketIn, pin tests, fake tmux sockets) ----------
+# sun_path holds 108 bytes (socketIn refuses more than 100). Without a declared prefix TMPDIR is a SHORT fixed path inside the sandbox (the run's tmp
+# dir is bound there too; what is writable does not change), not <base>/run.XXXXXX/tmp. The probe builds the longest realistic fixture path
+# (<TMPDIR>/<suite root>/<suite root>/<test dir>/g/sk/4242.sock, names as tmp.sh makes them), checks its length and really binds a socket there.
+SK_LIMIT=100
+SK_PAYLOAD='d="$TMPDIR/a1-fx-root.AAAAAA/a1-fx-root.BBBBBB/ps-foreignfile.CCCCCC/g/sk"; f="$d/4242.sock"; mkdir -p "$d" && python3 -c "import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])" "$f" && echo "SOCK_OK ${#f} $TMPDIR"'
+sk_runs() {
+  if [[ "$RH_MODE" = none ]]; then rh_skip "SK unix socket path below TMPDIR"; return 0; fi
+  rh_case sk1; mkdir -p -m 700 "$CASE/base" || exit 2
+  rh_run "$CASE/wt" -- bash -c "$SK_PAYLOAD"
+  local n; n="$(sed -n 's/^SOCK_OK \([0-9]*\) .*/\1/p' "$CASE/out")"
+  check "SK1 default TMPDIR: a unix socket can be bound at the longest realistic fixture path and its path is at most $SK_LIMIT bytes" "$([[ -n "$n" && "$n" -le "$SK_LIMIT" ]]; echo $?)" "out: $(head -c 300 "$CASE/out")" "err: $(head -c 300 "$CASE/err")"
+  rh_case sk2; mkdir -p -m 755 "$CASE/pfx" && mkdir -m 700 "$CASE/base" "$CASE/pfx/ai-server" || exit 2
+  px_commit "$(px_json "$CASE/pfx/ai-server")"
+  rh_run "$CASE/wt" -- bash -c 'echo "TMPDIR $TMPDIR"'
+  check "SK2 with a declared prefix TMPDIR stays below the prefix (the prefix rule wins over the short path)" "$(grep -q "^TMPDIR $CASE/pfx/ai-server/a1-outer-" "$CASE/out"; echo $?)" "out: $(head -c 300 "$CASE/out")" "err: $(head -c 300 "$CASE/err")"
+}
+sk_runs
+if [[ "$RH_MODE" != none ]]; then
+  gm_mutant "long TMPDIR <run>/tmp restored" sk_runs SK1 '--setenv TMPDIR "${OSBX_TMPDIR:-$OSBX_SHORT_TMP}"' '--setenv TMPDIR "${OSBX_TMPDIR:-$OSBX_RUN/tmp}"'
+fi
+
+# ---------- ARG: words of the command with a dollar sign reach the payload unchanged ----------
+# systemd 259 expands ${VAR} and $$ in the words of `systemd-run --scope -- <cmd>` (an unknown name even prints an error). The hull hands the whole
+# bwrap argv, the payload's words included, to systemd-run, so it must escape them where systemd expands. The probe passes a word full of dollars
+# through `bash -c 'printf %s "$1"'` and demands the same bytes back (a runner command such as bash -c 'if [ "${A1_OUTER_SANDBOX:-}" = 1 ] ...' depends on it).
+ARG_WORD='a${HOME}b ${#PATH} $$ $1 \$x $(echo no) `echo no` %h %%'
+arg_runs() {
+  if [[ "$RH_MODE" = none ]]; then rh_skip "ARG dollar signs in the command"; return 0; fi
+  rh_case arg1; mkdir -p -m 700 "$CASE/base" || exit 2
+  rh_run "$CASE/wt" -- bash -c 'printf "%s" "$1"' _ "$ARG_WORD"
+  check "ARG1 a word with dollar signs, backticks and percent signs reaches the payload byte for byte" "$([[ "$(cat "$CASE/out")" == "$ARG_WORD" ]]; echo $?)" "got: $(head -c 200 "$CASE/out")" "err: $(head -c 200 "$CASE/err")"
+}
+arg_runs
+if [[ "$RH_MODE" != none ]]; then
+  gm_mutant "systemd-run words not escaped" arg_runs ARG1 'esc+=("${w//\$/\$\$}")' 'esc+=("$w")'
+fi
