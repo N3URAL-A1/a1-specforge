@@ -59,6 +59,6 @@ px_real_aiserver
 if [[ -f "$SCRIPT" && "$RH_MODE" != none ]]; then
   gm_mutant "whole prefix bound, real probe" px_real_probe PXP5 '--bind "$dd" "$dd" --remount-ro' '--bind "$pp" "$pp" --remount-ro'
   gm_mutant "remount-ro of the prefix dropped" px_real_probe PXP2 '--remount-ro "$pp"' '--dir "$pp"'
-  gm_mutant "TMPDIR hard <run>/tmp (043b), ai-server style check" px_real_aiserver PXA1 '--setenv TMPDIR "${OSBX_TMPDIR:-$OSBX_RUN/tmp}"' '--setenv TMPDIR "$OSBX_RUN/tmp"'
-  gm_mutant "TMPDIR hard <run>/tmp (043b), probe" px_real_probe PXP1 '--setenv TMPDIR "${OSBX_TMPDIR:-$OSBX_RUN/tmp}"' '--setenv TMPDIR "$OSBX_RUN/tmp"'
+  gm_mutant "TMPDIR hard <run>/tmp (043b), ai-server style check" px_real_aiserver PXA1 '--setenv TMPDIR "${OSBX_TMPDIR:-$OSBX_SHORT_TMP}"' '--setenv TMPDIR "$OSBX_RUN/tmp"'
+  gm_mutant "TMPDIR hard <run>/tmp (043b), probe" px_real_probe PXP1 '--setenv TMPDIR "${OSBX_TMPDIR:-$OSBX_SHORT_TMP}"' '--setenv TMPDIR "$OSBX_RUN/tmp"'
 fi

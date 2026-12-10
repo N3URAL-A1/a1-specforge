@@ -33,7 +33,9 @@ OSBX_CONFIG_REF=""    # --config-ref: the commit the config is read from (empty:
 OSBX_CFG_NET=off      # outer_sandbox.network of the trusted config
 OSBX_CFG_PREFIXES=()  # outer_sandbox.tmp_prefixes of the trusted config (shape checked, not yet the file system)
 OSBX_PFX_DIRS=()      # "<per-run dir>|<dev:inode>|<prefix>" of every per-run prefix dir this process created: the only ones it may remove
-OSBX_TMPDIR=""        # TMPDIR inside the sandbox when a prefix is declared (below the first one); empty: <run dir>/tmp
+OSBX_TMPDIR=""        # TMPDIR inside the sandbox when a prefix is declared (below the first one); empty: OSBX_SHORT_TMP
+OSBX_SD_EXPANDS=0   # 1 when this systemd-run expands dollar signs in the command words (osbx_probe measures it)
+OSBX_SHORT_TMP=/var/tmp/o   # without a prefix TMPDIR is this short path (the run tmp dir bound a second time): a unix socket path is limited to 108 bytes
 OSBX_C=""             # the canonical path osbx_rm_pre checked
 
 OSBX_BASE=""     # canonical base dir (set by osbx_main, read by the removal guard)
@@ -560,6 +562,9 @@ osbx_probe() {
   $t bwrap --ro-bind / / -- true >/dev/null 2>&1 || { osbx_err "bwrap probe failed (cannot create a sandbox here); refusing to run"; return $OSBX_EXIT_NOSANDBOX; }
   command -v env >/dev/null 2>&1 && env --default-signal=INT true >/dev/null 2>&1 || { osbx_err "env --default-signal is not supported here (GNU coreutils 8.31 or newer needed); refusing to run"; return $OSBX_EXIT_NOSANDBOX; }
   $t systemd-run --user --scope --quiet -- true >/dev/null 2>&1 || { osbx_err "systemd-run --user --scope probe failed; refusing to run"; return $OSBX_EXIT_NOSANDBOX; }
+  # systemd 259 expands ${VAR} and $$ in the words of a scope command (an unknown name only prints an error): measured once, not assumed
+  OSBX_SD_EXPANDS=0
+  [ "$($t systemd-run --user --scope --quiet -- printf %s '$$' 2>/dev/null)" = '$' ] && OSBX_SD_EXPANDS=1
   return 0
 }
 
@@ -723,6 +728,8 @@ osbx_main() {
     if osbx_hide_home "$hh"; then bw+=(--tmpfs "$hh"); fi
   done
   bw+=(--tmpfs "$OSBX_BASE" --bind "$OSBX_RUN/home" "$OSBX_RUN/home" --bind "$OSBX_RUN/tmp" "$OSBX_RUN/tmp" --bind "$wt" "$wt")
+  # the same tmp dir at the short fixed path; not when the worktree or a prefix dir lies on it (the later bind would hide it)
+  case "$wt/" in "$OSBX_SHORT_TMP"/*|/var/tmp/) OSBX_SHORT_TMP=$OSBX_RUN/tmp;; *) bw+=(--bind "$OSBX_RUN/tmp" "$OSBX_SHORT_TMP");; esac
   [ "$plain" = 1 ] || bw+=(--ro-bind "$common" "$common")
   [ "$plain" = 1 ] || [ "$gitdir" = "$common" ] || bw+=(--ro-bind "$gitdir" "$gitdir")
   # the whole per-worktree gitdir (index, HEAD, config.worktree ...) is read-only: git add/commit inside the sandbox do not work.
@@ -746,14 +753,18 @@ osbx_main() {
     fi
   fi
   bw+=(--unshare-pid --unshare-ipc --unshare-uts --die-with-parent --new-session
-       --clearenv --setenv PATH "$PATH" --setenv HOME "$OSBX_RUN/home" --setenv TMPDIR "${OSBX_TMPDIR:-$OSBX_RUN/tmp}"
+       --clearenv --setenv PATH "$PATH" --setenv HOME "$OSBX_RUN/home" --setenv TMPDIR "${OSBX_TMPDIR:-$OSBX_SHORT_TMP}"
        --setenv LANG "${LANG:-C.UTF-8}" --setenv A1_VAULT_ROOT "$wt/.a1/learnings" --setenv A1_OUTER_SANDBOX 1
        --setenv A1_GATE_LOG_LOCK_DIR "$OSBX_RUN/tmp/gate-log.lock.d"
        --chdir "$wt" -- env --default-signal=INT,QUIT -- "$@")
 
   [ -z "$OSBX_PENDING" ] || exit $((128 + OSBX_PENDING))   # a signal came during the setup: nothing started, the EXIT trap cleans up
   # the payload is started by a `&` job, which ignores SIGINT and SIGQUIT and passes that on: reset both (env first in argv)
-  systemd-run --user --scope --quiet -p MemoryMax="$mem" -p MemorySwapMax=0 -p RuntimeMaxSec="$secs" -- "${bw[@]}" &
+  local esc=() w
+  for w in "${bw[@]}"; do
+    if [ "$OSBX_SD_EXPANDS" = 1 ]; then esc+=("${w//\$/\$\$}"); else esc+=("$w"); fi   # every word, the payload's too, reaches bwrap as it was
+  done
+  systemd-run --user --scope --quiet -p MemoryMax="$mem" -p MemorySwapMax=0 -p RuntimeMaxSec="$secs" -- "${esc[@]}" &
   OSBX_CHILD=$!
   trap 'osbx_on_signal 1' HUP
   trap 'osbx_on_signal 2' INT

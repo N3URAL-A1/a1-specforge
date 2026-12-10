@@ -50,7 +50,7 @@ px_stub_layout() {
   check "PX2c the whole prefix is never bound (no --bind <prefix> <prefix>)" "$(! argv_seq "$A" --bind "$PX_P" "$PX_P"; echo $?)"
   case_start px-none
   run_osbx "$CASE/wt" -- bash -c 'printenv TMPDIR'
-  check "PX3 no outer_sandbox in the config: TMPDIR stays <run>/tmp as before" "$([[ "$(cat "$CASE/out")" == "$CASE/base/run."*/tmp ]]; echo $?)" "out: $(cat "$CASE/out")"
+  check "PX3 no outer_sandbox in the config: TMPDIR is the short fixed /var/tmp/o" "$([[ "$(cat "$CASE/out")" == /var/tmp/o ]]; echo $?)" "out: $(cat "$CASE/out")"
   px_case px-fail
   run_osbx "$CASE/wt" -- bash -c 'exit 7'
   check "PX4 a failing command: its exit code comes through and the per-run dir is gone" "$([[ "$RC" -eq 7 && "$(px_left "$PX_P")" = 0 ]]; echo $?)" "rc=$RC left: $(ls -A "$PX_P")"
@@ -228,7 +228,7 @@ px_stub_source() {
   case_start pxc-wt2; px_commit '{}'
   mkdir -m 700 "$CASE/pfx" "$CASE/pfx/x" && printf '%s\n' "$(px_json "$CASE/pfx/x")" > "$CASE/wt/.a1/verify.json" || exit 2
   run_osbx "$CASE/wt" -- bash -c 'printenv TMPDIR'
-  check "PXC3 only the worktree file names a prefix: ignored, TMPDIR is <run>/tmp and no per-run dir was made" "$([[ "$(cat "$CASE/out")" == "$CASE/base/run."*/tmp && "$(px_left "$CASE/pfx/x")" = 0 ]]; echo $?)" "out: $(cat "$CASE/out")"
+  check "PXC3 only the worktree file names a prefix: ignored, TMPDIR is /var/tmp/o and no per-run dir was made" "$([[ "$(cat "$CASE/out")" == /var/tmp/o && "$(px_left "$CASE/pfx/x")" = 0 ]]; echo $?)" "out: $(cat "$CASE/out")"
   # --config-ref reads the given commit (here the branch commit with prefix B)
   px_case pxc-ref; mkdir -m 700 "$CASE/pfx/other-b" || exit 2
   px_commit "$(px_json "$CASE/pfx/other-b")" feat
@@ -238,10 +238,10 @@ px_stub_source() {
   check "PXC4b --config-ref main reads main's config: TMPDIR is below prefix A" "$([[ "$(cat "$CASE/out")" == "$PX_P/a1-outer-"*/tmp ]]; echo $?)" "out: $(cat "$CASE/out")"
   # unresolvable ref and missing file: the defaults
   run_osbx "$CASE/wt" --config-ref 0123456789abcdef0123456789abcdef01234567 -- bash -c 'printenv TMPDIR'
-  check "PXC5 an unresolvable --config-ref gives the defaults (TMPDIR <run>/tmp, no prefix dir) and says so" "$([[ "$RC" -eq 0 && "$(cat "$CASE/out")" == "$CASE/base/run."*/tmp ]] && grep -qi 'does not resolve' "$CASE/err"; echo $?)" "rc=$RC out: $(cat "$CASE/out")" "err: $(head -c 300 "$CASE/err")"
+  check "PXC5 an unresolvable --config-ref gives the defaults (TMPDIR /var/tmp/o, no prefix dir) and says so" "$([[ "$RC" -eq 0 && "$(cat "$CASE/out")" == /var/tmp/o ]] && grep -qi 'does not resolve' "$CASE/err"; echo $?)" "rc=$RC out: $(cat "$CASE/out")" "err: $(head -c 300 "$CASE/err")"
   case_start pxc-nofile; px_git commit -q --allow-empty -m empty
   run_osbx "$CASE/wt" -- bash -c 'printenv TMPDIR'
-  check "PXC6 no .a1/verify.json at the merge-base: defaults" "$([[ "$RC" -eq 0 && "$(cat "$CASE/out")" == "$CASE/base/run."*/tmp ]]; echo $?)" "out: $(cat "$CASE/out")"
+  check "PXC6 no .a1/verify.json at the merge-base: defaults" "$([[ "$RC" -eq 0 && "$(cat "$CASE/out")" == /var/tmp/o ]]; echo $?)" "out: $(cat "$CASE/out")"
   run_osbx "$CASE/wt" --config-ref -- true
   check_rc "PXC7 --config-ref without a value: usage, exit 97" 97
   run_osbx "$CASE/wt" --config-ref -x -- true
@@ -292,7 +292,7 @@ if [[ -f "$SCRIPT" ]]; then
   gm_mutant "fallback to <run>/tmp after a refusal" px_matrix_lexical PXR6a 'osbx_prefix_make "$wt" "$common" "$gitdir" || return $OSBX_EXIT_SETUP' 'osbx_prefix_make "$wt" "$common" "$gitdir" || OSBX_TMPDIR=""'
   gm_mutant "config read from the worktree file" px_stub_source PXC3 'osbx_git_in "$1" "$2" cat-file blob "$3:.a1/verify.json" 2>/dev/null' 'cat -- "$1/.a1/verify.json" 2>/dev/null'
   gm_mutant "config read from the worktree file (uncommitted edit)" px_stub_source PXC2 'osbx_git_in "$1" "$2" cat-file blob "$3:.a1/verify.json" 2>/dev/null' 'cat -- "$1/.a1/verify.json" 2>/dev/null'
-  gm_mutant "TMPDIR hard <run>/tmp (043b)" px_stub_layout PX1 '--setenv TMPDIR "${OSBX_TMPDIR:-$OSBX_RUN/tmp}"' '--setenv TMPDIR "$OSBX_RUN/tmp"'
+  gm_mutant "TMPDIR hard <run>/tmp (043b)" px_stub_layout PX1 '--setenv TMPDIR "${OSBX_TMPDIR:-$OSBX_SHORT_TMP}"' '--setenv TMPDIR "$OSBX_RUN/tmp"'
   gm_mutant "whole prefix bound instead of the subdir" px_stub_layout PX2c '--bind "$dd" "$dd" --remount-ro' '--bind "$pp" "$pp" --remount-ro'
   gm_mutant "removal guard: symlink and canonical checks bypassed" px_stub_guard PXG1 'osbx_rm_pre "$d" || return 1' 'OSBX_C=$d'
   gm_mutant "removal guard: registry, prefix-parent and inode check dropped" px_stub_guard PXG4 '[ -n "$rec" ] || { osbx_refuse "$d" "not a per-run dir this process created"; return 1; }' ':' '[ "$(stat -c %d:%i -- "$c" 2>/dev/null)" = "$ino" ] ||' 'true ||' '[ "${c%/*}" = "$pfx" ] ||' 'true ||'
