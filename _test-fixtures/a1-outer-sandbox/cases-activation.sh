@@ -13,6 +13,7 @@
 #   required ignored by the runner (no hull at all)   -> VRA1, VRA3      hull not applied to the head side (no --base) -> VRA3
 #   per-run prefix dir not removed (hull copy)         -> SC7a, SC7b, SC7c, SC7d
 #   hull exit 95/96 not mapped by the runner           -> VRI1   hull killed at once on the timeout (no SIGTERM first) -> VRI2
+#   required ignored by the runner (wrapper alone)     -> VRN1
 
 VRA_TOOLS="$REPO_ROOT/_shared/a1-tools.cjs"
 
@@ -195,3 +196,31 @@ vri_runs() {
 vri_runs
 vra_mutant "hull exit 95/96 not mapped by the runner" vri_runs VRI1 verify-wrapper.cjs "HULL_INTEGRITY_EXITS.includes(r.status) && " "false && "
 vra_mutant "hull killed at once on the timeout (no SIGTERM first)" vri_runs VRI2 verify-run.cjs "if (spec.termGraceMs > 0) {" "if (false) {"
+
+# ---------- VRN: the 037 wrapper INSIDE the real hull, with a real nested bwrap (Reinhard M1, FR-018) ----------
+# The runner starts [hull..., --, wrapper, --, command]. The wrapper comes from a private export bound read-only into the hull; it refuses to run outside the hull (A1_OUTER_SANDBOX=1
+# comes only from the hull's own --setenv) and starts the command in a bwrap of its own (a stand-in for a real test-sandbox wrapper), nested in the hull's. The command proves both layers:
+# it sees the nested hostname and the hull's marker. Where bwrap cannot be nested inside the hull on this host (measured first by a probe inside the hull) the case is a named SKIP.
+vrn_case() {
+  rh_case vrn; mkdir -m 700 "$CASE/base" "$CASE/vlock" "$CASE/tmp" || exit 2
+  local g=(git -C "$CASE/wt" -c commit.gpgsign=false -c user.name=t -c user.email=t@t)
+  mkdir -p "$CASE/wt/bin" "$CASE/wt/src" && printf 'module.exports = 1;\n' > "$CASE/wt/src/app.js" || exit 2
+  printf '%s\n' '#!/usr/bin/env bash' '[ "${A1_OUTER_SANDBOX:-}" = 1 ] || { echo "the wrapper runs outside the hull" >&2; exit 4; }' \
+    'while [ "$1" != -- ]; do shift; done; shift' \
+    'exec bwrap --ro-bind / / --dev /dev --proc /proc --unshare-uts --hostname nested -- "$@"' > "$CASE/wt/bin/wrap" || exit 2
+  printf '%s\n' '#!/usr/bin/env bash' '[ "$(hostname)" = nested ] || { echo "not inside the wrapper (hostname $(hostname))" >&2; exit 5; }' \
+    '[ "${A1_OUTER_SANDBOX:-}" = 1 ] || { echo "not inside the hull" >&2; exit 6; }' > "$CASE/wt/bin/t.sh" || exit 2
+  chmod 755 "$CASE/wt/bin/wrap" "$CASE/wt/bin/t.sh"
+  px_commit '{"outer_sandbox":{"required":true},"wrapper":{"dir":"bin","argv":["{wrapper_dir}/wrap"]},"commands":[{"id":"t","argv":["bash","bin/t.sh"]}]}'
+  "${g[@]}" checkout -q -b feat && printf 'module.exports = 2;\n' > "$CASE/wt/src/app.js" && "${g[@]}" commit -q -am head || exit 2
+}
+vrn_runs() {
+  if [[ "$RH_MODE" = none ]]; then rh_skip "VRN wrapper inside the real hull"; return 0; fi
+  rh_case vrn-probe; mkdir -m 700 "$CASE/base" || exit 2
+  rh_run "$CASE/wt" -- bwrap --ro-bind / / --dev /dev --proc /proc --unshare-uts --hostname nested -- hostname
+  if [[ "$RC" -ne 0 || "$(cat "$CASE/out")" != nested ]]; then skp "VRN a bwrap nested inside the hull cannot be started on this host (probe: rc=$RC out=$(head -c 80 "$CASE/out") err=$(head -c 120 "$CASE/err")); FR-018 stays covered by the argv cases of a1-verify (HW1..HW5)"; return 0; fi
+  vrn_case; vra_run
+  check "VRN1 wrapper and required hull: the wrapper runs inside the hull and starts the command in a bwrap of its own (hostname nested, hull marker set): pass" "$([[ "$RC" -eq 0 && "$(vra_js 'j.verdict')" = pass ]]; echo $?)" "rc=$RC out: $(head -c 500 "$CASE/out")" "err: $(head -c 300 "$CASE/err")"
+}
+vrn_runs
+vra_mutant "required ignored by the runner (wrapper alone)" vrn_runs VRN1 verify-wrapper.cjs "if (outer.required !== true && !named) return null;" "return null;"
