@@ -5,6 +5,8 @@
 // process of tmux session `=orchestrator` (Oskar)?
 //
 //   inOrchestratorTree() -> { ok: true, pane_pid, matched_pid } | { ok: false, reason: 'not_oskar' }
+//   chainUp(start, panePids, readParent) -> frozen pid array from start up to the pane process, or null   (spec 042, owner pin --self)
+//   listPanePids() -> pane pids of the session, or null   (used by owner-route; `owner pin --check` compares with the caller's own pane via inOrchestratorTree instead)
 //
 // Reads `tmux list-panes -t =orchestrator -F '#{pane_pid}'` (execFileSync, argument array, no shell, no stdin) and walks
 // /proc/<pid>/stat ppid upward from process.pid. FAIL CLOSED: a tmux error or timeout, a missing session, an empty or
@@ -129,6 +131,25 @@ function walkUp(start, panePids, readParent) {
   return NOT_OSKAR;
 }
 
+/**
+ * The pids from `start` upward up to and including the first one that is in `panePids` (the pane process), or null when the lineage does not
+ * reach a pane (a loop, pid 1, the depth limit, an unreadable parent). `walkUp` stays as it is; this one keeps the chain (owner pin --self).
+ */
+function chainUp(start, panePids, readParent) {
+  if (!Number.isInteger(start) || start < 1 || !Array.isArray(panePids) || panePids.length === 0) return null;
+  const chain = [];
+  let cur = start;
+  for (let depth = 0; depth < MAX_DEPTH; depth++) {
+    if (cur <= 1 || chain.includes(cur)) return null;
+    chain.push(cur);
+    if (panePids.includes(cur)) return Object.freeze(chain);
+    const parent = readParent(cur);
+    if (!Number.isInteger(parent)) return null;
+    cur = parent;
+  }
+  return null;
+}
+
 function listPanePids() {
   const bin = tmuxBinary(process.env);
   if (bin === null) return null;
@@ -149,4 +170,4 @@ function inOrchestratorTree() {
   return { ok: true, pane_pid: hit.matched_pid, matched_pid: hit.matched_pid };
 }
 
-module.exports = { inOrchestratorTree, tmuxArgs, tmuxEnv, tmuxBinary, parsePanePids, parsePpid, readPpid, parseStartTime, readStartTime, walkUp };
+module.exports = { inOrchestratorTree, tmuxArgs, tmuxEnv, tmuxBinary, parsePanePids, parsePpid, readPpid, parseStartTime, readStartTime, walkUp, chainUp, listPanePids };

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-09T23:31:26.887Z",
+  "generated": "2026-12-10T03:07:15.083Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -595,15 +595,15 @@
       "id": "047-outer-sandbox-hull",
       "milestone": "continuous",
       "title": "Fixed repo outer sandbox for verify/merge-check (outer-sandbox.sh hull, gate-log lock override, run-dir cleanup rules, bootstrap sandbox) plus gitlink/index fixes; follow-up of 043 wrapper logic (formerly called 043b)",
-      "status": "planned",
-      "stage": null,
+      "status": "in-flight",
+      "stage": "started",
       "depends_on": [
         "043-test-sandbox-wrapper"
       ],
-      "started": null,
+      "started": "2026-12-10",
       "finished": null,
-      "spec_path": null,
-      "plan_path": null
+      "spec_path": "project/a1-specforge/spec/043-outer-sandbox-hull.md",
+      "plan_path": "project/a1-specforge/plans/043-outer-sandbox-hull-wave-plan.md"
     },
     {
       "id": "048-product-edit-title",
@@ -656,6 +656,21 @@
       "finished": "2026-12-09",
       "spec_path": "project/a1-specforge/spec/041-codex-consent-via-oskar.md",
       "plan_path": "project/a1-specforge/plans/041-codex-consent-via-oskar-wave-plan.md"
+    },
+    {
+      "id": "052-owner-cli-followups",
+      "milestone": "continuous",
+      "title": "Owner CLI follow-ups for the Oskar side (session id fallback, owner show, pin --check/--self, withdrawn marker)",
+      "status": "done",
+      "stage": "done",
+      "depends_on": [
+        "049-owner-questions-via-oskar",
+        "051-codex-consent-via-oskar"
+      ],
+      "started": "2026-12-10",
+      "finished": "2026-12-10",
+      "spec_path": "project/a1-specforge/spec/042-owner-cli-followups.md",
+      "plan_path": null
     }
   ],
   "next": "006-specforge-kritis-profile",

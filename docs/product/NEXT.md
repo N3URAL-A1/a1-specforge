@@ -4,7 +4,7 @@
 
 # a1-specforge — Roadmap
 
-updated: 2026-12-09
+updated: 2026-12-10
 
 ## You are here
 
@@ -16,6 +16,7 @@ updated: 2026-12-09
 - **006-specforge-kritis-profile** — SpecForge into a1 as an optional --profile kritis lane (milestone: continuous, stage: started) — scope: project/a1-specforge/spec/006-specforge-kritis-profile.md
 - **010-vault-cockpit-contract** — Vault cockpit contract — every a1 status readable in Obsidian on Mac, server and phone (milestone: continuous, stage: started) — scope: project/a1-specforge/spec/010-vault-cockpit-contract.md
 - **011-intent-queue-consumer** — Intent queue consumer — the a1 half of triggering skills from the phone via the vault (milestone: continuous, stage: started) — scope: project/a1-specforge/spec/011-intent-queue-consumer.md
+- **047-outer-sandbox-hull** — Fixed repo outer sandbox for verify/merge-check (outer-sandbox.sh hull, gate-log lock override, run-dir cleanup rules, bootstrap sandbox) plus gitlink/index fixes; follow-up of 043 wrapper logic (formerly called 043b) (milestone: continuous, stage: started) — scope: project/a1-specforge/spec/043-outer-sandbox-hull.md, project/a1-specforge/plans/043-outer-sandbox-hull-wave-plan.md
 
 ## Next cursor
 

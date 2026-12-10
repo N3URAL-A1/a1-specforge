@@ -122,3 +122,11 @@ Rotated entries beyond the 100-entry ROADMAP.md Changelog window (append-only, o
 - **2026-11-12** — 026-fast-fixture-suites -> merge — stage transition via `product stage`
 - **2026-11-12** — 026-fast-fixture-suites -> origin-cleanup — stage transition via `product stage`
 - **2026-11-12** — 026-fast-fixture-suites -> done — stage transition via `product stage`
+- **2026-11-12** — 024-ux-studio -> complete — stage transition via `product stage`
+- **2026-11-12** — 024-ux-studio -> review — stage transition via `product stage`
+- **2026-11-12** — 024-ux-studio -> verify — stage transition via `product stage`
+- **2026-11-12** — 024-ux-studio -> merge — stage transition via `product stage`
+- **2026-11-12** — 024-ux-studio -> origin-cleanup — stage transition via `product stage`
+- **2026-11-12** — 024-ux-studio -> done — stage transition via `product stage`
+- **2026-11-12** — feature '027-lean-pipeline' added — new feature via `product add-feature`
+- **2026-11-12** — feature.md created for '027-lean-pipeline' — formal spec/plan attached via `product feature-init`

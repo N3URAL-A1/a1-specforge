@@ -14,6 +14,7 @@
 //   3. validation (FR-003): class, question, 2..8 distinct options, a recommendation that is one of them  exit 2
 //   4. text hygiene (FR-017): clean + clip, refuse text matched by the xprov secret filter (names the pattern, never
 //      the text; audit line `refusal`)                                       exit 2
+//      The session id (--session, else the session env, else `unknown`) is chosen by owner-text `sessionIdOf` (spec 042) and refused the same way.
 //   5. route probe (owner-route.cjs; the only child processes are its two read-only tmux calls)
 //      dialog -> stdout `route=dialog`, no record, no audit line               exit 3
 //      (FR-018, chosen behaviour: the audit log records questions that went to Oskar and refusals; a route=dialog fallback is
@@ -113,11 +114,11 @@ function nowMs() {
   return Date.now();
 }
 
-function buildRecord(v, flags, qid) {
+function buildRecord(v, flags, qid, sessionId) {
   const created = nowMs();
   const rec = {
     version: 1, qid,
-    session_id: text.cleanText(first(flags, 'session') || process.env.CLAUDE_SESSION_ID || 'unknown'),
+    session_id: sessionId,
     repo: text.cleanText(first(flags, 'repo') || process.cwd()),
     class: first(flags, 'class') || 'decision',
     question: v.question, options: v.options, recommended: v.recommended,
@@ -126,10 +127,10 @@ function buildRecord(v, flags, qid) {
   return { ...rec, question_sha256: text.sha256Question(rec) };
 }
 
-function writeNew(v, flags) {
+function writeNew(v, flags, sessionId) {
   let last = { ok: false, reason: 'store_unsafe' };
   for (let i = 0; i < QID_TRIES; i++) {
-    const rec = buildRecord(v, flags, store.newQid());
+    const rec = buildRecord(v, flags, store.newQid(), sessionId);
     last = store.writeQuestion(rec);
     if (last.ok) return { ok: true, record: rec };
     if (last.reason !== 'exists') break;
@@ -170,9 +171,11 @@ function run(args) {
     refuse('refusal', `secret_refused:${secret.pattern_name}`);
     return usage(`secret_refused (${secret.pattern_name}); nothing was stored`);
   }
+  const sid = text.sessionIdOf(first(flags, 'session'), process.env);
+  if (!sid.ok) return usage('the session id looks like a secret; nothing was stored');   // spec 042 FR-003: nothing written, no audit line either
   const decision = route.probe(process.env);
   if (decision.route !== 'oskar') return toDialog(null);
-  const written = writeNew(v, flags);
+  const written = writeNew(v, flags, sid.value);
   if (!written.ok) return toDialog(`store_failed (${written.reason})`);
   const logged = audit.append({ qid: written.record.qid, event: 'ask', reason: 'ok', source: 'cli', question_sha256: written.record.question_sha256 });
   if (!logged.ok) err(`audit line not written (${logged.reason})`);

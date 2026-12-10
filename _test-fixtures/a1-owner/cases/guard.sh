@@ -66,8 +66,8 @@ assert_rc "owner with an unknown subcommand exits 2" 2 "$OWNER_RC" "$OWNER_OUT"
 owner_run
 assert_rc "owner without a subcommand exits 2" 2 "$OWNER_RC" "$OWNER_OUT"
 if grep -q "require('child_process')\|require(\"child_process\")\|node:child_process" "$REPO_ROOT/_shared/lib/owner-cli.cjs"; then bad "owner-cli.cjs must not use child_process"; else ok "owner-cli.cjs has no child_process"; fi
-[[ "$(node -p "require(process.argv[1]).SUBCOMMANDS.join(' ')" "$REPO_ROOT/_shared/lib/owner-cli.cjs")" == "ask answer pin verify status list remind withdraw" ]] \
-  && ok "owner-cli registers the eight subcommands" || bad "owner-cli subcommand list differs"
+[[ "$(node -p "require(process.argv[1]).SUBCOMMANDS.join(' ')" "$REPO_ROOT/_shared/lib/owner-cli.cjs")" == "ask answer pin verify status list remind withdraw show" ]] \
+  && ok "owner-cli registers the nine subcommands (spec 042 appends show)" || bad "owner-cli subcommand list differs"
 
 # Test mode is a property of the tree copy: the live module exports no TEST_MODE, the copy does.
 [[ "$(node -p "require(process.argv[1]).TEST_MODE === undefined" "$REPO_ROOT/_shared/lib/xprov-owner-home.cjs")" == "true" ]] \
