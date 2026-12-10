@@ -143,33 +143,6 @@ gm_real_pwned_g() {
 if real_hull_usable; then gm_real_pwned_g; else skp "GM12 PWNED-G through the real hull: bwrap or a systemd user scope is not usable here (the cases above use the stub)"; fi
 
 # ---------- mutant arms ----------
-GM_MUT_N=0
-# gm_mutant <name> <case fn> <label prefix that must go red> <anchor> <replacement> [<anchor> <replacement>]...
-# Copies the hull, replaces each anchor (it must occur exactly once), runs the case against the copy in a subshell and
-# demands a FAIL line starting with the label prefix. The copy lives below the suite's scratch root.
-gm_mutant() {
-  local name=$1 fn=$2 want=$3 mdir out hdir=${SCRIPT%/*}; shift 3
-  GM_MUT_N=$((GM_MUT_N + 1)); mk_workdir mdir "gm-mutant-$GM_MUT_N"
-  cp "$SCRIPT" "$mdir/outer-sandbox.sh" || exit 2
-  # the hull sources its helper from next to itself (outer-sandbox-prefix.sh): the copy carries it, and an anchor may sit in either file
-  if [[ -f "$hdir/outer-sandbox-prefix.sh" ]]; then cp "$hdir/outer-sandbox-prefix.sh" "$mdir/outer-sandbox-prefix.sh" || exit 2; fi
-  out="$(node -e '
-    const fs = require("fs"); const [dir, ...pairs] = process.argv.slice(1);
-    const files = ["outer-sandbox.sh", "outer-sandbox-prefix.sh"].map((n) => dir + "/" + n).filter((f) => fs.existsSync(f));
-    const src = new Map(files.map((f) => [f, fs.readFileSync(f, "utf8")]));
-    for (let i = 0; i < pairs.length; i += 2) {
-      const hits = files.filter((f) => src.get(f).includes(pairs[i]));
-      const n = files.reduce((a, f) => a + src.get(f).split(pairs[i]).length - 1, 0);
-      if (n !== 1) { console.error("anchor found " + n + " times (want exactly 1): " + pairs[i]); process.exit(3); }
-      src.set(hits[0], src.get(hits[0]).replace(pairs[i], () => pairs[i + 1]));
-    }
-    for (const [f, s] of src) fs.writeFileSync(f, s);' "$mdir" "$@" 2>&1)" || { bad "GM mutant $name: the anchor was not applied" "$out"; return 0; }
-  out="$( SCRIPT="$mdir/outer-sandbox.sh"; "$fn" 2>&1 )"
-  case "$out" in
-    *"FAIL  $want"*) ok "GM mutant $name: $want goes red" ;;
-    *) bad "GM mutant $name: $want did not go red" "$(printf '%s\n' "$out" | head -8)" ;;
-  esac
-}
 GM_DERIV='done <"$m/gitlinks.list"'
 GM_UNRD='osbx_unreadable_dirs "$wt"'
 GM_FERR='osbx_finderr_lines "$m/nested.err" "$frc"'

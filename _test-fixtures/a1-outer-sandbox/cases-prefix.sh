@@ -23,17 +23,6 @@
 
 PX_PAYLOAD_ENV='printenv TMPDIR; stat -c "%a %u" "$TMPDIR" "$TMPDIR/.."; ls -A "$1" | wc -l'
 
-# px_json <prefix>...: the verify.json text with an outer_sandbox naming the prefixes
-px_json() { node -e 'console.log(JSON.stringify({ outer_sandbox: { tmp_prefixes: process.argv.slice(1) } }))' "$@"; }
-
-# px_commit <verify.json text> [branch]: commits .a1/verify.json in $CASE/wt (on main unless a branch is given: then a new branch from HEAD)
-px_commit() {
-  local g=(git -C "$CASE/wt" -c commit.gpgsign=false -c user.name=t -c user.email=t@t)
-  [[ -n "${2:-}" ]] && { "${g[@]}" checkout -q -b "$2" || exit 2; } || "${g[@]}" symbolic-ref HEAD refs/heads/main
-  mkdir -p "$CASE/wt/.a1" && printf '%s\n' "$1" > "$CASE/wt/.a1/verify.json" || exit 2
-  "${g[@]}" add -A && "${g[@]}" commit -q --allow-empty -m "config" || exit 2
-}
-
 # px_case <name>: a case with the prefix $PX_P (existing, mode 700, below $CASE/pfx) named in the committed config
 px_case() {
   case_start "$1"
