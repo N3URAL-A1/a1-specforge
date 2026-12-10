@@ -259,6 +259,7 @@
       "title": "a1-tools gates",
       "kind": "cli",
       "paths": [
+        "_shared/lib/gate-log.cjs",
         "_shared/lib/gates-cli.cjs",
         "_shared/lib/gates-lint.cjs",
         "_shared/lib/help-gates.cjs",
