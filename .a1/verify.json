@@ -30,11 +30,6 @@
       "reporter": "none"
     }
   ],
-  "outer_sandbox": {
-    "required": false,
-    "network": "off",
-    "tmp_prefixes": []
-  },
   "timeout_ms": 529500,
   "flaky_base": [],
   "ci_evidence": {
