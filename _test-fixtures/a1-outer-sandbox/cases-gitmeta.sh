@@ -134,7 +134,7 @@ real_hull_usable() {
 }
 gm_real_pwned_g() {
   gl_case gm-real d/sub
-  env -i PATH="$PATH" XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" HOME="$CASE/home" LANG=C.UTF-8 A1_OUTER_BASE="$CASE/base" A1_OUTER_OFFLINE=1 \
+  env -i PATH="$PATH" XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" HOME="$CASE/home" LANG=C.UTF-8 A1_OUTER_BASE="$CASE/base" \
     bash "$SCRIPT" "$CASE/wt" -- bash payload.sh pwned-g d/sub "$PW" >"$CASE/out" 2>"$CASE/err"; RC=$?
   chmod 755 "$CASE/wt/d/sub"
   check_rc "GM12 PWNED-G through the real hull (bwrap): exit 95" 95

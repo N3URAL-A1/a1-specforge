@@ -5,7 +5,7 @@
 # Red-making changes (each re-inserted into the script and proven red, see the wave report):
 #   - bind the gh dir without A1_OUTER_GH=1                 -> N1, N3
 #   - drop the warning line                                 -> N2
-#   - drop the install-command refusal                      -> I1..I6, I7c
+#   - drop the install-command refusal (network on)         -> I1..I6   (the network rules proper: cases-network.sh)
 #   - skip the bwrap probe / systemd-run probe              -> P3 / P4
 #   - exit 1 instead of 99 for a missing tool               -> P1, P2
 #   - pass GH_TOKEN into --setenv                           -> E2
@@ -29,7 +29,7 @@ check "N1 default: no argv word mentions the gh dir, .config/gh, hosts.yml" "$(!
 check "N1b default: no GH_TOKEN, GITHUB_TOKEN or token value in the bwrap argv or inside" "$(! grep -Eq 'GH_TOKEN|GITHUB_TOKEN|secret-' "$A" "$CASE/out"; echo $?)"
 check "N1c default: no warning on stderr" "$(! grep -qi 'token' "$CASE/err"; echo $?)" "err: $(cat "$CASE/err")"
 
-gh_case n-gh "A1_OUTER_GH=1"
+gh_case n-gh "A1_OUTER_GH=1" "A1_OUTER_NETWORK=1"   # gh needs the network (spec 043 FR-003); with it off the run is refused: cases-network.sh NG1
 run_osbx "$CASE/wt" -- env
 A="$CASE/log/bwrap.main.argv"
 run_dir="$(awk '$0=="--setenv"{getline n; getline v; if(n=="HOME")print v}' "$A")"
@@ -45,18 +45,19 @@ for v in 0 yes true ""; do
 done
 
 case_start n-nodir
-OSBX_ENV=("A1_OUTER_GH=1" "A1_OUTER_GH_DIR=$CASE/does-not-exist")
+OSBX_ENV=("A1_OUTER_GH=1" "A1_OUTER_NETWORK=1" "A1_OUTER_GH_DIR=$CASE/does-not-exist")
 run_osbx "$CASE/wt" -- true
-check "N4 A1_OUTER_GH=1 but no gh dir on the host: nothing bound, no warning, run succeeds" "$([[ "$RC" -eq 0 ]] && ! grep -q 'gh' "$CASE/log/bwrap.main.argv" && ! grep -qi 'token' "$CASE/err"; echo $?)"
+check "N4 A1_OUTER_GH=1 and the network on but no gh dir on the host: nothing bound, no gh warning, run succeeds" "$([[ "$RC" -eq 0 ]] && ! grep -q 'gh' "$CASE/log/bwrap.main.argv" && ! grep -qi 'gh token' "$CASE/err"; echo $?)"
 
-# ---------- FR-020: install commands need A1_OUTER_OFFLINE=1 ----------
+# ---------- FR-020 / spec 043 FR-013: install commands are refused while the network is on ----------
 inst_refused() { # inst_refused <label> <command...>
   local label=$1; shift
   case_start "inst"
+  OSBX_ENV=("A1_OUTER_NETWORK=1")
   run_osbx "$CASE/wt" -- "$@"
   check_rc "$label: refused with exit 97" 97
   check "$label b: refused before anything was created (no base dir, no run dir, stubs idle)" "$([[ ! -e "$CASE/base" ]] && nothing_started; echo $?)"
-  check "$label c: the message names A1_OUTER_OFFLINE=1 and says to fetch dependencies outside the sandbox first" "$(grep -q 'A1_OUTER_OFFLINE=1' "$CASE/err" && grep -qi 'outside the sandbox' "$CASE/err"; echo $?)" "err: $(cat "$CASE/err")"
+  check "$label c: the message says the network is on and to fetch dependencies outside the sandbox first" "$(grep -qi 'network is on' "$CASE/err" && grep -qi 'outside the sandbox' "$CASE/err"; echo $?)" "err: $(cat "$CASE/err")"
 }
 inst_refused "I1 npm ci" npm ci
 inst_refused "I2 npm install" npm install left-pad
@@ -89,14 +90,13 @@ inst_refused "I6u uv add" uv add requests
 inst_refused "I6v bash -lc with env and uv" bash -lc 'env A=1 uv sync'
 
 case_start inst-ok
-OSBX_ENV=("A1_OUTER_OFFLINE=1")
 run_osbx "$CASE/wt" -- npm ci
-check "I7 with A1_OUTER_OFFLINE=1 npm ci is not refused (reaches the sandbox, offline; npm itself is absent: 127)" "$([[ -e "$CASE/log/bwrap.main.argv" && "$RC" -ne 97 ]] && grep -qx -- '--unshare-net' "$CASE/log/bwrap.main.argv"; echo $?)" "rc=$RC err: $(cat "$CASE/err")"
+check "I7 default (network off): npm ci is not refused (reaches the sandbox with --unshare-net; npm itself is absent: 127)" "$([[ -e "$CASE/log/bwrap.main.argv" && "$RC" -ne 97 ]] && grep -qx -- '--unshare-net' "$CASE/log/bwrap.main.argv"; echo $?)" "rc=$RC err: $(cat "$CASE/err")"
 check "I7b the gh dir is not bound and there is no warning (gh is opt-in)" "$(! grep -qi 'token' "$CASE/err"; echo $?)"
-case_start inst-offline-other
-OSBX_ENV=("A1_OUTER_OFFLINE=0")
+case_start inst-net-other
+OSBX_ENV=("A1_OUTER_NETWORK=0")
 run_osbx "$CASE/wt" -- npm ci
-check_rc "I7c A1_OUTER_OFFLINE=0 is not '1': npm ci is refused" 97
+check "I7c A1_OUTER_NETWORK=0 is not '1': the network stays off and npm ci is not refused" "$([[ -e "$CASE/log/bwrap.main.argv" && "$RC" -ne 97 ]]; echo $?)" "rc=$RC err: $(cat "$CASE/err")"
 for okcmd in "npm test" "npm run build" "yarn test" "pnpm test" "pip list" "python -m pytest" "uv run pytest" "bash -c true" "env FOO=1 true"; do
   case_start inst-notinstall
   # shellcheck disable=SC2086
@@ -115,8 +115,8 @@ run_osbx --help
 H="$CASE/out"
 check_rc "H1 --help exits 0" 0
 check "H2a --help is honest: only the first words are inspected, other ways are the caller's job" "$(tr '\n' ' ' < "$H" | tr -s ' ' | grep -qi 'first words' && grep -qi "caller's responsibility" "$H"; echo $?)"
-check "H2 it states that A1_OUTER_OFFLINE=1 is mandatory for foreign code such as npm ci" "$(grep -q 'A1_OUTER_OFFLINE=1' "$H" && grep -qi 'mandatory' "$H" && grep -q 'npm ci' "$H"; echo $?)" "out: $(head -c 400 "$H")"
-miss=""; for v in A1_OUTER_BASE A1_OUTER_GH A1_OUTER_OFFLINE A1_OUTER_GH_DIR A1_TEST_MEM A1_TEST_SECS; do grep -q "$v" "$H" || miss="$miss $v"; done
+check "H2 it states that install commands such as npm ci are refused while the network is on" "$(grep -qi 'while the network is ON' "$H" && grep -q 'npm ci' "$H"; echo $?)" "out: $(head -c 400 "$H")"
+miss=""; for v in A1_OUTER_BASE A1_OUTER_GH A1_OUTER_NETWORK A1_OUTER_OFFLINE A1_OUTER_GH_DIR A1_TEST_MEM A1_TEST_SECS; do grep -q "$v" "$H" || miss="$miss $v"; done
 check "H3 it lists every env var the script reads" "$([[ -z "$miss" ]]; echo $?)" "missing:$miss"
 miss=""; for c in 96 97 99; do grep -q "\b$c\b" "$H" || miss="$miss $c"; done
 check "H4 it documents the exit codes 96, 97, 99" "$([[ -z "$miss" ]]; echo $?)" "missing:$miss"
@@ -125,27 +125,26 @@ check "H6 --help creates nothing (no base dir)" "$([[ ! -e "$CASE/base" ]]; echo
 run_osbx -h
 check_rc "H7 -h is the same" 0
 
-# ---------- network: A1_OUTER_OFFLINE (review fix, Samuel MAJOR) ----------
-# Default stays online (merge-check needs gh/network; Known Issue: abstract unix sockets and localhost services
-# are reachable). A1_OUTER_OFFLINE=1 adds --unshare-net. Red-making change: never pass it -> O2; always pass it -> O1, O3.
+# ---------- network: A1_OUTER_OFFLINE (deprecated since spec 043 Wave 3; the network rules proper are in cases-network.sh) ----------
+# Default is OFFLINE now (--unshare-net). A1_OUTER_OFFLINE=1 is accepted and changes nothing. Red-making change: never pass --unshare-net -> O1, O2, O3.
 case_start net-default
 run_osbx "$CASE/wt" -- true
-check "O1 default: no --unshare-net (the run stays online)" "$(! grep -qx -- '--unshare-net' "$CASE/log/bwrap.main.argv"; echo $?)"
+check "O1 default: --unshare-net is in the bwrap argv (the run is offline)" "$(grep -qx -- '--unshare-net' "$CASE/log/bwrap.main.argv"; echo $?)"
 case_start net-offline
 OSBX_ENV=("A1_OUTER_OFFLINE=1")
 run_osbx "$CASE/wt" -- true
-check "O2 A1_OUTER_OFFLINE=1: --unshare-net is in the bwrap argv" "$(grep -qx -- '--unshare-net' "$CASE/log/bwrap.main.argv"; echo $?)"
+check "O2 A1_OUTER_OFFLINE=1 (deprecated): --unshare-net is in the bwrap argv" "$(grep -qx -- '--unshare-net' "$CASE/log/bwrap.main.argv"; echo $?)"
 for v in 0 yes true ""; do
   case_start net-other
   OSBX_ENV=("A1_OUTER_OFFLINE=$v")
   run_osbx "$CASE/wt" -- true
-  check "O3 A1_OUTER_OFFLINE='$v' is not exactly 1: no --unshare-net" "$(! grep -qx -- '--unshare-net' "$CASE/log/bwrap.main.argv"; echo $?)"
+  check "O3 A1_OUTER_OFFLINE='$v': still --unshare-net (the default)" "$(grep -qx -- '--unshare-net' "$CASE/log/bwrap.main.argv"; echo $?)"
 done
 case_start net-help
 run_osbx --help
 H="$CASE/out"
-check "O4 --help lists A1_OUTER_OFFLINE and recommends it for any run without network need" "$(grep -q 'A1_OUTER_OFFLINE' "$H" && grep -qi 'offline' "$H" && tr '\n' ' ' < "$H" | tr -s ' ' | grep -qi 'needs no network'; echo $?)"
-check "O5 --help names the abstract-socket / localhost exposure of the default as Known Issue with the host-side advice" "$(tr '\n' ' ' < "$H" | tr -s ' ' | grep -qi 'abstract' && grep -qi 'localhost' "$H" && grep -q 'nolisten local' "$H" && grep -q -- '-auth' "$H"; echo $?)"
+check "O4 --help lists A1_OUTER_OFFLINE as deprecated and says offline is the default" "$(grep -q 'A1_OUTER_OFFLINE' "$H" && grep -qi 'deprecated' "$H" && tr '\n' ' ' < "$H" | tr -s ' ' | grep -qi 'no network by default'; echo $?)"
+check "O5 --help names the abstract-socket / localhost exposure of the network-on mode as Known Issue with the host-side advice" "$(tr '\n' ' ' < "$H" | tr -s ' ' | grep -qi 'abstract' && grep -qi 'localhost' "$H" && grep -q 'nolisten local' "$H" && grep -q -- '-auth' "$H"; echo $?)"
 
 # ---------- FR-022: tool probes ----------
 probe_case() { # probe_case <name> <path-mode> [env...]; path-mode: nobwrap | nosystemd | both
@@ -178,7 +177,7 @@ probe_case p-ok both
 run_osbx "$CASE/wt" -- touch "$CASE/marks/ran"
 check_rc "P5 both tools fine: runs" 0
 check "P5b the command ran, the probes were called with --user --scope" "$(mark_ran && grep -qx -- '--user' "$CASE/log/systemd.probe.argv" && grep -qx -- '--scope' "$CASE/log/systemd.probe.argv" && [[ -s "$CASE/log/bwrap.probe.argv" ]]; echo $?)"
-probe_case p-order nobwrap
+probe_case p-order nobwrap "A1_OUTER_NETWORK=1"   # an install command is refused only while the network is on
 run_osbx "$CASE/wt" -- npm ci
 check_rc "P6 install refusal (97) comes before the probes (99)" 97
 run_osbx

@@ -40,10 +40,10 @@ rh_case() {
   RH_ENV=()
 }
 
-# rh_run <hull args...>: the real script, real bwrap, a cleared environment, no network; stdout/stderr in $CASE/out, $CASE/err; status in RC.
+# rh_run <hull args...>: the real script, real bwrap, a cleared environment (no network: the hull default); stdout/stderr in $CASE/out, $CASE/err; status in RC.
 rh_run() {
   env -i PATH="$RH_PATH" XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" HOME="$CASE/home" LANG=C.UTF-8 \
-    A1_OUTER_BASE="$CASE/base" A1_OUTER_OFFLINE=1 ${RH_ENV[@]+"${RH_ENV[@]}"} bash "$SCRIPT" "$@" >"$CASE/out" 2>"$CASE/err"
+    A1_OUTER_BASE="$CASE/base" ${RH_ENV[@]+"${RH_ENV[@]}"} bash "$SCRIPT" "$@" >"$CASE/out" 2>"$CASE/err"
   RC=$?
 }
 
