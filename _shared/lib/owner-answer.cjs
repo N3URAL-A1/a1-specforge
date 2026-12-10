@@ -1,7 +1,7 @@
 'use strict';
 
 // ---------------------------------------------------------------------------
-// owner-answer — `owner answer` and `owner pin`, Oskar's writer side (spec 040 FR-006, FR-012, FR-014, wave 3).
+// owner-answer — `owner answer`, Oskar's writer side (spec 040 FR-006, FR-012, FR-014, wave 3); `owner pin` moved to owner-pin.cjs (spec 042).
 //
 //   owner answer <qid> --choice <label|other> --source <src> [--text <free text>]
 //   owner answer <qid> --choice <canonical label> --source delegation:<path> --reason <text>     (class consent-request, spec 041: see "class consent-request" below)
@@ -284,20 +284,7 @@ function answer(args) {
   out('answered');
 }
 
-function pin(args) {
-  const parsed = parseArgs(args, []);
-  if (parsed.error) return usage(`owner pin: ${parsed.error}`);
-  if (parsed.positional.length !== 1) return usage('owner pin <oskar-id>');
-  const id = parsed.positional[0];
-  const hit = proctree.inOrchestratorTree();
-  if (!hit.ok) return notOskar(null, 'pin');
-  if (!OSKAR_ID_RE.test(id) || !text.refuseSecret([id]).ok) return refuse('bad_id', null, 'pin');
-  const lin = lineage(hit);
-  if (lin.pane_start === null) return refuse('write_failed', null, 'pin');
-  const w = store.writePin({ version: 1, oskar_id: id, pinned: nowIso(), pane_pid: lin.pane_pid, pane_start: lin.pane_start, lineage: lin });
-  if (!w.ok) return refuse(w.reason === 'store_unsafe' ? 'store_unsafe' : 'write_failed', null, 'pin');
-  note('pin', null, 'ok', 'pin');
-  out('pinned');
-}
+/** `owner pin` lives in owner-pin.cjs (spec 042); loaded lazily so the two modules never load each other at require time. */
+const pin = (args) => require('./owner-pin.cjs').pin(args);
 
-module.exports = { answer, pin, sourceOk, nowIso, vaultRoot, consentVaultRoot };
+module.exports = { answer, pin, sourceOk, nowIso, vaultRoot, consentVaultRoot, shared: { parseArgs, lineage, note, refuse, notOskar, out, usage, OSKAR_ID_RE } };
