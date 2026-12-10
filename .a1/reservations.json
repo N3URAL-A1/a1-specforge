@@ -14,6 +14,38 @@
       "by": "047-outer-sandbox-hull",
       "at": "2026-12-08T03:21:42.310Z",
       "stage": "started"
+    },
+    {
+      "type": "code_scope",
+      "paths": [
+        "_shared/lib/owner-text.cjs",
+        "_shared/lib/owner-ask.cjs",
+        "_shared/lib/owner-cli.cjs",
+        "_shared/lib/owner-answer.cjs",
+        "_shared/lib/owner-pin.cjs",
+        "_shared/lib/owner-pin-self.cjs",
+        "_shared/lib/owner-proctree.cjs",
+        "_shared/lib/owner-show.cjs",
+        "_shared/lib/owner-show-format.cjs",
+        "_shared/lib/xprov-consent-oskar.cjs",
+        "_shared/owner-question-routing.md",
+        ".a1/verify/feature-map.json",
+        "_test-fixtures/a1-owner/fixtures/consent-base.json",
+        "_test-fixtures/a1-owner/fixtures/followup-lib.cjs",
+        "_test-fixtures/a1-owner/fixtures/session-id-checks.cjs",
+        "_test-fixtures/a1-owner/fixtures/show-checks.cjs",
+        "_test-fixtures/a1-owner/fixtures/pin-check-checks.cjs",
+        "_test-fixtures/a1-owner/fixtures/pin-self-checks.cjs",
+        "_test-fixtures/a1-owner/cases/session-id.sh",
+        "_test-fixtures/a1-owner/cases/show.sh",
+        "_test-fixtures/a1-owner/cases/pin-check.sh",
+        "_test-fixtures/a1-owner/cases/pin-self.sh",
+        "_test-fixtures/a1-owner/run-routing-doc.sh",
+        "_test-fixtures/a1-xprov/parts/56-oskar-ask.sh"
+      ],
+      "by": "052-owner-cli-followups",
+      "at": "2026-12-10T00:01:39.231Z",
+      "stage": "started"
     }
   ]
 }

@@ -4,7 +4,7 @@ type: roadmap
 project: a1-specforge
 title: "a1-specforge — Roadmap"
 status: active
-updated: 2026-12-09
+updated: 2026-12-10
 source: "migrated from docs/roadmap.md v3.0 (2026-07-10)"
 milestones:
   - id: m0-repo-extract
@@ -530,6 +530,18 @@ features:
     finished: 2026-12-09
     spec_path: project/a1-specforge/spec/041-codex-consent-via-oskar.md
     plan_path: project/a1-specforge/plans/041-codex-consent-via-oskar-wave-plan.md
+  - id: 052-owner-cli-followups
+    milestone: continuous
+    title: "Owner CLI follow-ups for the Oskar side (session id fallback, owner show, pin --check/--self, withdrawn marker)"
+    status: in-flight
+    stage: started
+    depends_on:
+      - 049-owner-questions-via-oskar
+      - 051-codex-consent-via-oskar
+    started: 2026-12-10
+    finished: null
+    spec_path: project/a1-specforge/spec/042-owner-cli-followups.md
+    plan_path: null
 next: 006-specforge-kritis-profile
 ---
 
@@ -616,9 +628,6 @@ None.
 
 ## Changelog
 
-- **2026-11-12** — 024-ux-studio -> complete — stage transition via `product stage`
-- **2026-11-12** — 024-ux-studio -> review — stage transition via `product stage`
-- **2026-11-12** — 024-ux-studio -> verify — stage transition via `product stage`
 - **2026-11-12** — 024-ux-studio -> merge — stage transition via `product stage`
 - **2026-11-12** — 024-ux-studio -> origin-cleanup — stage transition via `product stage`
 - **2026-11-12** — 024-ux-studio -> done — stage transition via `product stage`
@@ -716,6 +725,9 @@ None.
 - **2026-12-09** — 051-codex-consent-via-oskar -> origin-cleanup — stage transition via `product stage`
 - **2026-12-09** — 051-codex-consent-via-oskar -> done — stage transition via `product stage`
 - **2026-12-09** — feature.md created for '051-codex-consent-via-oskar' — formal spec/plan attached via `product feature-init`
+- **2026-12-09** — feature '052-owner-cli-followups' added — Spec 042: owner CLI changes requested by the Oskar side (ai-harness spec 027)
+- **2026-12-09** — feature.md created for '052-owner-cli-followups' — formal spec/plan attached via `product feature-init`
+- **2026-12-10** — 052-owner-cli-followups -> started — stage transition via `product stage`
 
 ## Appendix — migrated details
 
