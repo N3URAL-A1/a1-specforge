@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# Cases for the hardening of fix round 1 (spec 043; Samuel SEC-2..SEC-6). Sourced by run-tests.sh after cases-guardlint.sh (uses case_start, run_osbx, rh_case, rh_run, rh_skip, hp_case,
+# hp_run, gm_mutant, check, check_rc, ok, bad, skp, argv_seq, SCRIPT, OSBX_PATH). Fixture sockets live under a fixture dir of the case only; no case ever connects to a socket of the host.
+#
+# SS   unix sockets that are reachable through a visible file system path (the network namespace does not help: a filesystem socket is reached by its path):
+#      tmpfs over the directories of the known daemons (/var/snap, /var/lib/lxd, /var/lib/docker, /var/lib/libvirt, when present), and a scan of the root file system
+#      plus every bind-visible directory (--ro-path, --rw-path): a socket found is covered by /dev/null (stat says character device, connect says refused);
+#      one that cannot be covered safely (a name with control characters, more than 64 of them) is a setup failure (97) naming the socket
+# SD   the systemd-run dollar probe: any answer but the two known ones is a setup failure (97, fail closed)
+# RW   --rw-path must not overlap the common git dir, the git dir, the pointer files, the hull's own directory or a --ro-path
+# HG   the helper loader is as strict as the runner's known-good check: not writable by other, not writable by a foreign group, the directory likewise, owned by the caller or root
+# HP   the host tools of the git state checks (find, sha256sum, ls, sort, git) are looked up on a fixed PATH (/usr/bin:/bin), never on the caller's
+#
+# Mutant arms (a hull copy with one change; the named label must go red):
+#   socket scan not applied -> SS1   fixed daemon dirs not hidden -> SS2   control characters accepted -> SS3   no cap on the number covered -> SS3b
+#   unknown dollar probe answer accepted -> SD1   overlap check removed -> RW1..RW5   loader mode check removed -> HG1, HG2   directory check removed -> HG3   caller PATH used -> HP1
+
+SS_DIRS=(/var/snap /var/lib/lxd /var/lib/docker /var/lib/libvirt)
+ss_sock() { python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$1"; }   # a socket file (bound, nobody listens): the fixture of every case here
+
+ss_runs() {
+  local d want got
+  if [[ "$RH_MODE" = none ]]; then rh_skip "SS fixture socket in a bind-visible directory"; else
+    rh_case ss1; mkdir -p -m 700 "$CASE/base" "$CASE/fx" || exit 2
+    ss_sock "$CASE/fx/s"; echo keep > "$CASE/fx/keep"
+    [[ -S "$CASE/fx/s" ]] || { bad "SS1 setup: the fixture socket was not made"; return 0; }
+    rh_run "$CASE/wt" --ro-path "$CASE/fx" -- bash -c 'if [ -S "$1/s" ]; then echo SOCKET; elif [ -c "$1/s" ]; then echo COVERED; else echo OTHER; fi; [ -f "$1/keep" ] && echo KEEP' _ "$CASE/fx"
+    check "SS1 a socket inside a bind-visible directory is not a socket inside the hull (covered: character device), the other files there stay" "$([[ "$(cat "$CASE/out")" == $'COVERED\nKEEP' ]]; echo $?)" "rc=$RC out: $(head -c 300 "$CASE/out")" "err: $(head -c 300 "$CASE/err")"
+    check "SS1b the fixture socket on the host is untouched (still a socket)" "$([[ -S "$CASE/fx/s" ]]; echo $?)"
+    rh_case ss3; mkdir -p -m 700 "$CASE/base" "$CASE/fx" || exit 2
+    ss_sock "$CASE/fx/$(printf 'a\nb')"
+    rh_run "$CASE/wt" --ro-path "$CASE/fx" -- true
+    check "SS3 a socket whose name has a control character cannot be covered safely: exit 97, the socket is named, nothing started" "$([[ "$RC" -eq 97 ]] && grep -q 'socket' "$CASE/err" && grep -q "fx/a" "$CASE/err"; echo $?)" "rc=$RC err: $(head -c 400 "$CASE/err")"
+    rh_case ss3b; mkdir -p -m 700 "$CASE/base" "$CASE/fx" || exit 2
+    for n in $(seq 1 66); do ss_sock "$CASE/fx/s$n" || exit 2; done
+    rh_run "$CASE/wt" --ro-path "$CASE/fx" -- true
+    check "SS3b more than 64 sockets found: exit 97 (too many to cover), the count is named" "$([[ "$RC" -eq 97 ]] && grep -qi 'too many' "$CASE/err"; echo $?)" "rc=$RC err: $(head -c 400 "$CASE/err")"
+  fi
+  # the daemons' directories: what is present on THIS host must be a tmpfs argument, what is absent must not be (a stub bwrap logs the argv)
+  case_start ss2; run_osbx "$CASE/wt" -- true
+  for d in "${SS_DIRS[@]}"; do
+    want=absent; [[ -d "$d" ]] && want=present
+    got=absent; argv_seq "$CASE/log/bwrap.main.argv" --tmpfs "$d" && got=present
+    check "SS2 $d: tmpfs over it exactly when it exists on this host ($want)" "$([[ "$got" = "$want" ]]; echo $?)" "got $got, want $want"
+  done
+}
+ss_runs
+gm_mutant "socket scan not applied" ss_runs SS1 'osbx_sock_mask || return $OSBX_EXIT_SETUP' 'true'
+gm_mutant "daemon directories not hidden" ss_runs SS2 'OSBX_SOCK_DIRS=(/var/snap /var/lib/lxd /var/lib/docker /var/lib/libvirt)' 'OSBX_SOCK_DIRS=()'
+gm_mutant "control characters accepted" ss_runs SS3 '*[[:cntrl:]]*) osbx_err "cannot cover the socket' '*[X]*) osbx_err "cannot cover the socket'
+gm_mutant "no cap on the sockets covered" ss_runs SS3b 'OSBX_SOCK_MAX=64' 'OSBX_SOCK_MAX=9999'
+
+sd_runs() {
+  case_start sd1; OSBX_ENV=(STUB_SD_PROBE_OUT=garbage); run_osbx "$CASE/wt" -- true
+  check "SD1 the dollar probe answers something unknown: exit 97, nothing started" "$([[ "$RC" -eq 97 ]] && ! test -e "$CASE/log/bwrap.main.calls"; echo $?)" "rc=$RC err: $(head -c 300 "$CASE/err")"
+  check "SD1b the message names the probe" "$(grep -qi 'dollar' "$CASE/err"; echo $?)" "err: $(head -c 300 "$CASE/err")"
+  case_start sd2; OSBX_ENV=(STUB_SD_PROBE_OUT='$'); run_osbx "$CASE/wt" -- true
+  check_rc "SD2 control: the probe says systemd expands dollars (the known answer): the run goes on" 0
+  case_start sd3; OSBX_ENV=(STUB_SD_PROBE_OUT='$$'); run_osbx "$CASE/wt" -- true
+  check_rc "SD3 control: the probe says systemd does not expand (the other known answer): the run goes on" 0
+}
+sd_runs
+gm_mutant "unknown dollar probe answer accepted" sd_runs SD1 '*) osbx_err "systemd-run printed an unexpected answer to the dollar probe; refusing to run (the words of the command could reach the payload changed)"; return $OSBX_EXIT_SETUP;;' '*) OSBX_SD_EXPANDS=0;;'
+
+rw_runs() {
+  local g
+  case_start rw1; mkdir -p "$CASE/scratch" "$CASE/ro" "$CASE/ro/inner" "$CASE/hull"; chmod 755 "$CASE/scratch" "$CASE/ro" "$CASE/ro/inner" "$CASE/hull"
+  git -C "$CASE/wt" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+  cp "$SCRIPT" "$CASE/hull/outer-sandbox.sh"; cp "${SCRIPT%/*}/outer-sandbox-prefix.sh" "$CASE/hull/" 2>/dev/null; chmod 755 "$CASE/hull"/*.sh
+  run_osbx "$CASE/wt" --rw-path "$CASE/scratch" -- true
+  check_rc "RW0 control: a disjoint scratch directory is accepted" 0
+  mkdir -p "$CASE/wt/.git/rwsub"; chmod 755 "$CASE/wt/.git" "$CASE/wt/.git/rwsub"   # not group-writable: the overlap rule is what must refuse
+  run_osbx "$CASE/wt" --rw-path "$CASE/wt/.git" -- true
+  check "RW1 --rw-path equal to the common git dir: exit 97, named" "$([[ "$RC" -eq 97 ]] && grep -q 'overlap' "$CASE/err"; echo $?)" "rc=$RC err: $(head -c 300 "$CASE/err")"
+  run_osbx "$CASE/wt" --rw-path "$CASE/wt/.git/rwsub" -- true
+  check_rc "RW2 --rw-path below the git dir (a place where a hook would live): exit 97" 97
+  run_osbx "$CASE/wt" --rw-path "$CASE/wt" -- true
+  check_rc "RW3 --rw-path above the git dir (the work tree itself holds it): exit 97" 97
+  run_osbx "$CASE/wt" --ro-path "$CASE/ro" --rw-path "$CASE/ro/inner" -- true
+  check_rc "RW4 --rw-path below a --ro-path (it would make the read-only tree writable): exit 97" 97
+  run_osbx "$CASE/wt" --ro-path "$CASE/ro/inner" --rw-path "$CASE/ro" -- true
+  check_rc "RW4b --rw-path above a --ro-path: exit 97" 97
+  env -i PATH="$OSBX_PATH" HOME="$CASE/home" LANG=C.UTF-8 A1_OUTER_BASE="$CASE/base" STUB_LOG="$CASE/log" bash "$CASE/hull/outer-sandbox.sh" "$CASE/wt" --rw-path "$CASE/hull" -- true >"$CASE/out" 2>"$CASE/err"; RC=$?
+  check_rc "RW5 --rw-path equal to the hull's own directory (script and helper would be writable): exit 97" 97
+}
+rw_runs
+gm_mutant "overlap check removed" rw_runs RW1 'osbx_rw_overlap "$common" "$gitdir" || return $OSBX_EXIT_SETUP' 'true'
+
+# HG: the helper loader (the helper is sourced and runs OUTSIDE the sandbox)
+hg_runs() {
+  local grp
+  grp="$(for g in $(id -G); do [[ "$g" != "$(id -g)" ]] && { echo "$g"; break; }; done)"
+  if [[ -z "$grp" ]]; then skp "HG1..HG3 foreign group: the caller has no group besides the primary one here"; return 0; fi
+  hp_case hg1; chmod 755 "$CASE/hull"; chmod 664 "$CASE/hull/$HP_NAME"; chgrp "$grp" "$CASE/hull/$HP_NAME"
+  hp_run -- --help
+  check_rc "HG1 helper writable by a FOREIGN group: exit 97" 97
+  hp_case hg2; chmod 755 "$CASE/hull"; chmod 664 "$CASE/hull/$HP_NAME"
+  hp_run -- --help
+  check_rc "HG2 control: helper writable by the caller's OWN primary group (a default checkout, umask 002): accepted" 0
+  hp_case hg3; chmod 775 "$CASE/hull"; chgrp "$grp" "$CASE/hull"
+  hp_run -- --help
+  check_rc "HG3 the hull's directory writable by a foreign group: exit 97" 97
+  hp_case hg4; chmod 757 "$CASE/hull"
+  hp_run -- --help
+  check_rc "HG4 the hull's directory writable by everyone: exit 97" 97
+}
+hg_runs
+gm_mutant "helper group-write check removed" hg_runs HG1 'if osbx_unsafe_mode "$h"; then' 'if false; then'
+gm_mutant "hull directory check removed" hg_runs HG3 '! osbx_unsafe_mode "$OSBX_SELF_DIR"' 'true'
+
+# HP: a PATH that names a directory with fake host tools in front must not get them run by the git state checks
+hpath_runs() {
+  local t
+  case_start hpa; mkdir -p "$CASE/evil" "$CASE/wt/sub"; chmod 755 "$CASE/evil"
+  for t in git find sha256sum ls sort; do printf '#!/usr/bin/env bash\necho %s >> "%s"\nexec "$(PATH=/usr/bin:/bin command -v %s)" "$@"\n' "$t" "$CASE/marks/evil-ran" "$t" > "$CASE/evil/$t"; chmod 755 "$CASE/evil/$t"; done
+  OSBX_PATH="$CASE/evil:$STUBS:$TOOLS"
+  run_osbx "$CASE/wt" -- true
+  check_rc "HP0 the run itself works with fake tools in front of PATH" 0
+  check "HP1 none of git, find, sha256sum, ls, sort was taken from the caller's PATH by the hull's host-side checks" "$([[ ! -s "$CASE/marks/evil-ran" ]]; echo $?)" "ran: $(sort -u "$CASE/marks/evil-ran" 2>/dev/null | tr '\n' ' ')"
+  OSBX_PATH="$STUBS:$TOOLS"
+}
+hpath_runs
+gm_mutant "caller PATH used for the host tools" hpath_runs HP1 'OSBX_HOST_PATH=/usr/bin:/bin' 'OSBX_HOST_PATH=$PATH'

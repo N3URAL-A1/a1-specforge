@@ -115,8 +115,8 @@ hp_self
 # mutant arms
 gm_mutant "helper taken from the environment" hp_not_from_env HP2b 'h="$OSBX_SELF_DIR/$OSBX_HELPER_NAME"' 'h="${A1_OUTER_PREFIX_HELPER:-$OSBX_SELF_DIR/$OSBX_HELPER_NAME}"'
 gm_mutant "helper symlink accepted" hp_symlink HP4 '[ -f "$h" ] && [ ! -L "$h" ] ||' '[ -f "$h" ] ||'
-gm_mutant "world-writable helper accepted" hp_writable HP5c 'in *[2367]) osbx_helper_no' 'in NEVER) osbx_helper_no'
-gm_mutant "helper of another user accepted" hp_writable HP5e '[ "$m" = "$(id -u)" ] || [ "$m" = 0 ] ||' 'true ||'
+gm_mutant "world-writable helper accepted" hp_writable HP5c '*[2367]) return 0;; esac   # other users may write' 'NEVER) return 0;; esac   # other users may write'
+gm_mutant "helper of another user accepted" hp_writable HP5e '[ "$m" = "$(id -u)" ] || [ "$m" = 0 ] || { osbx_helper_no "$h" "belongs to another user"' 'true || { osbx_helper_no "$h" "belongs to another user"'
 gm_mutant "missing helper skipped" hp_missing HP3 'osbx_load_helper || {' 'osbx_load_helper || [ ! -e "$OSBX_SELF_DIR/$OSBX_HELPER_NAME" ] || {'
 if [[ "$RH_MODE" != none ]]; then
   gm_mutant "hull dir not bound read-only" hp_self HP6b 'case "$OSBX_SELF_DIR/" in "$wt/"*) bw+=(--ro-bind "$OSBX_SELF_DIR" "$OSBX_SELF_DIR");; esac' ':'

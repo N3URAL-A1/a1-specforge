@@ -36,6 +36,7 @@ fi
 . "$SUITE_DIR/cases-plain.sh"
 . "$SUITE_DIR/cases-help.sh"
 . "$SUITE_DIR/cases-guardlint.sh"
+. "$SUITE_DIR/cases-hardening.sh"
 
 echo "a1-outer-sandbox: $pass passed, $fail failed, $skip skipped"
 [[ $fail -eq 0 ]]

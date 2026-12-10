@@ -78,6 +78,7 @@ if [ "${#props[@]}" -gt 0 ]; then
 else
   printf '%s\n' "$@" >> "$STUB_LOG/systemd.probe.argv"
   [ "${STUB_SYSD_PROBE_FAIL:-0}" = 1 ] && exit 1
+  if [ "${rest[0]:-}" = printf ]; then printf '%s' "${STUB_SD_PROBE_OUT-\$\$}"; exit 0; fi   # the dollar probe (this PATH has no printf binary): a systemd that does not expand, or the answer of STUB_SD_PROBE_OUT
 fi
 exec "${rest[@]}"
 STUB

@@ -267,7 +267,7 @@ bw_="$(argv_pos "$A" --bind "$CASE/wt" "$CASE/wt")"; bc="$(argv_pos "$A" --ro-bi
 check "V1 --tmpfs /var/tmp is in the argv" "$([[ -n "$vt" ]]; echo $?)" "argv: $(tr '\n' ' ' < "$A")"
 check "V1a it comes before every bind of the run dir's home/tmp, the worktree and the common .git (those win)" "$([[ -n "$vt" && -n "$bh" && -n "$bw_" && -n "$bc" && "$vt" -lt "$bh" && "$vt" -lt "$bw_" && "$vt" -lt "$bc" ]]; echo $?)" "vt=$vt home=$bh wt=$bw_ common=$bc"
 check "V1b the base dir's other run dirs stay hidden too (tmpfs over the base dir is kept)" "$(argv_seq "$A" --tmpfs "$CASE/base"; echo $?)"
-tm="$(awk '$0=="--tmpfs"{getline s; print s}' "$A" | tr '\n' ' ')"
+tm="$(awk '$0=="--tmpfs"{getline s; print s}' "$A" | grep -vxF -e /var/snap -e /var/lib/lxd -e /var/lib/docker -e /var/lib/libvirt | tr '\n' ' ')"   # the daemon dirs (SS2) come on top where present
 check "V2a a HOME below /home adds no further tmpfs (only /tmp /var/tmp /run /home and the base dir)" "$([[ "$tm" == "/tmp /var/tmp /run /home $CASE/base " ]]; echo $?)" "tmpfs: $tm"
 case_start home-out
 OSBX_ENV=("STUB_PASSWD_HOME=/usr/share")
@@ -279,7 +279,7 @@ for h in /usr /etc / /tmp /var/tmp /run /does/not/exist; do
   case_start home-skip
   OSBX_ENV=("STUB_PASSWD_HOME=$h")
   run_osbx "$CASE/wt" -- true
-  tm="$(awk '$0=="--tmpfs"{getline s; print s}' "$CASE/log/bwrap.main.argv" | tr '\n' ' ')"
+  tm="$(awk '$0=="--tmpfs"{getline s; print s}' "$CASE/log/bwrap.main.argv" | grep -vxF -e /var/snap -e /var/lib/lxd -e /var/lib/docker -e /var/lib/libvirt | tr '\n' ' ')"
   check "V2b a passwd HOME of '$h' (system dir, already hidden or missing) is not given a second tmpfs" "$([[ "$tm" == "/tmp /var/tmp /run /home $CASE/base " ]]; echo $?)" "rc=$RC tmpfs: $tm err: $(head -c 200 "$CASE/err")"
 done
 

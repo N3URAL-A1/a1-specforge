@@ -21,6 +21,7 @@ osbx_rm_pre() {
 # osbx_wipe DIR: the one recursive removal of this script (DIR passed the guards of its caller). The sandboxed command may have made
 # read-only or mode-000 dirs: restore access first, one chmod per directory before find reads it (never follows symlinks).
 osbx_wipe() {
+  local PATH=$OSBX_HOST_PATH
   find "$1" -type d -exec chmod u+rwx {} \; 2>/dev/null || true
   rm -rf --one-file-system -- "$1" || { osbx_err "removal of '$1' failed"; return 1; }
   [ ! -e "$1" ] || { osbx_err "'$1' is still there after removal"; return 1; }
@@ -159,8 +160,190 @@ osbx_make_run_dir() {
   case "${c##*/}" in run.??????) ;; *) osbx_err "run dir '$raw' has an unexpected name; leaving it alone"; return 1;; esac
   OSBX_RUN=$c   # from here on every way out tries the guarded removal (it refuses a dir without the marker)
   [ "$(stat -c '%a %u' -- "$c" 2>/dev/null)" = "700 $(id -u)" ] || { OSBX_RUN=""; osbx_err "run dir '$c' is not mode 700 and owned by this user; leaving it alone"; return 1; }
-  [ -z "$(ls -A -- "$c" 2>/dev/null)" ] || { OSBX_RUN=""; osbx_err "run dir '$c' is not empty; leaving it alone"; return 1; }
+  [ -z "$(PATH=$OSBX_HOST_PATH ls -A -- "$c" 2>/dev/null)" ] || { OSBX_RUN=""; osbx_err "run dir '$c' is not empty; leaving it alone"; return 1; }
   mkdir -m 700 -- "$c/$OSBX_META" "$c/home" "$c/tmp" || { osbx_err "cannot create meta, home and tmp in '$c'"; return 1; }
   : > "$c/$OSBX_META/$OSBX_MARKER" || { osbx_err "cannot write the marker file in '$c'"; return 1; }
+  return 0
+}
+
+# ---------------------------------------------------------------------------------------------------------------------------
+# The long parts of osbx_main (spec 043 fix round 1: osbx_main was 150 lines): they read and fill the locals of osbx_main (bash scoping).
+# ---------------------------------------------------------------------------------------------------------------------------
+
+# osbx_check_ro_path DIR: 0 when DIR can be bound read-only into the sandbox: an absolute, existing, canonical directory (no symlink in the
+# path, no `..`) that is not `/`. Otherwise the reason (naming DIR) on stderr and 1: a path that resolves somewhere else than it says would
+# bind something the caller did not mean.
+osbx_check_ro_path() {
+  local d=$1 o=${2:---ro-path} c
+  case "$d" in /*) ;; *) osbx_err "$o '$d' is not an absolute path"; return 1;; esac
+  [ "$d" != / ] || { osbx_err "$o '$d': refusing to bind the root"; return 1; }
+  [ -d "$d" ] || { osbx_err "$o '$d' is not an existing directory"; return 1; }
+  c=$(realpath -- "$d" 2>/dev/null)
+  [ "$c" = "$d" ] || { osbx_err "$o '$d' is not canonical (resolves to '$c': a symlink or a '..' in the path)"; return 1; }
+  return 0
+}
+
+# osbx_check_rw_path DIR: the ro-path rules, and DIR must be owned by the caller, not group or world writable, not a system directory, not HOME or above.
+osbx_check_rw_path() {
+  osbx_check_ro_path "$1" --rw-path || return 1
+  if osbx_forbidden "$1"; then osbx_err "--rw-path '$1' is a $OSBX_WHY"; return 1; fi
+  osbx_owned "$1" || { osbx_err "--rw-path '$1' has another owner"; return 1; }
+  if osbx_gw_writable "$1"; then osbx_err "--rw-path '$1' is group or world writable"; return 1; fi
+  return 0
+}
+
+# osbx_parse_opts ARGS...: the options between the worktree and the `--`, the `--` and a command (spec 043 FR-008, FR-015). Fills the caller's ropaths and rwpaths and
+# OSBX_CONFIG_REPO / OSBX_CONFIG_REF; sets OSBX_NARGS to the number of words before the command. A bad option or path: the reason on stderr and 97.
+osbx_parse_opts() {
+  local total=$# rp
+  while [ $# -gt 0 ] && [ "$1" != -- ]; do   # options between the worktree and the separator
+    case "$1" in
+      --ro-path) [ $# -ge 3 ] && [ "$2" != -- ] || { osbx_err "--ro-path needs a directory"; osbx_usage; return $OSBX_EXIT_SETUP; }
+                 ropaths+=("$2"); shift 2;;
+      --rw-path) [ $# -ge 3 ] && [ "$2" != -- ] || { osbx_err "--rw-path needs a directory"; osbx_usage; return $OSBX_EXIT_SETUP; }
+                 rwpaths+=("$2"); shift 2;;
+      --config-repo) [ $# -ge 3 ] && [ "$2" != -- ] || { osbx_err "--config-repo needs a directory"; osbx_usage; return $OSBX_EXIT_SETUP; }
+                     OSBX_CONFIG_REPO=$2; shift 2;;
+      --config-ref) { [ $# -ge 3 ] && [ "$2" != -- ] && case "$2" in -*) false;; esac; } || { osbx_err "--config-ref needs a commit (not starting with '-')"; osbx_usage; return $OSBX_EXIT_SETUP; }
+                    OSBX_CONFIG_REF=$2; shift 2;;
+      *) osbx_err "unknown option '$1'"; osbx_usage; return $OSBX_EXIT_SETUP;;
+    esac
+  done
+  [ "${1:-}" = -- ] || { osbx_usage; return $OSBX_EXIT_SETUP; }
+  shift
+  [ $# -ge 1 ] && [ -n "$1" ] || { osbx_usage; return $OSBX_EXIT_SETUP; }
+  OSBX_NARGS=$((total - $#))   # the options and the `--`: the caller shifts them away, the command words stay
+  for rp in ${ropaths[@]+"${ropaths[@]}"}; do osbx_check_ro_path "$rp" || return $OSBX_EXIT_SETUP; done
+  for rp in ${rwpaths[@]+"${rwpaths[@]}"}; do osbx_check_rw_path "$rp" || return $OSBX_EXIT_SETUP; done
+}
+
+# osbx_bw_build COMMAND...: builds the bwrap argv in the caller's array bw: the mounts, the namespaces, the cleared environment and the command. Reads the caller's wt, common,
+# gitdir, plain, pf, ropaths and rwpaths. Returns 97 when a mount point cannot be made.
+osbx_bw_build() {
+  local hh seen=" " pp dd e gh_dir rp f
+  # tmpfs over /tmp, /var/tmp and /run: nothing of other users or other runs below them is visible; the run dir's home/tmp, the
+  # worktree and its .git are bound back AFTER the tmpfs (the later mount wins), also when they lie below /var/tmp
+  bw=(bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp)
+  if osbx_tmpfs_vartmp; then bw+=(--tmpfs /var/tmp); fi
+  bw+=(--tmpfs /run)
+  # directories of daemons whose unix sockets are reached by path (the private net namespace does not stop that): hidden where present (spec 043 SEC-2)
+  for e in "${OSBX_SOCK_DIRS[@]}"; do dd=$(realpath -- "$e" 2>/dev/null) && [ -d "$dd" ] && bw+=(--tmpfs "$dd"); done
+  # the network is OFF unless osbx_net_decide turned it on: a private net namespace, and no DNS bind (FR-012)
+  if [ "$OSBX_NET" = on ]; then
+    [ -d "$OSBX_RESOLVE_DIR" ] && bw+=(--ro-bind "$OSBX_RESOLVE_DIR" "$OSBX_RESOLVE_DIR")
+  else
+    bw+=(--unshare-net)
+  fi
+  # tmpfs over the base dir hides the other run dirs; only this run's dir is bound back
+  bw+=(--tmpfs /home)
+  # a HOME outside /home (passwd entry or the caller's HOME) is hidden as well
+  local hh seen=" " pp dd e
+  for hh in "$(osbx_passwd_home)" "${HOME:-}"; do
+    [ -n "$hh" ] || continue
+    hh=$(osbx_canon "$hh"); [ -n "$hh" ] || continue
+    case "$seen" in *" $hh "*) continue;; esac
+    seen="$seen$hh "
+    if osbx_hide_home "$hh"; then bw+=(--tmpfs "$hh"); fi
+  done
+  bw+=(--tmpfs "$OSBX_BASE" --bind "$OSBX_RUN/home" "$OSBX_RUN/home" --bind "$OSBX_RUN/tmp" "$OSBX_RUN/tmp" --bind "$wt" "$wt")
+  # the same tmp dir at the short fixed path; not when the worktree or a prefix dir lies on it (the later bind would hide it)
+  case "$wt/" in "$OSBX_SHORT_TMP"/*|/var/tmp/) OSBX_SHORT_TMP=$OSBX_RUN/tmp;; *) bw+=(--bind "$OSBX_RUN/tmp" "$OSBX_SHORT_TMP");; esac
+  [ "$plain" = 1 ] || bw+=(--ro-bind "$common" "$common")
+  [ "$plain" = 1 ] || [ "$gitdir" = "$common" ] || bw+=(--ro-bind "$gitdir" "$gitdir")
+  # the whole per-worktree gitdir (index, HEAD, config.worktree ...) is read-only: git add/commit inside the sandbox do not work.
+  # Second layer: the pointer files that exist are overlaid read-only once more and hashed
+  for f in ${pf[@]+"${pf[@]}"}; do [ -f "$f" ] && bw+=(--ro-bind "$f" "$f"); done
+  # one private per-run dir per declared prefix: the prefix is hidden by a tmpfs, ONLY the per-run dir is bound back (writable), the rest of the
+  # prefix stays read-only (nothing of other runs or other tools below it is visible or writable)
+  for e in ${OSBX_PFX_DIRS[@]+"${OSBX_PFX_DIRS[@]}"}; do dd=${e%%|*}; pp=${e##*|}; bw+=(--tmpfs "$pp" --bind "$dd" "$dd" --remount-ro "$pp"); done
+  # read-only directories the caller asked for (the wrapper export of the 043 runner): bound last among the file system binds, so the later
+  # mount wins over the tmpfs and over the worktree bind; read-only means the payload can neither patch nor replace what runs around it
+  # the hull's own directory (script and helper) when it lies below the worktree: read-only, so the next run does not source what a payload wrote
+  case "$OSBX_SELF_DIR/" in "$wt/"*) bw+=(--ro-bind "$OSBX_SELF_DIR" "$OSBX_SELF_DIR");; esac
+  for rp in ${ropaths[@]+"${ropaths[@]}"}; do bw+=(--ro-bind "$rp" "$rp"); done
+  for rp in ${rwpaths[@]+"${rwpaths[@]}"}; do bw+=(--bind "$rp" "$rp"); done   # a runner-provided scratch dir (the report file of a command), writable
+  if [ "${A1_OUTER_GH:-}" = 1 ]; then
+    gh_dir=${A1_OUTER_GH_DIR:-$(osbx_passwd_home)/.config/gh}
+    if [ -d "$gh_dir" ]; then
+      mkdir -p -m 700 -- "$OSBX_RUN/home/.config/gh" || { osbx_err "cannot create the gh mount point"; return $OSBX_EXIT_SETUP; }
+      bw+=(--ro-bind "$gh_dir" "$OSBX_RUN/home/.config/gh")
+      osbx_err "WARNING: '$gh_dir' is bound read-only; code in the sandbox can read the gh token. Own, reviewed code only."
+    fi
+  fi
+  osbx_sock_mask || return $OSBX_EXIT_SETUP   # every other socket reachable below a bind-visible path is covered, last: the later mount wins
+  bw+=(--unshare-pid --unshare-ipc --unshare-uts --die-with-parent --new-session
+       --clearenv --setenv PATH "$PATH" --setenv HOME "$OSBX_RUN/home" --setenv TMPDIR "${OSBX_TMPDIR:-$OSBX_SHORT_TMP}"
+       --setenv LANG "${LANG:-C.UTF-8}" --setenv A1_VAULT_ROOT "$wt/.a1/learnings" --setenv A1_OUTER_SANDBOX 1
+       --setenv A1_GATE_LOG_LOCK_DIR "$OSBX_RUN/tmp/gate-log.lock.d"
+       --chdir "$wt" -- env --default-signal=INT,QUIT -- "$@")
+}
+
+# osbx_run_sandbox: starts the sandbox under the user scope, waits for it, then compares the git state of the work tree with the baseline (exit 95 when it changed). Reads the
+# caller's bw, mem, secs, plain, fp, pf, nested, wt and gitdir; returns the command's status, or 95, or 128+N after a signal.
+osbx_run_sandbox() {
+  local rc esc=() w
+  [ -z "$OSBX_PENDING" ] || exit $((128 + OSBX_PENDING))   # a signal came during the setup: nothing started, the EXIT trap cleans up
+  # the payload is started by a `&` job, which ignores SIGINT and SIGQUIT and passes that on: reset both (env first in argv)
+  for w in "${bw[@]}"; do
+    if [ "$OSBX_SD_EXPANDS" = 1 ]; then esc+=("${w//\$/\$\$}"); else esc+=("$w"); fi   # every word, the payload's too, reaches bwrap as it was
+  done
+  systemd-run --user --scope --quiet -p MemoryMax="$mem" -p MemorySwapMax=0 -p RuntimeMaxSec="$secs" -- "${esc[@]}" &
+  OSBX_CHILD=$!
+  trap 'osbx_on_signal 1' HUP
+  trap 'osbx_on_signal 2' INT
+  trap 'osbx_on_signal 15' TERM
+  [ -z "$OSBX_PENDING" ] || osbx_on_signal "$OSBX_PENDING"   # a signal that came while the sandbox was starting
+  wait "$OSBX_CHILD"; rc=$?
+  # a trapped signal ends the wait early: wait for the payload to be really gone
+  while [ -n "$OSBX_SIG" ] && kill -0 "$OSBX_CHILD" 2>/dev/null; do wait "$OSBX_CHILD"; rc=$?; done
+  [ -z "$OSBX_SIG" ] || rc=$((128 + OSBX_SIG))
+  local bad=0
+  if [ "$plain" = 0 ]; then   # a plain directory has no git state: no host git ever runs on it
+    osbx_check_pointers "$fp" ${pf[@]+"${pf[@]}"} || bad=1
+    osbx_check_nested "$nested" "$wt" "$gitdir" || bad=1
+  fi
+  if [ "$bad" = 1 ]; then
+    osbx_err "exit $OSBX_EXIT_INTEGRITY: the git state of the worktree is not what it was before the run; run no host git command on it before it is inspected by hand"
+    rc=$OSBX_EXIT_INTEGRITY
+  fi
+  return "$rc"
+}
+
+# ---------------------------------------------------------------------------------------------------------------------------
+# Unix sockets reachable by path (spec 043 SEC-2) and the overlap rule of --rw-path (SEC-4).
+# ---------------------------------------------------------------------------------------------------------------------------
+OSBX_SOCK_DIRS=(/var/snap /var/lib/lxd /var/lib/docker /var/lib/libvirt)   # directories of daemons (lxd, docker, libvirt, snapd): hidden by a tmpfs where present
+OSBX_SOCK_MAX=64     # more sockets than this below the visible paths cannot be covered one by one: setup failure
+OSBX_SOCK_SECS=20    # time limit of the scan; a scan that does not finish is a setup failure
+
+# osbx_sock_mask: appends to the caller's bw a /dev/null cover for every unix socket file that is still reachable: found by a bounded scan of the root file system (one device,
+# at most 8 levels, without the paths that a tmpfs already hides: /proc /sys /dev /run /tmp /var/tmp /home ...) and of every directory the caller binds in (--ro-path, --rw-path,
+# the per-run prefix dirs). A connect to a covered path is refused (it is a character device), stat says so. A socket that cannot be covered safely (control characters in its
+# name) or too many of them: the reason names it, return 1 (the caller turns that into 97).
+osbx_sock_mask() {
+  local PATH=$OSBX_HOST_PATH i s n=0 roots=(/) pr=() list=$OSBX_RUN/$OSBX_META/sockets rc e
+  for ((i = 0; i + 1 < ${#bw[@]}; i++)); do [ "${bw[i]}" = --tmpfs ] && pr+=(-o -path "${bw[i+1]}"); done
+  for e in ${ropaths[@]+"${ropaths[@]}"} ${rwpaths[@]+"${rwpaths[@]}"}; do roots+=("$e"); done
+  for e in ${OSBX_PFX_DIRS[@]+"${OSBX_PFX_DIRS[@]}"}; do roots+=("${e%%|*}"); done
+  ( cd / && timeout "$OSBX_SOCK_SECS" find "${roots[@]}" -xdev -maxdepth 8 \( -false "${pr[@]}" \) -prune -o -type s -print0 ) > "$list" 2>/dev/null; rc=$?
+  [ "$rc" != 124 ] || { osbx_err "the scan for unix sockets did not finish in ${OSBX_SOCK_SECS} s; refusing to run"; return 1; }
+  while IFS= read -r -d '' s; do
+    case "$s" in *[[:cntrl:]]*) osbx_err "cannot cover the socket $(osbx_q "$s"): its name has a control character; refusing to run"; return 1;; esac
+    n=$((n + 1))
+    [ "$n" -le "$OSBX_SOCK_MAX" ] || { osbx_err "too many unix sockets are reachable (more than $OSBX_SOCK_MAX, e.g. $(osbx_q "$s")); cannot cover them; refusing to run"; return 1; }
+    bw+=(--ro-bind /dev/null "$s")
+  done < <(LC_ALL=C sort -zu "$list")
+  return 0
+}
+
+# osbx_rw_overlap COMMON GITDIR: every --rw-path must be disjoint from the common git dir, the git dir, the pointer files, this script's own directory and every --ro-path
+# (a writable scratch dir there would undo what those read-only binds protect). Reads the caller's rwpaths, ropaths and pf. A refusal names both paths and returns 1.
+osbx_rw_overlap() {
+  local w o
+  for w in ${rwpaths[@]+"${rwpaths[@]}"}; do
+    for o in "$1" "$2" "$OSBX_SELF_DIR" ${pf[@]+"${pf[@]}"} ${ropaths[@]+"${ropaths[@]}"}; do
+      osbx_disjoint "$w" "$o" || { osbx_err "--rw-path '$w' overlaps '$o' (the git state, the hull's own files or a read-only path); refusing to run"; return 1; }
+    done
+  done
   return 0
 }

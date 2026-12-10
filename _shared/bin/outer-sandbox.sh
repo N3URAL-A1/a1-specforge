@@ -25,6 +25,7 @@ OSBX_EXIT_CLEANUP=96
 OSBX_EXIT_SETUP=97
 OSBX_EXIT_NOSANDBOX=99
 OSBX_EXIT_INTEGRITY=95
+OSBX_HOST_PATH=/usr/bin:/bin   # the host-side git state checks (find, sha256sum, ls, sort, git ...) look their tools up here, never on the caller's PATH (spec 043 SEC-6)
 OSBX_KILL_GRACE_SECS=10
 OSBX_RESOLVE_DIR=/run/systemd/resolve   # DNS stub of systemd-resolved; bound only while the network is on (spec 043 FR-012)
 OSBX_NET=off     # "on" only when the trusted config or A1_OUTER_NETWORK=1 asked for it (osbx_net_decide)
@@ -37,6 +38,7 @@ OSBX_TMPDIR=""        # TMPDIR inside the sandbox when a prefix is declared (bel
 OSBX_SD_EXPANDS=0   # 1 when this systemd-run expands dollar signs in the command words (osbx_probe measures it)
 OSBX_SHORT_TMP=/var/tmp/o   # without a prefix TMPDIR is this short path (the run tmp dir bound a second time): a unix socket path is limited to 108 bytes
 OSBX_C=""             # the canonical path osbx_rm_pre checked
+OSBX_NARGS=0          # words before the command (osbx_parse_opts)
 
 OSBX_BASE=""     # canonical base dir (set by osbx_main, read by the removal guard)
 OSBX_RUN=""      # the run dir this process created and must remove
@@ -52,15 +54,26 @@ OSBX_PENDING=""  # number of a signal that arrived while the start was deferred 
 OSBX_HELPER_NAME=outer-sandbox-prefix.sh
 OSBX_SELF_DIR=""   # the canonical directory of this script (set by osbx_load_helper)
 osbx_helper_no() { echo "outer-sandbox: helper '$1' $2; refusing to run" >&2; return 97; }
+# osbx_unsafe_mode PATH: 0 when PATH (file or directory, symlinks followed) is writable by other users, or by a group that is not the caller's own primary group (the private group
+# of a default checkout, umask 002, stays accepted) - the runner's known-good check refuses every group write; here the checkout of the hull itself must keep working.
+osbx_unsafe_mode() {
+  local m g; m=$(stat -L -c '%a %g' -- "$1" 2>/dev/null) || return 0; g=${m#* }; m=${m% *}
+  case "$m" in *[2367]) return 0;; esac   # other users may write
+  case "${m%?}" in *[2367]) [ "$g" = "$(id -g)" ] || return 0;; esac
+  return 1
+}
 osbx_load_helper() {
   local self h m
   self=$(realpath -- "${BASH_SOURCE[0]}" 2>/dev/null) || { echo "outer-sandbox: cannot resolve the path of this script; refusing to run" >&2; return 97; }
   OSBX_SELF_DIR=${self%/*}
   h="$OSBX_SELF_DIR/$OSBX_HELPER_NAME"
   [ -f "$h" ] && [ ! -L "$h" ] || { osbx_helper_no "$h" "is missing, not a regular file or a symlink"; return; }
-  case "$(stat -L -c %a -- "$h" 2>/dev/null)" in *[2367]) osbx_helper_no "$h" "is writable by everyone"; return;; esac
+  if osbx_unsafe_mode "$h"; then osbx_helper_no "$h" "is writable by other users or by a foreign group"; return; fi
+  { ! osbx_unsafe_mode "$OSBX_SELF_DIR"; } || { osbx_helper_no "$h" "lies in a directory that is writable by other users or by a foreign group"; return; }
   m=$(stat -L -c %u -- "$h" 2>/dev/null)
   [ "$m" = "$(id -u)" ] || [ "$m" = 0 ] || { osbx_helper_no "$h" "belongs to another user"; return; }
+  m=$(stat -L -c %u -- "$OSBX_SELF_DIR" 2>/dev/null)
+  [ "$m" = "$(id -u)" ] || [ "$m" = 0 ] || { osbx_helper_no "$h" "lies in a directory that belongs to another user"; return; }
   . "$h"
 }
 osbx_load_helper || { osbx_rc=$?; if [ "${BASH_SOURCE[0]}" = "$0" ]; then exit "$osbx_rc"; fi; return "$osbx_rc"; }
@@ -116,6 +129,7 @@ osbx_forbidden() {
 # is code execution): <wt>/.git when it is a file (linked worktree, submodule), and in a linked worktree
 # <gitdir>/commondir, <gitdir>/gitdir and <gitdir>/config.worktree (listed even when absent: a creation counts).
 osbx_pointer_files() {
+  local PATH=$OSBX_HOST_PATH
   local wt=$1 gitdir=$2 common=$3
   [ -f "$wt/.git" ] && printf '%s\n' "$wt/.git"
   if [ "$gitdir" != "$common" ]; then
@@ -134,6 +148,7 @@ osbx_clean() { printf '%s' "$1" | LC_ALL=C tr -c '[:print:]' '?'; }
 # osbx_fp1 PATH: one fingerprint line by lstat: "<sha256> <path>" (regular file), "LINK <target> <path>" (symlink, dangling
 # or not: never followed), "OTHER <path>" (directory, device ...) or "ABSENT <path>". Paths and targets are %q-escaped.
 osbx_fp1() {
+  local PATH=$OSBX_HOST_PATH
   local q; q=$(osbx_q "$1")
   if [ -L "$1" ]; then printf 'LINK %s %s\n' "$(osbx_q "$(readlink -- "$1")")" "$q"
   elif [ -f "$1" ]; then printf '%s %s\n' "$(sha256sum -- "$1" | cut -d' ' -f1)" "$q"
@@ -151,6 +166,7 @@ OSBX_COMMON=""   # the common git dir, canonical, taken before the start (the pi
 # osbx_git_run [NAME=value ...] -- GIT-ARGS...: git under the pinned environment, with the option pins (no optional locks, no fsmonitor,
 # attributes from the empty tree). The NAME=value words (before the `--`) are added to the environment (the git dir pins).
 osbx_git_run() {
+  local PATH=$OSBX_HOST_PATH
   local env_args=() v
   for v in $(compgen -e | grep '^GIT_'); do env_args+=(-u "$v"); done
   while [ $# -gt 0 ] && [ "$1" != -- ]; do env_args+=("$1"); shift; done
@@ -161,6 +177,7 @@ osbx_git_run() {
 # osbx_git_in WT GITDIR ARGS...: host git on the worktree with the git dir, common dir and work tree pinned from the state taken before the
 # start (the .git pointer file is never followed, so a payload-written gitdir cannot be reached).
 osbx_git_in() {
+  local PATH=$OSBX_HOST_PATH
   local wt=$1 gd=$2; shift 2
   osbx_git_run GIT_DIR="$gd" GIT_COMMON_DIR="$OSBX_COMMON" GIT_WORK_TREE="$wt" -- "$@"
 }
@@ -228,7 +245,7 @@ osbx_nested_fp_raw() {
 }
 
 # osbx_nested_fp WT GITDIR: the lines of osbx_nested_fp_raw in a fixed byte order (find and git list in directory order).
-osbx_nested_fp() { osbx_nested_fp_raw "$@" | LC_ALL=C sort -u; }
+osbx_nested_fp() { local PATH=$OSBX_HOST_PATH; osbx_nested_fp_raw "$@" | LC_ALL=C sort -u; }
 
 # osbx_bad_lines FP: the lines of a fingerprint that mean the worktree cannot be trusted whatever the baseline was.
 osbx_bad_lines() { printf '%s\n' "$1" | grep -E '^(UNREADABLE|FINDERR|FINDFAIL|INSPECT_FAILED) '; return 0; }
@@ -246,6 +263,7 @@ osbx_say() {
 # osbx_check_nested BEFORE WT GITDIR: 0 when the nested fingerprint is unchanged and nothing in it is untrustworthy; else names
 # every entry that is new, gone or different (and every untrustworthy one) on stderr and returns 1.
 osbx_check_nested() {
+  local PATH=$OSBX_HOST_PATH
   local before=$1 wt=$2 gd=$3 after l
   after=$(osbx_nested_fp "$wt" "$gd")
   [ "$after" = "$before" ] && [ -z "$(osbx_bad_lines "$after")" ] && return 0
@@ -258,6 +276,7 @@ osbx_check_nested() {
 # osbx_nested_precheck BEFORE: 0 when the baseline taken before the start holds nothing untrustworthy (no unreadable directory,
 # no find or git error); else names each such line and returns 1: the baseline of a tree that cannot be scanned proves nothing.
 osbx_nested_precheck() {
+  local PATH=$OSBX_HOST_PATH
   local l bad; bad=$(osbx_bad_lines "$1")
   [ -n "$bad" ] || return 0
   while IFS= read -r l; do osbx_say "$l"; done <<<"$bad"
@@ -267,6 +286,7 @@ osbx_nested_precheck() {
 # osbx_check_pointers BEFORE FILE...: 0 when every file still has its fingerprint from BEFORE; else names each
 # changed file on stderr and returns 1.
 osbx_check_pointers() {
+  local PATH=$OSBX_HOST_PATH
   local before=$1 f bad=0; shift
   for f in "$@"; do
     if ! printf '%s\n' "$before" | grep -qxF -- "$(osbx_fp1 "$f")"; then
@@ -282,6 +302,7 @@ OSBX_EXCLUDE_PATTERN='.a1/phases/*/gate-log.jsonl'
 # osbx_ensure_exclude COMMON: appends the gate-log pattern to <common>/info/exclude (outside the sandbox, before it
 # starts: inside, the common .git is read-only). Idempotent, touches nothing else; a failure is a note, not an abort.
 osbx_ensure_exclude() {
+  local PATH=$OSBX_HOST_PATH
   local file=$1/info/exclude
   if [ -f "$file" ] && grep -qxF -- "$OSBX_EXCLUDE_PATTERN" "$file" 2>/dev/null; then return 0; fi
   {
@@ -563,36 +584,17 @@ osbx_probe() {
   command -v env >/dev/null 2>&1 && env --default-signal=INT true >/dev/null 2>&1 || { osbx_err "env --default-signal is not supported here (GNU coreutils 8.31 or newer needed); refusing to run"; return $OSBX_EXIT_NOSANDBOX; }
   $t systemd-run --user --scope --quiet -- true >/dev/null 2>&1 || { osbx_err "systemd-run --user --scope probe failed; refusing to run"; return $OSBX_EXIT_NOSANDBOX; }
   # systemd 259 expands ${VAR} and $$ in the words of a scope command (an unknown name only prints an error): measured once, not assumed
-  OSBX_SD_EXPANDS=0
-  [ "$($t systemd-run --user --scope --quiet -- printf %s '$$' 2>/dev/null)" = '$' ] && OSBX_SD_EXPANDS=1
+  case "$($t systemd-run --user --scope --quiet -- printf %s '$$' 2>/dev/null)" in
+    '$') OSBX_SD_EXPANDS=1;;
+    '$$') OSBX_SD_EXPANDS=0;;
+    *) osbx_err "systemd-run printed an unexpected answer to the dollar probe; refusing to run (the words of the command could reach the payload changed)"; return $OSBX_EXIT_SETUP;;
+  esac
   return 0
 }
 
 osbx_usage() {
   echo "Usage: outer-sandbox.sh <worktree> [--ro-path <dir>]... [--rw-path <dir>]... [--config-ref <commit>] [--config-repo <dir>] -- <command...>" >&2
   echo "       outer-sandbox.sh --help" >&2
-}
-
-# osbx_check_ro_path DIR: 0 when DIR can be bound read-only into the sandbox: an absolute, existing, canonical directory (no symlink in the
-# path, no `..`) that is not `/`. Otherwise the reason (naming DIR) on stderr and 1: a path that resolves somewhere else than it says would
-# bind something the caller did not mean.
-osbx_check_ro_path() {
-  local d=$1 o=${2:---ro-path} c
-  case "$d" in /*) ;; *) osbx_err "$o '$d' is not an absolute path"; return 1;; esac
-  [ "$d" != / ] || { osbx_err "$o '$d': refusing to bind the root"; return 1; }
-  [ -d "$d" ] || { osbx_err "$o '$d' is not an existing directory"; return 1; }
-  c=$(realpath -- "$d" 2>/dev/null)
-  [ "$c" = "$d" ] || { osbx_err "$o '$d' is not canonical (resolves to '$c': a symlink or a '..' in the path)"; return 1; }
-  return 0
-}
-
-# osbx_check_rw_path DIR: the ro-path rules, and DIR must be owned by the caller, not group or world writable, not a system directory, not HOME or above.
-osbx_check_rw_path() {
-  osbx_check_ro_path "$1" --rw-path || return 1
-  if osbx_forbidden "$1"; then osbx_err "--rw-path '$1' is a $OSBX_WHY"; return 1; fi
-  osbx_owned "$1" || { osbx_err "--rw-path '$1' has another owner"; return 1; }
-  if osbx_gw_writable "$1"; then osbx_err "--rw-path '$1' is group or world writable"; return 1; fi
-  return 0
 }
 
 # EXIT trap: remove the run dir, turn a refused removal into exit 96 (never silent, never forced).
@@ -643,25 +645,9 @@ osbx_main() {
   unset A1_OUTER_SANDBOX GH_TOKEN GITHUB_TOKEN
   if [ $# -lt 3 ] || [ -z "${1:-}" ]; then osbx_usage; return $OSBX_EXIT_SETUP; fi
   wt_arg=$1; shift
-  local ropaths=() rwpaths=() rp plain=0
-  while [ $# -gt 0 ] && [ "$1" != -- ]; do   # options between the worktree and the separator
-    case "$1" in
-      --ro-path) [ $# -ge 3 ] && [ "$2" != -- ] || { osbx_err "--ro-path needs a directory"; osbx_usage; return $OSBX_EXIT_SETUP; }
-                 ropaths+=("$2"); shift 2;;
-      --rw-path) [ $# -ge 3 ] && [ "$2" != -- ] || { osbx_err "--rw-path needs a directory"; osbx_usage; return $OSBX_EXIT_SETUP; }
-                 rwpaths+=("$2"); shift 2;;
-      --config-repo) [ $# -ge 3 ] && [ "$2" != -- ] || { osbx_err "--config-repo needs a directory"; osbx_usage; return $OSBX_EXIT_SETUP; }
-                     OSBX_CONFIG_REPO=$2; shift 2;;
-      --config-ref) { [ $# -ge 3 ] && [ "$2" != -- ] && case "$2" in -*) false;; esac; } || { osbx_err "--config-ref needs a commit (not starting with '-')"; osbx_usage; return $OSBX_EXIT_SETUP; }
-                    OSBX_CONFIG_REF=$2; shift 2;;
-      *) osbx_err "unknown option '$1'"; osbx_usage; return $OSBX_EXIT_SETUP;;
-    esac
-  done
-  [ "${1:-}" = -- ] || { osbx_usage; return $OSBX_EXIT_SETUP; }
-  shift
-  [ $# -ge 1 ] && [ -n "$1" ] || { osbx_usage; return $OSBX_EXIT_SETUP; }
-  for rp in ${ropaths[@]+"${ropaths[@]}"}; do osbx_check_ro_path "$rp" || return $OSBX_EXIT_SETUP; done
-  for rp in ${rwpaths[@]+"${rwpaths[@]}"}; do osbx_check_rw_path "$rp" || return $OSBX_EXIT_SETUP; done
+  local ropaths=() rwpaths=() plain=0 bw=()
+  osbx_parse_opts "$@" || return $?
+  shift "$OSBX_NARGS"
 
   mem=${A1_TEST_MEM:-4G}; secs=${A1_TEST_SECS:-1800}
   osbx_valid_mem "$mem" || { osbx_err "invalid A1_TEST_MEM '$mem' (digits with optional K, M, G or T, no leading zero)"; return $OSBX_EXIT_SETUP; }
@@ -700,90 +686,16 @@ osbx_main() {
 
   local pf=() f
   [ "$plain" = 1 ] || while IFS= read -r f; do [ -n "$f" ] && pf+=("$f"); done < <(osbx_pointer_files "$wt" "$gitdir" "$common")
+  osbx_rw_overlap "$common" "$gitdir" || return $OSBX_EXIT_SETUP   # a scratch dir must not reach the git state, the hull's own files or a read-only bind
   local nested=""; [ "$plain" = 1 ] || nested=$(osbx_nested_fp "$wt" "$gitdir")
   # a worktree that cannot be scanned (an unreadable directory, a find or git error) gives a baseline that proves nothing: refuse before the start
   if [ "$plain" = 0 ] && ! osbx_nested_precheck "$nested"; then osbx_err "exit $OSBX_EXIT_INTEGRITY: the worktree cannot be scanned completely; nothing was started"; return $OSBX_EXIT_INTEGRITY; fi
   local fp="" ; for f in ${pf[@]+"${pf[@]}"}; do fp="$fp$(osbx_fp1 "$f")"$'\n'; done
 
-  # tmpfs over /tmp, /var/tmp and /run: nothing of other users or other runs below them is visible; the run dir's home/tmp, the
-  # worktree and its .git are bound back AFTER the tmpfs (the later mount wins), also when they lie below /var/tmp
-  local bw=(bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp)
-  if osbx_tmpfs_vartmp; then bw+=(--tmpfs /var/tmp); fi
-  bw+=(--tmpfs /run)
-  # the network is OFF unless osbx_net_decide turned it on: a private net namespace, and no DNS bind (FR-012)
-  if [ "$OSBX_NET" = on ]; then
-    [ -d "$OSBX_RESOLVE_DIR" ] && bw+=(--ro-bind "$OSBX_RESOLVE_DIR" "$OSBX_RESOLVE_DIR")
-  else
-    bw+=(--unshare-net)
-  fi
-  # tmpfs over the base dir hides the other run dirs; only this run's dir is bound back
-  bw+=(--tmpfs /home)
-  # a HOME outside /home (passwd entry or the caller's HOME) is hidden as well
-  local hh seen=" " pp dd e
-  for hh in "$(osbx_passwd_home)" "${HOME:-}"; do
-    [ -n "$hh" ] || continue
-    hh=$(osbx_canon "$hh"); [ -n "$hh" ] || continue
-    case "$seen" in *" $hh "*) continue;; esac
-    seen="$seen$hh "
-    if osbx_hide_home "$hh"; then bw+=(--tmpfs "$hh"); fi
-  done
-  bw+=(--tmpfs "$OSBX_BASE" --bind "$OSBX_RUN/home" "$OSBX_RUN/home" --bind "$OSBX_RUN/tmp" "$OSBX_RUN/tmp" --bind "$wt" "$wt")
-  # the same tmp dir at the short fixed path; not when the worktree or a prefix dir lies on it (the later bind would hide it)
-  case "$wt/" in "$OSBX_SHORT_TMP"/*|/var/tmp/) OSBX_SHORT_TMP=$OSBX_RUN/tmp;; *) bw+=(--bind "$OSBX_RUN/tmp" "$OSBX_SHORT_TMP");; esac
-  [ "$plain" = 1 ] || bw+=(--ro-bind "$common" "$common")
-  [ "$plain" = 1 ] || [ "$gitdir" = "$common" ] || bw+=(--ro-bind "$gitdir" "$gitdir")
-  # the whole per-worktree gitdir (index, HEAD, config.worktree ...) is read-only: git add/commit inside the sandbox do not work.
-  # Second layer: the pointer files that exist are overlaid read-only once more and hashed
-  for f in ${pf[@]+"${pf[@]}"}; do [ -f "$f" ] && bw+=(--ro-bind "$f" "$f"); done
-  # one private per-run dir per declared prefix: the prefix is hidden by a tmpfs, ONLY the per-run dir is bound back (writable), the rest of the
-  # prefix stays read-only (nothing of other runs or other tools below it is visible or writable)
-  for e in ${OSBX_PFX_DIRS[@]+"${OSBX_PFX_DIRS[@]}"}; do dd=${e%%|*}; pp=${e##*|}; bw+=(--tmpfs "$pp" --bind "$dd" "$dd" --remount-ro "$pp"); done
-  # read-only directories the caller asked for (the wrapper export of the 043 runner): bound last among the file system binds, so the later
-  # mount wins over the tmpfs and over the worktree bind; read-only means the payload can neither patch nor replace what runs around it
-  # the hull's own directory (script and helper) when it lies below the worktree: read-only, so the next run does not source what a payload wrote
-  case "$OSBX_SELF_DIR/" in "$wt/"*) bw+=(--ro-bind "$OSBX_SELF_DIR" "$OSBX_SELF_DIR");; esac
-  for rp in ${ropaths[@]+"${ropaths[@]}"}; do bw+=(--ro-bind "$rp" "$rp"); done
-  for rp in ${rwpaths[@]+"${rwpaths[@]}"}; do bw+=(--bind "$rp" "$rp"); done   # a runner-provided scratch dir (the report file of a command), writable
-  if [ "${A1_OUTER_GH:-}" = 1 ]; then
-    gh_dir=${A1_OUTER_GH_DIR:-$(osbx_passwd_home)/.config/gh}
-    if [ -d "$gh_dir" ]; then
-      mkdir -p -m 700 -- "$OSBX_RUN/home/.config/gh" || { osbx_err "cannot create the gh mount point"; return $OSBX_EXIT_SETUP; }
-      bw+=(--ro-bind "$gh_dir" "$OSBX_RUN/home/.config/gh")
-      osbx_err "WARNING: '$gh_dir' is bound read-only; code in the sandbox can read the gh token. Own, reviewed code only."
-    fi
-  fi
-  bw+=(--unshare-pid --unshare-ipc --unshare-uts --die-with-parent --new-session
-       --clearenv --setenv PATH "$PATH" --setenv HOME "$OSBX_RUN/home" --setenv TMPDIR "${OSBX_TMPDIR:-$OSBX_SHORT_TMP}"
-       --setenv LANG "${LANG:-C.UTF-8}" --setenv A1_VAULT_ROOT "$wt/.a1/learnings" --setenv A1_OUTER_SANDBOX 1
-       --setenv A1_GATE_LOG_LOCK_DIR "$OSBX_RUN/tmp/gate-log.lock.d"
-       --chdir "$wt" -- env --default-signal=INT,QUIT -- "$@")
+  osbx_bw_build "$@" || return $?
 
-  [ -z "$OSBX_PENDING" ] || exit $((128 + OSBX_PENDING))   # a signal came during the setup: nothing started, the EXIT trap cleans up
-  # the payload is started by a `&` job, which ignores SIGINT and SIGQUIT and passes that on: reset both (env first in argv)
-  local esc=() w
-  for w in "${bw[@]}"; do
-    if [ "$OSBX_SD_EXPANDS" = 1 ]; then esc+=("${w//\$/\$\$}"); else esc+=("$w"); fi   # every word, the payload's too, reaches bwrap as it was
-  done
-  systemd-run --user --scope --quiet -p MemoryMax="$mem" -p MemorySwapMax=0 -p RuntimeMaxSec="$secs" -- "${esc[@]}" &
-  OSBX_CHILD=$!
-  trap 'osbx_on_signal 1' HUP
-  trap 'osbx_on_signal 2' INT
-  trap 'osbx_on_signal 15' TERM
-  [ -z "$OSBX_PENDING" ] || osbx_on_signal "$OSBX_PENDING"   # a signal that came while the sandbox was starting
-  wait "$OSBX_CHILD"; rc=$?
-  # a trapped signal ends the wait early: wait for the payload to be really gone
-  while [ -n "$OSBX_SIG" ] && kill -0 "$OSBX_CHILD" 2>/dev/null; do wait "$OSBX_CHILD"; rc=$?; done
-  [ -z "$OSBX_SIG" ] || rc=$((128 + OSBX_SIG))
-  local bad=0
-  if [ "$plain" = 0 ]; then   # a plain directory has no git state: no host git ever runs on it
-    osbx_check_pointers "$fp" ${pf[@]+"${pf[@]}"} || bad=1
-    osbx_check_nested "$nested" "$wt" "$gitdir" || bad=1
-  fi
-  if [ "$bad" = 1 ]; then
-    osbx_err "exit $OSBX_EXIT_INTEGRITY: the git state of the worktree is not what it was before the run; run no host git command on it before it is inspected by hand"
-    rc=$OSBX_EXIT_INTEGRITY
-  fi
-  return "$rc"
+  osbx_run_sandbox
+  return $?
 }
 
 # Run main only when executed (not when sourced by the tests).

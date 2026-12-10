@@ -143,8 +143,9 @@ case_start vt-skip
 case "$CASE/" in
   /var/tmp/*)
     mkdir -p "$CASE/fakehome"
+    # the real /var/tmp is visible in this case and holds sockets of the host: the socket scan (cases-hardening.sh SS) is switched off here
     env -i PATH="$OSBX_PATH" HOME="$CASE/home" LANG=C.UTF-8 A1_OUTER_BASE="$CASE/base" STUB_LOG="$CASE/log" STUB_PASSWD_HOME="$CASE/fakehome" \
-      bash -c '. "$1"; osbx_tmpfs_vartmp() { return 1; }; shift; osbx_main "$@"; exit $?' _ "$SCRIPT" "$CASE/wt" -- true >"$CASE/out" 2>"$CASE/err"; RC=$?
+      bash -c '. "$1"; osbx_tmpfs_vartmp() { return 1; }; osbx_sock_mask() { return 0; }; shift; osbx_main "$@"; exit $?' _ "$SCRIPT" "$CASE/wt" -- true >"$CASE/out" 2>"$CASE/err"; RC=$?
     A="$CASE/log/bwrap.main.argv"
     check "N8 without the /var/tmp tmpfs a passwd HOME below /var/tmp is hidden by its own tmpfs" "$(! grep -qx -- '/var/tmp' "$A" && argv_seq "$A" --tmpfs "$CASE/fakehome"; echo $?)" "rc=$RC argv: $(tr '\n' ' ' < "$A")"
     ;;

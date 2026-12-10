@@ -167,8 +167,12 @@ es_hull_pins() {
   case_start es-hull-pins; local wt gd; wt="$(realpath -- "$CASE/wt")"
   git -C "$CASE/wt" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init || exit 2
   gd="$(git -C "$CASE/wt" rev-parse --absolute-git-dir)"
-  OSBX_PATH="$GITSPY:$STUBS:$TOOLS"; OSBX_ENV=(SPY_LOG="$CASE/log/git.spy")
-  run_osbx "$CASE/wt" -- true
+  # the host-side git is looked up on the hull's fixed PATH (spec 043 SEC-6), not on the caller's: the recording git goes first on the fixed PATH of a COPY of the hull
+  local hd="$CASE/hull" save=$SCRIPT
+  mkdir -m 755 "$hd" && cp "$SCRIPT" "$hd/outer-sandbox.sh" && cp "${SCRIPT%/*}/outer-sandbox-prefix.sh" "$hd/" && chmod 755 "$hd"/*.sh || exit 2
+  sed -i "s|^OSBX_HOST_PATH=.*|OSBX_HOST_PATH=$GITSPY:/usr/bin:/bin|" "$hd/outer-sandbox.sh"
+  OSBX_ENV=(SPY_LOG="$CASE/log/git.spy"); SCRIPT="$hd/outer-sandbox.sh"
+  run_osbx "$CASE/wt" -- true; SCRIPT=$save
   check_rc "ES7 the hull run with a recording git on PATH" 0
   local common=(  "ENV GIT_NO_LAZY_FETCH=1" "ENV GIT_CONFIG_GLOBAL=/dev/null" "ENV GIT_CONFIG_NOSYSTEM=1" "ENV GIT_ATTR_NOSYSTEM=1" "ENV GIT_OPTIONAL_LOCKS=0"
                   "ARG --no-optional-locks" "ARG core.fsmonitor=" "ARG --attr-source=$ES_EMPTY_TREE" )
