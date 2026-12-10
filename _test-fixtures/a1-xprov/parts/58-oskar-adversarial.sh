@@ -5,7 +5,7 @@
 #   X1  corpus T1..T16 plus replay and misdirection (R1, R2, T5, T6): each case forges ONE element and is refused with its reason, 0 accepted claims, 0 request markers;
 #       a control with nothing forged is accepted; the protected stores are byte-identical before and after (and a planted change in each turns the snapshot red)  [FR-005, FR-019, SC-001]
 #   X2  race: 2, 2 and 4 parallel claims of one qid leave exactly one marker; a second claim is already_used, a second qid of the target already_claimed       [FR-014]
-#   X3  byte pins: hooks/hooks.json, 03-clarify.md, the Rene agent, xprov-hook-rules, xprov-consent-marker, owner-ask and owner-audit equal the base sha256      [FR-017]
+#   X3  byte pins: hooks/hooks.json, 03-clarify.md, the Rene agent, xprov-hook-rules, xprov-consent-marker, owner-ask (spec 042: after the session id helper) and owner-audit equal their pinned sha256      [FR-017]
 #   X4  no network: the static require graph of every module of the Oskar route reaches no net, http(s), dns, tls or child_process beyond the owner-route probes;
 #       the ask and the claim also run in a network namespace (`unshare -U --map-user=<own uid> -n`, like -rn but the uid stays) where the sandbox allows it (a named SKIP otherwise)                                                              [FR-021]
 #   X5  mutant arms (one production change on a tree copy each, an anchor miss is a FAIL): each guard of the ask, answer and claim turns its named case red
@@ -45,6 +45,7 @@ printf '%s\n' "$A58_OUT" | grep -E '^(SKIP|INFO)' | sed 's/^/      /'
 assert_eq "X1 the fixture origin is restored" "$(git -C "$REPO58" config --get remote.origin.url)" "$ORG58"
 
 # --- X3: byte pins (FR-017). sha256 of the base commit's files (git show of the merge base 7e33164); a change to one of them is a plan violation. ---
+# Updated by spec 042 (wave 0, FR-002): _shared/lib/owner-ask.cjs calls the shared session id helper of owner-text.cjs; its pin is the bytes after that change. Every other line is the base.
 xp_pin58() { # <file> <sha256> — true when the file exists and has this sha256 (read only)
   local got; got="$(sha256sum "$1" 2>/dev/null | cut -c1-64)"
   [[ -n "$got" && "$got" == "$2" ]]
@@ -54,7 +55,7 @@ PINS58="3487a06f4b20eac83a5e4e779e1a9f40a0ac2ee011a4a7a73f9d8c84b562150f hooks/h
 495d02c491727dc18547cb7d3cfaba7ce4b484cff033c189cd74de02965ad6e9 agents/a1-rene-requirement-engineer.md
 7518c7f71b3fb3996dbebeba2b7e0871273defab801eb84320fc7dcaae4a77d3 _shared/lib/xprov-hook-rules.cjs
 b3c2414bb8c013e1b5cf9edd4625d234f74b4c53dfced95207fe994aac877e77 _shared/lib/xprov-consent-marker.cjs
-ca1b278de8c5a0349bd63c3d6dd01bea5cb7c773f59e3678a25dbba8c8576eec _shared/lib/owner-ask.cjs
+632eb3be62e31cf089cd7b59359481df373bfd30de012dce6630d7ca09fa9430 _shared/lib/owner-ask.cjs
 69184c14c8ed384073699e3700e2557ebfbbd6e0e12a1e0a64a879d28e84f671 _shared/lib/owner-audit.cjs"
 while read -r want58 file58; do
   xp_pin58 "$REPO_ROOT/$file58" "$want58" && ok "X3 $file58 is byte-identical to the base commit" || bad "X3 $file58 differs from the base commit (sha256 $want58)"

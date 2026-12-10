@@ -40,7 +40,6 @@ const askMod = require('./owner-ask.cjs');
 
 const TTL_MS = 24 * 60 * 60 * 1000;
 const QID_TRIES = 3;
-const UNKNOWN_SESSION = 'unknown';
 const TOOLS_PLACEHOLDER = '<a1-tools>';   // never an absolute path or an environment value of the asker: Oskar runs the call from its own plugin checkout
 
 const refuse = (reason, detail) => Object.freeze({ ok: false, reason, detail });
@@ -52,12 +51,11 @@ function refuseAudited(reason, detail) {
   return refuse(reason, detail);
 }
 
-/** The session id of the question record: --session, else CLAUDE_SESSION_ID, else `unknown`; cleaned, and never a secret. */
+/** The session id of the question record: the shared order of owner-text `sessionIdOf` (spec 042); a secret-looking value is a typed input error (exit 2). */
 function sessionOf(flag) {
-  const raw = flag !== undefined ? flag : (process.env.CLAUDE_SESSION_ID || UNKNOWN_SESSION);
-  if (!text.refuseSecret([String(raw)]).ok) throw C.inputError('--session looks like a secret; nothing written', 'scope_flags');
-  const clean = text.cleanText(raw);
-  return clean.trim() === '' ? UNKNOWN_SESSION : clean;
+  const sid = text.sessionIdOf(flag, process.env);
+  if (!sid.ok) throw C.inputError('the session id looks like a secret; nothing written', 'scope_flags');
+  return sid.value;
 }
 
 /** The SendMessage text for Oskar: the marker, the canonical question verbatim, both labels, the recommendation and the exact answer call. */
