@@ -74,7 +74,7 @@ check "R7e stderr names the command's exit code 5" "$(grep -q 'exit status was 5
 
 # ---------- FR-016: the run dir ----------
 case_start rundir
-run_osbx "$CASE/wt" -- bash -c 'r="$(dirname "$HOME")"; { stat -c "%a %u" "$r"; dirname "$r"; basename "$r"; ls -A "$r"; } > "$1"' _ "$CASE/marks/info"
+run_osbx "$CASE/wt" -- bash -c 'r="$(dirname "$HOME")"; { perl -e '"'"'@s = stat($ARGV[0]); printf("%o %d\n", $s[2] & 07777, $s[4])'"'"' "$r"; dirname "$r"; basename "$r"; ls -A "$r"; } > "$1"' _ "$CASE/marks/info"
 info=(); while IFS= read -r l; do info+=("$l"); done < "$CASE/marks/info" 2>/dev/null
 check_rc "D0 run for the run-dir probe" 0
 check "D1 run dir has mode 700 and the caller as owner while the command runs" "$([[ "${info[0]:-}" == "700 $(id -u)" ]]; echo $?)" "got: ${info[0]:-<none>}"

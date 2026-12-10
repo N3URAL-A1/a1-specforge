@@ -57,7 +57,7 @@ nested_case n-cap "$V2" 4294967296 0
 run_wrapper -- "${touch_marker[@]}" "$CASE/marks/ran"
 check_rc "C1 stub_wrapper_inside_cap: finite memory.max and swap 0 -> the command ran and the wrapper exits 0" 0
 check "C1a the command's marker file exists" "$(marker; echo $?)"
-check "C2 the default time cap is 900 s (timeout 900) and below 1800" "$([[ "$(cat "$CASE/log/timeout.argv" 2>/dev/null)" == 900 ]]; echo $?)" "timeout argv: $(cat "$CASE/log/timeout.argv" 2>/dev/null)"
+check "C2 the default time cap is 900 s and below 1800" "$([[ "$(cat "$CASE/log/timeout.argv" 2>/dev/null)" == 900 ]]; echo $?)" "timeout argv: $(cat "$CASE/log/timeout.argv" 2>/dev/null)"
 check "C4 inside a proven cap the wrapper starts no systemd scope of its own" "$([[ ! -e "$CASE/log/systemd.main.argv" && ! -e "$CASE/log/systemd.probe.argv" ]]; echo $?)"
 
 nested_case n-cap-rc "$V2" 1073741824 0
@@ -67,7 +67,7 @@ check_rc "C5 the command's exit status passes through" 7
 nested_case n-cap-secs "$V2" 1073741824 0
 OSBX_ENV=("A1_WRAPPER_SECS=60")
 run_wrapper -- "${touch_marker[@]}" "$CASE/marks/ran"
-check "C3 A1_WRAPPER_SECS=60 lowers the cap (timeout 60)" "$([[ "$(cat "$CASE/log/timeout.argv" 2>/dev/null)" == 60 ]]; echo $?)" "timeout argv: $(cat "$CASE/log/timeout.argv" 2>/dev/null)"
+check "C3 A1_WRAPPER_SECS=60 lowers the cap to 60 s" "$([[ "$(cat "$CASE/log/timeout.argv" 2>/dev/null)" == 60 ]]; echo $?)" "timeout argv: $(cat "$CASE/log/timeout.argv" 2>/dev/null)"
 
 for secs in 1800 99999 abc 0 "-5"; do
   nested_case "n-cap-bad-$secs" "$V2" 1073741824 0
