@@ -85,6 +85,8 @@ check "X10a stderr names it" "$(grep -qF "$LGD/config.worktree" "$CASE/err"; ech
 linked_case x-dangling2
 : > "$LGD/config.worktree"
 run_osbx "$LWT" -- bash -c 'rm -f "$1/config.worktree"; ln -s /nowhere "$1/config.worktree"' _ "$LGD"
+# X10b: the fingerprint is taken by lstat. A content hash would follow the (dangling) link, fail and read like an absent
+# file; the file existed before, so "LINK /nowhere" against its hash is a change.
 check_rc "X10b a file replaced by a dangling symlink is a change: exit 95" 95
 
 # nested repositories: a gitlink in the index plus a nested repo with core.fsmonitor, or an existing submodule's .git swapped
@@ -97,7 +99,10 @@ nested_case n-gitlink
 run_osbx "$LWT" -- bash -c 'git update-index --add --cacheinfo "160000,$1,evil" && mkdir evil && git -C evil init -q && printf "[core]\n\tfsmonitor = touch %s; false\n" "$2" >> evil/.git/config' _ "$H" "$PW"
 check_rc "N1 a gitlink added to the index plus a nested repo with core.fsmonitor: exit 95" 95
 check "N1a stderr names the gitlink and the nested .git entry" "$(grep -q 'evil' "$CASE/err" && grep -qF "$LWT/evil/.git" "$CASE/err"; echo $?)" "err: $(cat "$CASE/err")"
-check "N1b nothing of the planted repo ran on the host (the script runs no host git status over it)" "$([[ ! -e "$PW" ]]; echo $?)"
+# N1b: the hull's own host-side git calls are `git ls-files` with core.fsmonitor emptied and a find over the tree; it never
+# runs `git status` over the planted repo, which it only fingerprints. The marker that the planted core.fsmonitor would create
+# must therefore be absent after the run.
+check "N1b nothing of the planted repo ran on the host (the hull fingerprints the planted repo, it never runs git status in it)" "$([[ ! -e "$PW" ]]; echo $?)"
 
 nested_case n-nested
 run_osbx "$LWT" -- bash -c 'mkdir evil && git -C evil init -q && printf "[core]\n\tfsmonitor = touch %s; false\n" "$1" >> evil/.git/config' _ "$PW"

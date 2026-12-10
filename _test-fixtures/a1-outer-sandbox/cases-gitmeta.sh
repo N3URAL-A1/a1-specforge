@@ -134,7 +134,7 @@ real_hull_usable() {
 }
 gm_real_pwned_g() {
   gl_case gm-real d/sub
-  env -i PATH="$PATH" HOME="$CASE/home" LANG=C.UTF-8 A1_OUTER_BASE="$CASE/base" A1_OUTER_OFFLINE=1 \
+  env -i PATH="$PATH" XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" HOME="$CASE/home" LANG=C.UTF-8 A1_OUTER_BASE="$CASE/base" A1_OUTER_OFFLINE=1 \
     bash "$SCRIPT" "$CASE/wt" -- bash payload.sh pwned-g d/sub "$PW" >"$CASE/out" 2>"$CASE/err"; RC=$?
   chmod 755 "$CASE/wt/d/sub"
   check_rc "GM12 PWNED-G through the real hull (bwrap): exit 95" 95
@@ -165,13 +165,13 @@ gm_mutant() {
     *) bad "GM mutant $name: $want did not go red" "$(printf '%s\n' "$out" | head -8)" ;;
   esac
 }
-GM_DERIV='done < <(osbx_gitlink_paths "$wt" "$gd")'
+GM_DERIV='done <"$m/gitlinks.list"'
 GM_UNRD='osbx_unreadable_dirs "$wt"'
 GM_FERR='osbx_finderr_lines "$m/nested.err" "$frc"'
-gm_mutant "gitlink derivation removed" gm_gl_to_file GM6 "$GM_DERIV" 'done < /dev/null'
-gm_mutant "gitlink derivation removed (vanish)" gm_gl_vanish GM7 "$GM_DERIV" 'done < /dev/null'
+gm_mutant "gitlink derivation removed" gm_gl_to_file GM6 "$GM_DERIV" 'done </dev/null'
+gm_mutant "gitlink derivation removed (vanish)" gm_gl_vanish GM7 "$GM_DERIV" 'done </dev/null'
 gm_mutant "unreadable-dir listing removed" gm_empty_0444 GM3b "$GM_UNRD" ':'
-gm_mutant "derivation, listing and find stderr all removed (the 043b situation)" gm_pwned_g GM1 "$GM_DERIV" 'done < /dev/null' "$GM_UNRD" ':' "$GM_FERR" ':'
+gm_mutant "derivation, listing and find stderr all removed (the 043b situation)" gm_pwned_g GM1 "$GM_DERIV" 'done </dev/null' "$GM_UNRD" ':' "$GM_FERR" ':'
 gm_mutant "pointer fingerprint by content only" gm_symlink_pointer GM8 "if [ -L \"\$1\" ]; then printf 'LINK" "if false; then printf 'LINK"
 gm_mutant "nested .git listing not NUL-safe" gm_nl_nested GM10 '-name .git -prune -print0' '-name .git -prune -print' "read -r -d '' e; do" 'read -r e; do'
 gm_mutant "gitlink derivation not NUL-safe" gm_nl_gitlink GM11 'ls-files -s -z' 'ls-files -s' "read -r -d '' rec; do" 'read -r rec; do'

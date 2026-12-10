@@ -12,8 +12,9 @@
 # only when executed.
 #
 # Exit codes: the command's own status; 97 setup failure; 99 no usable sandbox; 96 cleanup refused (the
-# leftover run dir is named on stderr); 95 a git pointer file of the worktree changed during the run (the file is
-# named on stderr); 128+N when the script itself got signal N.
+# leftover run dir is named on stderr); 95 the git state of the worktree is not trustworthy (a pointer file, gitlink or
+# nested .git entry changed during the run, or a directory cannot be scanned; the path is named on stderr); 128+N when the
+# script itself got signal N.
 
 OSBX_MARKER=.a1-outer-run   # lives in <run dir>/meta, which is never bound into the sandbox
 OSBX_META=meta
@@ -123,13 +124,21 @@ osbx_pointer_files() {
   return 0
 }
 
+# osbx_q TEXT: TEXT escaped by printf %q, so a file name with a newline or other control characters is ONE printable line in
+# fingerprints and messages.
+osbx_q() { printf '%q' "$1"; }
+
+# osbx_clean TEXT: TEXT with every byte outside printable ASCII replaced by '?' (for text that is not ours, e.g. find's stderr).
+osbx_clean() { printf '%s' "$1" | LC_ALL=C tr -c '[:print:]' '?'; }
+
 # osbx_fp1 PATH: one fingerprint line by lstat: "<sha256> <path>" (regular file), "LINK <target> <path>" (symlink, dangling
-# or not: never followed), "OTHER <path>" (directory, device ...) or "ABSENT <path>".
+# or not: never followed), "OTHER <path>" (directory, device ...) or "ABSENT <path>". Paths and targets are %q-escaped.
 osbx_fp1() {
-  if [ -L "$1" ]; then printf 'LINK %s %s\n' "$(readlink -- "$1")" "$1"
-  elif [ -f "$1" ]; then printf '%s %s\n' "$(sha256sum -- "$1" | cut -d' ' -f1)" "$1"
-  elif [ -e "$1" ]; then printf 'OTHER %s\n' "$1"
-  else printf 'ABSENT %s\n' "$1"; fi
+  local q; q=$(osbx_q "$1")
+  if [ -L "$1" ]; then printf 'LINK %s %s\n' "$(osbx_q "$(readlink -- "$1")")" "$q"
+  elif [ -f "$1" ]; then printf '%s %s\n' "$(sha256sum -- "$1" | cut -d' ' -f1)" "$q"
+  elif [ -e "$1" ]; then printf 'OTHER %s\n' "$q"
+  else printf 'ABSENT %s\n' "$q"; fi
 }
 
 # osbx_git_in WT GITDIR ARGS...: host git on the worktree with an explicit git dir (the .git pointer file is not
@@ -139,33 +148,102 @@ osbx_git_in() {
   env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git --git-dir="$gd" --work-tree="$wt" --no-optional-locks -c core.fsmonitor= "$@"
 }
 
-# osbx_nested_fp WT GITDIR: stable text of what a later host `git status` over this worktree would descend into besides
-# the worktree's own .git: the mode-160000 (gitlink) index entries, and every .git entry below WT (lstat type, link
-# target, content hash of a file; for a directory the listing and the hashes of its config, config.worktree, HEAD,
-# commondir and gitdir). No recursion into those entries, nothing of them is executed.
-osbx_nested_fp() {
-  local wt=$1 gd=$2 e f
-  osbx_git_in "$wt" "$gd" ls-files -s -z 2>/dev/null | tr '\0' '\n' | grep -a '^160000 ' | sort | sed 's/^/GITLINK /'
-  find "$wt" -name .git -prune -print0 2>/dev/null | while IFS= read -r -d '' e; do
-    [ "$e" = "$wt/.git" ] && continue
-    if [ -d "$e" ] && [ ! -L "$e" ]; then
-      printf 'DIR %s %s\n' "$e" "$(ls -A -- "$e" 2>/dev/null | tr '\n' ' ')"
-      for f in config config.worktree HEAD commondir gitdir; do osbx_fp1 "$e/$f"; done
-    else
-      osbx_fp1 "$e"
-    fi
-  done
+# osbx_gl_type PATH: lstat type of PATH with spaces as underscores ("directory", "regular_file", "symbolic_link"), or ABSENT.
+# Looked up by NAME: a directory without read permission can still be named.
+osbx_gl_type() { local t; t=$(stat -c %F -- "$1" 2>/dev/null) || t=ABSENT; printf '%s' "${t// /_}"; }
+
+# osbx_gitlink_list WT GITDIR OUTFILE: writes the paths of the gitlinks (mode 160000 entries of the index, from git, not from the
+# file system) NUL-separated to OUTFILE. Returns git's status.
+osbx_gitlink_list() {
+  local rec rc
+  osbx_git_in "$1" "$2" ls-files -s -z >"$3.raw" 2>/dev/null; rc=$?
+  : >"$3"
+  while IFS= read -r -d '' rec; do
+    case "$rec" in 160000\ *) printf '%s\0' "${rec#*$'\t'}" >>"$3";; esac
+  done <"$3.raw"
+  return $rc
 }
 
-# osbx_check_nested BEFORE WT GITDIR: 0 when the nested fingerprint is unchanged; else names every entry that is new,
-# gone or different on stderr and returns 1.
+# osbx_git_entry_fp E: fingerprint lines of one .git entry E: lstat type; for a directory also the listing and the hashes of
+# its config, config.worktree, HEAD, commondir and gitdir. No recursion, nothing of it is executed.
+osbx_git_entry_fp() {
+  local e=$1 f
+  if [ -d "$e" ] && [ ! -L "$e" ]; then
+    printf 'DIR %s %s\n' "$(osbx_q "$e")" "$(LC_ALL=C ls -A -b -- "$e" 2>/dev/null | tr '\n' ' ')"
+    for f in config config.worktree HEAD commondir gitdir; do osbx_fp1 "$e/$f"; done
+  else
+    osbx_fp1 "$e"
+  fi
+}
+
+# osbx_finderr_lines ERRFILE RC: one FINDERR line per stderr line of find (cleaned), FINDFAIL when find failed.
+osbx_finderr_lines() {
+  local l
+  while IFS= read -r l; do printf 'FINDERR %s\n' "$(osbx_clean "$l")"; done <"$1"
+  [ "$2" -eq 0 ] || printf 'FINDFAIL rc=%s\n' "$2"
+}
+
+# osbx_unreadable_dirs WT: UNREADABLE lines for every directory below (and including) WT that the caller cannot list or enter
+# (access(2) based: -readable, -executable). Such a directory hides what is inside it from a later scan.
+osbx_unreadable_dirs() {
+  local d
+  while IFS= read -r -d '' d; do printf 'UNREADABLE %s\n' "$(osbx_q "$d")"; done \
+    < <(LC_ALL=C find "$1" -type d \( ! -readable -o ! -executable \) -print0 2>/dev/null)
+}
+
+# osbx_nested_fp_raw WT GITDIR: what a later host `git status` over this worktree would descend into besides the worktree's own
+# .git. (1) every gitlink of the index (mode 160000), its type by name and its <path>/.git entry by name (works on a directory
+# that cannot be listed); (2) every .git entry below WT found by find (NUL-separated); (3) every unreadable or untraversable
+# directory; (4) what find or git reported on stderr. The OSBX_RUN meta dir holds the work files (never bound into the sandbox).
+osbx_nested_fp_raw() {
+  local wt=$1 gd=$2 m="$OSBX_RUN/$OSBX_META" p e frc
+  osbx_gitlink_list "$wt" "$gd" "$m/gitlinks.list" || printf 'INSPECT_FAILED git ls-files\n'
+  while IFS= read -r -d '' p; do
+    printf 'GITLINK %s %s\n' "$(osbx_q "$p")" "$(osbx_gl_type "$wt/$p")"
+    osbx_git_entry_fp "$wt/$p/.git"
+  done <"$m/gitlinks.list"
+  LC_ALL=C find "$wt" -name .git -prune -print0 >"$m/nested.list" 2>"$m/nested.err"; frc=$?
+  while IFS= read -r -d '' e; do
+    [ "$e" = "$wt/.git" ] || osbx_git_entry_fp "$e"
+  done <"$m/nested.list"
+  [ "$frc" -eq 0 ] && [ ! -s "$m/nested.err" ] || osbx_finderr_lines "$m/nested.err" "$frc"
+  osbx_unreadable_dirs "$wt"
+}
+
+# osbx_nested_fp WT GITDIR: the lines of osbx_nested_fp_raw in a fixed byte order (find and git list in directory order).
+osbx_nested_fp() { osbx_nested_fp_raw "$@" | LC_ALL=C sort -u; }
+
+# osbx_bad_lines FP: the lines of a fingerprint that mean the worktree cannot be trusted whatever the baseline was.
+osbx_bad_lines() { printf '%s\n' "$1" | grep -E '^(UNREADABLE|FINDERR|FINDFAIL|INSPECT_FAILED) '; return 0; }
+
+# osbx_say LINE: one message line for one fingerprint line (the line is already %q-escaped or cleaned).
+osbx_say() {
+  case "$1" in
+    UNREADABLE\ *) osbx_err "INTEGRITY: unreadable or untraversable directory ${1#UNREADABLE } (what it holds is hidden from the scan; a nested repository there could make git run code outside the sandbox)";;
+    FINDERR\ *)    osbx_err "INTEGRITY: find reported: ${1#FINDERR }";;
+    FINDFAIL\ *|INSPECT_FAILED\ *) osbx_err "INTEGRITY: the worktree could not be inspected completely: ${1#* }";;
+    *)             osbx_err "INTEGRITY: nested git state changed by the sandboxed command: $1 (a gitlink or nested .git entry could make git run code outside the sandbox)";;
+  esac
+}
+
+# osbx_check_nested BEFORE WT GITDIR: 0 when the nested fingerprint is unchanged and nothing in it is untrustworthy; else names
+# every entry that is new, gone or different (and every untrustworthy one) on stderr and returns 1.
 osbx_check_nested() {
   local before=$1 wt=$2 gd=$3 after l
   after=$(osbx_nested_fp "$wt" "$gd")
-  [ "$after" = "$before" ] && return 0
-  { printf '%s\n' "$after" | grep -vxFf <(printf '%s\n' "$before"); printf '%s\n' "$before" | grep -vxFf <(printf '%s\n' "$after"); } | sort -u | while IFS= read -r l; do
-    [ -n "$l" ] && osbx_err "INTEGRITY: nested git state changed by the sandboxed command: '$l' (a gitlink or nested .git entry could make git run code outside the sandbox)"
+  [ "$after" = "$before" ] && [ -z "$(osbx_bad_lines "$after")" ] && return 0
+  { printf '%s\n' "$after" | grep -vxFf <(printf '%s\n' "$before"); printf '%s\n' "$before" | grep -vxFf <(printf '%s\n' "$after"); osbx_bad_lines "$after"; } | LC_ALL=C sort -u | while IFS= read -r l; do
+    [ -n "$l" ] && osbx_say "$l"
   done
+  return 1
+}
+
+# osbx_nested_precheck BEFORE: 0 when the baseline taken before the start holds nothing untrustworthy (no unreadable directory,
+# no find or git error); else names each such line and returns 1: the baseline of a tree that cannot be scanned proves nothing.
+osbx_nested_precheck() {
+  local l bad; bad=$(osbx_bad_lines "$1")
+  [ -n "$bad" ] || return 0
+  while IFS= read -r l; do osbx_say "$l"; done <<<"$bad"
   return 1
 }
 
@@ -175,7 +253,7 @@ osbx_check_pointers() {
   local before=$1 f bad=0; shift
   for f in "$@"; do
     if ! printf '%s\n' "$before" | grep -qxF -- "$(osbx_fp1 "$f")"; then
-      osbx_err "INTEGRITY: '$f' was changed by the sandboxed command (a git pointer file; it could make git run code outside the sandbox)"
+      osbx_err "INTEGRITY: $(osbx_q "$f") was changed by the sandboxed command (a git pointer file; it could make git run code outside the sandbox)"
       bad=1
     fi
   done
@@ -225,11 +303,15 @@ prints one warning line when it does this. Never combine A1_OUTER_GH=1 with fore
 Git inside the sandbox is read-only: the common .git AND the whole per-worktree git dir (index, HEAD,
 config.worktree ...) are bound read-only, so git add, git commit, git checkout and git stash do not work in the
 sandboxed shell (accepted: a test run does not commit). Reading (status, diff, log, show, archive) works.
-Before and after the run the script compares the git pointer files, the mode-160000 (gitlink) index entries
-and every .git entry below the worktree other than <worktree>/.git; any new, removed or changed one ends the run
-with exit 95 and is named on stderr. A worktree flagged 95 must get NO host git status (or any other host git
-command that walks into submodules) before it is inspected by hand and cleaned up: a planted nested repository
-with core.fsmonitor would run code outside the sandbox.
+Before and after the run the script compares the git pointer files, the gitlinks (the mode-160000 entries of
+the index, from git, each looked at BY NAME with its <path>/.git entry) and every .git entry below the worktree
+other than <worktree>/.git; any new, removed, type-changed or changed one ends the run with exit 95 and is named
+on stderr (one line per finding, file names with spaces or newlines are shell-escaped). Any directory below the
+worktree that the caller cannot list or enter (chmod 0111, 000, 0444 ...) hides what it holds from that scan: it
+is exit 95 as well, after the run, and also BEFORE the start (nothing is started, nothing is run); so is an error
+reported by find or git. A worktree flagged 95 must get NO host git status (or any other host git command that
+walks into submodules) before it is inspected by hand and cleaned up: a planted nested repository with
+core.fsmonitor would run code outside the sandbox.
 
 Known Issue: network. By default the sandbox has the host's network (merge-check needs gh and the
 network). A command in it can reach localhost services and ABSTRACT unix sockets (they are not
@@ -267,8 +349,9 @@ install command, a refused base dir); 99 no usable sandbox (bwrap or systemd-run
 missing or failing its probe, nothing is run); 96 cleanup refused (the leftover run dir is named on
 stderr; a refused cleanup wins over the command's status); 95 a git pointer file of the worktree
 (<wt>/.git when it is a file, and in a linked worktree <gitdir>/commondir, <gitdir>/gitdir,
-<gitdir>/config.worktree) differs after the run (bound read-only inside, hashed before and after; the
-file is named on stderr; wins over the command's status); 128+N when the script got signal N.
+<gitdir>/config.worktree) differs after the run (bound read-only inside, fingerprinted by lstat before and
+after), or a gitlink, a nested .git entry or an unreadable directory of the worktree changed or exists (see
+above; the path is named on stderr; wins over the command's status); 128+N when the script got signal N.
 HELP
 }
 
@@ -476,6 +559,8 @@ osbx_main() {
   local pf=() f
   while IFS= read -r f; do [ -n "$f" ] && pf+=("$f"); done < <(osbx_pointer_files "$wt" "$gitdir" "$common")
   local nested; nested=$(osbx_nested_fp "$wt" "$gitdir")
+  # a worktree that cannot be scanned (an unreadable directory, a find or git error) gives a baseline that proves nothing: refuse before the start
+  if ! osbx_nested_precheck "$nested"; then osbx_err "exit $OSBX_EXIT_INTEGRITY: the worktree cannot be scanned completely; nothing was started"; return $OSBX_EXIT_INTEGRITY; fi
   local fp="" ; for f in ${pf[@]+"${pf[@]}"}; do fp="$fp$(osbx_fp1 "$f")"$'\n'; done
 
   # tmpfs over /tmp, /var/tmp and /run: nothing of other users or other runs below them is visible; the run dir's home/tmp, the
@@ -527,8 +612,13 @@ osbx_main() {
   # a trapped signal ends the wait early: wait for the payload to be really gone
   while [ -n "$OSBX_SIG" ] && kill -0 "$OSBX_CHILD" 2>/dev/null; do wait "$OSBX_CHILD"; rc=$?; done
   [ -z "$OSBX_SIG" ] || rc=$((128 + OSBX_SIG))
-  if ! osbx_check_pointers "$fp" ${pf[@]+"${pf[@]}"}; then rc=$OSBX_EXIT_INTEGRITY; fi
-  if ! osbx_check_nested "$nested" "$wt" "$gitdir"; then rc=$OSBX_EXIT_INTEGRITY; fi
+  local bad=0
+  osbx_check_pointers "$fp" ${pf[@]+"${pf[@]}"} || bad=1
+  osbx_check_nested "$nested" "$wt" "$gitdir" || bad=1
+  if [ "$bad" = 1 ]; then
+    osbx_err "exit $OSBX_EXIT_INTEGRITY: the git state of the worktree is not what it was before the run; run no host git command on it before it is inspected by hand"
+    rc=$OSBX_EXIT_INTEGRITY
+  fi
   return "$rc"
 }
 
