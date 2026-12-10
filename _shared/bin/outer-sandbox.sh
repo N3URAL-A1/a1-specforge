@@ -334,7 +334,8 @@ the worktree files (a change in the branch does not change its own run). No ref,
 no prefixes). An invalid shape is exit 97. For each tmp prefix (absolute, canonical) the script creates <prefix>/a1-outer-<runid> (mode 700), hides
 the prefix by a tmpfs, binds ONLY that dir back writable, keeps the rest of the prefix read-only and removes the dir afterwards with the guarded
 removal. TMPDIR is <first prefix>/a1-outer-<runid>/tmp (the other prefixes get a per-run dir of their own, bound the same way); without a prefix it is
-<run dir>/tmp. A prefix that is not absolute or canonical, has '..' or a symlink in its path, is /, a system directory, /var/tmp, HOME or above or
+the short fixed path /var/tmp/o (the run dir's tmp bound a second time, so that unix socket paths of fixtures stay below the 108 bytes of sun_path; nothing else
+is writable than before). A prefix that is not absolute or canonical, has '..' or a symlink in its path, is /, a system directory, /var/tmp, HOME or above or
 below it, overlaps the worktree, a git dir, the base dir or another prefix, belongs to another user, is group or world writable, or is missing
 without an existing parent that you own (parents are never created) ends with exit 97 naming it: there is no fallback to <run dir>/tmp. A missing
 prefix is created (mode 700) and stays after the run.
@@ -409,6 +410,15 @@ optional locks, core.fsmonitor empty, attributes read from the EMPTY tree (never
 GIT_COMMON_DIR and GIT_WORK_TREE pinned to the state taken before the start. A payload-written gitdir behind a changed .git file is never
 followed. Residual: an attribute pin cannot stop a filter that the repo's own .git/info/attributes and .git/config already carry; inside the
 sandbox those files are read-only, outside it only the caller can change them.
+
+Unix sockets (spec 043, fix round 1): a private network namespace does not stop a connect to a socket FILE. Where present, a tmpfs hides /var/snap,
+/var/lib/lxd, /var/lib/docker and /var/lib/libvirt; a bounded scan (one device, 8 levels, 20 s) of the root file system and of every --ro-path, --rw-path
+and prefix dir covers each socket it finds with /dev/null (a connect is refused). A socket that cannot be covered safely (a control character in its name),
+more than 64 of them, or a scan that does not finish is exit 97 naming the socket. --rw-path must not overlap the common git dir, the git dir, a pointer
+file, this script's own directory or a --ro-path (exit 97). The helper is refused (exit 97) when it or its directory is writable by other users or by a
+group that is not the caller's own, or when they belong to another user. The host-side tools of the git state checks (find, sha256sum, ls, sort, git) are
+looked up on the fixed PATH /usr/bin:/bin, never on the caller's PATH. An unexpected answer of the systemd-run dollar probe is exit 97. The runner counts an
+exit 95/96/97/99 as the hull's own only with the "outer-sandbox:" line on stderr: a suite that exits 97 or 99 itself is not taken for a hull failure.
 
 Gate log: the common .git stays read-only, so the lock of the gate log (gate-log.cjs) lives at
 A1_GATE_LOG_LOCK_DIR=<run dir>/tmp/gate-log.lock.d, a path the script never creates itself (gate-log.cjs

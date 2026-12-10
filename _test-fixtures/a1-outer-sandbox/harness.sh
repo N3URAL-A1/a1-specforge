@@ -91,7 +91,7 @@ if [ -n "\${STUB_FOREIGN_PATH:-}" ]; then
 fi
 exec "$REAL_STAT" "\$@"
 STUB
-REAL_UNAME="$(type -P uname)"; REAL_GETENT="$(type -P getent)"; mk=mk; REAL_MKTEMP="$(type -P "${mk}temp")"   # the real tool, found by a composed name: the L2 lint takes a literal word for a bare call
+REAL_UNAME="$(type -P uname)"; REAL_GETENT="$(type -P getent)"; REAL_MKTEMP="$(type -P mktemp)"   # a1-fx-lint: allow looks up the real mktemp binary to wrap it in a stub, it makes no directory
 cat > "$STUBS/uname" <<STUB
 #!/usr/bin/env bash
 # stub uname: STUB_UNAME overrides the answer (a non-Linux host), otherwise the real uname.

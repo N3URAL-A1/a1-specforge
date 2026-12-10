@@ -9,6 +9,7 @@
 #   hull-file change not detected                -> HB1, HB2 (the runner's own hull is used)   path inside the project accepted -> HB3
 #   group/world-writable hull file accepted      -> HB3d                                       bootstrap without a hull runs bare -> HB6
 #   trusted network "on" accepted                -> HB7                                        base export not used (PR tree hull) -> HB1
+#   --known-good-hull ignored without a word       -> HB8
 
 # hb_stub <file> <tag>: a recording stub hull
 hb_stub() {
@@ -120,6 +121,20 @@ hb_network() {
 }
 hb_network
 
+# HB8 (Reinhard minor): --known-good-hull names a hull the run will not use (no outer_sandbox record, or a record that neither requires the hull nor changes it): say so on stderr, never silently
+hb_ignored() {
+  hb_proj hb8 '' none
+  local kg; kg="$(hb_kg KG)"
+  vrun "$P" --base main --known-good-hull "$kg"
+  check_rc "HB8 --known-good-hull without any outer_sandbox record: the run goes on (the flag has nothing to do)" 0
+  [[ "$ERR" == *known-good-hull*ignored* ]] && ok "HB8b stderr says the flag is ignored" || bad "HB8b stderr: $ERR"
+  [[ "$(hb_n KG)" -eq 0 ]] && ok "HB8c the named hull did not run" || bad "HB8c hull log: $(tr '\n' ' ' < "$HR_LOG")"
+  hb_proj hb8d '{"required":false}' none
+  vrun "$P" --base main --known-good-hull "$kg"
+  [[ "$ERR" == *known-good-hull*ignored* ]] && ok "HB8d a record that does not require the hull: the note as well" || bad "HB8d stderr: $ERR"
+}
+hb_ignored
+
 hb_mutant() { or_mutant "$@"; }
 hb_mutant "hull-file change not detected" hb_base_export HB1 verify-wrapper.cjs "return out.length > 0;" "return false;"
 hb_mutant "base export not used (PR tree or runner hull)" hb_base_export HB1 verify-wrapper.cjs "if (needsTrusted) return baseHullSource(c.project, c.baseSha, bootstrap);" "if (needsTrusted) return null;"
@@ -127,3 +142,4 @@ hb_mutant "path inside the project accepted" hb_refused_all "HB3 a hull file ins
 hb_mutant "group/world-writable hull file accepted" hb_refused_all "HB3d" verify-wrapper.cjs "if ((st.mode & WRITABLE_BY_OTHERS) !== 0) throw bad('is writable" "if (false) throw bad('is writable"
 hb_mutant "bootstrap without a hull runs bare" hb_bootstrap HB6 verify-run.cjs "const HULL_MISSING_REASON = 'outer_sandbox_bootstrap_hull';" "const HULL_MISSING_REASON = 'outer_sandbox_bootstrap_unused';"
 hb_mutant "trusted network on accepted" hb_network HB7 verify-wrapper.cjs "if (needsTrusted && outer.network === 'on') throw" "if (false) throw"
+hb_mutant "known-good flag ignored without a word" hb_ignored HB8 verify-wrapper.cjs "if (!outer) return noteIgnored(known);" "if (!outer) return null;"

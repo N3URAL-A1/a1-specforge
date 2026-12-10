@@ -7,7 +7,7 @@
 // private read-only export of that directory taken from the BASE commit (the HEAD commit in the bootstrap branch) before every
 // spawn: the wrapper does not run from the writable snapshot. Without `dir` the wrapper is external (bwrap, /usr/bin/x).
 // Protection level (stated in the help): this guards against changes through the cwd and the snapshot and against accidental
-// damage. Against malicious code of the same uid only an isolating wrapper (the shipped hull, feature 043b) protects.
+// damage. Against malicious code of the same uid only an isolating wrapper (the shipped hull, spec 043 / feature 047) protects.
 // Which file the declaration is read from is decided by the caller (verify-run.cjs): with --base only the merge-base file.
 // Nothing here mutates its input; every function returns new values.
 
@@ -480,13 +480,14 @@ function baseHullSource(project, sha, bootstrap) {
  */
 function hullSource(outer, c) {
   const known = c.knownGood === undefined ? null : checkKnownGood(c.knownGood, c.project);
-  if (!outer) return null;
+  const noteIgnored = (k) => { if (k !== null) process.stderr.write('verify: --known-good-hull is ignored: the trusted config has no outer_sandbox record that requires the hull or changes it, so no hull is started\n'); return null; };
+  if (!outer) return noteIgnored(known);
   const bootstrap = outer.bootstrap === true;
   const needsTrusted = bootstrap || (outer.required === true && hullChanged(c.project, c.baseSha, c.head));
   if (needsTrusted && outer.network === 'on') throw unavailable('the trusted outer_sandbox config says network "on", but the head side of a bootstrap or hull-changing check must run with the network off');
   if (known !== null && (outer.required === true || needsTrusted)) return { bin: known };
   if (needsTrusted) return baseHullSource(c.project, c.baseSha, bootstrap);
-  return null;
+  return noteIgnored(known);
 }
 
 /**
