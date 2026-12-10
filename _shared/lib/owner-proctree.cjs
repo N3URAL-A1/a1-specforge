@@ -6,7 +6,7 @@
 //
 //   inOrchestratorTree() -> { ok: true, pane_pid, matched_pid } | { ok: false, reason: 'not_oskar' }
 //   chainUp(start, panePids, readParent) -> frozen pid array from start up to the pane process, or null   (spec 042, owner pin --self)
-//   listPanePids() -> pane pids of the session, or null   (spec 042, owner pin --check compares the pin with them like owner-route)
+//   listPanePids() -> pane pids of the session, or null   (used by owner-route; `owner pin --check` compares with the caller's own pane via inOrchestratorTree instead)
 //
 // Reads `tmux list-panes -t =orchestrator -F '#{pane_pid}'` (execFileSync, argument array, no shell, no stdin) and walks
 // /proc/<pid>/stat ppid upward from process.pid. FAIL CLOSED: a tmux error or timeout, a missing session, an empty or
