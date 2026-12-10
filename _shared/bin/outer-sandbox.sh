@@ -28,6 +28,7 @@ OSBX_EXIT_INTEGRITY=95
 OSBX_KILL_GRACE_SECS=10
 OSBX_RESOLVE_DIR=/run/systemd/resolve   # DNS stub of systemd-resolved; bound only while the network is on (spec 043 FR-012)
 OSBX_NET=off     # "on" only when the trusted config or A1_OUTER_NETWORK=1 asked for it (osbx_net_decide)
+OSBX_CONFIG_REPO=""   # --config-repo: the git work tree the config and git state come from when <worktree> is a plain directory (a runner snapshot)
 OSBX_CONFIG_REF=""    # --config-ref: the commit the config is read from (empty: the merge-base of HEAD and the default branch)
 OSBX_CFG_NET=off      # outer_sandbox.network of the trusted config
 OSBX_CFG_PREFIXES=()  # outer_sandbox.tmp_prefixes of the trusted config (shape checked, not yet the file system)
@@ -291,12 +292,18 @@ osbx_ensure_exclude() {
 
 osbx_help() {
   cat <<'HELP'
-Usage: outer-sandbox.sh <worktree> [--ro-path <dir>]... [--config-ref <commit>] -- <command...>
+Usage: outer-sandbox.sh <worktree> [--ro-path <dir>]... [--rw-path <dir>]... [--config-ref <commit>] [--config-repo <dir>] -- <command...>
        outer-sandbox.sh --help
 
 --ro-path <dir> (repeatable) binds the existing, canonical, absolute directory <dir> READ-ONLY into the sandbox, after the tmpfs and the
 worktree bind. The 043 runner passes the wrapper export ({wrapper_dir}) this way: the payload can neither patch the running wrapper nor
 replace it. A path that is relative, missing, "/", or not canonical (a symlink or ".." in it) ends with exit 97 naming it.
+--rw-path <dir> (repeatable) binds a directory READ-WRITE the same way (canonical, absolute, existing) and refuses one that is not owned by you,
+is group or world writable, or is a system directory or HOME: the 043 runner gives each command a private scratch dir for its report file.
+--config-repo <dir> runs a PLAIN directory (a runner snapshot, no .git entry; the <worktree> argument) instead of a git work tree: the outer_sandbox
+config is read from the git work tree <dir> (at --config-ref, else its merge-base), the git state checks (pointer files, gitlinks, nested .git
+entries: exit 95) and the read-only git binds do not apply, because no host git ever runs on that directory. A <worktree> holding a .git entry is
+refused (exit 97): a work tree must never be run in this mode.
 
 Config and tmp prefixes (spec 043 FR-009..FR-011): the key outer_sandbox {required, tmp_prefixes, network} of .a1/verify.json is read from a git
 object: the merge-base commit of HEAD and the default branch (origin/main, main, master), or the commit named by --config-ref <commit>; NEVER from
@@ -557,7 +564,7 @@ osbx_probe() {
 }
 
 osbx_usage() {
-  echo "Usage: outer-sandbox.sh <worktree> [--ro-path <dir>]... [--config-ref <commit>] -- <command...>" >&2
+  echo "Usage: outer-sandbox.sh <worktree> [--ro-path <dir>]... [--rw-path <dir>]... [--config-ref <commit>] [--config-repo <dir>] -- <command...>" >&2
   echo "       outer-sandbox.sh --help" >&2
 }
 
@@ -565,12 +572,21 @@ osbx_usage() {
 # path, no `..`) that is not `/`. Otherwise the reason (naming DIR) on stderr and 1: a path that resolves somewhere else than it says would
 # bind something the caller did not mean.
 osbx_check_ro_path() {
-  local d=$1 c
-  case "$d" in /*) ;; *) osbx_err "--ro-path '$d' is not an absolute path"; return 1;; esac
-  [ "$d" != / ] || { osbx_err "--ro-path '$d': refusing to bind the root"; return 1; }
-  [ -d "$d" ] || { osbx_err "--ro-path '$d' is not an existing directory"; return 1; }
+  local d=$1 o=${2:---ro-path} c
+  case "$d" in /*) ;; *) osbx_err "$o '$d' is not an absolute path"; return 1;; esac
+  [ "$d" != / ] || { osbx_err "$o '$d': refusing to bind the root"; return 1; }
+  [ -d "$d" ] || { osbx_err "$o '$d' is not an existing directory"; return 1; }
   c=$(realpath -- "$d" 2>/dev/null)
-  [ "$c" = "$d" ] || { osbx_err "--ro-path '$d' is not canonical (resolves to '$c': a symlink or a '..' in the path)"; return 1; }
+  [ "$c" = "$d" ] || { osbx_err "$o '$d' is not canonical (resolves to '$c': a symlink or a '..' in the path)"; return 1; }
+  return 0
+}
+
+# osbx_check_rw_path DIR: the ro-path rules, and DIR must be owned by the caller, not group or world writable, not a system directory, not HOME or above.
+osbx_check_rw_path() {
+  osbx_check_ro_path "$1" --rw-path || return 1
+  if osbx_forbidden "$1"; then osbx_err "--rw-path '$1' is a $OSBX_WHY"; return 1; fi
+  osbx_owned "$1" || { osbx_err "--rw-path '$1' has another owner"; return 1; }
+  if osbx_gw_writable "$1"; then osbx_err "--rw-path '$1' is group or world writable"; return 1; fi
   return 0
 }
 
@@ -615,18 +631,22 @@ osbx_on_signal() {
 
 osbx_main() {
   set -u
-  local wt_arg wt top common gitdir rc mem secs gh_dir
+  local wt_arg wt gwt top common gitdir rc mem secs gh_dir
   case "${1:-}" in -h|--help) osbx_help; return 0;; esac
   if [ "$(uname -s 2>/dev/null)" != Linux ]; then osbx_err "Linux only (bwrap, systemd-run, GNU coreutils)"; return $OSBX_EXIT_NOSANDBOX; fi
   # the marker and every token-like variable exist only where this script puts them (inside, by --setenv)
   unset A1_OUTER_SANDBOX GH_TOKEN GITHUB_TOKEN
   if [ $# -lt 3 ] || [ -z "${1:-}" ]; then osbx_usage; return $OSBX_EXIT_SETUP; fi
   wt_arg=$1; shift
-  local ropaths=() rp
+  local ropaths=() rwpaths=() rp plain=0
   while [ $# -gt 0 ] && [ "$1" != -- ]; do   # options between the worktree and the separator
     case "$1" in
       --ro-path) [ $# -ge 3 ] && [ "$2" != -- ] || { osbx_err "--ro-path needs a directory"; osbx_usage; return $OSBX_EXIT_SETUP; }
                  ropaths+=("$2"); shift 2;;
+      --rw-path) [ $# -ge 3 ] && [ "$2" != -- ] || { osbx_err "--rw-path needs a directory"; osbx_usage; return $OSBX_EXIT_SETUP; }
+                 rwpaths+=("$2"); shift 2;;
+      --config-repo) [ $# -ge 3 ] && [ "$2" != -- ] || { osbx_err "--config-repo needs a directory"; osbx_usage; return $OSBX_EXIT_SETUP; }
+                     OSBX_CONFIG_REPO=$2; shift 2;;
       --config-ref) { [ $# -ge 3 ] && [ "$2" != -- ] && case "$2" in -*) false;; esac; } || { osbx_err "--config-ref needs a commit (not starting with '-')"; osbx_usage; return $OSBX_EXIT_SETUP; }
                     OSBX_CONFIG_REF=$2; shift 2;;
       *) osbx_err "unknown option '$1'"; osbx_usage; return $OSBX_EXIT_SETUP;;
@@ -636,6 +656,7 @@ osbx_main() {
   shift
   [ $# -ge 1 ] && [ -n "$1" ] || { osbx_usage; return $OSBX_EXIT_SETUP; }
   for rp in ${ropaths[@]+"${ropaths[@]}"}; do osbx_check_ro_path "$rp" || return $OSBX_EXIT_SETUP; done
+  for rp in ${rwpaths[@]+"${rwpaths[@]}"}; do osbx_check_rw_path "$rp" || return $OSBX_EXIT_SETUP; done
 
   mem=${A1_TEST_MEM:-4G}; secs=${A1_TEST_SECS:-1800}
   osbx_valid_mem "$mem" || { osbx_err "invalid A1_TEST_MEM '$mem' (digits with optional K, M, G or T, no leading zero)"; return $OSBX_EXIT_SETUP; }
@@ -646,13 +667,19 @@ osbx_main() {
   if osbx_forbidden "$wt"; then osbx_err "worktree '$wt_arg' is a $OSBX_WHY and would be writable inside the sandbox"; return $OSBX_EXIT_SETUP; fi
   # the state the pins come from, taken before anything of the payload exists: the empty tree id (attributes come from it), the top level, the
   # common dir and the git dir, all from git under the pinned environment (no inherited GIT_*, no global config)
-  OSBX_ATTR=$(osbx_git_run -- -C "$wt" hash-object -t tree /dev/null 2>/dev/null) || OSBX_ATTR=""
-  top=$(osbx_git_run -- -C "$wt" rev-parse --show-toplevel 2>/dev/null)
-  [ -n "$top" ] && [ "$(realpath -- "$top")" = "$wt" ] || { osbx_err "'$wt' is not the top level of a git work tree"; return $OSBX_EXIT_SETUP; }
-  common=$(cd "$wt" && realpath -- "$(osbx_git_run -- rev-parse --git-common-dir)") || return $OSBX_EXIT_SETUP
-  gitdir=$(cd "$wt" && realpath -- "$(osbx_git_run -- rev-parse --git-dir)") || return $OSBX_EXIT_SETUP
+  gwt=$wt   # the git work tree the git state and the config come from: <worktree> itself, or with --config-repo the project of a plain directory
+  if [ -n "$OSBX_CONFIG_REPO" ]; then
+    plain=1
+    [ ! -e "$wt/.git" ] && [ ! -L "$wt/.git" ] || { osbx_err "'$wt' holds a .git entry: --config-repo is for a plain directory (a runner snapshot); a git work tree is run without it"; return $OSBX_EXIT_SETUP; }
+    gwt=$(realpath -- "$OSBX_CONFIG_REPO" 2>/dev/null); [ -n "$gwt" ] && [ -d "$gwt" ] || { osbx_err "--config-repo '$OSBX_CONFIG_REPO' is not a directory"; return $OSBX_EXIT_SETUP; }
+  fi
+  OSBX_ATTR=$(osbx_git_run -- -C "$gwt" hash-object -t tree /dev/null 2>/dev/null) || OSBX_ATTR=""
+  top=$(osbx_git_run -- -C "$gwt" rev-parse --show-toplevel 2>/dev/null)
+  [ -n "$top" ] && [ "$(realpath -- "$top")" = "$gwt" ] || { osbx_err "'$gwt' is not the top level of a git work tree"; return $OSBX_EXIT_SETUP; }
+  common=$(cd "$gwt" && realpath -- "$(osbx_git_run -- rev-parse --git-common-dir)") || return $OSBX_EXIT_SETUP
+  gitdir=$(cd "$gwt" && realpath -- "$(osbx_git_run -- rev-parse --git-dir)") || return $OSBX_EXIT_SETUP
   OSBX_COMMON=$common
-  osbx_cfg_load "$wt" "$gitdir" || return $OSBX_EXIT_SETUP   # the trusted config (merge-base or --config-ref), before the network decision needs it
+  osbx_cfg_load "$gwt" "$gitdir" || return $OSBX_EXIT_SETUP   # the trusted config (merge-base or --config-ref), before the network decision needs it
   osbx_net_decide "$@" || return $OSBX_EXIT_SETUP
 
   osbx_probe || return $?
@@ -664,13 +691,13 @@ osbx_main() {
   trap 'osbx_defer 15' TERM
   osbx_make_run_dir || return $OSBX_EXIT_SETUP
   osbx_prefix_make "$wt" "$common" "$gitdir" || return $OSBX_EXIT_SETUP   # a refusal ends the run: no fallback to <run dir>/tmp
-  osbx_ensure_exclude "$common"
+  [ "$plain" = 1 ] || osbx_ensure_exclude "$common"
 
   local pf=() f
-  while IFS= read -r f; do [ -n "$f" ] && pf+=("$f"); done < <(osbx_pointer_files "$wt" "$gitdir" "$common")
-  local nested; nested=$(osbx_nested_fp "$wt" "$gitdir")
+  [ "$plain" = 1 ] || while IFS= read -r f; do [ -n "$f" ] && pf+=("$f"); done < <(osbx_pointer_files "$wt" "$gitdir" "$common")
+  local nested=""; [ "$plain" = 1 ] || nested=$(osbx_nested_fp "$wt" "$gitdir")
   # a worktree that cannot be scanned (an unreadable directory, a find or git error) gives a baseline that proves nothing: refuse before the start
-  if ! osbx_nested_precheck "$nested"; then osbx_err "exit $OSBX_EXIT_INTEGRITY: the worktree cannot be scanned completely; nothing was started"; return $OSBX_EXIT_INTEGRITY; fi
+  if [ "$plain" = 0 ] && ! osbx_nested_precheck "$nested"; then osbx_err "exit $OSBX_EXIT_INTEGRITY: the worktree cannot be scanned completely; nothing was started"; return $OSBX_EXIT_INTEGRITY; fi
   local fp="" ; for f in ${pf[@]+"${pf[@]}"}; do fp="$fp$(osbx_fp1 "$f")"$'\n'; done
 
   # tmpfs over /tmp, /var/tmp and /run: nothing of other users or other runs below them is visible; the run dir's home/tmp, the
@@ -695,8 +722,9 @@ osbx_main() {
     seen="$seen$hh "
     if osbx_hide_home "$hh"; then bw+=(--tmpfs "$hh"); fi
   done
-  bw+=(--tmpfs "$OSBX_BASE" --bind "$OSBX_RUN/home" "$OSBX_RUN/home" --bind "$OSBX_RUN/tmp" "$OSBX_RUN/tmp" --bind "$wt" "$wt" --ro-bind "$common" "$common")
-  [ "$gitdir" = "$common" ] || bw+=(--ro-bind "$gitdir" "$gitdir")
+  bw+=(--tmpfs "$OSBX_BASE" --bind "$OSBX_RUN/home" "$OSBX_RUN/home" --bind "$OSBX_RUN/tmp" "$OSBX_RUN/tmp" --bind "$wt" "$wt")
+  [ "$plain" = 1 ] || bw+=(--ro-bind "$common" "$common")
+  [ "$plain" = 1 ] || [ "$gitdir" = "$common" ] || bw+=(--ro-bind "$gitdir" "$gitdir")
   # the whole per-worktree gitdir (index, HEAD, config.worktree ...) is read-only: git add/commit inside the sandbox do not work.
   # Second layer: the pointer files that exist are overlaid read-only once more and hashed
   for f in ${pf[@]+"${pf[@]}"}; do [ -f "$f" ] && bw+=(--ro-bind "$f" "$f"); done
@@ -708,6 +736,7 @@ osbx_main() {
   # the hull's own directory (script and helper) when it lies below the worktree: read-only, so the next run does not source what a payload wrote
   case "$OSBX_SELF_DIR/" in "$wt/"*) bw+=(--ro-bind "$OSBX_SELF_DIR" "$OSBX_SELF_DIR");; esac
   for rp in ${ropaths[@]+"${ropaths[@]}"}; do bw+=(--ro-bind "$rp" "$rp"); done
+  for rp in ${rwpaths[@]+"${rwpaths[@]}"}; do bw+=(--bind "$rp" "$rp"); done   # a runner-provided scratch dir (the report file of a command), writable
   if [ "${A1_OUTER_GH:-}" = 1 ]; then
     gh_dir=${A1_OUTER_GH_DIR:-$(osbx_passwd_home)/.config/gh}
     if [ -d "$gh_dir" ]; then
@@ -735,8 +764,10 @@ osbx_main() {
   while [ -n "$OSBX_SIG" ] && kill -0 "$OSBX_CHILD" 2>/dev/null; do wait "$OSBX_CHILD"; rc=$?; done
   [ -z "$OSBX_SIG" ] || rc=$((128 + OSBX_SIG))
   local bad=0
-  osbx_check_pointers "$fp" ${pf[@]+"${pf[@]}"} || bad=1
-  osbx_check_nested "$nested" "$wt" "$gitdir" || bad=1
+  if [ "$plain" = 0 ]; then   # a plain directory has no git state: no host git ever runs on it
+    osbx_check_pointers "$fp" ${pf[@]+"${pf[@]}"} || bad=1
+    osbx_check_nested "$nested" "$wt" "$gitdir" || bad=1
+  fi
   if [ "$bad" = 1 ]; then
     osbx_err "exit $OSBX_EXIT_INTEGRITY: the git state of the worktree is not what it was before the run; run no host git command on it before it is inspected by hand"
     rc=$OSBX_EXIT_INTEGRITY
