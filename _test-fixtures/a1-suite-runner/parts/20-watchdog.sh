@@ -41,7 +41,7 @@ plant_suite "$T_WD5" probe/run-tests.sh "printf '%s' \"\${A1_VERIFY_LOCK_DIR-UNS
 RS_ENV_EXTRA="-u A1_VERIFY_LOCK_TOKEN A1_VERIFY_LOCK_DIR=/outer" rs_run "$T_WD5"
 WD_P="$(cat "$W_WD/probe.txt" 2>/dev/null)"
 assert_contains "WD5a no token: a private dir named vlock" "$WD_P" "/vlock"
-assert_absent "WD5b no token: not the outer value" "$WD_P" "/outer"
+if [[ "$WD_P" != /outer ]]; then ok "WD5b no token: not the outer value"; else bad "WD5b no token: not the outer value" "got the planted [$WD_P]"; fi   # exact value: the private dir may lie below a path that merely contains "/outer" (a hull base dir, issue 186)
 case "$WD_P" in "$RS_TMPD"/*) ok "WD5c the dir lies under the runner work dir" ;; *) bad "WD5c the dir lies under the runner work dir" "got [$WD_P]" ;; esac
 rm -f "$W_WD/probe.txt"
 RS_ENV_EXTRA="A1_VERIFY_LOCK_TOKEN=x A1_VERIFY_LOCK_DIR=/outer" rs_run "$T_WD5"
