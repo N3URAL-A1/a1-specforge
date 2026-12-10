@@ -5,6 +5,7 @@
   ],
   "ci_jobs": {
     "fixtures-xprov": [
+      "a1-verify/run-tests.sh",
       "a1-xprov/run-tests-b.sh",
       "a1-xprov/run-tests-c.sh",
       "a1-xprov/run-tests-d.sh",
@@ -65,7 +66,6 @@
       "a1-vault-fallback/run-tests.sh",
       "a1-verify/run-affected.sh",
       "a1-verify/run-hull.sh",
-      "a1-verify/run-tests.sh",
       "a1-workflow-lint/run-tests.sh",
       "a1-worktree/run-tests.sh",
       "install-sync/run-tests.sh",
