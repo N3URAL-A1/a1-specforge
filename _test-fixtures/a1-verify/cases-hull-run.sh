@@ -87,7 +87,7 @@ hr_mutant() { # hr_mutant <name> <fn> <label> <lib file> <anchor> <replacement>
   or_mutant "$@"
 }
 hr_mutant "hull dropped on the plain (snapshot) side" hr_run HR1c verify-wrapper.cjs "...(plain ? ['--config-repo', cmd.hull.project] : [])" "''"
-hr_mutant "required ignored" hr_run HR1 verify-wrapper.cjs "if (!outer || outer.required !== true) return null;" "return null;"
+hr_mutant "required ignored" hr_run HR1 verify-wrapper.cjs "if (outer.required !== true && !named) return null;" "return null;"
 hr_mutant "hull exit not mapped" hr_closed HR3 verify-wrapper.cjs "if (!cmd.hull || !hullFailed(cmd, r, stderrHead)) return;" "return;"
 hr_mutant "fail-closed check removed" hr_closed HR2 verify-wrapper.cjs "throw new VerifyError('outer_sandbox_unavailable', 'the outer sandbox hull (_shared" "return process.execPath; throw new VerifyError('outer_sandbox_unavailable', 'the outer sandbox hull (_shared"
 hr_mutant "opt-ins not dropped" hr_env HR4 verify-wrapper.cjs "const HULL_ENV_DROP = Object.freeze(['A1_OUTER_NETWORK', 'A1_OUTER_GH', 'A1_OUTER_GH_DIR']);" "const HULL_ENV_DROP = Object.freeze([]);"

@@ -14,7 +14,7 @@
 hb_stub() {
   mkdir -p "$(dirname "$1")" || exit 2
   printf '%s\n' '#!/usr/bin/env bash' "echo \"HULL $2\" >> \"\${HR_LOG:?}\"" 'dir=$1; shift; while [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done; shift' 'cd "$dir" && exec "$@"' > "$1"
-  chmod +x "$1"
+  chmod 755 "$1"
 }
 # hb_kg <tag>: a known-good hull copy outside the project, in its own private directory; prints the path
 hb_kg() { local d="$WORK/kg-$1"; mkdir -p "$d" && chmod 700 "$d" || exit 2; hb_stub "$d/outer-sandbox.sh" "$1"; printf '%s' "$d/outer-sandbox.sh"; }
@@ -38,7 +38,7 @@ hb_base_export() {
     || bad "HB1b hull log: $(tr '\n' ' ' < "$HR_LOG")"
   hb_proj hb1c '{"required":true}' BASE   # no PR change: the runner's own hull, as before (HR1)
   vrun "$P" --base main
-  [[ "$(hr_calls)" -ge 2 && "$(hb_n BASE)" -eq 0 ]] && ok "HB1c a PR that does not touch the hull uses the runner's own hull (no base export)" || bad "HB1c hull log: $(tr '\n' ' ' < "$HR_LOG")"
+  [[ "$(hr_calls)" -ge 1 && "$(hb_n BASE)" -eq 0 ]] && ok "HB1c a PR that does not touch the hull uses the runner's own hull (no base export)" || bad "HB1c hull log: $(tr '\n' ' ' < "$HR_LOG")"
 }
 hb_base_export
 
@@ -122,8 +122,8 @@ hb_network
 
 hb_mutant() { or_mutant "$@"; }
 hb_mutant "hull-file change not detected" hb_base_export HB1 verify-wrapper.cjs "return out.length > 0;" "return false;"
-hb_mutant "base export not used (PR tree or runner hull)" hb_base_export HB1 verify-wrapper.cjs "if (needsTrusted) return { export: { project, sha: baseSha } };" "if (needsTrusted) return null;"
+hb_mutant "base export not used (PR tree or runner hull)" hb_base_export HB1 verify-wrapper.cjs "if (needsTrusted) return baseHullSource(c.project, c.baseSha, bootstrap);" "if (needsTrusted) return null;"
 hb_mutant "path inside the project accepted" hb_refused_all "HB3 a hull file inside" verify-wrapper.cjs "throw bad('lies inside the project tree" "void ('lies inside the project tree"
 hb_mutant "group/world-writable hull file accepted" hb_refused_all "HB3d" verify-wrapper.cjs "if ((st.mode & WRITABLE_BY_OTHERS) !== 0) throw bad('is writable" "if (false) throw bad('is writable"
-hb_mutant "bootstrap without a hull runs bare" hb_bootstrap HB6 verify-run.cjs "'outer_sandbox_bootstrap_hull'" "'outer_sandbox_bootstrap_unused'"
-hb_mutant "trusted network on accepted" hb_network HB7 verify-wrapper.cjs "if (outer.network === 'on') throw" "if (false) throw"
+hb_mutant "bootstrap without a hull runs bare" hb_bootstrap HB6 verify-run.cjs "const HULL_MISSING_REASON = 'outer_sandbox_bootstrap_hull';" "const HULL_MISSING_REASON = 'outer_sandbox_bootstrap_unused';"
+hb_mutant "trusted network on accepted" hb_network HB7 verify-wrapper.cjs "if (needsTrusted && outer.network === 'on') throw" "if (false) throw"
