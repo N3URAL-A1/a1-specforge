@@ -35,7 +35,7 @@ ex_check F3 1 "workflow call of --extra-job x-one cannot gate (in a job with if:
 cg_tree T_F4 ex-F4 "$(ex_json "")"
 for id in a b c; do plant_suite "$T_F4" "$id/run-tests.sh" "echo '$id: 1 passed, 0 failed'"; done
 cg_wf "$T_F4" j1
-sed -i "s/^  j1:\$/  j1:\n    if: github.event_name == 'workflow_dispatch'/" "$T_F4/.github/workflows/test.yml"
+awk '{print} /^  j1:$/ {print "    if: github.event_name == '"'"'workflow_dispatch'"'"'"}' "$T_F4/.github/workflows/test.yml" > "$T_F4/wf.tmp" && mv "$T_F4/wf.tmp" "$T_F4/.github/workflows/test.yml"
 rs_run "$T_F4" --check-groups
 assert_eq "F4 --job call under a dispatch-only if: exit code" "$RS_RC" "1"
 assert_contains "F4 finding" "$RS_OUT" "cannot gate (in a job with if:)"
