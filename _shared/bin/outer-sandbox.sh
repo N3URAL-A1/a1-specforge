@@ -11,6 +11,8 @@
 # Sourcing this file defines the functions only (the tests call osbx_rm_run_dir directly); it runs main
 # only when executed.
 #
+# Options between the worktree and the `--`: --ro-path <dir> (repeatable), a read-only bind (spec 043 FR-008).
+#
 # Exit codes: the command's own status; 97 setup failure; 99 no usable sandbox; 96 cleanup refused (the
 # leftover run dir is named on stderr); 95 the git state of the worktree is not trustworthy (a pointer file, gitlink or
 # nested .git entry changed during the run, or a directory cannot be scanned; the path is named on stderr); 128+N when the
@@ -141,11 +143,28 @@ osbx_fp1() {
   else printf 'ABSENT %s\n' "$q"; fi
 }
 
-# osbx_git_in WT GITDIR ARGS...: host git on the worktree with an explicit git dir (the .git pointer file is not
-# followed), no fsmonitor, no optional locks, no inherited git environment.
+# The environment every host-side git call runs under (spec 043 FR-007; the sec043 clean-filter class): no global or system config, no
+# system attributes, no replace objects, no lazy fetch from a promisor remote, no optional locks, no prompt. Inherited GIT_* variables are
+# removed first (a GIT_DIR from the caller would redirect git).
+OSBX_GIT_PINS=(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1 GIT_NO_REPLACE_OBJECTS=1 GIT_NO_LAZY_FETCH=1 GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0)
+OSBX_ATTR=""     # id of the empty tree (set by osbx_main before the first call that needs it): attributes are read from it, never from the worktree
+OSBX_COMMON=""   # the common git dir, canonical, taken before the start (the pin for GIT_COMMON_DIR)
+
+# osbx_git_run [NAME=value ...] -- GIT-ARGS...: git under the pinned environment, with the option pins (no optional locks, no fsmonitor,
+# attributes from the empty tree). The NAME=value words (before the `--`) are added to the environment (the git dir pins).
+osbx_git_run() {
+  local env_args=() v
+  for v in $(compgen -e | grep '^GIT_'); do env_args+=(-u "$v"); done
+  while [ $# -gt 0 ] && [ "$1" != -- ]; do env_args+=("$1"); shift; done
+  [ $# -gt 0 ] && shift
+  env ${env_args[@]+"${env_args[@]}"} "${OSBX_GIT_PINS[@]}" git --no-optional-locks -c core.fsmonitor= ${OSBX_ATTR:+"--attr-source=$OSBX_ATTR"} "$@"
+}
+
+# osbx_git_in WT GITDIR ARGS...: host git on the worktree with the git dir, common dir and work tree pinned from the state taken before the
+# start (the .git pointer file is never followed, so a payload-written gitdir cannot be reached).
 osbx_git_in() {
   local wt=$1 gd=$2; shift 2
-  env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git --git-dir="$gd" --work-tree="$wt" --no-optional-locks -c core.fsmonitor= "$@"
+  osbx_git_run GIT_DIR="$gd" GIT_COMMON_DIR="$OSBX_COMMON" GIT_WORK_TREE="$wt" -- "$@"
 }
 
 # osbx_gl_type PATH: lstat type of PATH with spaces as underscores ("directory", "regular_file", "symbolic_link"), or ABSENT.
@@ -277,8 +296,12 @@ osbx_ensure_exclude() {
 
 osbx_help() {
   cat <<'HELP'
-Usage: outer-sandbox.sh <worktree> -- <command...>
+Usage: outer-sandbox.sh <worktree> [--ro-path <dir>]... -- <command...>
        outer-sandbox.sh --help
+
+--ro-path <dir> (repeatable) binds the existing, canonical, absolute directory <dir> READ-ONLY into the sandbox, after the tmpfs and the
+worktree bind. The 043 runner passes the wrapper export ({wrapper_dir}) this way: the payload can neither patch the running wrapper nor
+replace it. A path that is relative, missing, "/", or not canonical (a symlink or ".." in it) ends with exit 97 naming it.
 
 Runs <command> in <worktree> inside bwrap (read-only root, tmpfs over /home, /tmp, /var/tmp and /run and over a
 HOME outside /home, cleared
@@ -334,6 +357,13 @@ Environment variables read:
 Inside the sandbox only PATH, HOME, TMPDIR, LANG, A1_VAULT_ROOT, A1_GATE_LOG_LOCK_DIR and A1_OUTER_SANDBOX=1
 are set. No GH_TOKEN or GITHUB_TOKEN is ever passed. A1_OUTER_SANDBOX is set inside only, never in the caller's
 environment.
+
+Host-side git (spec 043 FR-007): every git call the script makes outside the sandbox (before the start, and the gitlink listing after the
+run) runs with no inherited GIT_* variable, no global or system config, no replace objects, no lazy fetch from a promisor remote, no
+optional locks, core.fsmonitor empty, attributes read from the EMPTY tree (never from the worktree) and, once known, GIT_DIR,
+GIT_COMMON_DIR and GIT_WORK_TREE pinned to the state taken before the start. A payload-written gitdir behind a changed .git file is never
+followed. Residual: an attribute pin cannot stop a filter that the repo's own .git/info/attributes and .git/config already carry; inside the
+sandbox those files are read-only, outside it only the caller can change them.
 
 Gate log: the common .git stays read-only, so the lock of the gate log (gate-log.cjs) lives at
 A1_GATE_LOG_LOCK_DIR=<run dir>/tmp/gate-log.lock.d, a path the script never creates itself (gate-log.cjs
@@ -440,8 +470,21 @@ osbx_probe() {
 }
 
 osbx_usage() {
-  echo "Usage: outer-sandbox.sh <worktree> -- <command...>" >&2
+  echo "Usage: outer-sandbox.sh <worktree> [--ro-path <dir>]... -- <command...>" >&2
   echo "       outer-sandbox.sh --help" >&2
+}
+
+# osbx_check_ro_path DIR: 0 when DIR can be bound read-only into the sandbox: an absolute, existing, canonical directory (no symlink in the
+# path, no `..`) that is not `/`. Otherwise the reason (naming DIR) on stderr and 1: a path that resolves somewhere else than it says would
+# bind something the caller did not mean.
+osbx_check_ro_path() {
+  local d=$1 c
+  case "$d" in /*) ;; *) osbx_err "--ro-path '$d' is not an absolute path"; return 1;; esac
+  [ "$d" != / ] || { osbx_err "--ro-path '$d': refusing to bind the root"; return 1; }
+  [ -d "$d" ] || { osbx_err "--ro-path '$d' is not an existing directory"; return 1; }
+  c=$(realpath -- "$d" 2>/dev/null)
+  [ "$c" = "$d" ] || { osbx_err "--ro-path '$d' is not canonical (resolves to '$c': a symlink or a '..' in the path)"; return 1; }
+  return 0
 }
 
 # EXIT trap: remove the run dir, turn a refused removal into exit 96 (never silent, never forced).
@@ -526,9 +569,18 @@ osbx_main() {
   unset A1_OUTER_SANDBOX GH_TOKEN GITHUB_TOKEN
   if [ $# -lt 3 ] || [ -z "${1:-}" ]; then osbx_usage; return $OSBX_EXIT_SETUP; fi
   wt_arg=$1; shift
-  [ "$1" = -- ] || { osbx_usage; return $OSBX_EXIT_SETUP; }
+  local ropaths=() rp
+  while [ $# -gt 0 ] && [ "$1" != -- ]; do   # options between the worktree and the separator
+    case "$1" in
+      --ro-path) [ $# -ge 3 ] && [ "$2" != -- ] || { osbx_err "--ro-path needs a directory"; osbx_usage; return $OSBX_EXIT_SETUP; }
+                 ropaths+=("$2"); shift 2;;
+      *) osbx_err "unknown option '$1'"; osbx_usage; return $OSBX_EXIT_SETUP;;
+    esac
+  done
+  [ "${1:-}" = -- ] || { osbx_usage; return $OSBX_EXIT_SETUP; }
   shift
   [ $# -ge 1 ] && [ -n "$1" ] || { osbx_usage; return $OSBX_EXIT_SETUP; }
+  for rp in ${ropaths[@]+"${ropaths[@]}"}; do osbx_check_ro_path "$rp" || return $OSBX_EXIT_SETUP; done
 
   mem=${A1_TEST_MEM:-4G}; secs=${A1_TEST_SECS:-1800}
   osbx_valid_mem "$mem" || { osbx_err "invalid A1_TEST_MEM '$mem' (digits with optional K, M, G or T, no leading zero)"; return $OSBX_EXIT_SETUP; }
@@ -541,10 +593,14 @@ osbx_main() {
   wt=$(realpath -- "$wt_arg" 2>/dev/null)
   [ -n "$wt" ] && [ -d "$wt" ] || { osbx_err "worktree '$wt_arg' is not a directory"; return $OSBX_EXIT_SETUP; }
   if osbx_forbidden "$wt"; then osbx_err "worktree '$wt_arg' is a $OSBX_WHY and would be writable inside the sandbox"; return $OSBX_EXIT_SETUP; fi
-  top=$(git -C "$wt" rev-parse --show-toplevel 2>/dev/null)
+  # the state the pins come from, taken before anything of the payload exists: the empty tree id (attributes come from it), the top level, the
+  # common dir and the git dir, all from git under the pinned environment (no inherited GIT_*, no global config)
+  OSBX_ATTR=$(osbx_git_run -- -C "$wt" hash-object -t tree /dev/null 2>/dev/null) || OSBX_ATTR=""
+  top=$(osbx_git_run -- -C "$wt" rev-parse --show-toplevel 2>/dev/null)
   [ -n "$top" ] && [ "$(realpath -- "$top")" = "$wt" ] || { osbx_err "'$wt' is not the top level of a git work tree"; return $OSBX_EXIT_SETUP; }
-  common=$(cd "$wt" && realpath -- "$(git rev-parse --git-common-dir)") || return $OSBX_EXIT_SETUP
-  gitdir=$(cd "$wt" && realpath -- "$(git rev-parse --git-dir)") || return $OSBX_EXIT_SETUP
+  common=$(cd "$wt" && realpath -- "$(osbx_git_run -- rev-parse --git-common-dir)") || return $OSBX_EXIT_SETUP
+  gitdir=$(cd "$wt" && realpath -- "$(osbx_git_run -- rev-parse --git-dir)") || return $OSBX_EXIT_SETUP
+  OSBX_COMMON=$common
 
   osbx_probe || return $?
   osbx_prepare_base || return $OSBX_EXIT_SETUP
@@ -586,6 +642,9 @@ osbx_main() {
   # the whole per-worktree gitdir (index, HEAD, config.worktree ...) is read-only: git add/commit inside the sandbox do not work.
   # Second layer: the pointer files that exist are overlaid read-only once more and hashed
   for f in ${pf[@]+"${pf[@]}"}; do [ -f "$f" ] && bw+=(--ro-bind "$f" "$f"); done
+  # read-only directories the caller asked for (the wrapper export of the 043 runner): bound last among the file system binds, so the later
+  # mount wins over the tmpfs and over the worktree bind; read-only means the payload can neither patch nor replace what runs around it
+  for rp in ${ropaths[@]+"${ropaths[@]}"}; do bw+=(--ro-bind "$rp" "$rp"); done
   if [ "${A1_OUTER_GH:-}" = 1 ]; then
     gh_dir=${A1_OUTER_GH_DIR:-$(osbx_passwd_home)/.config/gh}
     if [ -d "$gh_dir" ]; then

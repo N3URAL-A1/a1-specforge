@@ -344,7 +344,7 @@ function isSourcePath(p) {
 
 /** Working-tree changed paths. A failed `git status` (rc != 0, timeout, broken index, redirected .git) is NOT a clean tree: it throws tree_status_failed (exit 2), so no tree_clean true and no cache entry or reuse can follow. */
 function statusPaths(project) {
-  const raw = vb.gitPinned(project, ['status', '--porcelain=v1', '-z', '--untracked-files=all'], { userExcludes: true });
+  const raw = vb.hostGit(project, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=all']);
   if (raw === null) throw new VerifyError('tree_status_failed', 'git status failed in the project (broken index, unreadable or redirected .git, timeout); the cleanliness of the tree cannot be told, so nothing is reused or cached');
   const parts = splitNul(raw);
   const out = [];
@@ -725,6 +725,7 @@ function runVerify(opts) {
   const runEnv = { ...process.env, A1_VERIFY_LOCK_TOKEN: lock.token };
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'a1-verify-'));
   const release = vb.cleanupOnExit(tmp);
+  vb.hostGitPins(project);   // the host-side git pins (git dir, common dir, work tree) are taken here, before the first payload spawn (spec 043 FR-007)
   const cleanBefore = head !== null && vb.dirtyPaths(statusPaths(project)).length === 0;
   try {
     const noCache = opts.noCache === true;

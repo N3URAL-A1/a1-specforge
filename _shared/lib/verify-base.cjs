@@ -186,8 +186,45 @@ function gitPinned(project, args, opts = {}) {
     env[`GIT_CONFIG_VALUE_${n}`] = globalExcludesFile();
     env.GIT_CONFIG_COUNT = String(n + 1);
   }
+  if (opts.hostPins) {   // host-side git after a payload ran (spec 043 FR-007): the git dir, common dir and work tree come from the state taken before the first spawn
+    const pins = opts.hostPins;
+    Object.assign(env, { GIT_DIR: pins.gitDir, GIT_COMMON_DIR: pins.commonDir, GIT_WORK_TREE: pins.workTree });
+    Object.assign(env, { GIT_NO_LAZY_FETCH: '1', GIT_OPTIONAL_LOCKS: '0' });
+  }
   const r = spawnSync('git', ['-C', project, ...args], { shell: false, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: GIT_MAX_BUFFER, env, timeout: ARCHIVE_TIMEOUT_MS });
   return r.status === 0 ? r.stdout : null;
+}
+
+const EMPTY_TREE_SHA1 = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+const hostPinMemo = new Map();
+
+/**
+ * The git dir, common dir and work tree of `project`, plus the empty tree id of its object format, taken ONCE per process and kept: the
+ * first call must come before the first payload spawn (runVerify does that), so a `.git` file the payload rewrites later cannot redirect
+ * the host-side git calls of hostGit. Null when `project` is not a git work tree (not remembered, so a later call retries).
+ */
+function hostGitPins(project) {
+  const key = path.resolve(project);
+  if (hostPinMemo.has(key)) return hostPinMemo.get(key);
+  const out = gitPinned(project, ['rev-parse', '--path-format=absolute', '--absolute-git-dir', '--git-common-dir', '--show-toplevel']);
+  const lines = out === null ? [] : out.split('\n').filter((l) => l !== '');
+  if (lines.length !== 3) return null;
+  const tree = (gitPinned(project, ['hash-object', '-t', 'tree', '/dev/null']) || '').trim();
+  const pins = Object.freeze({ gitDir: lines[0], commonDir: lines[1], workTree: lines[2], emptyTree: /^[0-9a-f]{40,64}$/.test(tree) ? tree : EMPTY_TREE_SHA1 });
+  hostPinMemo.set(key, pins);
+  return pins;
+}
+
+/**
+ * stdout of a git call on `project` that runs AFTER a payload may have touched the worktree (status): everything gitPinned pins, plus the
+ * git dir, common dir and work tree from hostGitPins, GIT_NO_LAZY_FETCH, no optional locks, and attributes read from the EMPTY tree
+ * (--attr-source), so a .gitattributes the payload wrote cannot attach a clean filter. Null on failure, also when the pins are unknown.
+ * Residual: the repo's own .git/info/attributes and .git/config are still read; only the hull makes them read-only for the payload.
+ */
+function hostGit(project, args) {
+  const pins = hostGitPins(project);
+  if (pins === null) return null;
+  return gitPinned(project, ['--no-optional-locks', '--attr-source=' + pins.emptyTree, ...args], { userExcludes: true, hostPins: pins });
 }
 
 function safeEntryPath(p) {
@@ -485,6 +522,6 @@ function applySkipIncrease(commands, baseSkipped, cleared) {
 
 module.exports = {
   verifyGitEnv,
-  VerifyError, rmTree, gitPinned, exportTree, assertSafeOut, VERIFY_DIR_PREFIX, skipFingerprint, applySkipIncrease, RETRYABLE, NEVER_PRE_EXISTING, canon, CACHE_DIR, CONFIG_FILE, CONFIG_RULE, configChange, envDigest, cleanupOnExit, parseVerifyJson, resolveMergeBase, extractSnapshot, withSnapshot, dirtyPaths, isCodeForReuse, CODE_IN_A1, configDigest, commandHash,
+  VerifyError, rmTree, gitPinned, hostGitPins, hostGit, exportTree, assertSafeOut, VERIFY_DIR_PREFIX, skipFingerprint, applySkipIncrease, RETRYABLE, NEVER_PRE_EXISTING, canon, CACHE_DIR, CONFIG_FILE, CONFIG_RULE, configChange, envDigest, cleanupOnExit, parseVerifyJson, resolveMergeBase, extractSnapshot, withSnapshot, dirtyPaths, isCodeForReuse, CODE_IN_A1, configDigest, commandHash,
   readCache, writeCache, failingIds, settle, idSet, flakyBaseGrown, isRetryable,
 };
