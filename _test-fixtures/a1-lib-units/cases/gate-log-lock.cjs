@@ -19,7 +19,8 @@ const path = require('path');
 const { check, eq, done } = require('../lib.cjs');
 
 const LIB = process.argv[2];
-const WORK = fs.mkdtempSync(path.join(process.argv[3], 'gl-'));
+const { mkWork, rmTree } = require(path.join(__dirname, '../../lib', 'safe-tmp.cjs'));
+const WORK = mkWork('gate-log-lock'); // a fresh dir below this process's own guarded root (deleted at exit)
 const G = require(path.join(LIB, 'gate-log.cjs'));
 
 const ENV = 'A1_GATE_LOG_LOCK_DIR';
@@ -287,7 +288,7 @@ const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
     const c = child(r, 'merge-check', lock);
     await sleep(700);
     check('GL3i a held lock at the override: the second writer waits (no line yet, no fallback to the default lock)', !fs.existsSync(r.log) && !fs.existsSync(path.join(r.common, DEFAULT_NAME)));
-    fs.rmSync(lock, { recursive: true, force: true }); // the holder releases
+    rmTree(lock); // the holder releases (guarded: only below the own root)
     const res = await c;
     eq('GL3j after the release the waiting writer finishes with exit 0', res.code, 0);
     eq('GL3k and its line is in the log', lines(r), 1);
