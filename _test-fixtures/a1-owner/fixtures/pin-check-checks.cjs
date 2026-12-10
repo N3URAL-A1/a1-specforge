@@ -107,6 +107,20 @@ t('unsafe store (pin file readable by others): exit 1 store_unsafe', () => {
   assert.strictEqual(r.rc, 1, r.out); assert.strictEqual(r.out, 'store_unsafe\n');
 });
 
+t('the pin names ANOTHER live pane of =orchestrator (right start time): exit 1 pin_stale, FR-011 wants the pin bound to the caller own pane', () => {
+  const w = P.world('pc-otherpane');
+  P.withSecondPane(w, () => {
+    const [r] = P.paneRun(w, [{ argv: ['pin', '--check'], preload: { setup: { pin: { at: 'other', oskar_id: 'oskar-other' } } } }]);
+    assert.strictEqual(r.rc, 1, r.out); assert.strictEqual(r.out, 'pin_stale\n');
+    assert.deepStrictEqual(P.writes(r), []);
+    // owner-route accepts the very same pin (it asks "is the pin a pane of the session", not "is it the caller pane"): the documented deviation
+    assert.strictEqual(P.probeRoute().route, 'oskar', 'the control failed: this pin must be a valid route pin');
+    // the same fixture with the pin on the caller own pane is live: the check above does not fail for another reason
+    const [ok] = P.paneRun(w, [{ argv: ['pin', '--check'], preload: { setup: { pin: { at: 'pane', oskar_id: 'oskar-own' } } } }]);
+    assert.strictEqual(ok.rc, 0, ok.out); assert.strictEqual(ok.out, `pinned id=oskar-own pane_pid=${P.panePidNow()} live\n`);
+  });
+});
+
 // ---- the tree check and the oracle ----
 t('outside the tree: exit 5 and exactly not_oskar; nothing of the store is read or written', () => {
   const w = P.world('pc-out');
@@ -156,6 +170,9 @@ t('usage: --check with an id, with --self, with an extra argument or twice: exit
 });
 
 // ---- differential ----
+// Intended deviation from owner-route (FR-011): --check also requires the pin to be the CALLER own pane (rec.pane_pid === the pane of the process tree hit);
+// owner-route only asks whether the pin is some pane of the session. So the matrix below never splits a second pane; the case above covers the split and pins
+// the difference (route=oskar, --check=pin_stale). In the matrix, "live" still means exactly "owner-route routes to oskar".
 t('differential: --check says live exactly when owner-route.probe routes to oskar, in 9 fixtures', () => {
   const fixtures = [
     ['live', { at: 'pane' }], ['nopin', null], ['dead', { at: 'dead' }], ['startdelta', { at: 'pane', startDelta: 1 }], ['notpane', { at: 'above' }],

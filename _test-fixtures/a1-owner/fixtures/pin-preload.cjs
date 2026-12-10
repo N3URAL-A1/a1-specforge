@@ -8,7 +8,7 @@
 //          process, the tmux server), or a plain integer. `content` is an object (written as JSON), a string (written raw) or, with
 //          kind 'dir' / 'symlink' (target = content), a directory / a link. The session file name is <pid>.json, mode 0664.
 //          `pin` writes pin.json through the tree's own owner-store: `at` pane | dead (a reaped child) | above | mid, start time shifted by startDelta,
-//          mode (octal number) set afterwards.
+//          mode (octal number) set afterwards. `at: 'other'` is a second live pane of =orchestrator (only when the case split one).
 //   spyLog + watch     after setup, every fs write is logged `write:<fn>:<path>`, every access below `watch` `touch:<fn>:<path>`, and
 //                      `changed:watch` at exit when the byte picture of `watch` differs from the one taken after setup (followup-lib snapshotDir)
 //   foreign            regex source: lstat of a matching path reports uid + 1 (a file of another user, the real CLI and the real check stay in the loop)
@@ -23,18 +23,19 @@ const TOKEN = 'CLAUDE_CODE_MESSAGING_TOKEN';
 const F = require('./followup-lib.cjs');
 const rawAppend = fs.appendFileSync.bind(fs);   // taken before the spy wraps anything
 
-function panePid() {
+function panePids() {
   const out = execFileSync('tmux', ['-S', process.env.A1_OWNER_TMUX_SOCKET, '-f', '/dev/null', 'list-panes', '-t', '=orchestrator', '-F', '#{pane_pid}'], { env: { PATH: process.env.PATH }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-  return Number(out.split('\n')[0]);
+  return out.split('\n').filter(Boolean).map(Number);
 }
+const panePid = () => panePids()[0];
 const ppidOf = (pid) => Number(fs.readFileSync(`/proc/${pid}/stat`, 'utf8').replace(/^.*\) /, '').split(' ')[1]);
 function deadPid() {
   const r = spawnSync(process.execPath, ['-e', '0'], { env: { PATH: process.env.PATH } });
   return r.pid;
 }
 function roles() {
-  const pane = panePid();
-  return { cli: process.pid, mid: process.ppid, pane, above: ppidOf(pane), dead: deadPid() };
+  const [pane, other] = panePids();   // other: the second pane of the session (pin-lib withSecondPane), undefined when there is none
+  return { cli: process.pid, mid: process.ppid, pane, other, above: ppidOf(pane), dead: deadPid() };
 }
 const pidOf = (r, at) => (typeof at === 'number' ? at : r[at]);
 

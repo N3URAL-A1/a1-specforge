@@ -20,6 +20,9 @@ if [[ $_pc_harness -eq 1 ]]; then
     'reused pid: the pinned pane pid is the live pane but its start time differs: exit 1 pin_stale'
   _pcm "start time comparison removed (differential)" $PIN "if (proctree.readStartTime(rec.pane_pid) !== rec.pane_start) return { state: 'pin_stale' };" '' \
     'differential: --check says live exactly when owner-route.probe routes to oskar, in 9 fixtures'
-  _pcm "pane list comparison removed" $PIN "if (panes === null || !panes.includes(rec.pane_pid)) return { state: 'pin_stale' };" '' \
+  NL=$'\n'
+  _pcm "own-pane comparison removed (pin on another live pane)" $PIN "if (rec.pane_pid !== hit.pane_pid) return { state: 'pin_stale' };" '' \
+    'the pin names ANOTHER live pane of =orchestrator (right start time): exit 1 pin_stale, FR-011 wants the pin bound to the caller own pane'
+  _pcm "own-pane comparison removed (pin on a process that is no pane)" $PIN "if (rec.pane_pid !== hit.pane_pid) return { state: 'pin_stale' };" '' \
     'the pinned process is alive with its real start time but is not a pane of =orchestrator: exit 1 pin_stale'
 fi

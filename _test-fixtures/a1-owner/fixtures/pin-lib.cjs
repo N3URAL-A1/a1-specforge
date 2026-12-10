@@ -6,6 +6,7 @@
 //                                    fake orchestrator (nested: through one extra `bash -c`, so the lineage holds a middle process), the
 //                                    preload spec (fixtures/pin-preload.cjs) per run; returns [{ rc, out, spy, token }] and leaves the pane alive
 //   outsideRun(w, argv, opts)        the same from this process (outside the tree)
+//   withSecondPane(w, fn)            splits a second pane (a copy of bash named `claude`, waiting) next to pane 0.0 of =orchestrator, runs fn(otherPid), kills the pane
 //   panePidNow()                     the pid of the live pane
 //   probeRoute()                     owner-route.probe of the tree copy for the current pane and state dir
 // Spy and token logs are per run (truncated before each run).
@@ -90,6 +91,23 @@ function outsideRun(w, argv, opts) {
   return { rc: r.status, out: `${r.stdout || ''}${r.stderr || ''}`, stdout: r.stdout || '', spy: lines(w.spyLog), token: lines(w.tokenLog) };
 }
 
+const SECOND_PANE_TRIES = 100;
+/** A second live `claude` pane in the same window (kept inactive: pane 0.0 stays the first and the active one). Removed again, even when fn throws. */
+function withSecondPane(w, fn) {
+  const target = '=orchestrator:0.0';
+  const id = O.tmux('split-window', '-d', '-P', '-F', '#{pane_id}', '-t', target, `${sh(claudeShell(w))} -c 'read -t 120 _x'`).trim();
+  try {
+    for (let i = 0; i < SECOND_PANE_TRIES; i++) {
+      const cmds = O.tmux('list-panes', '-t', '=orchestrator', '-F', '#{pane_current_command}').trim().split('\n');
+      if (cmds.length === 2 && cmds.every((c) => c === 'claude')) break;
+      sleepMs(WAIT_STEP_MS);
+    }
+    const pids = O.tmux('list-panes', '-t', '=orchestrator', '-F', '#{pane_pid}').trim().split('\n').map(Number);
+    if (pids.length !== 2) throw new Error(`pin-lib: expected two panes, got ${pids.length}`);
+    return fn(pids[1]);
+  } finally { try { O.tmux('kill-pane', '-t', id); } catch (_e) { /* already gone */ } }
+}
+
 function panePidNow() {
   return Number(O.tmux('list-panes', '-t', '=orchestrator', '-F', '#{pane_pid}').trim().split('\n')[0]);
 }
@@ -101,4 +119,4 @@ function probeRoute() {
 /** Spy lines that mean "something was written or the watched tree changed". */
 const writes = (res) => res.spy.filter((l) => /^(write|changed):/.test(l));
 
-module.exports = { world, paneRun, outsideRun, panePidNow, probeRoute, writes, lines, PRELOAD };
+module.exports = { world, paneRun, withSecondPane, outsideRun, panePidNow, probeRoute, writes, lines, PRELOAD };

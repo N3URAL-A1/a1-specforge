@@ -13,8 +13,8 @@
 //   self_unavailable, self_invalid, self_mismatch) · 2 usage.
 // Exit, `--check`: 0 stdout `pinned id=<id> pane_pid=<pid> live` · 5 `not_oskar` · 1 `not_pinned` | `pin_stale` | `store_unsafe` · 2 usage (an id, --self,
 //   a second flag or any extra argument). `--check` runs the tree check FIRST and reads nothing from the store outside the tree; it writes nothing
-//   (no pin, no audit line, no state dir) and compares the pin with the live panes exactly as owner-route does (pane is a pane of =orchestrator,
-//   its /proc start time is the pinned one). A pin without a usable id counts as not_pinned (the id is printed, so it must be one token).
+//   (no pin, no audit line, no state dir) and compares the pin with the live panes like owner-route does (pane is a pane of =orchestrator, its /proc start
+//   time is the pinned one) and, unlike owner-route, also requires the pin to be the caller's own pane (a pin on another live pane is pin_stale). A pin without a usable id counts as not_pinned (the id is printed, so it must be one token).
 // The helpers it shares with `owner answer` (argument parser, lineage, audit note, refusal output) are exported once by owner-answer.cjs
 // under `shared`; nothing is copied. No stdin, no network, no child process of its own (the tmux probes live in owner-proctree.cjs).
 // ---------------------------------------------------------------------------
@@ -45,15 +45,17 @@ function commit(id, hit) {
   return undefined;
 }
 
-/** 'live' | 'not_pinned' | 'pin_stale' | 'store_unsafe', with the record when live. Read-only. */
-function pinState() {
+/**
+ * 'live' | 'not_pinned' | 'pin_stale' | 'store_unsafe', with the record when live. Read-only. `hit` is the tree hit of the caller: live also means the
+ * pin is the caller's OWN pane (FR-011). owner-route only asks for some pane of the session; a pin on another live pane is pin_stale here.
+ */
+function pinState(hit) {
   const r = store.readPin();
   if (!r.ok) return { state: r.reason === 'not_found' || r.reason === 'bad_record' ? 'not_pinned' : 'store_unsafe' };
   const rec = r.record;
   if (!idOk(rec.oskar_id)) return { state: 'not_pinned' };
   if (!isPosInt(rec.pane_pid) || !isPosInt(rec.pane_start)) return { state: 'pin_stale' };
-  const panes = proctree.listPanePids();
-  if (panes === null || !panes.includes(rec.pane_pid)) return { state: 'pin_stale' };
+  if (rec.pane_pid !== hit.pane_pid) return { state: 'pin_stale' };   // hit.pane_pid is a pane of =orchestrator (tree check), so this also means "is a pane of the session"
   if (proctree.readStartTime(rec.pane_pid) !== rec.pane_start) return { state: 'pin_stale' };
   return { state: 'live', rec };
 }
@@ -61,7 +63,7 @@ function pinState() {
 function check() {
   const hit = proctree.inOrchestratorTree();
   if (!hit.ok) return deny('not_oskar', EXIT_NOT_OSKAR);
-  const s = pinState();
+  const s = pinState(hit);
   if (s.state !== 'live') return deny(s.state);
   out(`pinned id=${s.rec.oskar_id} pane_pid=${s.rec.pane_pid} live`);
   return undefined;
