@@ -34,6 +34,7 @@ fi
 . "$SUITE_DIR/cases-prefix-real.sh"
 . "$SUITE_DIR/cases-helper.sh"
 . "$SUITE_DIR/cases-plain.sh"
+. "$SUITE_DIR/cases-repoconfig.sh"
 . "$SUITE_DIR/cases-help.sh"
 . "$SUITE_DIR/cases-guardlint.sh"
 
