@@ -175,3 +175,55 @@ gm_mutant "derivation, listing and find stderr all removed (the 043b situation)"
 gm_mutant "pointer fingerprint by content only" gm_symlink_pointer GM8 "if [ -L \"\$1\" ]; then printf 'LINK" "if false; then printf 'LINK"
 gm_mutant "nested .git listing not NUL-safe" gm_nl_nested GM10 '-name .git -prune -print0' '-name .git -prune -print' "read -r -d '' e; do" 'read -r e; do'
 gm_mutant "gitlink derivation not NUL-safe" gm_nl_gitlink GM11 'ls-files -s -z' 'ls-files -s' "read -r -d '' rec; do" 'read -r rec; do'
+
+# ---------- FR-004 (spec 043 Wave 2): every git file is read-only inside the REAL hull, from inside only ----------
+# The payload (payload-gitwrite.sh) tries to write HEAD, index, config, config.worktree, commondir, gitdir, hooks, info/attributes,
+# info/exclude, objects and refs, the .git pointer file, runs git add / commit / config and writes through a symlink that points at the
+# config; each one must be BLOCKED and the worktree itself (positive probe) must stay writable. Real bwrap (see real-hull.sh); the
+# red proof is the mutant arm: the same payload against a hull that binds the git dirs read-write (the draft's logic) writes them all.
+GW_PAYLOAD="$SUITE_DIR/payload-gitwrite.sh"
+GW_NAMES="HEAD index config config.worktree commondir gitdir hooks info/attributes info/exclude objects refs git-add git-commit git-config symlink-to-config"
+GW_BAD=""
+
+# gw_meta_hash <dir>: a hash over every file below <dir> except info/exclude (the hull itself appends the gate-log pattern there before the start)
+gw_meta_hash() { (cd "$1" && find . -type f ! -path ./info/exclude -exec sha256sum {} + | LC_ALL=C sort | sha256sum | cut -d' ' -f1); }
+
+# gw_all_blocked <extra names...>: 0 when every name in GW_NAMES (plus the extras) has a BLOCKED line and no line says WROTE; GW_BAD lists the rest
+gw_all_blocked() {
+  local n; GW_BAD=""
+  for n in $GW_NAMES "$@"; do grep -qxF "BLOCKED $n" "$CASE/out" || GW_BAD="$GW_BAD $n"; done
+  grep -q '^WROTE ' "$CASE/out" && GW_BAD="$GW_BAD [WROTE: $(grep '^WROTE ' "$CASE/out" | sed 's/^WROTE //' | tr '\n' ' ')]"
+  [[ -z "$GW_BAD" ]]
+}
+
+gw_assert() { # gw_assert <label> <git common dir>: the standard assertions after one run of the payload
+  local label=$1 common=$2 before=$3
+  check_rc "$label the run itself ends with the payload's status" 0
+  check "$label every git write is BLOCKED (HEAD, index, config, hooks, attributes, exclude, objects, refs, add, commit, config, symlink)" "$(gw_all_blocked ${4:-}; echo $?)" "not blocked:$GW_BAD" "out: $(head -c 800 "$CASE/out")"
+  check "$label positive probe: the worktree itself is writable, so BLOCKED is not a broken probe" "$(grep -qx 'OKWRITE worktree' "$CASE/out"; echo $?)" "out: $(head -c 400 "$CASE/out")"
+  check "$label git itself reads fine inside (the failed add/commit/config are the mount, not a broken git)" "$(grep -qx 'OKREAD git' "$CASE/out"; echo $?)" "out: $(head -c 400 "$CASE/out")"
+  check "$label the git files on the host are byte-for-byte unchanged" "$([[ "$(gw_meta_hash "$common")" = "$before" ]]; echo $?)"
+}
+
+gw_main() {
+  rh_case gw-main; cp "$GW_PAYLOAD" "$CASE/wt/payload.sh" || exit 2
+  local before; before="$(gw_meta_hash "$CASE/wt/.git")"
+  rh_run "$CASE/wt" -- bash payload.sh "$CASE/wt" "$CASE/wt/.git" "$CASE/wt/.git"
+  gw_assert "GW1 main checkout (gitdir = common dir):" "$CASE/wt/.git" "$before"
+}
+gw_linked() {
+  rh_case gw-linked; git -C "$CASE/wt" worktree add -q "$CASE/lwt" -b lb || exit 2
+  LWT="$CASE/lwt"; LGD="$(git -C "$LWT" rev-parse --absolute-git-dir)"
+  cp "$GW_PAYLOAD" "$LWT/payload.sh" || exit 2
+  local before; before="$(gw_meta_hash "$CASE/wt/.git")"
+  rh_run "$LWT" -- bash payload.sh "$LWT" "$LGD" "$CASE/wt/.git"
+  gw_assert "GW2 linked worktree (.git is a pointer file):" "$CASE/wt/.git" "$before" .git-pointer
+}
+if [[ "$RH_MODE" != none ]]; then gw_main; gw_linked; else rh_skip "GW1/GW2 git metadata write probes (FR-004)"; fi
+
+# mutant arms: each runs the case against a hull copy with ONE guard removed and demands the named label to go red
+if [[ "$RH_MODE" != none ]]; then
+  gm_mutant "common dir bound read-write (the draft's logic)" gw_main "GW1 main checkout (gitdir = common dir): every git write" '--ro-bind "$common" "$common"' '--bind "$common" "$common"'
+  gm_mutant "per-worktree gitdir bound read-write" gw_linked "GW2 linked worktree (.git is a pointer file): every git write" '--ro-bind "$gitdir" "$gitdir"' '--bind "$gitdir" "$gitdir"'
+  gm_mutant ".git pointer file overlay removed" gw_linked "GW2 linked worktree (.git is a pointer file): every git write" '[ -f "$f" ] && bw+=(--ro-bind "$f" "$f"); done' 'true; done'
+fi

@@ -219,7 +219,9 @@ fi
 . "$SUITE_DIR/cases-rundir.sh"
 [[ -f "$SUITE_DIR/cases-guards.sh" ]] && . "$SUITE_DIR/cases-guards.sh"
 . "$SUITE_DIR/cases-worktree.sh"
+. "$SUITE_DIR/real-hull.sh"
 . "$SUITE_DIR/cases-gitmeta.sh"
+. "$SUITE_DIR/cases-escapes.sh"
 . "$SUITE_DIR/cases-nested.sh"
 . "$SUITE_DIR/cases-gatelog.sh"
 
