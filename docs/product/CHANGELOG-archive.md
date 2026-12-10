@@ -125,3 +125,6 @@ Rotated entries beyond the 100-entry ROADMAP.md Changelog window (append-only, o
 - **2026-11-12** — 024-ux-studio -> complete — stage transition via `product stage`
 - **2026-11-12** — 024-ux-studio -> review — stage transition via `product stage`
 - **2026-11-12** — 024-ux-studio -> verify — stage transition via `product stage`
+- **2026-11-12** — 024-ux-studio -> merge — stage transition via `product stage`
+- **2026-11-12** — 024-ux-studio -> origin-cleanup — stage transition via `product stage`
+- **2026-11-12** — 024-ux-studio -> done — stage transition via `product stage`

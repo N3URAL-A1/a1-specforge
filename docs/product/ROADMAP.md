@@ -533,13 +533,13 @@ features:
   - id: 052-owner-cli-followups
     milestone: continuous
     title: "Owner CLI follow-ups for the Oskar side (session id fallback, owner show, pin --check/--self, withdrawn marker)"
-    status: in-flight
-    stage: started
+    status: done
+    stage: done
     depends_on:
       - 049-owner-questions-via-oskar
       - 051-codex-consent-via-oskar
     started: 2026-12-10
-    finished: null
+    finished: 2026-12-10
     spec_path: project/a1-specforge/spec/042-owner-cli-followups.md
     plan_path: null
 next: 006-specforge-kritis-profile
@@ -628,9 +628,6 @@ None.
 
 ## Changelog
 
-- **2026-11-12** — 024-ux-studio -> merge — stage transition via `product stage`
-- **2026-11-12** — 024-ux-studio -> origin-cleanup — stage transition via `product stage`
-- **2026-11-12** — 024-ux-studio -> done — stage transition via `product stage`
 - **2026-11-12** — feature '027-lean-pipeline' added — new feature via `product add-feature`
 - **2026-11-12** — feature.md created for '027-lean-pipeline' — formal spec/plan attached via `product feature-init`
 - **2026-11-14** — feature '028-measured-gap-checks' added — new feature via `product add-feature`
@@ -728,6 +725,9 @@ None.
 - **2026-12-09** — feature '052-owner-cli-followups' added — Spec 042: owner CLI changes requested by the Oskar side (ai-harness spec 027)
 - **2026-12-09** — feature.md created for '052-owner-cli-followups' — formal spec/plan attached via `product feature-init`
 - **2026-12-10** — 052-owner-cli-followups -> started — stage transition via `product stage`
+- **2026-12-10** — 052-owner-cli-followups -> merge — stage transition via `product stage`
+- **2026-12-10** — 052-owner-cli-followups -> origin-cleanup — stage transition via `product stage`
+- **2026-12-10** — 052-owner-cli-followups -> done — stage transition via `product stage`
 
 ## Appendix — migrated details
 
