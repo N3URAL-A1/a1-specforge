@@ -186,8 +186,45 @@ function gitPinned(project, args, opts = {}) {
     env[`GIT_CONFIG_VALUE_${n}`] = globalExcludesFile();
     env.GIT_CONFIG_COUNT = String(n + 1);
   }
+  if (opts.hostPins) {   // host-side git after a payload ran (spec 043 FR-007): the git dir, common dir and work tree come from the state taken before the first spawn
+    const pins = opts.hostPins;
+    Object.assign(env, { GIT_DIR: pins.gitDir, GIT_COMMON_DIR: pins.commonDir, GIT_WORK_TREE: pins.workTree });
+    Object.assign(env, { GIT_NO_LAZY_FETCH: '1', GIT_OPTIONAL_LOCKS: '0' });
+  }
   const r = spawnSync('git', ['-C', project, ...args], { shell: false, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: GIT_MAX_BUFFER, env, timeout: ARCHIVE_TIMEOUT_MS });
   return r.status === 0 ? r.stdout : null;
+}
+
+const EMPTY_TREE_SHA1 = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+const hostPinMemo = new Map();
+
+/**
+ * The git dir, common dir and work tree of `project`, plus the empty tree id of its object format, taken ONCE per process and kept: the
+ * first call must come before the first payload spawn (runVerify does that), so a `.git` file the payload rewrites later cannot redirect
+ * the host-side git calls of hostGit. Null when `project` is not a git work tree (not remembered, so a later call retries).
+ */
+function hostGitPins(project) {
+  const key = path.resolve(project);
+  if (hostPinMemo.has(key)) return hostPinMemo.get(key);
+  const out = gitPinned(project, ['rev-parse', '--path-format=absolute', '--absolute-git-dir', '--git-common-dir', '--show-toplevel']);
+  const lines = out === null ? [] : out.split('\n').filter((l) => l !== '');
+  if (lines.length !== 3) return null;
+  const tree = (gitPinned(project, ['hash-object', '-t', 'tree', '/dev/null']) || '').trim();
+  const pins = Object.freeze({ gitDir: lines[0], commonDir: lines[1], workTree: lines[2], emptyTree: /^[0-9a-f]{40,64}$/.test(tree) ? tree : EMPTY_TREE_SHA1 });
+  hostPinMemo.set(key, pins);
+  return pins;
+}
+
+/**
+ * stdout of a git call on `project` that runs AFTER a payload may have touched the worktree (status): everything gitPinned pins, plus the
+ * git dir, common dir and work tree from hostGitPins, GIT_NO_LAZY_FETCH, no optional locks, and attributes read from the EMPTY tree
+ * (--attr-source), so a .gitattributes the payload wrote cannot attach a clean filter. Null on failure, also when the pins are unknown.
+ * Residual: the repo's own .git/info/attributes and .git/config are still read; only the hull makes them read-only for the payload.
+ */
+function hostGit(project, args) {
+  const pins = hostGitPins(project);
+  if (pins === null) return null;
+  return gitPinned(project, ['--no-optional-locks', '--attr-source=' + pins.emptyTree, ...args], { userExcludes: true, hostPins: pins });
 }
 
 function safeEntryPath(p) {
@@ -335,7 +372,11 @@ function envDigest(read) {
 
 function commandHash(commands, env) {
   // spec 037: the wrapper joins the key only when there is one, so a repo without a wrapper keeps its old keys; a bare cached result never serves a wrapped run
-  const norm = commands.map((c) => (c.wrapper ? [c.id, c.argv, c.kind, c.timeoutMs, [c.wrapper.argv, c.wrapper.guard_paths, ...(c.wrapper.dir ? [c.wrapper.dir, c.wrapper.tree || null] : [])]] : [c.id, c.argv, c.kind, c.timeoutMs]));
+  // spec 043: the hull joins the key only when there is one (its config ref), so a repo without outer_sandbox keeps its old keys; a bare cached result never serves a hull run
+  const norm = commands.map((c) => {
+    const key = c.wrapper ? [c.id, c.argv, c.kind, c.timeoutMs, [c.wrapper.argv, c.wrapper.guard_paths, ...(c.wrapper.dir ? [c.wrapper.dir, c.wrapper.tree || null] : [])]] : [c.id, c.argv, c.kind, c.timeoutMs];
+    return c.hull ? [...key, { outer_sandbox: c.hull.configRef }] : key;
+  });
   return crypto.createHash('sha256').update(JSON.stringify([norm, env || ''])).digest('hex').slice(0, 32);
 }
 
@@ -459,6 +500,45 @@ function configChange(baseCfg, headCfg) {
   return fields.length === 0 ? null : { fields, fingerprint };
 }
 
+const OUTER_KEYS = Object.freeze(['required', 'tmp_prefixes', 'network']);
+const MAX_OUTER_PREFIXES = 8;
+const isOuterPrefix = (p) => typeof p === 'string' && p.startsWith('/') && p !== '/' && !/[\0\n]/.test(p) && !p.endsWith('/') && path.posix.normalize(p) === p;
+
+/**
+ * Spec 043 FR-009: the shape of the top-level `outer_sandbox` object of a verify.json (strict: unknown keys are errors). Only the shape; the
+ * file system rules of a prefix (symlinks, owner, system dirs) are the hull's (exit 97).
+ * @returns {{required: boolean, network: 'off'|'on', tmp_prefixes: string[]}|null} null when the config has no outer_sandbox
+ * @throws {VerifyError} bad_config
+ */
+function checkOuterSandbox(cfg, which) {
+  const o = cfg === null || cfg === undefined ? undefined : cfg.outer_sandbox;
+  if (o === undefined) return null;
+  const bad = (m) => new VerifyError('bad_config', `${which} .a1/verify.json: outer_sandbox ${m}`);
+  if (o === null || typeof o !== 'object' || Array.isArray(o)) throw bad('must be an object');
+  const unknown = Object.keys(o).find((k) => !OUTER_KEYS.includes(k));
+  if (unknown !== undefined) throw bad(`has an unknown key ${JSON.stringify(unknown)}`);
+  if (o.required !== undefined && typeof o.required !== 'boolean') throw bad('required must be a boolean');
+  const network = o.network === undefined ? 'off' : o.network;
+  if (network !== 'off' && network !== 'on') throw bad('network must be "off" or "on"');
+  const prefixes = o.tmp_prefixes === undefined ? [] : o.tmp_prefixes;
+  if (!Array.isArray(prefixes) || prefixes.length > MAX_OUTER_PREFIXES || !prefixes.every(isOuterPrefix)) {
+    throw bad(`tmp_prefixes must be an array of at most ${MAX_OUTER_PREFIXES} absolute, normalised paths (no "..", no trailing "/", not "/")`);
+  }
+  return Object.freeze({ required: o.required === true, network, tmp_prefixes: Object.freeze(prefixes.slice()) });
+}
+
+/**
+ * The `outer_sandbox` field of a record (FR-011): the values come from the TRUSTED config (the merge-base's, never the head's or the worktree's)
+ * with the commit they were read from; `bootstrap` marks a head that adds outer_sandbox where the base has none (it cannot pass without an
+ * upheld config_change disposition). null when neither side declares one.
+ */
+function outerSandboxRecord(baseCfg, headCfg, ref) {
+  const b = checkOuterSandbox(baseCfg, 'base');
+  const h = checkOuterSandbox(headCfg, 'head');
+  if (b === null && h === null) return null;
+  return { required: b ? b.required : false, network: b ? b.network : 'off', tmp_prefixes: b ? [...b.tmp_prefixes] : [], config_ref: ref, bootstrap: b === null && h !== null };
+}
+
 /** Fingerprint of one skip increase: rule skip-increase, the command id, and the exact `base->head` counts. */
 function skipFingerprint(commandId, baseSkipped, headSkipped) {
   return fingerprintOf('skip-increase', commandId, `${baseSkipped}->${headSkipped}`);
@@ -485,6 +565,6 @@ function applySkipIncrease(commands, baseSkipped, cleared) {
 
 module.exports = {
   verifyGitEnv,
-  VerifyError, rmTree, gitPinned, exportTree, assertSafeOut, VERIFY_DIR_PREFIX, skipFingerprint, applySkipIncrease, RETRYABLE, NEVER_PRE_EXISTING, canon, CACHE_DIR, CONFIG_FILE, CONFIG_RULE, configChange, envDigest, cleanupOnExit, parseVerifyJson, resolveMergeBase, extractSnapshot, withSnapshot, dirtyPaths, isCodeForReuse, CODE_IN_A1, configDigest, commandHash,
+  checkOuterSandbox, outerSandboxRecord, VerifyError, rmTree, gitPinned, hostGitPins, hostGit, exportTree, assertSafeOut, VERIFY_DIR_PREFIX, skipFingerprint, applySkipIncrease, RETRYABLE, NEVER_PRE_EXISTING, canon, CACHE_DIR, CONFIG_FILE, CONFIG_RULE, configChange, envDigest, cleanupOnExit, parseVerifyJson, resolveMergeBase, extractSnapshot, withSnapshot, dirtyPaths, isCodeForReuse, CODE_IN_A1, configDigest, commandHash,
   readCache, writeCache, failingIds, settle, idSet, flakyBaseGrown, isRetryable,
 };

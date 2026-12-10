@@ -1,7 +1,9 @@
 'use strict';
 
 // Help text of `pr merge-check` (spec 017 FR-036/FR-037). Kept out of help.cjs (size).
-const MERGE_CHECK_HELP = `  a1-tools pr merge-check --pr <n> [--base <ref>] [--bug <fix-report-id>] [--project <dir>] [--slug <project>] [--no-ci-evidence]
+const { OUTER_SANDBOX_HELP } = require('./help-verify.cjs');
+
+const MERGE_CHECK_HELP = `  a1-tools pr merge-check --pr <n> [--base <ref>] [--bug <fix-report-id>] [--project <dir>] [--slug <project>] [--no-ci-evidence] [--known-good-hull <file>]
                   Spec 017-enforced-self-checks. The last check before \`gh pr merge\`. Runs the suites on head and on the
                   merge-base of <ref> (verify run --base --no-cache: a result cache is never trusted), reads \`gh pr checks <n> --required\` (binary
                   seam A1_GH_BIN; an override is announced on stderr and reported as gh_bin: "override"), compares
@@ -56,10 +58,11 @@ const MERGE_CHECK_HELP = `  a1-tools pr merge-check --pr <n> [--base <ref>] [--b
                   not self-reviewed config_change disposition for that fingerprint) and verify_config_changed / verify_config_first. base_skipped_bootstrap: the base declares no wrapper and
                   the head adds one, so the base side is not run: suites.base_side is "base_skipped_bootstrap" and suites.base_pass_count 0 (never counted as a passed base, no
                   regression, skip-increase or flaky comparison against it); the check passes only with an upheld config_change disposition for suites.config_changed.fingerprint.
-                  A bootstrap merge-check runs the head's own wrapper (the code under review), exported from HEAD, UNISOLATED: the caller must provide the isolation; the shipped outer sandbox (feature 043b) is not part of this change.
+                  A bootstrap merge-check runs the head's own wrapper (the code under review), exported from HEAD, and must run inside the outer sandbox (_shared/bin/outer-sandbox.sh).
                   The wrapper runs from a private read-only export of its \`dir\` taken from the merge-base commit before every spawn (token {wrapper_dir}; see verify run), on both sides, also when the PR changed it; it must load nothing from outside dir, and data it reads by relative path from the cwd is not protected.
                   ci_evidence is not used (why wrapper_files_changed) when a wrapper file differs between the merge-base and HEAD: the local run reports it.
-                  A1 protects against changes made through the cwd and the snapshot and against accidental damage; against malicious code with the same uid only the shipped hull (feature 043b) protects. Any same-uid finding without isolation belongs to 043b. KNOWN ISSUE (accepted 2026-12-08): a process that outlives its command (setsid, double fork) could find a later export of the same user and swap the wrapper in the race between creating it and the exec (narrow: a random path, milliseconds); the wrapper must bind its own files read-only or contain processes (PID namespace, cgroup kill). The shipped hull (feature 043b) is the remedy.
+                  A1 protects against changes made through the cwd and the snapshot and against accidental damage; against malicious code with the same uid only the shipped hull (spec 043, feature 047) protects. Any same-uid finding without isolation belongs to the hull (spec 043, feature 047). KNOWN ISSUE (accepted 2026-12-08): a process that outlives its command (setsid, double fork) could find a later export of the same user and swap the wrapper in the race between creating it and the exec (narrow: a random path, milliseconds); the wrapper must bind its own files read-only or contain processes (PID namespace, cgroup kill). The shipped hull (spec 043, feature 047) is the remedy.
+                  ${OUTER_SANDBOX_HELP}
                   A special .a1 state (a symlinked .a1, an .a1 that is a submodule, or a non-ASCII or case-variant name under .a1) on either side
                   blocks every merge-check as fidelity_config_changed / probes_config_changed even when it is unchanged between base and head;
                   only a config_change disposition for the reported fingerprint clears it.`;
