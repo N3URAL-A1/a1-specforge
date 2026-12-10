@@ -959,6 +959,8 @@
       "title": "a1-tools verify",
       "kind": "cli",
       "paths": [
+        "_shared/bin/outer-sandbox-prefix.sh",
+        "_shared/bin/outer-sandbox.sh",
         "_shared/lib/help-merge-check.cjs",
         "_shared/lib/help-verify.cjs",
         "_shared/lib/verify-affected.cjs",
