@@ -17,7 +17,7 @@ hi_tools() {
   cat > "$(dirname "$TOOLS")/bin/outer-sandbox.sh" <<'STUB'
 #!/usr/bin/env bash
 log=${HR_LOG:?}; echo "ARGV $*" >> "$log"
-echo "SEAM ${A1_OUTER_HOST_PATH-unset}" >> "$log"   # what the runner leaves in the hull's environment
+echo "SEAM ${A1_OUTER_HOST_PATH-unset} NODE ${A1_OUTER_NODE-unset}" >> "$log"   # what the runner leaves in the hull's environment
 [ -z "${HI_GPID:-}" ] || echo "$PPID" > "$HI_GPID"   # the hull is a direct child of the runner's group runner
 dir=$1; shift; while [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done; shift
 noise() { head -c 20000 /dev/zero | tr '\0' x >&2; echo >&2; }
@@ -112,9 +112,18 @@ hi_seam() {
   hi_proj hi9 'exit 0'
   vrun "$P"
   unset A1_OUTER_HOST_PATH
-  grep -q '^SEAM unset$' "$HR_LOG" && ok "HI9 A1_OUTER_HOST_PATH set in the runner's environment: the hull spawn does not see it" || bad "HI9 hull log: $(grep SEAM "$HR_LOG" | tr '\n' ' ')"
+  grep -q '^SEAM unset NODE ' "$HR_LOG" && ok "HI9 A1_OUTER_HOST_PATH set in the runner's environment: the hull spawn does not see it" || bad "HI9 hull log: $(grep SEAM "$HR_LOG" | tr '\n' ' ')"
 }
 hi_seam
+
+# HI10 (CI shape): the runner hands the hull the node that runs the runner (A1_OUTER_NODE = process.execPath): the hull's fixed PATH has no node on every host
+hi_node() {
+  hi_proj hi10 'exit 0'
+  vrun "$P"
+  local want; want="$(node -p process.execPath)"
+  grep -q "^SEAM unset NODE $want\$" "$HR_LOG" && ok "HI10 the hull spawn carries A1_OUTER_NODE = the runner's own node" || bad "HI10 hull log: $(grep SEAM "$HR_LOG" | tr '\n' ' ')"
+}
+hi_node
 
 hi_mutant() { or_mutant "$@"; }
 hi_mutant "exit 95/96 not mapped" hi_exits HI1 verify-wrapper.cjs "HULL_INTEGRITY_EXITS.includes(r.status) && " "false && "
@@ -125,3 +134,4 @@ hi_mutant "own exit 95 taken for the hull's" hi_own HI3 verify-wrapper.cjs "HULL
 hi_mutant "exit 97 without a hull line taken for the hull's" hi_own HI7 verify-wrapper.cjs "HULL_EXITS.includes(r.status) && HULL_MESSAGE_RE.test(stderrHead)" "HULL_EXITS.includes(r.status)"
 hi_mutant "signal to the runner kills the hull at once" hi_signal HI8 verify-run.cjs "if (spec.termGraceMs > 0 && child.pid && child.exitCode === null) {" "if (false) {"
 hi_mutant "seam passed on to the hull" hi_seam HI9 verify-wrapper.cjs "'A1_OUTER_GH_DIR', 'A1_OUTER_HOST_PATH']" "'A1_OUTER_GH_DIR']"
+hi_mutant "node not handed to the hull" hi_node HI10 verify-wrapper.cjs ", A1_OUTER_NODE: process.execPath }" " }"

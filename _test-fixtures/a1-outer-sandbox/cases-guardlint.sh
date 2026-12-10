@@ -47,7 +47,7 @@ gl_mutant() {
   local mdir out
   mk_workdir mdir "gl-mutant"
   cp "$SUITE_DIR/payload-gitmeta.sh" "$mdir/payload-gitmeta.sh" || exit 2
-  sed -i '/A1_OUTER_SANDBOX:-/d' "$mdir/payload-gitmeta.sh" || exit 2
+  sed '/A1_OUTER_SANDBOX:-/d' "$mdir/payload-gitmeta.sh" > "$mdir/payload-gitmeta.new" && mv "$mdir/payload-gitmeta.new" "$mdir/payload-gitmeta.sh" || exit 2
   out="$(gl_check "$mdir" 2>&1)"
   case "$out" in
     *"FAIL  GL1 payload-gitmeta.sh"*"FAIL  GL2 payload-gitmeta.sh"*) ok "GL3 mutant: a payload without its guard goes red in the static and the dynamic check" ;;

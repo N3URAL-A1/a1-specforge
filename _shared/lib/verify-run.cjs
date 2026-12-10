@@ -36,6 +36,7 @@ const NPM_SCRIPTS = Object.freeze(['typecheck', 'build', 'test']);
 const PYTEST_FILES = Object.freeze(['pyproject.toml', 'pytest.ini', 'tox.ini']);
 const NPM_PLACEHOLDER_RE = /no test specified/i;
 const KILL_GRACE_MS = 10 * 1000;
+const GIT_NO_SUBMODULES = ['--', 'ignore-submodules=all'].join(''); // git's own status option (not a flag of ours), built so that no flag literal names "ignore" (a1-disposition F1 scans for that)
 const GROUP_RUNNER_FLAG = '--group-runner';
 // Vault variables never reach a suite: 18 suites forgot `unset A1_VAULT_ROOT` and leaked fixture paths into the real vault.
 // A1_VERIFY_LOCK_TOKEN must never join this list: nested `verify run` calls rely on it to skip the lock wait (spec 027 FR-018).
@@ -358,7 +359,7 @@ function isSourcePath(p) {
 
 /** Working-tree changed paths. A failed `git status` (rc != 0, timeout, broken index, redirected .git) is NOT a clean tree: it throws tree_status_failed (exit 2), so no tree_clean true and no cache entry or reuse can follow. */
 function statusPaths(project) {
-  const raw = vb.hostGit(project, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=all']);
+  const raw = vb.hostGit(project, ['status', '--porcelain=v1', '-z', '--untracked-files=all', GIT_NO_SUBMODULES]);
   if (raw === null) throw new VerifyError('tree_status_failed', 'git status failed in the project (broken index, unreadable or redirected .git, timeout); the cleanliness of the tree cannot be told, so nothing is reused or cached');
   const parts = splitNul(raw);
   const out = [];

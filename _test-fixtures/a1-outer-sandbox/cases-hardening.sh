@@ -108,11 +108,12 @@ hg_runs
 gm_mutant "helper group-write check removed" hg_runs HG1 'if osbx_unsafe_mode "$h"; then' 'if false; then'
 gm_mutant "hull directory check removed" hg_runs HG3 '! osbx_unsafe_mode "$OSBX_SELF_DIR"' 'true'
 
+# (env is not in the list below: the sandbox's first program is looked up inside it, a stub bwrap uses the sandbox PATH on the host)
 # HP: a PATH that names a directory with fake host tools in front must not get them run by the hull (git state checks, mkdir, realpath, stat, bwrap, systemd-run ...): osbx_main works on the fixed host PATH from its first line (Samuel R2-1)
 hpath_runs() {
   local t
   case_start hpa; mkdir -p "$CASE/evil" "$CASE/wt/sub"; chmod 755 "$CASE/evil"
-  for t in git find sha256sum ls sort uname mkdir realpath stat bwrap systemd-run env timeout rm; do printf '#!/usr/bin/env bash\necho %s >> "%s"\nexec "$(PATH=/usr/bin:/bin command -v %s)" "$@"\n' "$t" "$CASE/marks/evil-ran" "$t" > "$CASE/evil/$t"; chmod 755 "$CASE/evil/$t"; done
+  for t in git find sha256sum ls sort uname mkdir realpath stat bwrap systemd-run timeout rm; do printf '#!/usr/bin/env bash\necho %s >> "%s"\nexec "$(PATH=/usr/bin:/bin command -v %s)" "$@"\n' "$t" "$CASE/marks/evil-ran" "$t" > "$CASE/evil/$t"; chmod 755 "$CASE/evil/$t"; done
   OSBX_PATH="$CASE/evil:$STUBS:$TOOLS"; OSBX_HOST="$STUBS:$TOOLS"   # the caller's PATH has the fake tools in front; the hull's host tools come from its fixed path (the test seam names the stubs)
   run_osbx "$CASE/wt" -- true
   check_rc "HP0 the run itself works with fake tools in front of PATH" 0
@@ -134,6 +135,41 @@ hl_runs() {
 hl_runs
 gm_mutant "loader takes its tools from the seam" hl_runs HL1 'local PATH=$OSBX_FIXED_PATH self h m' 'local PATH=$OSBX_HOST_PATH self h m'
 gm_mutant "unsafe-mode check takes its tools from the seam" hl_runs HL1 'local PATH=$OSBX_FIXED_PATH m g;' 'local PATH=$OSBX_HOST_PATH m g;'
+
+# ND (CI shape, fix round 3): the hull works on a fixed PATH, but node must be found where the caller has it (CI: /opt/hostedtoolcache/...). It is resolved ONCE from the caller's PATH, absolute
+# entries only, or taken from A1_OUTER_NODE. Hull tools without node (a host dir that lacks it) stand in for a host whose /usr/bin has no node.
+nd_setup() { # nd_setup <name>: rh_case with an outer_sandbox config, a recording node in $CASE/nodebin, a host tool dir without node in $CASE/hosttools
+  local t p real; real="$(type -P node)"
+  rh_case "$1"; mkdir -p -m 700 "$CASE/base" || exit 2
+  px_commit '{"outer_sandbox":{"network":"off"}}'
+  mkdir -p -m 755 "$CASE/nodebin" "$CASE/hosttools" "$CASE/evilcwd" || exit 2
+  printf '#!/bin/sh\necho real >> "%s"\nexec "%s" "$@"\n' "$CASE/marks/node-real" "$real" > "$CASE/nodebin/node"; chmod 755 "$CASE/nodebin/node"
+  printf '#!/bin/sh\necho evil >> "%s"\nexec "%s" "$@"\n' "$CASE/marks/node-evil" "$real" > "$CASE/evilcwd/node"; chmod 755 "$CASE/evilcwd/node"
+  for t in "$TOOLS"/*; do [[ "${t##*/}" = node ]] || ln -s "$(readlink -f "$t")" "$CASE/hosttools/${t##*/}"; done
+  for t in bwrap systemd-run printf; do p="$(PATH="$RH_PATH" type -P "$t")" && ln -sf "$p" "$CASE/hosttools/$t"; done
+}
+nd_run() { # nd_run <caller PATH> <cwd> [env...]: the real hull on the host dir without node; status in RC
+  local cp=$1 cwd=$2; shift 2
+  ( cd "$cwd" && env -i PATH="$cp" XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" HOME="$CASE/home" LANG=C.UTF-8 A1_OUTER_BASE="$CASE/base" \
+      A1_OUTER_HOST_PATH="$CASE/hosttools" "$@" bash "$SCRIPT" "$CASE/wt" -- true >"$CASE/out" 2>"$CASE/err" ); RC=$?
+}
+nd_runs() {
+  if [[ "$RH_MODE" = none ]]; then rh_skip "ND node found on the caller's PATH"; return 0; fi
+  nd_setup nd1; nd_run "$CASE/nodebin:$RH_PATH" "$CASE"
+  check "ND1 node only in a custom absolute dir of the caller's PATH (the fixed host PATH has none): the config is read, the run passes" "$([[ "$RC" -eq 0 && -s "$CASE/marks/node-real" ]]; echo $?)" "rc=$RC err: $(head -c 300 "$CASE/err")"
+  nd_setup nd2; nd_run ".:$CASE/nodebin:$RH_PATH" "$CASE/evilcwd"
+  check "ND2 a '.' entry with a fake node in the cwd in front of PATH: the fake is never run" "$([[ ! -s "$CASE/marks/node-evil" ]]; echo $?)" "rc=$RC ran: $(cat "$CASE/marks/node-evil" 2>/dev/null)"
+  nd_setup nd3; nd_run "$RH_PATH" "$CASE" "A1_OUTER_NODE=$CASE/nodebin/node"
+  check "ND3 A1_OUTER_NODE (absolute, as the runner sets it): that node reads the config" "$([[ "$RC" -eq 0 && -s "$CASE/marks/node-real" ]]; echo $?)" "rc=$RC err: $(head -c 300 "$CASE/err")"
+  nd_setup nd4; nd_run "$RH_PATH" "$CASE" "A1_OUTER_NODE=nodebin/node"
+  check "ND4 a relative A1_OUTER_NODE: exit 97" "$([[ "$RC" -eq 97 ]] && grep -q 'absolute' "$CASE/err"; echo $?)" "rc=$RC err: $(head -c 300 "$CASE/err")"
+  nd_setup nd5; nd_run "relative/bin:$CASE/nodebin:$RH_PATH" "$CASE"
+  check "ND5 a relative entry in front of an absolute one: the absolute node is used" "$([[ "$RC" -eq 0 && -s "$CASE/marks/node-real" ]]; echo $?)" "rc=$RC err: $(head -c 300 "$CASE/err")"
+}
+nd_runs
+gm_mutant "node looked up on the fixed PATH only" nd_runs ND1 '  IFS=: read -ra parts <<<"$OSBX_CALLER_PATH"' '  IFS=: read -ra parts <<<""'
+gm_mutant "relative PATH entries used for node" nd_runs ND2 '    case "$e" in /*) ;; *) continue;; esac   # relative' '    case "$e" in /*) ;; *) ;; esac   # relative'
+gm_mutant "A1_OUTER_NODE not checked for an absolute path" nd_runs ND4 'case "$c" in /*) ;; *) osbx_err "refusing: A1_OUTER_NODE must be an absolute path"; return 1;; esac' ':'
 
 # HV: the test seam A1_OUTER_HOST_PATH takes absolute directories only (a relative or empty entry would put the work tree or the current directory on the hull's tool path)
 hv_runs() {

@@ -529,7 +529,7 @@ function hullCapSecs(timeoutMs) {
 /** The environment of a hull spawn: the caller's, without the manual-mode opt-ins (network, gh), with the cap above the command's timeout. A new object. */
 function hullEnv(env, cmd) {
   const kept = Object.entries(env || process.env).filter(([k]) => !HULL_ENV_DROP.includes(k));
-  return { ...Object.fromEntries(kept), A1_TEST_SECS: String(hullCapSecs(cmd.timeoutMs)) };
+  return { ...Object.fromEntries(kept), A1_TEST_SECS: String(hullCapSecs(cmd.timeoutMs)), A1_OUTER_NODE: process.execPath }; // the hull reads the config with the node that runs the runner, found on no PATH
 }
 
 /** A private, empty scratch directory for one spawn (the command's report file is written there, bound read-write into the hull). */

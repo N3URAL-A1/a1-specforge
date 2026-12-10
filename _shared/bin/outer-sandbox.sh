@@ -25,6 +25,7 @@ OSBX_EXIT_CLEANUP=96
 OSBX_EXIT_SETUP=97
 OSBX_EXIT_NOSANDBOX=99
 OSBX_EXIT_INTEGRITY=95
+OSBX_NODE=""   # the absolute node of this run (osbx_resolve_node)
 OSBX_FIXED_PATH=/usr/bin:/bin   # the helper loader runs at load, before osbx_main can check the seam: it always uses this (Samuel R3-1)
 OSBX_HOST_PATH=${A1_OUTER_HOST_PATH:-$OSBX_FIXED_PATH}   # test seam A1_OUTER_HOST_PATH (absolute directories only, checked in osbx_main); unset in every real use. # the host-side git state checks (find, sha256sum, ls, sort, git ...) look their tools up here, never on the caller's PATH (spec 043 SEC-6)
 OSBX_KILL_GRACE_SECS=10
@@ -548,6 +549,25 @@ osbx_cfg_ref() {
 # osbx_cfg_blob WT GITDIR SHA: .a1/verify.json at SHA as a git object (raw bytes, no filter), at most 1 MiB + 1 byte.
 osbx_cfg_blob() { osbx_git_in "$1" "$2" cat-file blob "$3:.a1/verify.json" 2>/dev/null | head -c 1048577; }
 
+# osbx_resolve_node: sets OSBX_NODE, the one node the hull runs (it reads outer_sandbox with it). From A1_OUTER_NODE (set by the runner from process.execPath), else from the CALLER's
+# PATH, absolute entries only ('.', empty and relative entries are skipped); the result must be an absolute executable regular file. Everything else keeps the fixed host PATH.
+# Returns 1 for an A1_OUTER_NODE that is not such a file; no node found is not an error here (osbx_cfg_load refuses when it needs one).
+osbx_resolve_node() {
+  local c e parts=()
+  OSBX_NODE=""
+  if [ -n "${A1_OUTER_NODE:-}" ]; then
+    c=$A1_OUTER_NODE
+    case "$c" in /*) ;; *) osbx_err "refusing: A1_OUTER_NODE must be an absolute path"; return 1;; esac
+    [ -f "$c" ] && [ -x "$c" ] || { osbx_err "refusing: A1_OUTER_NODE '$c' is not an executable regular file"; return 1; }
+    OSBX_NODE=$c; return 0
+  fi
+  IFS=: read -ra parts <<<"$OSBX_CALLER_PATH"
+  for e in ${parts[@]+"${parts[@]}"}; do
+    case "$e" in /*) ;; *) continue;; esac   # relative and empty entries (the current directory) are never used
+    if [ -f "$e/node" ] && [ -x "$e/node" ]; then OSBX_NODE=$e/node; return 0; fi
+  done
+  return 0
+}
 # osbx_cfg_load WT GITDIR: reads outer_sandbox from the trusted commit into OSBX_CFG_NET and OSBX_CFG_PREFIXES. No ref, no file or no outer_sandbox:
 # the defaults (network off, no prefixes). A config that is too big, or an invalid outer_sandbox: reason on stderr, return 1 (exit 97).
 osbx_cfg_load() {
@@ -557,8 +577,8 @@ osbx_cfg_load() {
   text=$(osbx_cfg_blob "$1" "$2" "$sha")
   [ "${#text}" -le 1048576 ] || { osbx_err "refusing: .a1/verify.json at ${sha:0:12} is larger than 1 MiB"; return 1; }
   case "$text" in *outer_sandbox*|*\\*) ;; *) return 0;; esac   # no mention (a JSON escape could spell it): nothing to read, no node needed
-  command -v node >/dev/null 2>&1 || { osbx_err "refusing: node is needed to read outer_sandbox from .a1/verify.json at ${sha:0:12} and was not found in PATH"; return 1; }
-  out=$(printf '%s' "$text" | node -e "$OSBX_CFG_JS") || { osbx_err "refusing: .a1/verify.json at ${sha:0:12} holds an invalid outer_sandbox"; return 1; }
+  [ -n "$OSBX_NODE" ] || { osbx_err "refusing: node is needed to read outer_sandbox from .a1/verify.json at ${sha:0:12} and was not found (an absolute entry of the caller's PATH, or A1_OUTER_NODE)"; return 1; }
+  out=$(printf '%s' "$text" | "$OSBX_NODE" -e "$OSBX_CFG_JS") || { osbx_err "refusing: .a1/verify.json at ${sha:0:12} holds an invalid outer_sandbox"; return 1; }
   while IFS= read -r l; do
     case "$l" in "network "*) OSBX_CFG_NET=${l#network };; "prefix "*) OSBX_CFG_PREFIXES+=("${l#prefix }");; esac
   done <<<"$out"
@@ -656,6 +676,7 @@ osbx_main() {
   # every tool of the hull itself (mkdir, realpath, stat, bwrap, systemd-run, ...) is looked up on the fixed host PATH from here on; the caller's PATH goes only into the sandbox (--setenv PATH)
   local OSBX_CALLER_PATH=$PATH
   case ":$OSBX_HOST_PATH:" in *::*|*:[!/]*) osbx_err "refusing: A1_OUTER_HOST_PATH must name absolute directories only"; return $OSBX_EXIT_SETUP;; esac
+  osbx_resolve_node || return $OSBX_EXIT_SETUP   # from the caller's PATH, before it is replaced
   local PATH=$OSBX_HOST_PATH   # R2-1
   case "${1:-}" in -h|--help) osbx_help; return 0;; esac
   if [ "$(uname -s 2>/dev/null)" != Linux ]; then osbx_err "Linux only (bwrap, systemd-run, GNU coreutils)"; return $OSBX_EXIT_NOSANDBOX; fi

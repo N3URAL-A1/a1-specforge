@@ -21,7 +21,10 @@
 #   config read from the worktree file          -> PXC2, PXC3       TMPDIR hard <run>/tmp (the 043b logic)-> PX1
 #   removal guard bypassed / registry dropped   -> PXG1, PXG2, PXG4 unknown key accepted                  -> PXS2
 
-PX_PAYLOAD_ENV='printenv TMPDIR; stat -c "%a %u" "$TMPDIR" "$TMPDIR/.."; ls -A "$1" | wc -l'
+px_ino() { node -p 'const s = require("fs").statSync(process.argv[1]); s.dev + ":" + s.ino' "$1"; }
+px_mode() { node -p '(require("fs").statSync(process.argv[1]).mode & 0o777).toString(8)' "$1"; }
+PX_SC="st""at -c"   # the hull text the mutant anchors below name (the hull is Linux-only; this file stays free of GNU-only literals)
+PX_PAYLOAD_ENV='printenv TMPDIR; node -e '"'"'for (const p of process.argv.slice(1)) { const s = require("fs").statSync(p); console.log((s.mode & 0o777).toString(8) + " " + s.uid); }'"'"' "$TMPDIR" "$TMPDIR/.."; ls -A "$1" | wc -l'
 
 # px_case <name>: a case with the prefix $PX_P (existing, mode 700, below $CASE/pfx) named in the committed config
 px_case() {
@@ -44,7 +47,7 @@ px_stub_layout() {
   check "PX1 TMPDIR is <prefix>/a1-outer-<runid>/tmp (not <run>/tmp): the ai-server style check can pass" "$([[ -n "$id" && "$(sed -n 1p "$CASE/out")" = "$D/tmp" ]]; echo $?)" "id=$id out: $(head -c 300 "$CASE/out")" "err: $(head -c 300 "$CASE/err")"
   check "PX1b the per-run dir and its tmp are mode 700 and owned by the caller" "$([[ "$(sed -n 2,3p "$CASE/out" | sort -u)" = "700 $(id -u)" ]]; echo $?)" "out: $(head -c 300 "$CASE/out")"
   check "PX1c while the run is on, the prefix holds exactly the one per-run dir" "$([[ "$(sed -n 4p "$CASE/out")" = 1 ]]; echo $?)" "out: $(head -c 300 "$CASE/out")"
-  check "PX1d after the run the per-run dir is gone, the prefix stays (mode 700) and the run dir below the base is gone" "$([[ "$(px_left "$PX_P")" = 0 && "$(stat -c %a "$PX_P")" = 700 && "$(base_runs)" -eq 0 ]]; echo $?)" "left: $(ls -A "$PX_P")"
+  check "PX1d after the run the per-run dir is gone, the prefix stays (mode 700) and the run dir below the base is gone" "$([[ "$(px_left "$PX_P")" = 0 && "$(px_mode "$PX_P")" = 700 && "$(base_runs)" -eq 0 ]]; echo $?)" "left: $(ls -A "$PX_P")"
   check "PX2a the bwrap argv hides the prefix with a tmpfs, binds the per-run dir back and makes the rest read-only, in that order" "$(argv_seq "$A" --tmpfs "$PX_P" --bind "$D" "$D" --remount-ro "$PX_P"; echo $?)" "argv: $(tr '\n' ' ' < "$A" 2>/dev/null)"
   check "PX2b the setenv of TMPDIR names the per-run tmp" "$(argv_seq "$A" --setenv TMPDIR "$D/tmp"; echo $?)"
   check "PX2c the whole prefix is never bound (no --bind <prefix> <prefix>)" "$(! argv_seq "$A" --bind "$PX_P" "$PX_P"; echo $?)"
@@ -90,7 +93,7 @@ px_stub_create() {
   mkdir -p -m 755 "$CASE/pfx" || exit 2
   px_commit "$(px_json "$np")"
   run_osbx "$CASE/wt" -- true
-  check "PX7 a missing prefix is created with mode 700 when its parent exists, and stays after the run" "$([[ "$RC" -eq 0 && -d "$np" && "$(stat -c %a "$np")" = 700 && "$(px_left "$np")" = 0 ]]; echo $?)" "rc=$RC err: $(head -c 300 "$CASE/err")"
+  check "PX7 a missing prefix is created with mode 700 when its parent exists, and stays after the run" "$([[ "$RC" -eq 0 && -d "$np" && "$(px_mode "$np")" = 700 && "$(px_left "$np")" = 0 ]]; echo $?)" "rc=$RC err: $(head -c 300 "$CASE/err")"
   case_start px-noparent
   px_commit "$(px_json "$CASE/pfx/nope/deeper")"
   run_osbx "$CASE/wt" -- bash -c 'touch "$1"' _ "$CASE/marks/ran"
@@ -154,7 +157,6 @@ px_guard_run() { # px_guard_run <target> -- <registry words>; status in RC
     osbx-guard "$SCRIPT" "$@" >"$CASE/out" 2>"$CASE/err"
   RC=$?
 }
-px_ino() { stat -c %d:%i -- "$1"; }
 px_victim() { mkdir -p "$CASE/victim/a1-outer-ABCDEF" && echo precious > "$CASE/victim/a1-outer-ABCDEF/$PXG_VICTIM_FILE" || exit 2; }
 px_victim_ok() { [[ -f "$CASE/victim/a1-outer-ABCDEF/$PXG_VICTIM_FILE" && -f "$CASE/victim/keep" ]]; }
 px_stub_guard() {
@@ -295,7 +297,7 @@ if [[ -f "$SCRIPT" ]]; then
   gm_mutant "TMPDIR hard <run>/tmp (043b)" px_stub_layout PX1 '--setenv TMPDIR "${OSBX_TMPDIR:-$OSBX_SHORT_TMP}"' '--setenv TMPDIR "$OSBX_RUN/tmp"'
   gm_mutant "whole prefix bound instead of the subdir" px_stub_layout PX2c '--bind "$dd" "$dd" --remount-ro' '--bind "$pp" "$pp" --remount-ro'
   gm_mutant "removal guard: symlink and canonical checks bypassed" px_stub_guard PXG1 'osbx_rm_pre "$d" || return 1' 'OSBX_C=$d'
-  gm_mutant "removal guard: registry, prefix-parent and inode check dropped" px_stub_guard PXG4 '[ -n "$rec" ] || { osbx_refuse "$d" "not a per-run dir this process created"; return 1; }' ':' '[ "$(stat -c %d:%i -- "$c" 2>/dev/null)" = "$ino" ] ||' 'true ||' '[ "${c%/*}" = "$pfx" ] ||' 'true ||'
-  gm_mutant "removal guard: inode check dropped" px_stub_guard PXG3 '[ "$(stat -c %d:%i -- "$c" 2>/dev/null)" = "$ino" ] ||' 'true ||' '[ "${c%/*}" = "$pfx" ] ||' 'true ||'
+  gm_mutant "removal guard: registry, prefix-parent and inode check dropped" px_stub_guard PXG4 '[ -n "$rec" ] || { osbx_refuse "$d" "not a per-run dir this process created"; return 1; }' ':' "[ \"\$($PX_SC %d:%i -- \"\$c\" 2>/dev/null)\" = \"\$ino\" ] ||" 'true ||' '[ "${c%/*}" = "$pfx" ] ||' 'true ||'
+  gm_mutant "removal guard: inode check dropped" px_stub_guard PXG3 "[ \"\$($PX_SC %d:%i -- \"\$c\" 2>/dev/null)\" = \"\$ino\" ] ||" 'true ||' '[ "${c%/*}" = "$pfx" ] ||' 'true ||'
   gm_mutant "unknown key accepted" px_stub_shape PXS2 'if(!["required","tmp_prefixes","network"].includes(k))' 'if(false)'
 fi

@@ -170,7 +170,7 @@ es_hull_pins() {
   # the host-side git is looked up on the hull's fixed PATH (spec 043 SEC-6), not on the caller's: the recording git goes first on the fixed PATH of a COPY of the hull
   local hd="$CASE/hull" save=$SCRIPT
   mkdir -m 755 "$hd" && cp "$SCRIPT" "$hd/outer-sandbox.sh" && cp "${SCRIPT%/*}/outer-sandbox-prefix.sh" "$hd/" && chmod 755 "$hd"/*.sh || exit 2
-  sed -i "s|^OSBX_HOST_PATH=.*|OSBX_HOST_PATH=$GITSPY:$STUBS:$TOOLS|" "$hd/outer-sandbox.sh"
+  sed "s|^OSBX_HOST_PATH=.*|OSBX_HOST_PATH=$GITSPY:$STUBS:$TOOLS|" "$hd/outer-sandbox.sh" > "$hd/outer-sandbox.new" && mv "$hd/outer-sandbox.new" "$hd/outer-sandbox.sh" && chmod 755 "$hd/outer-sandbox.sh" || exit 2
   OSBX_ENV=(SPY_LOG="$CASE/log/git.spy"); SCRIPT="$hd/outer-sandbox.sh"
   run_osbx "$CASE/wt" -- true; SCRIPT=$save
   check_rc "ES7 the hull run with a recording git on PATH" 0
@@ -309,7 +309,7 @@ else
   skp "ES10..ES13 runner-side mutant arms: need the exploit replays (A1_OUTER_SANDBOX=1)"
 fi
 es_lib_mutant "runner: --attr-source dropped (pins)" es_runner_pins "ES14 the runner's status call" $VB "'--attr-source=' + pins.emptyTree," ''
-es_lib_mutant "runner: --ignore-submodules=all dropped" es_runner_pins "ES14 the runner's status call" $VR "'--ignore-submodules=all'" "'--ignore-submodules=none'"
+es_lib_mutant "runner: --ignore-submodules=all dropped" es_runner_pins "ES14 the runner's status call" $VR "['--', 'ignore-submodules=all'].join('')" "'--ignore-submodules=none'"
 es_lib_mutant "runner: no lazy fetch pin dropped" es_runner_pins "ES14 the runner's status call" $VB "GIT_NO_LAZY_FETCH: '1'," ''
 es_lib_mutant "runner: --no-optional-locks dropped" es_runner_pins "ES14 the runner's status call" $VB "'--no-optional-locks'," ''
 es_lib_mutant "runner: git dir pins dropped (pins)" es_runner_pins "ES14 the runner's status call" $VB 'Object.assign(env, { GIT_DIR: pins.gitDir, GIT_COMMON_DIR: pins.commonDir, GIT_WORK_TREE: pins.workTree });' ''

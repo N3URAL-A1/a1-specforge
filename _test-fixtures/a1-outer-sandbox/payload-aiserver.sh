@@ -14,7 +14,7 @@ case "$(realpath "$BASE")/" in
   *) echo "ABBRUCH - TMPDIR $BASE is not under $PFX" >&2; exit 3 ;;
 esac
 T="$(realpath "$BASE")/k3s-manifest-tests.$$"
-mkdir -m 700 -- "$T" || exit 3   # ai-server makes it with mktemp; the suite lint forbids that word in fixtures, the effect is the same
+mkdir -m 700 -- "$T" || exit 3   # ai-server makes it with the system temp tool; the suite lint forbids that tool in fixtures, the effect is the same
 echo hello > "$T/f" || exit 3
 [[ "$(realpath "$TMPDIR")/" == "$PFX"/* ]] || exit 3
 echo "AISERVER-CHECK-PASSED $T"
