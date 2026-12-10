@@ -658,6 +658,11 @@ expect "CE37c decide: event push is not counted" "check_missing" "$(decwhy "{raw
 expect "CE37d decide: another workflow is not counted" "check_missing" "$(decwhy "{raw:$RAW,list:m=>[m('a','pass'),m('b','pass',{workflow:'lint'})]}")"
 expect "CE37b link without /actions/runs/ is not counted" "check_missing" "$(decwhy "{raw:$RAW,list:m=>[m('a','pass'),m('b','pass',{link:'https://github.com/o/r/runs/3'})]}")"
 expect "CE38 decide: listed skipping -> ci_check_red" '"reasons":["ci_check_red:b"]' "$(dec "{raw:$RAW,list:m=>[m('a','pass'),m('b','skipping')]}" | sed 's/.*\("reasons":[^]]*]\).*/\1/')"
+RAWF='{workflow:"test",checks:["a","b"],unchanged:["guard.txt"],full_only:["f"]}'
+expect "CE38b decide: a skipped full_only job is neutral -> used" '{"used":true,"why":"ok","reasons":[],"listed":1}' "$(dec "{raw:$RAWF,list:m=>[m('a','pass'),m('b','pass'),m('f','skipping')]}")"
+expect "CE38c decide: a skipped job NOT in full_only still means local run" "workflow_entry_not_pass" "$(decwhy "{raw:$RAWF,list:m=>[m('a','pass'),m('b','pass'),m('g','skipping')]}")"
+expect "CE38d decide: a red full_only job is still red" '"reasons":["ci_check_red:f"]' "$(dec "{raw:$RAWF,list:m=>[m('a','pass'),m('b','pass'),m('f','fail')]}" | sed 's/.*\("reasons":[^]]*]\).*/\1/')"
+expect "CE38e decide: a listed (checks) job skipped is still red even if the name is also full_only-like elsewhere" '"reasons":["ci_check_red:b"]' "$(dec "{raw:$RAWF,list:m=>[m('a','pass'),m('b','skipping'),m('f','skipping')]}" | sed 's/.*\("reasons":[^]]*]\).*/\1/')"
 echo changed > "$P/guard.txt"; g "$P" commit -q -am g
 expect "CE39 decide: guarded path changed -> protected_path_changed, gh never asked" "protected_path_changed|0" "$(decwhy "{raw:$RAW,list:m=>[]}")|$(dec "{raw:$RAW,list:m=>[]}" | sed 's/.*"listed":\([0-9]*\).*/\1/')"
 expect "CE41 decide: counting reporter in the plan -> counting_reporter, gh never asked" '{"used":false,"why":"counting_reporter","reasons":[],"listed":0}' "$(dec "{raw:{workflow:'test',checks:['a','b']},counting:true,list:m=>[m('a','pass'),m('b','pass')]}")"

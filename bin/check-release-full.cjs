@@ -3,7 +3,7 @@
 
 // bin/check-release-full.cjs — CI step of the job `checks` (workflow test).
 // A release PR (plugin version changed) needs a green `full` run (workflow test, started by hand) on its head SHA.
-// Logic and reasons: _shared/lib/release-full-gate.cjs. Env: GITHUB_EVENT_NAME, GITHUB_REPOSITORY, GH_TOKEN,
+// Logic and reasons: _shared/lib/release-full-gate.cjs. Trust: script, suite-groups.json and workflow come from the PR head (same-repo PRs, reviewed); the gate is also enforced in pr merge-check. Env: GITHUB_EVENT_NAME, GITHUB_REPOSITORY, GH_TOKEN,
 // PR_NUMBER, PR_HEAD_SHA. Exit 0 = pass (also for every non-release PR), 1 = release without proof, 2 = setup error.
 //
 // How to satisfy it for a release PR: push the version bump, then start the workflow `test` by hand on the PR

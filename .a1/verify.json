@@ -40,6 +40,14 @@
       "fixtures-rest",
       "enforcement"
     ],
+    "full_only": [
+      "fixtures-snapshot-locale-xprov-a",
+      "fixtures-snapshot-locale-xprov-b",
+      "fixtures-snapshot-locale-xprov-c",
+      "fixtures-snapshot-locale-xprov-d",
+      "fixtures-snapshot-locale-heavy",
+      "fixtures-snapshot-locale-rest"
+    ],
     "unchanged": [
       ".github/",
       "_test-fixtures/suite-groups.json",

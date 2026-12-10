@@ -41,16 +41,6 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Release gate
-        # A release PR (plugin version changed) needs a green full run (this workflow, started by hand) on its
-        # head SHA with every ci_extra_jobs job green; every other PR passes at once. See bin/check-release-full.cjs.
-        if: github.event_name == 'pull_request'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: node bin/check-release-full.cjs
-
       - name: Syntax check
         # Spec 017 FR-005: the facade plus every module under _shared/lib/ (a glob, so a new module is
         # covered without editing this step). A syntax error fails the job (node --check exits 1).
@@ -179,7 +169,18 @@ jobs:
               | bash .claude/hooks/xprov-deny-allowlist-approve.sh | grep -q '"permissionDecision":"deny"'
           done
 
+      - name: Release gate
+        # A release PR (plugin version changed) needs a green full run (this workflow, started by hand) on its
+        # head SHA with every ci_extra_jobs job green; every other PR passes at once. See bin/check-release-full.cjs.
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node bin/check-release-full.cjs
+
   # Fixture jobs: one per ci_jobs name, literal --job argument (see the Fixtures step).
+
   fixtures-xprov:
     runs-on: ubuntu-latest
     timeout-minutes: 23
