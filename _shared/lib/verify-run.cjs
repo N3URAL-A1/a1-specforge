@@ -210,6 +210,7 @@ function resolveCommands(project, config, src = fsSource(project), hostCtx = nul
   if (cfg !== null && (typeof cfg !== 'object' || Array.isArray(cfg))) throw new VerifyError('bad_config', '.a1/verify.json must be an object');
   const envRed = hostLib.validateEnvRed(cfg);
   const topWrapper = W.topWrapper(cfg); // validated even when no verify.json command uses it (FR-001)
+  vb.checkOuterSandbox(cfg, 'the'); // spec 043 FR-009: a malformed outer_sandbox is bad_config before anything runs
   const requiresEnv = cfg && Array.isArray(cfg.requires_env) ? cfg.requires_env.filter((n) => typeof n === 'string') : [];
   const flakyBase = cfg && Array.isArray(cfg.flaky_base) ? cfg.flaky_base.filter((n) => typeof n === 'string') : [];
   const reason = cfg && typeof cfg.no_tests_reason === 'string' && cfg.no_tests_reason !== '' ? cfg.no_tests_reason : null;
@@ -689,6 +690,8 @@ function runVerify(opts) {
   const hostCtx = { ...(opts.host || {}), cwd: project, memo: new Map() }; // one probe per distinct argv[0] per run
   const sel = cfgGuard ? selectBasePlan(project, baseSha, head, cfgGuard, hostCtx) : { plan: resolveCommands(project, undefined, undefined, hostCtx), compareBase: false, change: null };
   const plan = sel.plan;
+  // spec 043 FR-011: outer_sandbox comes from the merge-base commit only (never the worktree file); a head that adds one is the bootstrap case
+  const outer = baseSha ? vb.outerSandboxRecord(cfgGuard ? cfgGuard.base : configAt(project, baseSha, 'base'), cfgGuard ? cfgGuard.head : null, baseSha) : null;
   const aff = opts.affected === true ? affectedLib.planAffected(project, plan, head, baseSha, readJsonFile(path.join(project, '.a1', 'verify.json'), '.a1/verify.json'), statusPaths) : null;
   const runPlan = aff && aff.selection === 'subset' ? { ...plan, commands: plan.commands.filter((c) => aff.ids.includes(c.id)) } : plan;
   const flakyBase = cfgGuard && sel.compareBase && cfgGuard.shrunkFlaky !== null ? cfgGuard.shrunkFlaky : plan.flakyBase;
@@ -713,7 +716,8 @@ function runVerify(opts) {
   const removed = suiteRemovedRecord(project, headSet.removed, head);
   const wrapperFiles = cfgGuard !== null && sel.compareBase && head ? wrapperFilesRecord(project, baseSha, head, plan.wrapperPolicy) : null;
   const extra = [...(configChanged && !configChanged.dispositioned ? [firstConfig ? 'verify_config_first' : 'verify_config_changed'] : []), ...(removed && !removed.dispositioned ? ['suite_removed'] : []),
-    ...(wrapperFiles && !wrapperFiles.dispositioned ? ['wrapper_files_changed'] : [])];
+    ...(wrapperFiles && !wrapperFiles.dispositioned ? ['wrapper_files_changed'] : []),
+    ...(outer && outer.bootstrap && !(configChanged && configChanged.dispositioned) ? ['outer_sandbox_bootstrap'] : [])];
   if (wrapperFiles && !wrapperFiles.dispositioned) return abortedRecord({ opts, project, plan, head, baseSha, configDigest, changed, configChanged, removed, wrapperFiles, extra, ms: msSince(tTotal) });
   const hash = vb.commandHash(headTimed.commands, vb.envDigest((n) => readLockfile(project, n)));
   const baseHash = baseSha ? vb.commandHash(timed.commands, vb.envDigest((n) => vb.gitPinned(project, ['show', `${baseSha}:${n}`]))) : hash;
@@ -753,7 +757,7 @@ function runVerify(opts) {
       ...withReasons(overall(settled, plan.noTestsReason, env.excused), reasonsExtra), host: hostLib.hostRecord(opts.host), skipped_on_host: plan.skipped, ...(hints.length > 0 ? { hints } : {}), ...(env.envRed.length > 0 ? { env_red: env.envRed } : {}), ...(env.warnings.length > 0 ? { warnings: env.warnings } : {}), source: plan.source, head_sha: head, config_digest: configDigest, base_sha: baseSha, tree_clean: head === null ? null : (cleanBefore && cleanAfter),
       touches_source: touches, changed_files: changed.length, flaky: pairs(side.settled, 'flaky_ids'), pre_existing_red: pairs(side.settled, 'pre_existing_red_ids'),
       cache: { head: side.cache, base: base ? base.cache : (lazy ? 'off' : 'none') }, ...(configChanged ? { config_changed: configChanged } : {}), ...(removed ? { suite_removed: removed } : {}), ...(wrapperFiles ? { wrapper_files: wrapperFiles } : {}),
-      ...(sel.bootstrap === true ? { base_side: W.BOOTSTRAP_SIDE, base_pass_count: 0 } : {}), commands: settled,
+      ...(outer ? { outer_sandbox: outer } : {}), ...(sel.bootstrap === true ? { base_side: W.BOOTSTRAP_SIDE, base_pass_count: 0 } : {}), commands: settled,
       ...(lazy ? { base_run: { mode: 'lazy', ran: sides.baseRan, of: timed.commands.length } } : {}),
       ...(sides.runner ? { runner_source: sides.runner.fallback === null ? 'base' : 'none', runner: sides.runner } : {}),
       lock: lock.mode, lock_wait_ms: lock.waitedMs + (sides.runnerWaitMs || 0),

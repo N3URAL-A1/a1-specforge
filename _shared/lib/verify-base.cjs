@@ -496,6 +496,45 @@ function configChange(baseCfg, headCfg) {
   return fields.length === 0 ? null : { fields, fingerprint };
 }
 
+const OUTER_KEYS = Object.freeze(['required', 'tmp_prefixes', 'network']);
+const MAX_OUTER_PREFIXES = 8;
+const isOuterPrefix = (p) => typeof p === 'string' && p.startsWith('/') && p !== '/' && !/[\0\n]/.test(p) && !p.endsWith('/') && path.posix.normalize(p) === p;
+
+/**
+ * Spec 043 FR-009: the shape of the top-level `outer_sandbox` object of a verify.json (strict: unknown keys are errors). Only the shape; the
+ * file system rules of a prefix (symlinks, owner, system dirs) are the hull's (exit 97).
+ * @returns {{required: boolean, network: 'off'|'on', tmp_prefixes: string[]}|null} null when the config has no outer_sandbox
+ * @throws {VerifyError} bad_config
+ */
+function checkOuterSandbox(cfg, which) {
+  const o = cfg === null || cfg === undefined ? undefined : cfg.outer_sandbox;
+  if (o === undefined) return null;
+  const bad = (m) => new VerifyError('bad_config', `${which} .a1/verify.json: outer_sandbox ${m}`);
+  if (o === null || typeof o !== 'object' || Array.isArray(o)) throw bad('must be an object');
+  const unknown = Object.keys(o).find((k) => !OUTER_KEYS.includes(k));
+  if (unknown !== undefined) throw bad(`has an unknown key ${JSON.stringify(unknown)}`);
+  if (o.required !== undefined && typeof o.required !== 'boolean') throw bad('required must be a boolean');
+  const network = o.network === undefined ? 'off' : o.network;
+  if (network !== 'off' && network !== 'on') throw bad('network must be "off" or "on"');
+  const prefixes = o.tmp_prefixes === undefined ? [] : o.tmp_prefixes;
+  if (!Array.isArray(prefixes) || prefixes.length > MAX_OUTER_PREFIXES || !prefixes.every(isOuterPrefix)) {
+    throw bad(`tmp_prefixes must be an array of at most ${MAX_OUTER_PREFIXES} absolute, normalised paths (no "..", no trailing "/", not "/")`);
+  }
+  return Object.freeze({ required: o.required === true, network, tmp_prefixes: Object.freeze(prefixes.slice()) });
+}
+
+/**
+ * The `outer_sandbox` field of a record (FR-011): the values come from the TRUSTED config (the merge-base's, never the head's or the worktree's)
+ * with the commit they were read from; `bootstrap` marks a head that adds outer_sandbox where the base has none (it cannot pass without an
+ * upheld config_change disposition). null when neither side declares one.
+ */
+function outerSandboxRecord(baseCfg, headCfg, ref) {
+  const b = checkOuterSandbox(baseCfg, 'base');
+  const h = checkOuterSandbox(headCfg, 'head');
+  if (b === null && h === null) return null;
+  return { required: b ? b.required : false, network: b ? b.network : 'off', tmp_prefixes: b ? [...b.tmp_prefixes] : [], config_ref: ref, bootstrap: b === null && h !== null };
+}
+
 /** Fingerprint of one skip increase: rule skip-increase, the command id, and the exact `base->head` counts. */
 function skipFingerprint(commandId, baseSkipped, headSkipped) {
   return fingerprintOf('skip-increase', commandId, `${baseSkipped}->${headSkipped}`);
@@ -522,6 +561,6 @@ function applySkipIncrease(commands, baseSkipped, cleared) {
 
 module.exports = {
   verifyGitEnv,
-  VerifyError, rmTree, gitPinned, hostGitPins, hostGit, exportTree, assertSafeOut, VERIFY_DIR_PREFIX, skipFingerprint, applySkipIncrease, RETRYABLE, NEVER_PRE_EXISTING, canon, CACHE_DIR, CONFIG_FILE, CONFIG_RULE, configChange, envDigest, cleanupOnExit, parseVerifyJson, resolveMergeBase, extractSnapshot, withSnapshot, dirtyPaths, isCodeForReuse, CODE_IN_A1, configDigest, commandHash,
+  checkOuterSandbox, outerSandboxRecord, VerifyError, rmTree, gitPinned, hostGitPins, hostGit, exportTree, assertSafeOut, VERIFY_DIR_PREFIX, skipFingerprint, applySkipIncrease, RETRYABLE, NEVER_PRE_EXISTING, canon, CACHE_DIR, CONFIG_FILE, CONFIG_RULE, configChange, envDigest, cleanupOnExit, parseVerifyJson, resolveMergeBase, extractSnapshot, withSnapshot, dirtyPaths, isCodeForReuse, CODE_IN_A1, configDigest, commandHash,
   readCache, writeCache, failingIds, settle, idSet, flakyBaseGrown, isRetryable,
 };

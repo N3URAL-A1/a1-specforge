@@ -130,6 +130,6 @@ or_mutant "bootstrap marking removed" or_bootstrap OR4 verify-base.cjs 'bootstra
 or_mutant "bootstrap reason removed" or_bootstrap OR4 verify-run.cjs "'outer_sandbox_bootstrap'" "'outer_sandbox_bootstrap_off'"
 or_mutant "unknown key accepted" or_shapes OR2 verify-base.cjs '!OUTER_KEYS.includes(k)' 'false'
 or_mutant "prefix canonical check removed" or_shapes OR2 verify-base.cjs 'path.posix.normalize(p) === p' 'true'
-or_mutant "head shape not checked" or_bootstrap OR10 verify-base.cjs "checkOuterSandbox(head, 'head')" 'null'
+or_mutant "head shape not checked" or_bootstrap OR10 verify-base.cjs "checkOuterSandbox(headCfg, 'head')" 'null'
 or_mutant "record built from the worktree/head config" or_changed OR3 verify-base.cjs 'required: b ? b.required : false' 'required: h ? h.required : false'
-or_mutant "trusted config read from the worktree file" or_source OR6 verify-run.cjs "configAt(project, baseSha, 'base')" "readJsonFile(path.join(project, '.a1', 'verify.json'), 'worktree')"
+or_mutant "trusted config read from the worktree file" or_source OR6 verify-run.cjs "cfgGuard ? cfgGuard.base : configAt(project, baseSha, 'base')" "cfgGuard ? cfgGuard.base : readJsonFile(path.join(project, '.a1', 'verify.json'), 'worktree')"
