@@ -71,6 +71,18 @@ hr_hash() {
 }
 hr_hash
 
+hr_runner() {
+  hr_tools
+  local k; k="$(node -e '
+    const r = require(process.argv[1] + "/lib/verify-runner-path.cjs");
+    const c = { id: "a", argv: ["node", "--test"], kind: "tap", timeoutMs: 60000 };
+    const plan = { source: "verify.json", commands: [c], skipped: [] };
+    const free = r.eligibility(plan, [c]).why !== "outer_sandbox_required", hulled = r.eligibility({ ...plan, commands: [{ ...c, hull: {} }] }, [c]);
+    process.stdout.write([free, hulled.ok, hulled.why].join());' "$(dirname "$TOOLS")" 2>&1)"
+  [[ "$k" == "true,false,outer_sandbox_required" ]] && ok "HR7 the base-runner path (starts ids itself) is never taken for a hull plan; the same plan without a hull is not refused for that reason" || bad "HR7 got $k"
+}
+hr_runner
+
 hr_mutant() { # hr_mutant <name> <fn> <label> <lib file> <anchor> <replacement>
   or_mutant "$@"
 }
@@ -80,3 +92,4 @@ hr_mutant "hull exit not mapped" hr_closed HR3 verify-wrapper.cjs "if (!cmd.hull
 hr_mutant "fail-closed check removed" hr_closed HR2 verify-wrapper.cjs "throw new VerifyError('outer_sandbox_unavailable', 'the outer sandbox hull (_shared" "return process.execPath; throw new VerifyError('outer_sandbox_unavailable', 'the outer sandbox hull (_shared"
 hr_mutant "opt-ins not dropped" hr_env HR4 verify-wrapper.cjs "const HULL_ENV_DROP = Object.freeze(['A1_OUTER_NETWORK', 'A1_OUTER_GH', 'A1_OUTER_GH_DIR']);" "const HULL_ENV_DROP = Object.freeze([]);"
 hr_mutant "hull marker missing from the key" hr_hash HR6 verify-base.cjs "return c.hull ? [...key, { outer_sandbox: c.hull.configRef }] : key;" "return key;"
+hr_mutant "runner path taken for a hull plan" hr_runner HR7 verify-runner-path.cjs "some((c) => c.hull)) return" "some((c) => c.hull && false)) return"
