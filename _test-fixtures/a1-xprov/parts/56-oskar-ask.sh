@@ -57,15 +57,21 @@ xp_oskar_pin "$T56" oskar-56 || bad "A2 harness: the pane could not be pinned ag
 # sid56_case <scenario> <tree> — runs `xprov consent oskar-ask` of <tree> with an explicit CLAUDE_* environment (the variables of THIS session are unset)
 # against the fixture repo and a fixture vault; returns 0 when the scenario holds, 1 when not. Expectations are literals written from the FR text.
 SECRET56="ghp_""a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
-xp_oskar_vault "$TMP56/v-sid" "$(basename "$REPO56")" other || bad "A4 harness: the fixture vault could not be made"
+# an own fixture repository: the checks of A1 leave dialog markers for REPO56, which would turn every ask here into dialog_in_progress
+make_phase p56s; REPOS56="$(cd "$PHASE_REPO" && pwd -P)"
+mkdir -p "$REPOS56/docs/adr"; printf '# ADR\n\nBody of the decision.\n' > "$REPOS56/docs/adr/d56.md"
+git -C "$REPOS56" add -A && git -C "$REPOS56" commit -qm "fixture: adr"
+git -C "$REPOS56" remote add origin "$ORG56"
+write_permit "$REPOS56" fixture record/2026-09-24-fixture.md
+xp_oskar_vault "$TMP56/v-sid" "$(basename "$REPOS56")" other || bad "A4 harness: the fixture vault could not be made"
 sid56_run() { # <tree> <env assignments...> -- <extra flags...>; sets S56_RC, S56_SID ('' when no question was written), S56_NEW (count of new question files)
   local tree="$1"; shift
   local envs=() flags=() seen=0 a before after qid
   for a in "$@"; do if [[ "$a" == "--" ]]; then seen=1; elif [[ $seen -eq 0 ]]; then envs+=("$a"); else flags+=("$a"); fi; done
   before="$(find "$A1_OWNER_STATE_DIR" -maxdepth 1 -name 'q-*.json' 2>/dev/null | wc -l | tr -d ' ')"
-  S56_OUT="$(cd "$REPO56" && env -u CLAUDE_CODE_SESSION_ID -u CLAUDE_SESSION_ID A1_FX_ROOT="$A1_FX_ROOT" A1_HOST_ID=aiserver A1_VAULT_ROOT="$TMP56/v-sid" \
+  S56_OUT="$(cd "$REPOS56" && env -u CLAUDE_CODE_SESSION_ID -u CLAUDE_SESSION_ID A1_FX_ROOT="$A1_FX_ROOT" A1_HOST_ID=aiserver A1_VAULT_ROOT="$TMP56/v-sid" \
     A1_OWNER_STATE_DIR="$A1_OWNER_STATE_DIR" A1_OWNER_TMUX_SOCKET="$A1_OWNER_TMUX_SOCKET" ${envs[@]+"${envs[@]}"} \
-    node "$tree/_shared/a1-tools.cjs" xprov consent oskar-ask --phase p56 --doc docs/adr/d56.md --spec-size L ${flags[@]+"${flags[@]}"} 2>/dev/null)"; S56_RC=$?
+    node "$tree/_shared/a1-tools.cjs" xprov consent oskar-ask --phase p56s --doc docs/adr/d56.md --spec-size L ${flags[@]+"${flags[@]}"} 2>/dev/null)"; S56_RC=$?
   after="$(find "$A1_OWNER_STATE_DIR" -maxdepth 1 -name 'q-*.json' 2>/dev/null | wc -l | tr -d ' ')"
   S56_NEW=$((after - before)); S56_SID=""
   qid="$(node -e 'try { const q = JSON.parse(process.argv[1]).qid; console.log(/^[0-9a-f]{32}$/.test(q) ? q : ""); } catch (_e) { console.log(""); }' "$S56_OUT")"

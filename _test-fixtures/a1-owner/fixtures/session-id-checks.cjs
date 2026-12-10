@@ -50,8 +50,12 @@ function expectSession(flagArgs, extraEnv, want) {
   assert.strictEqual(r.records.length, 1, 'one record');
   assert.strictEqual(r.records[0].session_id, want);
 }
+const auditText = () => { const f = path.join(S.dir, 'owner-audit.jsonl'); return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : ''; };
 function expectRefused(flagArgs, extraEnv) {
+  ensurePin();
+  const auditBefore = auditText();
   const r = ask(flagArgs, extraEnv);
+  assert.strictEqual(auditText(), auditBefore, 'no audit line either');
   assert.strictEqual(r.rc, 2, `rc ${r.rc} out ${r.out}`);
   assert.strictEqual(r.records.length, 0, 'nothing written');
   assert.ok(!r.out.includes(F.secretLike()) && !r.err.includes(F.secretLike()), 'the secret is never echoed');
