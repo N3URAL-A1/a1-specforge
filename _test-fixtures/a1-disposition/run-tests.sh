@@ -41,6 +41,12 @@
 #   test-fidelity.cjs scan(): dispositions not applied                                    : A2, A3, A5, A8 (and a1-test-fidelity H4b)
 #   test-fidelity.cjs scan(): any kind of disposition clears (not only fidelity)          : A2, A3, A5, A8
 #   test-fidelity.cjs scan(): store not loaded                                            : A2, A3, A5, A8, D1-D8
+#   Spec 045 Wave 1 (cases-retire.sh), measured red 2026-12-12 (same method; A1_FX_TOOLS points at the snapshot):
+#   disposition-store.cjs checkRetired(): all-or-none check removed (message "present together") : R5a, R5b, R5c, R5d, R5e
+#   disposition-store.cjs checkRetired(): retired_at ISO check removed                           : R5f
+#   disposition.cjs cmdRetire(): already_retired check removed                                   : R2a
+#   disposition.cjs cmdAdd(): `retired` refusal replaced by `duplicate`                          : R3
+#   disposition.cjs withRetired(): the three keys appended at the end instead of after `by`      : R1, R6 (SC-001 diff, key order)
 unset A1_VAULT_ROOT A1_VAULT_WRITER_HOST A1_HOST_ID
 set -u
 
@@ -293,6 +299,10 @@ dis add --kind config_change --rule verify-config --file .a1/verify.json --text 
 expect "H7b kind config_change with rule verify-config (round B verify_config_changed) is accepted: exit 0, fingerprint starts verify-config:.a1/verify.json:" "0|1" "$RC|$(store 'j.filter(e=>e.kind==="config_change"&&e.fingerprint.startsWith("verify-config:.a1/verify.json:")).length')"
 dis add --kind config_change --rule skipped-test --file .a1/fidelity.json --text x --reason "fixture: cfg" --by fx
 expect "H8 kind config_change with a rule of another kind is refused: exit 2" 2 "$RC"
+
+# ---------- spec 045 (Wave 1): retired state and `disposition retire` ----------
+# shellcheck source=cases-retire.sh
+. "$(dirname "${BASH_SOURCE[0]}")/cases-retire.sh"
 
 echo "a1-disposition: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]

@@ -5,6 +5,7 @@
 //   add     records an entry with review: pending
 //             --kind fidelity|skip_increase|class_sweep|config_change --reason <t> --by <who>
 //             (--fingerprint <fp> | --rule <id> --file <path> [--line <n> | --text <t>]) [--project <dir>]
+//   retire  <fingerprint> --reason <t> --by <who> [--project <dir>]   (spec 045: append-only; never deletes, needs no second reviewer)
 //   review  <fingerprint> --verdict upheld|overturned --reason <t> --by <who> [--project <dir>]
 // Exit 0 recorded / 1 refused (duplicate, unknown fingerprint; JSON `error` on stdout) / 2 usage or
 // unreadable store. There is no --skip and no --ignore: every unknown option is a usage error.
@@ -19,10 +20,12 @@ const S = require('./disposition-store.cjs');
 const SNIPPET_MAX = 160; // the same cut test-fidelity applies to a finding's line text
 const ADD_FLAGS = { kind: 'string', fingerprint: 'string', rule: 'string', file: 'string', line: 'string', text: 'string', reason: 'string', by: 'string', project: 'string' };
 const REVIEW_FLAGS = { verdict: 'string', reason: 'string', by: 'string', project: 'string' };
+const RETIRE_FLAGS = { reason: 'string', by: 'string', project: 'string' };
 const CAUSE_RULES = Object.freeze(['unresolved_ci_match']); // bound to the finding's detail via --text, never to a line
 const FILE_LEVEL_RULES = Object.freeze(['test-not-in-ci']);
 const USAGE = 'usage: a1-tools disposition add --kind <fidelity|skip_increase|class_sweep|config_change> (--fingerprint <fp> | --rule <id> --file <path> [--line <n> | --text <t>]) --reason <t> --by <who> [--project <dir>]\n'
-  + '       a1-tools disposition review <fingerprint> --verdict <upheld|overturned> --reason <t> --by <who> [--project <dir>]\n';
+  + '       a1-tools disposition review <fingerprint> --verdict <upheld|overturned> --reason <t> --by <who> [--project <dir>]\n'
+  + '       a1-tools disposition retire <fingerprint> --reason <t> --by <who> [--project <dir>]\n';
 
 class UsageError extends Error {}
 
@@ -98,9 +101,12 @@ function cmdAdd(args) {
     kind: flags.kind, fingerprint, reason: S.checkText('--reason', flags.reason, S.MAX_REASON), date: nowIso().slice(0, 10),
     by: S.checkText('--by', flags.by, S.MAX_BY), review: 'pending',
   };
-  const added = S.withEntries(project, (list) => (list.some((e) => e.fingerprint === fingerprint)
-    ? { next: null, result: false } : { next: [...list, entry], result: true }));
-  if (!added) return emit({ ok: false, error: 'duplicate', fingerprint }, 1);
+  const outcome = S.withEntries(project, (list) => {
+    const existing = list.find((e) => e.fingerprint === fingerprint);
+    if (existing) return { next: null, result: S.isRetired(existing) ? 'retired' : 'duplicate' };
+    return { next: [...list, entry], result: 'added' };
+  });
+  if (outcome !== 'added') return emit({ ok: false, error: outcome, fingerprint }, 1);
   return emit({ ok: true, action: 'add', fingerprint, kind: entry.kind, review: 'pending' }, 0);
 }
 
@@ -123,14 +129,44 @@ function cmdReview(args) {
   return emit({ ok: true, action: 'review', fingerprint, review: flags.verdict }, 0);
 }
 
+/** Spec 045 FR-002/003: marks one entry retired. The three keys go directly after `by`, so the file gains three lines and no line changes. */
+function withRetired(e, retired) {
+  const out = {};
+  for (const k of Object.keys(e)) {
+    out[k] = e[k];
+    if (k === 'by') Object.assign(out, retired);
+  }
+  return out;
+}
+
+function cmdRetire(args) {
+  const flags = parseStrict(args, RETIRE_FLAGS, 1);
+  if (flags._.length !== 1) throw new UsageError('retire needs exactly one <fingerprint>');
+  const fingerprint = flags._[0];
+  S.parseFingerprint(fingerprint);
+  const retiredReason = S.checkText('--reason', flags.reason, S.MAX_REASON);
+  if (flags.by === undefined) throw new UsageError('--by <who> is required');
+  const retiredBy = S.checkText('--by', flags.by, S.MAX_BY);
+  const outcome = S.withEntries(projectOf(flags), (list) => {
+    const hit = list.find((e) => e.fingerprint === fingerprint);
+    if (!hit) return { next: null, result: { error: 'not_found' } };
+    if (S.isRetired(hit)) return { next: null, result: { error: 'already_retired' } };
+    const retired = { retired_at: nowIso(), retired_by: retiredBy, retired_reason: retiredReason };
+    return { next: list.map((e) => (e === hit ? withRetired(e, retired) : e)), result: { kind: hit.kind } };
+  });
+  if (outcome.error) return emit({ ok: false, error: outcome.error, fingerprint }, 1);
+  return emit({ ok: true, action: 'retire', fingerprint, kind: outcome.kind, retired: true }, 0);
+}
+
 /** @param {string|undefined} sub @param {string[]} rest */
 function cmdDisposition(sub, rest) {
-  if (sub !== 'add' && sub !== 'review') {
+  const commands = { add: cmdAdd, review: cmdReview, retire: cmdRetire };
+  if (!Object.prototype.hasOwnProperty.call(commands, sub)) {
     process.stderr.write(USAGE);
     process.exitCode = 2;
     return;
   }
-  wrap(() => (sub === 'add' ? cmdAdd(rest) : cmdReview(rest)));
+  wrap(() => commands[sub](rest));
 }
 
 module.exports = {
