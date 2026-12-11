@@ -4,7 +4,7 @@ type: roadmap
 project: a1-specforge
 title: "a1-specforge — Roadmap"
 status: active
-updated: 2026-12-10
+updated: 2026-12-11
 source: "migrated from docs/roadmap.md v3.0 (2026-07-10)"
 milestones:
   - id: m0-repo-extract
@@ -542,6 +542,28 @@ features:
     finished: 2026-12-10
     spec_path: project/a1-specforge/spec/042-owner-cli-followups.md
     plan_path: null
+  - id: 053-outer-sandbox-declaration
+    milestone: continuous
+    title: "FR-022 of spec 043: declare outer_sandbox {required: false, network: off} in a1-specforge's own .a1/verify.json, and make the five suites that go red inside the outer hull (gates-lint, 3 outer-sandbox runners, verify/run-hull) pass there without weakening them"
+    status: planned
+    stage: null
+    depends_on:
+      - 047-outer-sandbox-hull
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
+  - id: 054-stale-dispositions
+    milestone: continuous
+    title: "disposition remove / stale dispositions: a way to retire dispositions whose fingerprint no longer matches (case vf-bim PR #4, Oskar backlog note)"
+    status: planned
+    stage: null
+    depends_on:
+      - 047-outer-sandbox-hull
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
 next: 006-specforge-kritis-profile
 ---
 
@@ -628,8 +650,6 @@ None.
 
 ## Changelog
 
-- **2026-11-14** — 028-measured-gap-checks -> complete — stage transition via `product stage`
-- **2026-11-14** — 028-measured-gap-checks -> review — stage transition via `product stage`
 - **2026-11-14** — 028-measured-gap-checks -> verify — stage transition via `product stage`
 - **2026-11-15** — 028-measured-gap-checks -> merge — stage transition via `product stage`
 - **2026-11-15** — 028-measured-gap-checks -> origin-cleanup — stage transition via `product stage`
@@ -728,6 +748,8 @@ None.
 - **2026-12-10** — 047-outer-sandbox-hull -> merge — stage transition via `product stage`
 - **2026-12-10** — 047-outer-sandbox-hull -> origin-cleanup — stage transition via `product stage`
 - **2026-12-10** — 047-outer-sandbox-hull -> done — stage transition via `product stage`
+- **2026-12-11** — feature '053-outer-sandbox-declaration' added — new feature via `product add-feature`
+- **2026-12-11** — feature '054-stale-dispositions' added — new feature via `product add-feature`
 
 ## Appendix — migrated details
 

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-10T15:20:01.196Z",
+  "generated": "2026-12-11T06:18:00.039Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -670,6 +670,34 @@
       "started": "2026-12-10",
       "finished": "2026-12-10",
       "spec_path": "project/a1-specforge/spec/042-owner-cli-followups.md",
+      "plan_path": null
+    },
+    {
+      "id": "053-outer-sandbox-declaration",
+      "milestone": "continuous",
+      "title": "FR-022 of spec 043: declare outer_sandbox {required: false, network: off} in a1-specforge's own .a1/verify.json, and make the five suites that go red inside the outer hull (gates-lint, 3 outer-sandbox runners, verify/run-hull) pass there without weakening them",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [
+        "047-outer-sandbox-hull"
+      ],
+      "started": null,
+      "finished": null,
+      "spec_path": null,
+      "plan_path": null
+    },
+    {
+      "id": "054-stale-dispositions",
+      "milestone": "continuous",
+      "title": "disposition remove / stale dispositions: a way to retire dispositions whose fingerprint no longer matches (case vf-bim PR #4, Oskar backlog note)",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [
+        "047-outer-sandbox-hull"
+      ],
+      "started": null,
+      "finished": null,
+      "spec_path": null,
       "plan_path": null
     }
   ],

@@ -133,3 +133,5 @@ Rotated entries beyond the 100-entry ROADMAP.md Changelog window (append-only, o
 - **2026-11-14** — feature '028-measured-gap-checks' added — new feature via `product add-feature`
 - **2026-11-14** — feature.md created for '028-measured-gap-checks' — formal spec/plan attached via `product feature-init`
 - **2026-11-14** — 028-measured-gap-checks -> started — stage transition via `product stage`
+- **2026-11-14** — 028-measured-gap-checks -> complete — stage transition via `product stage`
+- **2026-11-14** — 028-measured-gap-checks -> review — stage transition via `product stage`
