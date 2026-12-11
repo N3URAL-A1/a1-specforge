@@ -44,13 +44,19 @@ a1_fx_die() { echo "FAIL  harness (tmp.sh): $*" >&2; exit 2; }
 # a1_fx_ensure_passwd_home — spec 044 family D. Inside the outer hull (A1_OUTER_SANDBOX=1, set only by the hull's own --setenv) /home is a tmpfs, so the
 # passwd home (node os.userInfo().homedir, NEVER $HOME) does not exist and code that resolves it fails closed (owner-store suiteRoot(), the intent
 # commands' A1_HOME_SPLIT). This creates that one directory with mkdir -p in the hull's tmpfs. Everywhere else (no hull: a host, CI) it does nothing;
-# it refuses (exit 2) a passwd home that is not an absolute path strictly below /home without "..", and never touches an existing directory.
+# it also does nothing unless /home is a tmpfs mount; it refuses (exit 2) a passwd home that is not an absolute path strictly below /home without "..", and never touches an existing directory.
+# Certainty that the directory lands in the hull's tmpfs: /home must itself be a tmpfs mount (/proc/self/mountinfo), else nothing is created (a host never has a tmpfs /home).
+# The optional argument is a mountinfo-format file used instead of /proc/self/mountinfo (only the PH cases of a1-outer-sandbox pass it; the runners call without).
+_a1_fx_mount_fstype() { # <mountpoint> [mountinfo file]: filesystem type of the topmost mount at that mount point, empty when none
+  awk -v mp="$1" '$5 == mp { for (i = 6; i <= NF; i++) if ($i == "-") { t = $(i + 1); break } } END { print t }' "${2:-/proc/self/mountinfo}" 2>/dev/null
+}
 a1_fx_ensure_passwd_home() {
   [[ "${A1_OUTER_SANDBOX:-}" = 1 ]] || return 0
   local h; h="$(node -p 'require("os").userInfo().homedir' 2>/dev/null)" || a1_fx_die "ensure_passwd_home: cannot read the passwd home"
   [[ -e "$h" ]] && return 0
   case "$h" in /home/?*) ;; *) a1_fx_die "ensure_passwd_home: the passwd home '$h' is not below /home" ;; esac
   case "$h/" in */../*|*/./*|*//*) a1_fx_die "ensure_passwd_home: the passwd home '$h' is not a clean absolute path" ;; esac
+  [[ "$(_a1_fx_mount_fstype /home "${1:-}")" = tmpfs ]] || return 0   # /home is not the hull's tmpfs: never create anything on a real disk
   mkdir -p -- "$h" || a1_fx_die "ensure_passwd_home: mkdir -p '$h' failed"
 }
 
