@@ -1,3 +1,34 @@
 {
-  "reservations": []
+  "reservations": [
+    {
+      "type": "code_scope",
+      "paths": [
+        "_shared/lib/disposition-store.cjs",
+        "_shared/lib/disposition.cjs",
+        "_shared/lib/disposition-stale.cjs",
+        "_shared/lib/help-disposition.cjs",
+        "_shared/lib/help-merge-check.cjs",
+        "_shared/lib/pr-merge-guards.cjs",
+        "_shared/lib/pr-merge-check.cjs",
+        "_shared/lib/verify-run.cjs",
+        "_shared/lib/verify-dispositions.cjs",
+        "_shared/lib/verify-base.cjs",
+        "_shared/lib/test-fidelity.cjs",
+        "_shared/lib/intent-sandbox.cjs",
+        ".a1/verify/feature-map.json",
+        "_test-fixtures/a1-disposition/",
+        "_test-fixtures/a1-pr-merge-check/run-tests.sh",
+        "_test-fixtures/a1-pr-merge-check/cases-retired.sh",
+        "_test-fixtures/a1-verify/run-tests.sh",
+        "_test-fixtures/a1-verify/cases-retired.sh",
+        "_test-fixtures/a1-test-fidelity/run-tests.sh",
+        "_test-fixtures/a1-test-fidelity/cases-retired.sh",
+        "_test-fixtures/a1-fix-class-sweep/run-tests.sh",
+        "_test-fixtures/a1-intent/cases/05b-child-seal.sh"
+      ],
+      "by": "054-stale-dispositions",
+      "at": "2026-12-11T21:16:35.824Z",
+      "stage": "started"
+    }
+  ]
 }
