@@ -1681,5 +1681,16 @@
     "review_reason": "8e04b5b suite-groups.json timings.seconds: xprov a/b/c 340/334/353, a1-intent 295 (re-measured); verify.json timeout_ms 529500 = ceil(353*1500); check-timeout.cjs rc=0; unchanged at HEAD 5e02eac. NIT: timings.measured still 2026-11-12",
     "reviewed_at": "2026-12-09T15:53:27.340Z",
     "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "config_change",
+    "fingerprint": "verify-config:.a1/verify.json:ebd1e035b4829178",
+    "reason": "Feature 053 (spec 044 FR-001): .a1/verify.json gains exactly one key, outer_sandbox {required:false, network:off, tmp_prefixes:[]}; sha256 of the file without that line equals main, commands hash unchanged. Declaration only, required:false forces no hull. Needs a second reviewer (FR-019 bootstrap case).",
+    "date": "2026-12-11",
+    "by": "ai-harness-7",
+    "review": "upheld",
+    "review_reason": "Samuel (2nd reviewer, not author): configChange(merge-base 85190c8, HEAD ae94908) = fields [outer_sandbox], fingerprint ebd1e035b4829178, re-measured with verify-base.cjs; diff is exactly one line outer_sandbox {required:false, network:off, tmp_prefixes:[]}; sha256 without it = main a88cdc33...; bootstrap run uses base-export hull, network off; fixes bb70193..ae94908 close SEC-1/2/3, no MAJOR/BLOCKER",
+    "reviewed_at": "2026-12-11T09:10:25.909Z",
+    "reviewed_by": "samuel"
   }
 ]

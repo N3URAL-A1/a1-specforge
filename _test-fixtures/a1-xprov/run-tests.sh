@@ -59,6 +59,7 @@ xprov_listing() {
 }
 XPROV_BEFORE="$(xprov_listing)"
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/tmp.sh" || exit 2   # the guard: its EXIT trap removes the private root and everything below it
+a1_fx_ensure_passwd_home   # inside the outer hull the passwd home is missing (tmpfs over /home); no-op elsewhere (spec 044 family D)
 mk_workdir SUITE_ROOT a1-xprov-suite
 export TMPDIR="$A1_FX_ROOT"   # parts that assert "under the suite temp dir" see every mk_workdir result below it
 # node snippets delete through safe-tmp.cjs (rmTree) as children of this suite: opt in once, the guard checks the parent chain

@@ -425,10 +425,10 @@ R15c="$(node -e '
   fs.writeFileSync(path.join(lock,"owner"),"dead:1"); process.stdout.write(String(g.stealStaleLock(lock,"dead:1"))+"/"+fs.existsSync(lock));' "$REPO_ROOT/_shared/lib/gate-log.cjs" "$LK/c.d")"
 [[ "$R15c" == "false/true" ]] && ok "F15c a fresh (not old) lock is never stolen even when the token matches" || bad "F15c ($R15c)"
 
-# F16 info/exclude is edited inside the lock
+# F16 info/exclude is edited inside the lock (env -u: the outer hull sets A1_GATE_LOG_LOCK_DIR, which moves the lock away from the directory this case holds; spec 044)
 LKR="$WORK/lockrepo"; mkgit "$LKR"; : > "$LKR/.git/info/exclude"
 mkdir "$LKR/.git/a1-gate-log.lock.d"; printf 'held:1' > "$LKR/.git/a1-gate-log.lock.d/owner"
-(cd "$LKR" && node -e '
+(cd "$LKR" && env -u A1_GATE_LOG_LOCK_DIR node -e '
   const g=require(process.argv[1]); const c=g.gitContext(process.cwd());
   g.appendGateLine({root:c.root, commonDir:c.commonDir, scope:"s16", gateId:"x", verdict:"pass", exitCode:0});' "$REPO_ROOT/_shared/lib/gate-log.cjs" >/dev/null 2>&1) & BG=$!
 sleep 1

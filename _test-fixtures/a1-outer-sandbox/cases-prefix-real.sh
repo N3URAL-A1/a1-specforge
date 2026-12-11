@@ -62,3 +62,65 @@ if [[ -f "$SCRIPT" && "$RH_MODE" != none ]]; then
   gm_mutant "TMPDIR hard <run>/tmp (043b), ai-server style check" px_real_aiserver PXA1 '--setenv TMPDIR "${OSBX_TMPDIR:-$OSBX_SHORT_TMP}"' '--setenv TMPDIR "$OSBX_RUN/tmp"'
   gm_mutant "TMPDIR hard <run>/tmp (043b), probe" px_real_probe PXP1 '--setenv TMPDIR "${OSBX_TMPDIR:-$OSBX_SHORT_TMP}"' '--setenv TMPDIR "$OSBX_RUN/tmp"'
 fi
+
+# ---------- PH: a1_fx_ensure_passwd_home of lib/tmp.sh (spec 044, family D) ----------
+# Inside the hull /home is a tmpfs, so the passwd home does not exist; the helper creates it only when A1_OUTER_SANDBOX=1 and only below /home.
+# The cases run the REAL helper (a copy of lib/tmp.sh in the case's worktree) through the REAL hull. PH_SRC names the tmp.sh to copy (the mutant arms change it).
+# Mutant arms (a copy of tmp.sh with one change; the named label must go red):
+#   no A1_OUTER_SANDBOX gate (creates unconditionally)  -> PH2     passwd home read from $HOME instead of the account database -> PH1
+#   mountinfo file given to awk as an operand (mp=x = assignment) -> PH5
+#   the "below /home" check removed                      -> PH3     the "/home is a tmpfs" check removed -> PH4 (a fixture mountinfo says /home is ext4: nothing may be created)
+PH_SRC="$SUITE_DIR/../lib/tmp.sh"
+ph_run() { # ph_run [VAR=value ...]: the payload through the hull; output in $CASE/out
+  rh_case ph; mkdir -m 700 "$CASE/base" || exit 2
+  cp "$PH_SRC" "$CASE/wt/tmp.sh" && cp "$SUITE_DIR/payload-passwd-home.sh" "$CASE/wt/" || exit 2
+  rh_run "$CASE/wt" -- env "$@" bash ./payload-passwd-home.sh
+}
+ph_runs() {
+  if [[ "$RH_MODE" = none ]]; then rh_skip "PH passwd home helper"; return 0; fi
+  local pw; pw="$(node -p 'require("os").userInfo().homedir')"
+  case "$pw" in /home/?*) ;; *) skp "PH the passwd home '$pw' is not below /home on this host, so the hull's tmpfs over /home does not hide it"; return 0 ;; esac
+  ph_run X=1
+  check "PH1 inside the hull (A1_OUTER_SANDBOX=1) the missing passwd home is created, the helper returns 0" "$(grep -qx "HOME_EXISTS $pw" "$CASE/out" && grep -qx 'RC 0' "$CASE/out"; echo $?)" "out: $(head -c 400 "$CASE/out")" "err: $(head -c 300 "$CASE/err")"
+  ph_run PH_NOSANDBOX=1
+  check "PH2 without A1_OUTER_SANDBOX=1 nothing is created (a host or CI run)" "$(grep -qx "HOME_MISSING $pw" "$CASE/out" && grep -qx 'RC 0' "$CASE/out"; echo $?)" "out: $(head -c 400 "$CASE/out")"
+  rh_case ph; mkdir -m 700 "$CASE/base" || exit 2
+  cp "$PH_SRC" "$CASE/wt/tmp.sh" && cp "$SUITE_DIR/payload-passwd-home.sh" "$CASE/wt/" || exit 2
+  printf '%s\n' '25 1 8:1 / /home rw,relatime - ext4 /dev/sda1 rw' > "$CASE/wt/mountinfo.fake" || exit 2
+  rh_run "$CASE/wt" -- env PH_MOUNTINFO=./mountinfo.fake bash ./payload-passwd-home.sh
+  check "PH4 /home is not a tmpfs (fixture mountinfo: ext4) although A1_OUTER_SANDBOX=1: nothing is created, the helper returns 0" "$(grep -qx "HOME_MISSING $pw" "$CASE/out" && grep -qx 'RC 0' "$CASE/out"; echo $?)" "out: $(head -c 400 "$CASE/out")"
+  rh_case ph; mkdir -m 700 "$CASE/base" || exit 2
+  cp "$PH_SRC" "$CASE/wt/tmp.sh" && cp "$SUITE_DIR/payload-passwd-home.sh" "$CASE/wt/" || exit 2
+  printf '%s\n' '25 1 0:30 / /home rw,relatime - tmpfs tmpfs rw' > "$CASE/wt/mp=x" || exit 2
+  rh_run "$CASE/wt" -- env PH_MOUNTINFO='mp=x' bash ./payload-passwd-home.sh < /dev/null
+  check "PH5 a mountinfo argument named mp=x is read as a FILE (a tmpfs /home there: the home is created), not taken as an awk assignment" "$(grep -qx "HOME_EXISTS $pw" "$CASE/out" && grep -qx 'RC 0' "$CASE/out"; echo $?)" "out: $(head -c 400 "$CASE/out")"
+  local v
+  for v in /etc/ph-evil /tmp/ph-evil home/ph-evil /home/../tmp/ph-evil; do
+    ph_run "PH_FAKE=$v"
+    check "PH3 a passwd home '$v' that is not a clean absolute path below /home is refused (exit 2), nothing is created" "$(grep -qx 'RC 2' "$CASE/out" && ! grep -q '^HOME_EXISTS' "$CASE/out"; echo $?)" "out: $(head -c 400 "$CASE/out")"
+  done
+}
+ph_runs
+
+ph_mutant() { # ph_mutant <name> <label> <anchor> <replacement>
+  local name=$1 want=$2 anchor=$3 repl=$4 d out
+  [[ "$RH_MODE" = none ]] && return 0
+  mk_workdir d "ph-mutant"
+  out="$(node -e '
+    const fs = require("fs"); const [src, dst, a, r] = process.argv.slice(1); const s = fs.readFileSync(src, "utf8"); const n = s.split(a).length - 1;
+    if (n !== 1) { console.error("anchor found " + n + " times (want exactly 1): " + a); process.exit(3); }
+    fs.writeFileSync(dst, s.replace(a, () => r));' "$SUITE_DIR/../lib/tmp.sh" "$d/tmp.sh" "$anchor" "$repl" 2>&1)" || { bad "PH mutant $name: the anchor was not applied" "$out"; return 0; }
+  out="$( PH_SRC="$d/tmp.sh"; ph_runs 2>&1 )"
+  case "$out" in
+    *"FAIL  $want"*) ok "PH mutant $name: $want goes red" ;;
+    *"SKIP  PH"*) skp "PH mutant $name: the PH cases are skipped here, so there is nothing to turn red" ;;
+    *) bad "PH mutant $name: $want did not go red" "$(printf '%s\n' "$out" | head -6)" ;;
+  esac
+}
+ph_mutant "no sandbox gate" PH2 '[[ "${A1_OUTER_SANDBOX:-}" = 1 ]] || return 0
+  local h;' 'local h;'
+ph_mutant "passwd home from \$HOME" PH1 "node -p 'require(\"os\").userInfo().homedir' 2>/dev/null)\" || a1_fx_die \"ensure_passwd_home" "echo \"\$HOME\" 2>/dev/null)\" || a1_fx_die \"ensure_passwd_home"
+ph_mutant "tmpfs check removed" PH4 '  [[ "$(_a1_fx_mount_fstype /home "${1:-}")" = tmpfs ]] || return 0   # /home is not the hull'"'"'s tmpfs: never create anything on a real disk
+' ''
+ph_mutant "mountinfo as awk operand" PH5 '< "$f"; } 2>/dev/null' ' "$f"; } 2>/dev/null </dev/null'
+ph_mutant "below-/home check removed" PH3 '/home/?*) ;; *) a1_fx_die "ensure_passwd_home: the passwd home' '*) ;; *) a1_fx_die "ensure_passwd_home: the passwd home'
