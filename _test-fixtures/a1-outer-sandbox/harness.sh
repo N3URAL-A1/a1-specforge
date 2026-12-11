@@ -13,8 +13,10 @@ skp()  { echo "SKIP  $1"; skip=$((skip + 1)); }
 # hull_tmp_below <dir>: success when <dir> (resolved) lies below /var/tmp/o, the fixed TMPDIR of the outer hull (spec 044 family B). Inside the outer hull the whole suite scratch is
 # there, so a case that asserts the INNER hull's short TMPDIR /var/tmp/o (or a path length below it) cannot tell the two apart and prints a named SKIP instead; outside the hull it never fires.
 hull_tmp_below() { local r; r="$(cd "$1" 2>/dev/null && pwd -P)" || r="$1"; case "$r/" in /var/tmp/o/*) return 0 ;; esac; return 1; }
-# hull_tmp_skip <label>: the named SKIP for such a case
-hull_tmp_skip() { skp "$1: the suite scratch lies below /var/tmp/o (inside the outer hull), which is the TMPDIR this case asserts for the inner hull; the same case runs outside the hull"; }
+# hull_tmp_skip <label>: the named SKIP of the TMPDIR-location assertion only (every other assertion of the case still runs; <label>h asserts the fallback)
+hull_tmp_skip() { skp "$1 TMPDIR location: the suite scratch lies below /var/tmp/o (inside the outer hull), so the inner hull cannot use the short TMPDIR /var/tmp/o this assertion expects; $1h asserts the fallback instead, the same assertion runs outside the hull"; }
+# hull_tmp_fallback <actual TMPDIR>: the value measured inside the outer hull instead of /var/tmp/o: the run's own tmp dir below the case base
+hull_tmp_fallback() { [[ "$1" == "$CASE/base/run."*/tmp ]]; }
 # hull_tmp_selftest: the guard of hull_tmp_below itself, silent when it holds (so no case is added), a FAIL line when it does not: a scratch outside /var/tmp/o never skips, one below it always does
 hull_tmp_selftest() {
   local d; mk_workdir d "hull-tmp-selftest"; mkdir -p "$d/x" || exit 2
@@ -257,7 +259,14 @@ gm_mutant() {
   out="$( SCRIPT="$mdir/outer-sandbox.sh"; "$fn" 2>&1 )"
   case "$out" in
     *"FAIL  $want"*) ok "GM mutant $name: $want goes red" ;;
-    *"SKIP  $want"*) skp "GM mutant $name: $want is a named SKIP in this run (see its reason), so there is no case the mutant could turn red here; the arm binds where $want runs" ;;
+    *"SKIP  $want "*|*"SKIP  $want:"*)
+      # a SKIP of the target only counts when the UNMUTATED run skips it too (else the mutant itself caused the skip and the arm proved nothing)
+      base_out="$( "$fn" 2>&1 )"
+      case "$base_out" in
+        *"FAIL  $want"*) bad "GM mutant $name: $want fails in the unmutated run too" "$(printf '%s\n' "$base_out" | head -4)" ;;
+        *"SKIP  $want "*|*"SKIP  $want:"*) skp "GM mutant $name: $want is a named SKIP in this run (see its reason), so there is no case the mutant could turn red here; the arm binds where $want runs" ;;
+        *) bad "GM mutant $name: $want is skipped only with the mutant applied (the unmutated run does not skip it)" "$(printf '%s\n' "$out" | head -4)" ;;
+      esac ;;
     *) bad "GM mutant $name: $want did not go red" "$(printf '%s\n' "$out" | head -8)" ;;
   esac
 }
