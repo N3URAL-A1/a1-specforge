@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Acceptance of spec 044 (feature 053): the five suites below run INSIDE the real outer hull (_shared/bin/outer-sandbox.sh, real bwrap, network off, default config)
+# Acceptance of spec 044 (feature 053): the nine suites below run INSIDE the real outer hull (_shared/bin/outer-sandbox.sh, real bwrap, network off, default config)
 # and must end with 0 failed cases. It prints per suite the counts, every SKIP line (each names its measured condition) and a final PASS or FAIL line; the exit status is
 # non-zero when any suite fails. Use: paste the output into the PR text as evidence (the hull needs host bwrap, so no CI job runs this).
 #
-#   bash _test-fixtures/a1-outer-sandbox/acceptance-in-hull.sh                      all five suites
+#   bash _test-fixtures/a1-outer-sandbox/acceptance-in-hull.sh                      all nine suites
 #   A1_ACCEPT_FORCE_FAIL=<runner id> bash .../acceptance-in-hull.sh                  swaps that runner for a failing stand-in (shows that a FAIL ends non-zero)
 #   A1_ACCEPT_ONLY=<text> bash .../acceptance-in-hull.sh                             runs only the suites whose id contains the text (for iterating; the PR evidence is the full run)
 #
@@ -20,7 +20,9 @@
 #   - The caller's A1_OUTER_* variables are NOT passed on (env -u ... for NETWORK, GH, GH_DIR, HOST_PATH, OFFLINE): a run is always network off. Any `outer-sandbox: WARNING`
 #     line on the hull's stderr counts as a FAIL of that suite.
 #   - TMPDIR must be set to a private scratch directory (the clone is made below it and removed at the end).
-# Time: about 5 minutes (the five suites take 10, 90, 53, 62 and 75 s in the hull; the hull cap of 1800 s per run is not reached).
+# Time: about 13 minutes (nine suites; in the hull: gates-lint 10 s, outer-sandbox 100/66/68 s, verify hull 80 s, a1-owner 54 s, a1-feature-verify 75 s, a1-xprov shard d 75 s and the whole
+# a1-xprov run about 340 s; the hull cap of 1800 s per run is not reached).
+# The last four suites need the passwd home inside the hull: they call a1_fx_ensure_passwd_home of _test-fixtures/lib/tmp.sh (spec 044, family D).
 set -u
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -35,6 +37,10 @@ SUITES=(
   "a1-outer-sandbox/run-activation.sh"
   "a1-outer-sandbox/run-integrity.sh"
   "a1-verify/run-hull.sh"
+  "a1-owner/run-tests.sh"
+  "a1-feature-verify/run-tests.sh"
+  "a1-xprov/run-tests-d.sh"
+  "a1-xprov/run-tests.sh"
 )
 FORCE_FAIL="${A1_ACCEPT_FORCE_FAIL:-}"
 ONLY="${A1_ACCEPT_ONLY:-}"

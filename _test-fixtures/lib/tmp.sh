@@ -41,6 +41,19 @@ fi
 # a1_fx_die <message> — harness failure; exits the calling suite with 2.
 a1_fx_die() { echo "FAIL  harness (tmp.sh): $*" >&2; exit 2; }
 
+# a1_fx_ensure_passwd_home — spec 044 family D. Inside the outer hull (A1_OUTER_SANDBOX=1, set only by the hull's own --setenv) /home is a tmpfs, so the
+# passwd home (node os.userInfo().homedir, NEVER $HOME) does not exist and code that resolves it fails closed (owner-store suiteRoot(), the intent
+# commands' A1_HOME_SPLIT). This creates that one directory with mkdir -p in the hull's tmpfs. Everywhere else (no hull: a host, CI) it does nothing;
+# it refuses (exit 2) a passwd home that is not an absolute path strictly below /home without "..", and never touches an existing directory.
+a1_fx_ensure_passwd_home() {
+  [[ "${A1_OUTER_SANDBOX:-}" = 1 ]] || return 0
+  local h; h="$(node -p 'require("os").userInfo().homedir' 2>/dev/null)" || a1_fx_die "ensure_passwd_home: cannot read the passwd home"
+  [[ -e "$h" ]] && return 0
+  case "$h" in /home/?*) ;; *) a1_fx_die "ensure_passwd_home: the passwd home '$h' is not below /home" ;; esac
+  case "$h/" in */../*|*/./*|*//*) a1_fx_die "ensure_passwd_home: the passwd home '$h' is not a clean absolute path" ;; esac
+  mkdir -p -- "$h" || a1_fx_die "ensure_passwd_home: mkdir -p '$h' failed"
+}
+
 # _a1_fx_real_dir <dir> — prints the physical (symlink-free) absolute path of an existing directory.
 _a1_fx_real_dir() { [[ -n "${1:-}" && -d "$1" ]] || return 1; (cd "$1" 2>/dev/null && pwd -P); }
 
