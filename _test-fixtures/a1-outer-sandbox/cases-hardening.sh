@@ -87,19 +87,25 @@ rw_runs
 gm_mutant "overlap check removed" rw_runs RW1 'osbx_rw_overlap "$common" "$gitdir" || return $OSBX_EXIT_SETUP' 'true'
 
 # HG: the helper loader (the helper is sourced and runs OUTSIDE the sandbox)
+# hg_chgrp <group> <path>: chgrp, and success only when it took effect (inside the outer hull the supplementary groups map to one id and chgrp fails or changes nothing)
+hg_chgrp() { chgrp "$1" "$2" 2>/dev/null && [[ -n "$(find "$2" -maxdepth 0 -group "$1" 2>/dev/null)" ]]; }
 hg_runs() {
   local grp
   grp="$(for g in $(id -G); do [[ "$g" != "$(id -g)" ]] && { echo "$g"; break; }; done)"
   if [[ -z "$grp" ]]; then skp "HG1..HG3 foreign group: the caller has no group besides the primary one here"; return 0; fi
-  hp_case hg1; chmod 755 "$CASE/hull"; chmod 664 "$CASE/hull/$HP_NAME"; chgrp "$grp" "$CASE/hull/$HP_NAME"
-  hp_run -- --help
-  check_rc "HG1 helper writable by a FOREIGN group: exit 97" 97
+  hp_case hg1; chmod 755 "$CASE/hull"; chmod 664 "$CASE/hull/$HP_NAME"
+  if hg_chgrp "$grp" "$CASE/hull/$HP_NAME"; then
+    hp_run -- --help
+    check_rc "HG1 helper writable by a FOREIGN group: exit 97" 97
+  else skp "HG1 helper writable by a FOREIGN group: chgrp to group $grp has no effect here (the caller's groups are mapped to one id), so the file has no foreign group to test"; fi
   hp_case hg2; chmod 755 "$CASE/hull"; chmod 664 "$CASE/hull/$HP_NAME"
   hp_run -- --help
   check_rc "HG2 control: helper writable by the caller's OWN primary group (a default checkout, umask 002): accepted" 0
-  hp_case hg3; chmod 775 "$CASE/hull"; chgrp "$grp" "$CASE/hull"
-  hp_run -- --help
-  check_rc "HG3 the hull's directory writable by a foreign group: exit 97" 97
+  hp_case hg3; chmod 775 "$CASE/hull"
+  if hg_chgrp "$grp" "$CASE/hull"; then
+    hp_run -- --help
+    check_rc "HG3 the hull's directory writable by a foreign group: exit 97" 97
+  else skp "HG3 the hull's directory writable by a foreign group: chgrp to group $grp has no effect here (the caller's groups are mapped to one id), so the directory has no foreign group to test"; fi
   hp_case hg4; chmod 757 "$CASE/hull"
   hp_run -- --help
   check_rc "HG4 the hull's directory writable by everyone: exit 97" 97
