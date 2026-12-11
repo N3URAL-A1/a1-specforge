@@ -86,7 +86,7 @@ sc7_runs() {
   sc7_case sc7-int
   local starter=(perl -e '$SIG{INT}="DEFAULT"; $SIG{TERM}="DEFAULT"; exec @ARGV or die "exec: $!"') pid i=0
   command -v perl >/dev/null 2>&1 || { skp "SC7d SIGINT run: no perl to start the hull with default signal dispositions"; return 0; }
-  "${starter[@]}" env -i PATH="$RH_PATH" XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" HOME="$CASE/home" LANG=C.UTF-8 \
+  "${starter[@]}" env -i PATH="$RH_PATH" ${RH_HOSTP:+A1_OUTER_HOST_PATH="$RH_HOSTP"} XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" HOME="$CASE/home" LANG=C.UTF-8 \
     A1_OUTER_BASE="$CASE/base" bash "$SCRIPT" "$CASE/wt" -- sleep "$SC_TOKEN" >"$CASE/out" 2>"$CASE/err" &
   pid=$!
   while [[ "$(pgrep -f -- "sleep $SC_TOKEN" | wc -l)" -lt 1 && $i -lt 100 ]]; do sleep 0.1; i=$((i + 1)); done
@@ -168,4 +168,14 @@ if [[ "$RH_MODE" != none && "$VRN_OK" -ne 1 ]]; then
   skp "VRN mutant arm 'required ignored by the runner (wrapper alone)': VRN1 did not run here (no nested bwrap), so no mutant can turn it red"
 else
   vra_mutant "required ignored by the runner (wrapper alone)" vrn_runs VRN1 verify-wrapper.cjs "if (outer.required !== true && !named) return null;" "return null;"
+fi
+
+# SEAM (spec 044, family A): only where the user scope is a stand-in (RH_MODE=bwrap, e.g. inside the outer hull; on a host with a user manager RH_MODE is full and nothing runs here).
+# The hull looks its host tools up on a fixed PATH, so the stand-in is found only through the seam A1_OUTER_HOST_PATH. SEAM1 is the guard and its own mutant arm: with the seam the
+# hull starts the command, with the seam removed it ends 99 (no user scope), so a change that drops the seam from the cases turns SEAM1 red.
+if [[ "$RH_MODE" = bwrap ]]; then
+  rh_case seam1; mkdir -m 700 "$CASE/base" || exit 2
+  rh_run "$CASE/wt" -- true; seam_with=$RC
+  seam_saved="$RH_HOSTP"; RH_HOSTP=""; rh_run "$CASE/wt" -- true; seam_without=$RC; RH_HOSTP="$seam_saved"
+  check "SEAM1 stand-in scope: the hull starts with the seam A1_OUTER_HOST_PATH (rc 0) and ends 99 without it" "$([[ "$seam_with" -eq 0 && "$seam_without" -eq 99 ]]; echo $?)" "with=$seam_with without=$seam_without"
 fi

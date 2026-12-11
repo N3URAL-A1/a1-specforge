@@ -2,7 +2,7 @@
 # Shared helpers of the cases that start the REAL runner through the REAL hull (cases-activation.sh, cases-integrity.sh): vra_run, vra_js, vra_left and the
 # mutant runner vra_mutant. Sourced after real-hull.sh and harness.sh (uses RH_PATH, RH_MODE, CASE, WORK, mk_workdir, ok, bad, REPO_ROOT).
 
-VRA_TOOLS="$REPO_ROOT/_shared/a1-tools.cjs"
+VRA_TOOLS="${RH_SHARED:-$REPO_ROOT/_shared}/a1-tools.cjs"   # RH_SHARED: the copy with the stand-in on the hull PATH (bwrap mode only, see real-hull.sh)
 
 # vra_run [verify run args...]: the real runner in a cleared environment; JSON in $CASE/out, status in RC
 vra_run() {
@@ -18,7 +18,7 @@ vra_left() { echo "$(find "$VRA_PFX" -maxdepth 1 -name 'a1-outer-*' | wc -l | tr
 vra_mutant() { # vra_mutant <name> <fn> <label> <file under _shared/lib> <anchor> <replacement>
   local name=$1 fn=$2 want=$3 file=$4 anchor=$5 repl=$6 mdir out
   [[ "$RH_MODE" = none ]] && return 0
-  mk_workdir mdir "vra-mutant"; cp -R "$REPO_ROOT/_shared" "$mdir/_shared" || exit 2
+  mk_workdir mdir "vra-mutant"; cp -R "${RH_SHARED:-$REPO_ROOT/_shared}" "$mdir/_shared" || exit 2
   out="$(node -e '
     const fs = require("fs"); const [f, a, r] = process.argv.slice(1); const s = fs.readFileSync(f, "utf8"); const n = s.split(a).length - 1;
     if (n !== 1) { console.error("anchor found " + n + " times (want exactly 1): " + a); process.exit(3); }

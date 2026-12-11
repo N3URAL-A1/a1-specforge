@@ -171,7 +171,7 @@ net_real() {
   cp "$SUITE_DIR/payload-net.sh" "$CASE/wt/payload-net.sh" || exit 2
   local args=(off @PORT@ @ABSTRACT@ @HOSTSOCK@ @WTSOCK@ "${SSH_AUTH_SOCK:--}")
   [[ "$mode" = on ]] && args=(on @PORT@ @ABSTRACT@)
-  env -i PATH="$RH_PATH" XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" HOME="$CASE/home" LANG=C.UTF-8 \
+  env -i PATH="$RH_PATH" ${RH_HOSTP:+A1_OUTER_HOST_PATH="$RH_HOSTP"} XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" HOME="$CASE/home" LANG=C.UTF-8 \
     A1_OUTER_BASE="$CASE/base" ${RH_ENV[@]+"${RH_ENV[@]}"} \
     python3 -I "$SUITE_DIR/net-host.py" "$CASE/report" "$CASE/sock" "$CASE/wt/w.sock" -- \
     bash "$SCRIPT" "$CASE/wt" -- bash ./payload-net.sh "${args[@]}" >"$CASE/out" 2>"$CASE/err"

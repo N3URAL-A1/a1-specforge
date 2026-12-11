@@ -12,6 +12,8 @@
 
 RH_MODE=none
 RH_PATH=""
+RH_HOSTP=""     # bwrap mode only: the directory list the hull gets as A1_OUTER_HOST_PATH (the stand-in systemd-run lives there); empty otherwise
+RH_SHARED=""    # bwrap mode only: a copy of _shared whose hull has the same list built in (the runner drops the env seam from its own hull spawns)
 RH_ENV=()
 
 # rh_detect: sets RH_MODE and RH_PATH. The pass-through scope lives below the suite scratch root.
@@ -30,6 +32,12 @@ exec "$@"
 STUB
   chmod +x "$d/systemd-run"
   RH_MODE=bwrap; RH_PATH="$d:$PATH"
+  # spec 044 family A: the hull runs host tools on a fixed PATH (/usr/bin:/bin) where the stand-in is not found. The seam A1_OUTER_HOST_PATH hands it over for direct hull
+  # calls (RH_HOSTP); the runner drops the seam from its spawns, so runner cases use a copy of _shared whose OSBX_HOST_PATH line names the stand-in too (the repo file stays untouched).
+  RH_HOSTP="$d:/usr/bin:/bin"; RH_SHARED="$ROOT/rh-shared"
+  mkdir -p "$RH_SHARED" && cp -R "$REPO_ROOT/_shared/." "$RH_SHARED/" || exit 2
+  sed "s|^OSBX_HOST_PATH=.*|OSBX_HOST_PATH=$RH_HOSTP|" "$RH_SHARED/bin/outer-sandbox.sh" > "$RH_SHARED/bin/outer-sandbox.new" && mv "$RH_SHARED/bin/outer-sandbox.new" "$RH_SHARED/bin/outer-sandbox.sh" && chmod 755 "$RH_SHARED/bin/outer-sandbox.sh" || exit 2
+  grep -q "^OSBX_HOST_PATH=$RH_HOSTP\$" "$RH_SHARED/bin/outer-sandbox.sh" || { echo "real-hull.sh: the copy's OSBX_HOST_PATH line was not rewritten" >&2; exit 2; }
 }
 rh_detect
 
@@ -42,7 +50,7 @@ rh_case() {
 
 # rh_run <hull args...>: the real script, real bwrap, a cleared environment (no network: the hull default); stdout/stderr in $CASE/out, $CASE/err; status in RC.
 rh_run() {
-  env -i PATH="$RH_PATH" XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" HOME="$CASE/home" LANG=C.UTF-8 \
+  env -i PATH="$RH_PATH" ${RH_HOSTP:+A1_OUTER_HOST_PATH="$RH_HOSTP"} XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" HOME="$CASE/home" LANG=C.UTF-8 \
     A1_OUTER_BASE="$CASE/base" ${RH_ENV[@]+"${RH_ENV[@]}"} bash "$SCRIPT" "$@" >"$CASE/out" 2>"$CASE/err"
   RC=$?
 }
