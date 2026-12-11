@@ -1,0 +1,66 @@
+'use strict';
+
+// Disposition lookups of `verify run` (spec 017 FR-009/FR-025, spec 037 FR-008), moved unchanged out of verify-run.cjs (spec 045
+// Wave 2, line cap): which skip_increase / config_change dispositions clear a skip increase, a changed command set, a removed
+// suite or a changed wrapper file, and the records that carry the answer.
+
+const { loadEntries, entriesAt, clearedFingerprints, fingerprintOf, isSelfReviewed } = require('./disposition-store.cjs');
+const vb = require('./verify-base.cjs');
+const W = require('./verify-wrapper.cjs');
+
+const { VerifyError } = vb;
+
+const FIRST_CONFIG_HINT = 'commit an upheld config_change disposition for config_changed.fingerprint (05-merge.md 5.3)';
+
+/** Fingerprints of the committed `skip_increase` dispositions; an unreadable store is a config error (exit 2). */
+function skipIncreaseDispositions(project) {
+  try { return clearedFingerprints(loadEntries(project), 'skip_increase'); } catch (e) {
+    throw new VerifyError('bad_config', e.message);
+  }
+}
+
+/**
+ * Reasons: a changed command set fails unless a COMMITTED (store at HEAD), UPHELD `config_change` disposition names exactly
+ * this head content. A pending, overturned or working-tree-only entry clears nothing (merge-check blocks a pending one anyway).
+ */
+function upheldConfigFingerprints(project, headSha_) {
+  try { return new Set(entriesAt(project, headSha_).filter((e) => e.kind === 'config_change' && e.review === 'upheld' && !isSelfReviewed(e)).map((e) => e.fingerprint)); } catch (e) { throw new VerifyError('bad_config', e.message); }
+}
+
+/** FR-009: `first` = the merge-base has no .a1/verify.json and HEAD adds one; the record then names the route that clears it. */
+function configChangeRecord(project, change, headSha_, first = false) {
+  if (change === null) return null;
+  return {
+    fields: change.fields, fingerprint: change.fingerprint, dispositioned: upheldConfigFingerprints(project, headSha_).has(change.fingerprint),
+    ...(first ? { hint: FIRST_CONFIG_HINT } : {}),
+  };
+}
+
+/**
+ * suite_removed (review round D): `each` suites the base plan names that the HEAD tree no longer has. Cleared like
+ * verify_config_changed: only by a committed, upheld, not self-reviewed `config_change` disposition (rule verify-config,
+ * file .a1/verify.json) whose text is canon({suite_removed: <sorted removed ids>}) - the fingerprint covers exactly that id set.
+ */
+function suiteRemovedRecord(project, ids, headSha_) {
+  if (ids.length === 0) return null;
+  const text = vb.canon({ suite_removed: ids });
+  const fingerprint = fingerprintOf(vb.CONFIG_RULE, vb.CONFIG_FILE, text);
+  return { ids, fingerprint, text, dispositioned: upheldConfigFingerprints(project, headSha_).has(fingerprint) };
+}
+
+/**
+ * FR-008: the `wrapper_files` record or null (no effective guard path differs between the merge-base and HEAD). The caller calls it
+ * only when the base declares a wrapper and the run compares against the base.
+ * @param {string} project
+ * @param {string} baseSha merge-base commit
+ * @param {string} headSha_ HEAD commit
+ * @param {{guardPaths: string[], dirs: string[]}} policy wrapperPolicy of the base config (declared guard_paths plus the wrapper dirs)
+ * @returns {{paths: string[], fingerprint: string, text: string, dispositioned: boolean}|null} dispositioned: an upheld, committed, not self-reviewed config_change disposition names this fingerprint
+ * @throws {VerifyError} wrapper_unavailable (a guarded symlink escapes the project), git_failed
+ */
+function wrapperFilesRecord(project, baseSha, headSha_, policy) {
+  const change = W.wrapperFilesChange(project, baseSha, headSha_, W.effectiveGuardPaths(project, policy, [baseSha, headSha_]));
+  return change === null ? null : { ...change, dispositioned: upheldConfigFingerprints(project, headSha_).has(change.fingerprint) };
+}
+
+module.exports = { FIRST_CONFIG_HINT, skipIncreaseDispositions, upheldConfigFingerprints, configChangeRecord, suiteRemovedRecord, wrapperFilesRecord };

@@ -16,7 +16,8 @@ const { headSha, splitNul, diffNames } = require('./verify-check.cjs');
 const rep = require('./verify-reporters.cjs');
 const vb = require('./verify-base.cjs');
 const { emitExit } = require('./emit-exit.cjs');
-const { loadEntries, entriesAt, clearedFingerprints, fingerprintOf, isSelfReviewed } = require('./disposition-store.cjs');
+const { fingerprintOf } = require('./disposition-store.cjs');
+const vd = require('./verify-dispositions.cjs');
 
 const hostLib = require('./verify-host.cjs');
 const affectedLib = require('./verify-affected.cjs');
@@ -30,7 +31,6 @@ const DEFAULT_TIMEOUT_MS = 15 * 60 * 1000;
 const MAX_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 const MAX_CONFIG_BYTES = 1024 * 1024;
 const MAX_COMMANDS = 500;
-const FIRST_CONFIG_HINT = 'commit an upheld config_change disposition for config_changed.fingerprint (05-merge.md 5.3)';
 const BASE_CANDIDATES = Object.freeze(['origin/main', 'main', 'master']);
 const NPM_SCRIPTS = Object.freeze(['typecheck', 'build', 'test']);
 const PYTEST_FILES = Object.freeze(['pyproject.toml', 'pytest.ini', 'tox.ini']);
@@ -534,13 +534,6 @@ function eagerSides(project, timed, headTimed, ids, ctx) {
   return { base, side, baseMs, headMs: Math.round(Number(process.hrtime.bigint() - tHead) / 1e6), baseRan: null };
 }
 
-/** Fingerprints of the committed `skip_increase` dispositions; an unreadable store is a config error (exit 2). */
-function skipIncreaseDispositions(project) {
-  try { return clearedFingerprints(loadEntries(project), 'skip_increase'); } catch (e) {
-    throw new VerifyError('bad_config', e.message);
-  }
-}
-
 function readLockfile(project, name) {
   try { return fs.readFileSync(path.join(project, name), 'utf8'); } catch (_e) { return null; }
 }
@@ -604,37 +597,8 @@ function selectBasePlan(project, baseSha, headSha_, guard, hostCtx) {
   return { plan: basePlan, compareBase: true, change: guard.change };
 }
 
-/**
- * Reasons: a changed command set fails unless a COMMITTED (store at HEAD), UPHELD `config_change` disposition names exactly
- * this head content. A pending, overturned or working-tree-only entry clears nothing (merge-check blocks a pending one anyway).
- */
-function upheldConfigFingerprints(project, headSha_) {
-  try { return new Set(entriesAt(project, headSha_).filter((e) => e.kind === 'config_change' && e.review === 'upheld' && !isSelfReviewed(e)).map((e) => e.fingerprint)); } catch (e) { throw new VerifyError('bad_config', e.message); }
-}
-
-/** FR-009: `first` = the merge-base has no .a1/verify.json and HEAD adds one; the record then names the route that clears it. */
-function configChangeRecord(project, change, headSha_, first = false) {
-  if (change === null) return null;
-  return {
-    fields: change.fields, fingerprint: change.fingerprint, dispositioned: upheldConfigFingerprints(project, headSha_).has(change.fingerprint),
-    ...(first ? { hint: FIRST_CONFIG_HINT } : {}),
-  };
-}
-
 function withReasons(v, extra) {
   return extra.length === 0 ? v : { ...v, verdict: 'fail', reason: extra[0], reasons: [...extra, ...v.reasons.filter((r) => !extra.includes(r))] };
-}
-
-/**
- * suite_removed (review round D): `each` suites the base plan names that the HEAD tree no longer has. Cleared like
- * verify_config_changed: only by a committed, upheld, not self-reviewed `config_change` disposition (rule verify-config,
- * file .a1/verify.json) whose text is canon({suite_removed: <sorted removed ids>}) - the fingerprint covers exactly that id set.
- */
-function suiteRemovedRecord(project, ids, headSha_) {
-  if (ids.length === 0) return null;
-  const text = vb.canon({ suite_removed: ids });
-  const fingerprint = fingerprintOf(vb.CONFIG_RULE, vb.CONFIG_FILE, text);
-  return { ids, fingerprint, text, dispositioned: upheldConfigFingerprints(project, headSha_).has(fingerprint) };
 }
 
 /**
@@ -652,21 +616,6 @@ function headCommands(project, plan, headSha_) {
     commands: [...plan.commands.filter((c) => !c.file), ...headEach],
     removed: [...baseIds].filter((id) => !headIds.has(id)).sort(),
   };
-}
-
-/**
- * FR-008: the `wrapper_files` record or null (no effective guard path differs between the merge-base and HEAD). The caller calls it
- * only when the base declares a wrapper and the run compares against the base.
- * @param {string} project
- * @param {string} baseSha merge-base commit
- * @param {string} headSha_ HEAD commit
- * @param {{guardPaths: string[], dirs: string[]}} policy wrapperPolicy of the base config (declared guard_paths plus the wrapper dirs)
- * @returns {{paths: string[], fingerprint: string, text: string, dispositioned: boolean}|null} dispositioned: an upheld, committed, not self-reviewed config_change disposition names this fingerprint
- * @throws {VerifyError} wrapper_unavailable (a guarded symlink escapes the project), git_failed
- */
-function wrapperFilesRecord(project, baseSha, headSha_, policy) {
-  const change = W.wrapperFilesChange(project, baseSha, headSha_, W.effectiveGuardPaths(project, policy, [baseSha, headSha_]));
-  return change === null ? null : { ...change, dispositioned: upheldConfigFingerprints(project, headSha_).has(change.fingerprint) };
 }
 
 /**
@@ -733,9 +682,9 @@ function runVerify(opts) {
   // Spec 037 review fix: what the run is judged by is known before the first spawn (it needs only git). A wrapper script is
   // executed from the snapshot of the side it runs on, so a changed one must never act before a disposition covers it.
   const firstConfig = cfgGuard !== null && cfgGuard.base === null && cfgGuard.head !== null;
-  const configChanged = configChangeRecord(project, sel.change, head, firstConfig);
-  const removed = suiteRemovedRecord(project, headSet.removed, head);
-  const wrapperFiles = cfgGuard !== null && sel.compareBase && head ? wrapperFilesRecord(project, baseSha, head, plan.wrapperPolicy) : null;
+  const configChanged = vd.configChangeRecord(project, sel.change, head, firstConfig);
+  const removed = vd.suiteRemovedRecord(project, headSet.removed, head);
+  const wrapperFiles = cfgGuard !== null && sel.compareBase && head ? vd.wrapperFilesRecord(project, baseSha, head, plan.wrapperPolicy) : null;
   const extra = [...(configChanged && !configChanged.dispositioned ? [firstConfig ? 'verify_config_first' : 'verify_config_changed'] : []), ...(removed && !removed.dispositioned ? ['suite_removed'] : []),
     ...(wrapperFiles && !wrapperFiles.dispositioned ? ['wrapper_files_changed'] : []),
     ...(outer && outer.bootstrap && !(configChanged && configChanged.dispositioned) ? ['outer_sandbox_bootstrap'] : []),
@@ -767,7 +716,7 @@ function runVerify(opts) {
     }
     const { base, side, baseMs, headMs } = sides;
     const cleanAfter = head !== null && vb.dirtyPaths(statusPaths(project)).length === 0;
-    const skipped = base ? vb.applySkipIncrease(side.settled, base.skipped, skipIncreaseDispositions(project)) : side.settled;
+    const skipped = base ? vb.applySkipIncrease(side.settled, base.skipped, vd.skipIncreaseDispositions(project)) : side.settled;
     const settled = skipped.map((c) => ({ ...c, base_duration_ms: base ? base.durations.get(c.id) ?? null : null }));
     const env = hostLib.applyEnvRed(plan.envRed, hostLib.hostRecord(opts.host).platform, settled, [...new Set([...settled.map((c) => c.id), ...plan.commands.map((c) => c.id), ...plan.skipped.map((s) => s.id)])], sel.compareBase, opts.base !== undefined);
     const allSkipped = plan.skipped.length > 0 && settled.length === 0 && plan.noTestsReason === null ? [hostLib.ALL_SKIPPED_REASON] : [];

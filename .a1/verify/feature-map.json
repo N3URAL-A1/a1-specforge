@@ -967,6 +967,7 @@
         "_shared/lib/verify-base.cjs",
         "_shared/lib/verify-check.cjs",
         "_shared/lib/verify-cli.cjs",
+        "_shared/lib/verify-dispositions.cjs",
         "_shared/lib/verify-feature-map.cjs",
         "_shared/lib/verify-host.cjs",
         "_shared/lib/verify-lock.cjs",
