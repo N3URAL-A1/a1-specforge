@@ -147,7 +147,11 @@ names="$(awk '$0=="--setenv"{getline n; print n}' "$A" | sort | tr '\n' ' ')"
 check "A7 only allowlisted variables are set" "$([[ "$names" == "A1_GATE_LOG_LOCK_DIR A1_OUTER_SANDBOX A1_VAULT_ROOT HOME LANG PATH TMPDIR " ]]; echo $?)" "set: $names"
 home_v="$(awk '$0=="--setenv"{getline n; getline v; if(n=="HOME")print v}' "$A")"
 tmp_v="$(awk '$0=="--setenv"{getline n; getline v; if(n=="TMPDIR")print v}' "$A")"
-check "A8 HOME lies in a run dir below the base, TMPDIR is the short fixed path (the run tmp dir bound a second time)" "$([[ "$home_v" == "$CASE/base/run."*/home && "$tmp_v" == "/var/tmp/o" ]]; echo $?)" "HOME=$home_v TMPDIR=$tmp_v"
+if hull_tmp_below "$CASE"; then
+  hull_tmp_skip "A8"
+  check "A8 HOME lies in a run dir below the base (the TMPDIR location is the named SKIP above)" "$([[ "$home_v" == "$CASE/base/run."*/home ]]; echo $?)" "HOME=$home_v"
+  check "A8h inside the outer hull TMPDIR is the run's own tmp dir (the measured fallback)" "$([[ "$tmp_v" == "${home_v%/home}/tmp" ]]; echo $?)" "HOME=$home_v TMPDIR=$tmp_v"
+else check "A8 HOME lies in a run dir below the base, TMPDIR is the short fixed path (the run tmp dir bound a second time)" "$([[ "$home_v" == "$CASE/base/run."*/home && "$tmp_v" == "/var/tmp/o" ]]; echo $?)" "HOME=$home_v TMPDIR=$tmp_v"; fi
 RUN_V="${home_v%/home}"
 check "A9 only the run dir's home and tmp are bound writable (not the run dir itself), the worktree too" "$(argv_seq "$A" --bind "$RUN_V/home" "$RUN_V/home" && argv_seq "$A" --bind "$RUN_V/tmp" "$RUN_V/tmp" && argv_seq "$A" --bind "$CASE/wt" "$CASE/wt" && ! argv_seq "$A" --bind "$RUN_V" "$RUN_V"; echo $?)" "binds: $(awk '$0=="--bind"{getline s; print s}' "$A" | tr '\n' ' ')"
 check "A9a nothing bound anywhere names the run dir's meta dir or the marker (the payload cannot reach them)" "$(! grep -q "$RUN_V/meta" "$A" && ! grep -q 'a1-outer-run' "$A"; echo $?)"

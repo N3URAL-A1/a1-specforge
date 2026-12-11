@@ -86,7 +86,7 @@ sc7_runs() {
   sc7_case sc7-int
   local starter=(perl -e '$SIG{INT}="DEFAULT"; $SIG{TERM}="DEFAULT"; exec @ARGV or die "exec: $!"') pid i=0
   command -v perl >/dev/null 2>&1 || { skp "SC7d SIGINT run: no perl to start the hull with default signal dispositions"; return 0; }
-  "${starter[@]}" env -i PATH="$RH_PATH" XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" HOME="$CASE/home" LANG=C.UTF-8 \
+  "${starter[@]}" env -i PATH="$RH_PATH" ${RH_HOSTP:+A1_OUTER_HOST_PATH="$RH_HOSTP"} XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" HOME="$CASE/home" LANG=C.UTF-8 \
     A1_OUTER_BASE="$CASE/base" bash "$SCRIPT" "$CASE/wt" -- sleep "$SC_TOKEN" >"$CASE/out" 2>"$CASE/err" &
   pid=$!
   while [[ "$(pgrep -f -- "sleep $SC_TOKEN" | wc -l)" -lt 1 && $i -lt 100 ]]; do sleep 0.1; i=$((i + 1)); done
@@ -110,7 +110,11 @@ sk_runs() {
   rh_case sk1; mkdir -p -m 700 "$CASE/base" || exit 2
   rh_run "$CASE/wt" -- bash -c "$SK_PAYLOAD"
   local n; n="$(sed -n 's/^SOCK_OK \([0-9]*\) .*/\1/p' "$CASE/out")"
-  check "SK1 default TMPDIR: a unix socket can be bound at the longest realistic fixture path and its path is at most $SK_LIMIT bytes" "$([[ -n "$n" && "$n" -le "$SK_LIMIT" ]]; echo $?)" "out: $(head -c 300 "$CASE/out")" "err: $(head -c 300 "$CASE/err")"
+  if hull_tmp_below "$CASE"; then
+    hull_tmp_skip "SK1"
+    rh_run "$CASE/wt" -- bash -c 'printf "%s" "$TMPDIR"'   # the socket payload cannot bind at the fallback path (it is longer than a unix socket path allows): that is the reason for the SKIP above
+    check "SK1h inside the outer hull TMPDIR is the run's own tmp dir (the measured fallback)" "$(hull_tmp_fallback "$(cat "$CASE/out")"; echo $?)" "out: $(head -c 300 "$CASE/out")" "err: $(head -c 300 "$CASE/err")"
+  else check "SK1 default TMPDIR: a unix socket can be bound at the longest realistic fixture path and its path is at most $SK_LIMIT bytes" "$([[ -n "$n" && "$n" -le "$SK_LIMIT" ]]; echo $?)" "out: $(head -c 300 "$CASE/out")" "err: $(head -c 300 "$CASE/err")"; fi
   rh_case sk2; mkdir -p -m 755 "$CASE/pfx" && mkdir -m 700 "$CASE/base" "$CASE/pfx/ai-server" || exit 2
   px_commit "$(px_json "$CASE/pfx/ai-server")"
   rh_run "$CASE/wt" -- bash -c 'echo "TMPDIR $TMPDIR"'
@@ -133,7 +137,10 @@ arg_runs() {
   check "ARG1 a word with dollar signs, backticks and percent signs reaches the payload byte for byte" "$([[ "$(cat "$CASE/out")" == "$ARG_WORD" ]]; echo $?)" "got: $(head -c 200 "$CASE/out")" "err: $(head -c 200 "$CASE/err")"
 }
 arg_runs
-if [[ "$RH_MODE" != none ]]; then
+if [[ "$RH_MODE" = bwrap ]]; then
+  # spec 044: the stand-in scope is a pass-through that never expands words, so removing the escape cannot change the bytes: the arm has nothing to bind here (RH_MODE=full: it runs)
+  skp "GM mutant systemd-run words not escaped: the stand-in user scope (RH_MODE=bwrap) does not expand words like systemd-run, so ARG1 cannot go red here; it runs where RH_MODE=full"
+elif [[ "$RH_MODE" != none ]]; then
   gm_mutant "systemd-run words not escaped" arg_runs ARG1 'esc+=("${w//\$/\$\$}")' 'esc+=("$w")'
 fi
 
@@ -168,4 +175,14 @@ if [[ "$RH_MODE" != none && "$VRN_OK" -ne 1 ]]; then
   skp "VRN mutant arm 'required ignored by the runner (wrapper alone)': VRN1 did not run here (no nested bwrap), so no mutant can turn it red"
 else
   vra_mutant "required ignored by the runner (wrapper alone)" vrn_runs VRN1 verify-wrapper.cjs "if (outer.required !== true && !named) return null;" "return null;"
+fi
+
+# SEAM (spec 044, family A): only where the user scope is a stand-in (RH_MODE=bwrap, e.g. inside the outer hull; on a host with a user manager RH_MODE is full and nothing runs here).
+# The hull looks its host tools up on a fixed PATH, so the stand-in is found only through the seam A1_OUTER_HOST_PATH. SEAM1 is the guard and its own mutant arm: with the seam the
+# hull starts the command, with the seam removed it ends 99 (no user scope), so a change that drops the seam from the cases turns SEAM1 red.
+if [[ "$RH_MODE" = bwrap ]]; then
+  rh_case seam1; mkdir -m 700 "$CASE/base" || exit 2
+  rh_run "$CASE/wt" -- true; seam_with=$RC
+  seam_saved="$RH_HOSTP"; RH_HOSTP=""; rh_run "$CASE/wt" -- true; seam_without=$RC; RH_HOSTP="$seam_saved"
+  check "SEAM1 stand-in scope: the hull starts with the seam A1_OUTER_HOST_PATH (rc 0) and ends 99 without it" "$([[ "$seam_with" -eq 0 && "$seam_without" -eq 99 ]]; echo $?)" "with=$seam_with without=$seam_without"
 fi

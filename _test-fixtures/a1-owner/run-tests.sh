@@ -25,6 +25,7 @@ LIVE_TOOLS="$REPO_ROOT/_shared/a1-tools.cjs"   # REAL tree: static checks only
 # shellcheck source=lib/guard.sh
 . "$SUITE/lib/guard.sh" || exit 2
 . "$(cd "$SUITE/../lib" && pwd)/tmp.sh" || exit 2
+a1_fx_ensure_passwd_home   # inside the outer hull the passwd home is missing (tmpfs over /home); no-op elsewhere (spec 044 family D)
 
 if [[ -L "$REPO_ROOT/_shared" ]]; then echo "FAIL  harness: $REPO_ROOT/_shared is a symlink; refusing to run against a linked tree" >&2; exit 2; fi
 

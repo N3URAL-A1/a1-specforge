@@ -84,6 +84,7 @@ LIBROOT="$(cd "$(dirname "$TOOLS")/.." && pwd)"   # the tree under test (repo or
 CORPUS="$HERE/corpus"
 
 . "$(cd "$HERE/../lib" && pwd)/tmp.sh" || exit 2
+a1_fx_ensure_passwd_home   # inside the outer hull the passwd home is missing (tmpfs over /home); no-op elsewhere (spec 044 family D)
 mk_workdir WORK a1-feature-verify
 
 export GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0

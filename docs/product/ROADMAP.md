@@ -4,7 +4,7 @@ type: roadmap
 project: a1-specforge
 title: "a1-specforge — Roadmap"
 status: active
-updated: 2026-12-10
+updated: 2026-12-11
 source: "migrated from docs/roadmap.md v3.0 (2026-07-10)"
 milestones:
   - id: m0-repo-extract
@@ -542,6 +542,28 @@ features:
     finished: 2026-12-10
     spec_path: project/a1-specforge/spec/042-owner-cli-followups.md
     plan_path: null
+  - id: 053-outer-sandbox-declaration
+    milestone: continuous
+    title: "FR-022 of spec 043: declare outer_sandbox {required: false, network: off} in a1-specforge's own .a1/verify.json, and make the five suites that go red inside the outer hull (gates-lint, 3 outer-sandbox runners, verify/run-hull) pass there without weakening them"
+    status: done
+    stage: done
+    depends_on:
+      - 047-outer-sandbox-hull
+    started: 2026-12-11
+    finished: 2026-12-11
+    spec_path: project/a1-specforge/spec/044-outer-sandbox-declaration.md
+    plan_path: project/a1-specforge/plans/044-outer-sandbox-declaration-wave-plan.md
+  - id: 054-stale-dispositions
+    milestone: continuous
+    title: "disposition remove / stale dispositions: a way to retire dispositions whose fingerprint no longer matches (case vf-bim PR #4, Oskar backlog note)"
+    status: planned
+    stage: null
+    depends_on:
+      - 047-outer-sandbox-hull
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
 next: 006-specforge-kritis-profile
 ---
 
@@ -628,12 +650,6 @@ None.
 
 ## Changelog
 
-- **2026-11-14** — 028-measured-gap-checks -> complete — stage transition via `product stage`
-- **2026-11-14** — 028-measured-gap-checks -> review — stage transition via `product stage`
-- **2026-11-14** — 028-measured-gap-checks -> verify — stage transition via `product stage`
-- **2026-11-15** — 028-measured-gap-checks -> merge — stage transition via `product stage`
-- **2026-11-15** — 028-measured-gap-checks -> origin-cleanup — stage transition via `product stage`
-- **2026-11-15** — 028-measured-gap-checks -> done — stage transition via `product stage`
 - **2026-11-16** — 027-lean-pipeline -> started — stage transition via `product stage`
 - **2026-11-24** — 027-lean-pipeline -> done — stage transition via `product stage`
 - **2026-11-28** — feature '032-context-pressure-gate' added — A runtime hook reads the latest usage record of the session transcript, warns past a context threshold and points to STATUS/PLAN instead of writing an LLM summary; gate id context-pressure in gates-registry.md, fixtures for 200k and 1M windows. Ships _shared/lib/hook-runtime.cjs (stable hook ids, disable list, fail-closed input cap, watchdog) because this is the second runtime hook. Source: analysis project/a1-specforge/analyses/2026-11-27-general.md F-001, F-008.
@@ -728,6 +744,12 @@ None.
 - **2026-12-10** — 047-outer-sandbox-hull -> merge — stage transition via `product stage`
 - **2026-12-10** — 047-outer-sandbox-hull -> origin-cleanup — stage transition via `product stage`
 - **2026-12-10** — 047-outer-sandbox-hull -> done — stage transition via `product stage`
+- **2026-12-11** — feature '053-outer-sandbox-declaration' added — new feature via `product add-feature`
+- **2026-12-11** — feature '054-stale-dispositions' added — new feature via `product add-feature`
+- **2026-12-11** — feature.md created for '053-outer-sandbox-declaration' — formal spec/plan attached via `product feature-init`
+- **2026-12-11** — 053-outer-sandbox-declaration -> merge — stage transition via `product stage`
+- **2026-12-11** — 053-outer-sandbox-declaration -> origin-cleanup — stage transition via `product stage`
+- **2026-12-11** — 053-outer-sandbox-declaration -> done — stage transition via `product stage`
 
 ## Appendix — migrated details
 
