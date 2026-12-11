@@ -8,6 +8,7 @@
 #   bootstrap marking removed                   -> OR4, OR5       unknown key accepted                 -> OR2 (unknown)
 #   prefix canonical check removed              -> OR2 (dotdot)   head shape not checked               -> OR10
 #   trusted config read from the worktree file  -> OR6            record built from the head config    -> OR3
+#   repo declaration: required true in a copy  -> DC1, DC4      one extra byte in another key       -> DC2      changed command in `commands` -> DC3
 . "$REPO_ROOT/_test-fixtures/a1-verify/wrapper-lib.sh"
 
 # or_cfg [outer_sandbox json]: a verify.json text with one command and the object when given
@@ -25,6 +26,13 @@ or_proj() {
 # or_head [outer_sandbox json]: commit a new config on the branch
 or_head() { cfg "$(or_cfg "${1:-}")"; g "$P" add -A; g "$P" commit -q -m "head config"; }
 or_ran() { [[ -s "$A1_FX_CLOG" ]]; }
+# or_stub_hull: TOOLS names a copy of the _shared tree whose hull is a pass-through stub (cd <dir>, run what follows `--`); the caller restores TOOLS from OR_TOOLS_SAVE
+or_stub_hull() {
+  local d; mk_workdir d "or-stub-hull"; cp -r "$(dirname "$TOOLS")" "$d/_shared" || exit 2
+  OR_TOOLS_SAVE="$TOOLS"
+  printf '%s\n' '#!/usr/bin/env bash' 'dir=$1; shift; while [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done; shift' 'cd "$dir" && exec "$@"' > "$d/_shared/bin/outer-sandbox.sh" || exit 2
+  chmod +x "$d/_shared/bin/outer-sandbox.sh"; TOOLS="$d/_shared/a1-tools.cjs"
+}
 
 OR_GOOD='{"required":false,"tmp_prefixes":["/var/tmp/x"],"network":"off"}'
 or_valid() {
@@ -32,13 +40,51 @@ or_valid() {
   vrun "$P" --base main
   check "OR1 a valid outer_sandbox in the base: exit 0 and the record carries it with the base sha as config_ref" 0 'JSON.stringify(j.outer_sandbox)' "{\"required\":false,\"network\":\"off\",\"tmp_prefixes\":[\"/var/tmp/x\"],\"config_ref\":\"$OR_BASE\",\"bootstrap\":false}"
   or_proj or1b '{"required":true,"network":"on"}'; wcommit_head
+  or_stub_hull   # the case asserts the config record only: a pass-through stub keeps it independent of the nested systemd-run that the real hull needs (spec 044, family A)
   vrun "$P" --base main
+  TOOLS="$OR_TOOLS_SAVE"
   check "OR1b required and network come through; absent tmp_prefixes is an empty list" 0 'j.outer_sandbox.required+"/"+j.outer_sandbox.network+"/"+j.outer_sandbox.tmp_prefixes.length' "true/on/0"
   or_proj or1c ''; wcommit_head
   vrun "$P" --base main
   check "OR1c no outer_sandbox anywhere: no outer_sandbox key in the record, nothing else changes (pass)" 0 'j.verdict+"/"+(j.outer_sandbox===undefined)' "pass/true"
 }
 or_valid
+
+# ---------- DC: the repo's own declaration (spec 044 FR-001) ----------
+# .a1/verify.json carries `outer_sandbox` = {required:false, network:"off", tmp_prefixes:[]} and nothing else changed: with the declaration's line removed the file is the base file byte for
+# byte (sha256 pinned), the `commands` hash is the base hash, and the declaration plans no hull (hullSpec of the repo's own record is null). DC_FILE names another file (the mutant arms).
+DC_BYTES=a88cdc33d94f5dc5aa69e9073782799b8c0cbba501047cb054a6e37cee6eca60
+DC_CMDS=1d92dab79bb0011c0a0304a6bed49763a1c242966d863909258da56b440cef8a
+dc_runs() {
+  local f="${DC_FILE:-$REPO_ROOT/.a1/verify.json}" got
+  got="$(node -e '
+    const fs = require("fs"); const j = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+    console.log(JSON.stringify(j.outer_sandbox === undefined ? null : j.outer_sandbox));' "$f")"
+  [[ "$got" = '{"required":false,"network":"off","tmp_prefixes":[]}' ]] && ok "DC1 .a1/verify.json declares outer_sandbox {required:false, network:off, tmp_prefixes:[]}" || bad "DC1 outer_sandbox in $f: $got"
+  got="$(grep -v '^[[:space:]]*"outer_sandbox":' "$f" | node -e 'console.log(require("crypto").createHash("sha256").update(require("fs").readFileSync(0)).digest("hex"))')"
+  [[ "$got" = "$DC_BYTES" ]] && ok "DC2 with the declaration's line removed the file is byte-identical to the base file" || bad "DC2 sha256 without the declaration: $got"
+  got="$(node -e 'console.log(require("crypto").createHash("sha256").update(JSON.stringify(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).commands)).digest("hex"))' "$f")"
+  [[ "$got" = "$DC_CMDS" ]] && ok "DC3 the three existing commands are unchanged (sha256 of their JSON)" || bad "DC3 commands hash: $got"
+  got="$(node -e '
+    const W = require(process.argv[1]); const j = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"));
+    const rec = j.outer_sandbox === undefined ? null : { ...j.outer_sandbox, config_ref: "0".repeat(40) };
+    console.log(W.hullSpec(rec, "/x", null) === null ? "no-hull" : "hull");' "$REPO_ROOT/_shared/lib/verify-wrapper.cjs" "$f")"
+  [[ "$got" = no-hull ]] && ok "DC4 the declaration plans no hull for the existing commands (required:false does not force one)" || bad "DC4 hull plan: $got"
+}
+dc_runs
+
+dc_mutant() { # dc_mutant <name> <label that must go red> <JS expression over t (the file text) giving the changed text>: a copy of the repo file with one change
+  local name=$1 want=$2 edit=$3 f out
+  mk_workdir f "dc-mutant"; f="$f/verify.json"
+  node -e 'const fs = require("fs"); const t = fs.readFileSync(process.argv[1], "utf8"); const out = eval(process.argv[2]);
+    if (out === t) { console.error("the edit changed nothing"); process.exit(3); } fs.writeFileSync(process.argv[3], out);' "$REPO_ROOT/.a1/verify.json" "$edit" "$f" || { bad "DC mutant $name: the edit did not apply"; return 0; }
+  out="$(DC_FILE="$f" dc_runs 2>&1)"
+  case "$out" in *"FAIL  $want"*) ok "DC mutant $name: $want goes red" ;; *) bad "DC mutant $name: $want did not go red" "$(printf '%s\n' "$out" | head -4)" ;; esac
+}
+dc_mutant "required true" DC1 't.replace("\"required\": false", "\"required\": true")'
+dc_mutant "required true (a hull would be planned)" DC4 't.replace("\"required\": false", "\"required\": true")'
+dc_mutant "one byte changed in another key" DC2 't.replace("\"timeout_ms\": 529500", "\"timeout_ms\": 529501")'
+dc_mutant "a command changed" DC3 't.replace("\"reporter\": \"none\"", "\"reporter\": \"junit\"")'
 
 or_shape() { # or_shape <label> <outer_sandbox json> <expected word in the message>
   or_proj or2 "$2"; wcommit_head
