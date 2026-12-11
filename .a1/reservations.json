@@ -23,6 +23,7 @@
         "_test-fixtures/a1-outer-sandbox/harness.sh",
         "_test-fixtures/a1-outer-sandbox/stub-wrapper.sh",
         "_test-fixtures/lib/tmp.sh",
+        "_test-fixtures/a1-outer-sandbox/payload-passwd-home.sh",
         "_test-fixtures/a1-owner/run-tests.sh",
         "_test-fixtures/a1-feature-verify/run-tests.sh",
         "_test-fixtures/a1-xprov/run-tests-d.sh",
@@ -31,7 +32,7 @@
         "_test-fixtures/a1-verify/cases-outer-sandbox.sh"
       ],
       "by": "053-outer-sandbox-declaration",
-      "at": "2026-12-11T11:16:34.488Z",
+      "at": "2026-12-11T13:27:37.889Z",
       "stage": "started"
     }
   ]
