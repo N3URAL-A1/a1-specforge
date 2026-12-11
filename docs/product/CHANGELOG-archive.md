@@ -139,3 +139,4 @@ Rotated entries beyond the 100-entry ROADMAP.md Changelog window (append-only, o
 - **2026-11-15** — 028-measured-gap-checks -> merge — stage transition via `product stage`
 - **2026-11-15** — 028-measured-gap-checks -> origin-cleanup — stage transition via `product stage`
 - **2026-11-15** — 028-measured-gap-checks -> done — stage transition via `product stage`
+- **2026-11-16** — 027-lean-pipeline -> started — stage transition via `product stage`
