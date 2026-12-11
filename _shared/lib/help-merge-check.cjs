@@ -34,7 +34,8 @@ const MERGE_CHECK_HELP = `  a1-tools pr merge-check --pr <n> [--base <ref>] [--b
                   suite_red_on_head with cause verify_config_changed (.a1/verify.json differs from the base) or suite_removed (an "each" suite of the
                   base is gone at HEAD; report suites.suite_removed.fingerprint);
                   exit 2 usage, gh failure, unresolvable base. The report carries head_sha (pass it to
-                  \`gh pr merge --match-head-commit\`), upheld_dispositions[] (entries new/changed on the branch that were upheld).
+                  \`gh pr merge --match-head-commit\`), upheld_dispositions[] (entries new/changed on the branch that were upheld),
+                  retired_dispositions[] {kind, fingerprint, retired_by, retired_at, retired_reason} (entries retired on the branch; informational, never a reason).
                   suites.host {platform, arch, node} and suites.skipped_on_host come from the local run (spec 028; null on the ci_evidence path); a non-empty
                   skipped_on_host adds suites.hints ["run these ids on the target OS before merge: <ids>"]; the skip alone does not change the exit code, but a run where every command was skipped fails (all_commands_skipped_on_host). On the ci_evidence path a head
                   plan with any requires_host or -bash32 id adds the hint "ci_evidence used: host-specific ids were not run locally: <ids>".

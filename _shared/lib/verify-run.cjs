@@ -716,7 +716,7 @@ function runVerify(opts) {
     }
     const { base, side, baseMs, headMs } = sides;
     const cleanAfter = head !== null && vb.dirtyPaths(statusPaths(project)).length === 0;
-    const skipped = base ? vb.applySkipIncrease(side.settled, base.skipped, vd.skipIncreaseDispositions(project)) : side.settled;
+    const skipped = base ? vb.applySkipIncrease(side.settled, base.skipped, vd.skipIncreaseDispositions(project), vd.skipIncreaseRetired(project)) : side.settled;
     const settled = skipped.map((c) => ({ ...c, base_duration_ms: base ? base.durations.get(c.id) ?? null : null }));
     const env = hostLib.applyEnvRed(plan.envRed, hostLib.hostRecord(opts.host).platform, settled, [...new Set([...settled.map((c) => c.id), ...plan.commands.map((c) => c.id), ...plan.skipped.map((s) => s.id)])], sel.compareBase, opts.base !== undefined);
     const allSkipped = plan.skipped.length > 0 && settled.length === 0 && plan.noTestsReason === null ? [hostLib.ALL_SKIPPED_REASON] : [];

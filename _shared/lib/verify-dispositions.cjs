@@ -4,7 +4,7 @@
 // Wave 2, line cap): which skip_increase / config_change dispositions clear a skip increase, a changed command set, a removed
 // suite or a changed wrapper file, and the records that carry the answer.
 
-const { loadEntries, entriesAt, clearedFingerprints, fingerprintOf, isSelfReviewed } = require('./disposition-store.cjs');
+const { loadEntries, entriesAt, clearedFingerprints, fingerprintOf, isSelfReviewed, isRetired, retiredByFingerprint } = require('./disposition-store.cjs');
 const vb = require('./verify-base.cjs');
 const W = require('./verify-wrapper.cjs');
 
@@ -24,16 +24,34 @@ function skipIncreaseDispositions(project) {
  * this head content. A pending, overturned or working-tree-only entry clears nothing (merge-check blocks a pending one anyway).
  */
 function upheldConfigFingerprints(project, headSha_) {
-  try { return new Set(entriesAt(project, headSha_).filter((e) => e.kind === 'config_change' && e.review === 'upheld' && !isSelfReviewed(e)).map((e) => e.fingerprint)); } catch (e) { throw new VerifyError('bad_config', e.message); }
+  try { return new Set(entriesAt(project, headSha_).filter((e) => e.kind === 'config_change' && e.review === 'upheld' && !isSelfReviewed(e) && !isRetired(e)).map((e) => e.fingerprint)); } catch (e) { throw new VerifyError('bad_config', e.message); }
+}
+
+/**
+ * Spec 045 FR-009: a record that is not cleared and whose fingerprint belongs to a RETIRED committed `config_change` entry names it
+ * (`retired_disposition`); every other record is returned as it is, so output without a retired entry stays byte-identical.
+ */
+function explainRetired(project, headSha_, record) {
+  if (record.dispositioned) return record;
+  let retired;
+  try { retired = retiredByFingerprint(entriesAt(project, headSha_), 'config_change').get(record.fingerprint); } catch (e) { throw new VerifyError('bad_config', e.message); }
+  return retired ? { ...record, retired_disposition: retired } : record;
+}
+
+/** Spec 045 FR-009: the retired `skip_increase` entries by fingerprint (working-tree store, like skipIncreaseDispositions). */
+function skipIncreaseRetired(project) {
+  try { return retiredByFingerprint(loadEntries(project), 'skip_increase'); } catch (e) {
+    throw new VerifyError('bad_config', e.message);
+  }
 }
 
 /** FR-009: `first` = the merge-base has no .a1/verify.json and HEAD adds one; the record then names the route that clears it. */
 function configChangeRecord(project, change, headSha_, first = false) {
   if (change === null) return null;
-  return {
+  return explainRetired(project, headSha_, {
     fields: change.fields, fingerprint: change.fingerprint, dispositioned: upheldConfigFingerprints(project, headSha_).has(change.fingerprint),
     ...(first ? { hint: FIRST_CONFIG_HINT } : {}),
-  };
+  });
 }
 
 /**
@@ -45,7 +63,7 @@ function suiteRemovedRecord(project, ids, headSha_) {
   if (ids.length === 0) return null;
   const text = vb.canon({ suite_removed: ids });
   const fingerprint = fingerprintOf(vb.CONFIG_RULE, vb.CONFIG_FILE, text);
-  return { ids, fingerprint, text, dispositioned: upheldConfigFingerprints(project, headSha_).has(fingerprint) };
+  return explainRetired(project, headSha_, { ids, fingerprint, text, dispositioned: upheldConfigFingerprints(project, headSha_).has(fingerprint) });
 }
 
 /**
@@ -60,7 +78,7 @@ function suiteRemovedRecord(project, ids, headSha_) {
  */
 function wrapperFilesRecord(project, baseSha, headSha_, policy) {
   const change = W.wrapperFilesChange(project, baseSha, headSha_, W.effectiveGuardPaths(project, policy, [baseSha, headSha_]));
-  return change === null ? null : { ...change, dispositioned: upheldConfigFingerprints(project, headSha_).has(change.fingerprint) };
+  return change === null ? null : explainRetired(project, headSha_, { ...change, dispositioned: upheldConfigFingerprints(project, headSha_).has(change.fingerprint) });
 }
 
-module.exports = { FIRST_CONFIG_HINT, skipIncreaseDispositions, upheldConfigFingerprints, configChangeRecord, suiteRemovedRecord, wrapperFilesRecord };
+module.exports = { FIRST_CONFIG_HINT, skipIncreaseDispositions, skipIncreaseRetired, upheldConfigFingerprints, configChangeRecord, suiteRemovedRecord, wrapperFilesRecord };

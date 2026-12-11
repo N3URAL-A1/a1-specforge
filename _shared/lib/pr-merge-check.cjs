@@ -22,7 +22,7 @@ const { VerifyError, runVerify, resolveCommands, gitSource } = require('./verify
 const hostLib = require('./verify-host.cjs');
 const vb = require('./verify-base.cjs');
 const { resolveMergeBase, flakyBaseGrown } = vb;
-const { pendingOrOverturned, reviewIntegrity, entriesAt, DispositionError } = require('./disposition-store.cjs');
+const { pendingOrOverturned, reviewIntegrity, retiredBetween, entriesAt, DispositionError } = require('./disposition-store.cjs');
 const G = require('./pr-merge-guards.cjs');
 const CE = require('./pr-ci-evidence.cjs');
 
@@ -196,6 +196,7 @@ function guardReasons(opts, baseSha) {
     prHead,
     reasons: [...head.reasons, ...G.dispositionsUncommitted(opts.project), ...integrity.selfReviewed, ...config.reasons],
     upheld: integrity.upheld,
+    retired: retiredBetween(opts.project, baseSha, 'HEAD'),
   };
 }
 
@@ -269,6 +270,7 @@ function mergeCheck(opts) {
     ci_evidence: { used: ci.used, why: ci.why, checks: ci.checks },
     required_checks: { total: checks.total, red: checks.red.length, pending: checks.pending.length },
     upheld_dispositions: guards.upheld,
+    retired_dispositions: guards.retired,
   };
   return { exit: reasons.length === 0 ? 0 : 1, report };
 }

@@ -203,7 +203,7 @@ function configChangeCheck(project, baseSha, entriesAtHead, guard, trees) {
   // The attribute set is part of the fingerprint only when attributes changed, so the plain case keeps its golden fingerprint.
   const attrPart = attrsChanged ? `\nattributes:\n${attrs.head}` : (attrsUnreadable ? '\nattributes:\nunreadable' : '');
   const fingerprint = D.fingerprintOf(guard.rule, guard.rel, unreadable ? 'unreadable-tree' : headFingerprintText(guard, head) + attrPart);
-  const cleared = entriesAtHead.some((e) => e.kind === CONFIG_KIND && e.fingerprint === fingerprint && e.review === 'upheld' && !D.isSelfReviewed(e));
+  const cleared = entriesAtHead.some((e) => e.kind === CONFIG_KIND && e.fingerprint === fingerprint && e.review === 'upheld' && !D.isSelfReviewed(e) && !D.isRetired(e));
   if (cleared) return { reasons: [] };
   let change = 'changed';
   if (unreadable) change = 'unreadable';
@@ -213,7 +213,8 @@ function configChangeCheck(project, baseSha, entriesAtHead, guard, trees) {
   if (change === 'changed' && attrsUnreadable && base.key === head.key) change = 'attributes_unreadable';
   if (change === 'changed' && attrsChanged && base.key === head.key) change = 'attributes';
   const file = !unreadable && !special && head.matched.length > 0 ? head.matched.map((t) => t.path).join(', ') : (!unreadable && !special && base.matched.length > 0 ? base.matched.map((t) => t.path).join(', ') : guard.rel);
-  return { reasons: [{ reason: guard.reason, file, change, fingerprint, hint: `disposition add --kind ${CONFIG_KIND} --fingerprint ${fingerprint} --reason <why> --by <you>; a second reviewer runs disposition review ${fingerprint} --verdict upheld --by <reviewer>; commit and push .a1/dispositions.json; run the merge check again` }] };
+  const retired = D.retiredByFingerprint(entriesAtHead, CONFIG_KIND).get(fingerprint); // spec 045 FR-009: explain a returning retired fingerprint
+  return { reasons: [{ reason: guard.reason, file, change, fingerprint, ...(retired ? { retired_disposition: retired } : {}), hint: `disposition add --kind ${CONFIG_KIND} --fingerprint ${fingerprint} --reason <why> --by <you>; a second reviewer runs disposition review ${fingerprint} --verdict upheld --by <reviewer>; commit and push .a1/dispositions.json; run the merge check again` }] };
 }
 
 /** All guarded config files in table order (fidelity first, so the existing reason order is unchanged). */

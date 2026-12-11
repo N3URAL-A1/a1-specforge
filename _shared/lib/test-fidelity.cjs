@@ -157,8 +157,11 @@ function scan(project, base) {
   const repo = REPO_RULES.flatMap((rule) => rule(ctx));
   const all = [...perFile, ...repo].sort(compareFindings).map((f) => ({ ...f, fingerprint: D.fingerprintOf(f.rule, f.file, f.text) }));
   // FR-025: only a committed `fidelity` disposition with this exact fingerprint clears a finding (an overturned one clears nothing).
-  const cleared = D.clearedFingerprints(D.loadEntries(project), 'fidelity');
-  const findings = all.filter((f) => !cleared.has(f.fingerprint));
+  const entries = D.loadEntries(project);
+  const cleared = D.clearedFingerprints(entries, 'fidelity');
+  // Spec 045 FR-006/FR-009: a retired entry clears nothing; its finding stays and names it (key added only then).
+  const retired = D.retiredByFingerprint(entries, 'fidelity');
+  const findings = all.filter((f) => !cleared.has(f.fingerprint)).map((f) => (retired.has(f.fingerprint) ? { ...f, retired_disposition: retired.get(f.fingerprint) } : f));
   // FR-019: test-like changed files, only needed when nothing was scanned (a vacuous pass must not read as clean).
   const testLike = tests.length === 0 ? files.filter(looksLikeTest).sort() : [];
   return { findings, scanned: tests.length, dispositioned: all.length - findings.length, testLike, ciJobs: ciJobsFor(ctx) };

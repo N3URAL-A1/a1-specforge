@@ -4,8 +4,6 @@
 # Every equality assert has a count assert beside it. A refusal case also proves the store file is byte-identical (sha256).
 
 sha() { sha256sum "$R/.a1/dispositions.json" | cut -d' ' -f1; }
-# PENDING-W2 marker: a case whose consumer filter lands in Wave 2. It reports the observed value and neither passes nor fails.
-pending_w2() { echo "PENDING-W2  $1 (observed '$3', wanted '$2')"; }
 RFP_A="skipped-test:tests/a.test.ts:0123456789abcdef"
 RFP_B="skipped-test:tests/b.test.ts:0123456789abcdef"
 RFP_C="skipped-test:tests/c.test.ts:0123456789abcdef"
@@ -144,7 +142,8 @@ tf; expect "R7a live entry before retire: scan exit 0 (cleared)" 0 "$RC"
 dis retire "$RFP" --reason "re-open" --by walter
 expect "R7a retire of a live entry: exit 0 (no staleness precondition)" 0 "$RC"
 G add -A; G commit -q -m retired; tf
-if [[ "$RC" == 1 ]]; then ok "R7a the retired entry clears nothing: test-fidelity exit 1, finding back"; else pending_w2 "R7a retired live entry: scan must exit 1" 1 "$RC"; fi
+expect "R7a the retired entry clears nothing: test-fidelity exit 1, finding back (Wave 2 consumer filter)" 1 "$RC"
+expect "R7a the finding is back (count 1) and nothing counts as dispositioned (count 0)" "1|0" "$(js "j.findings.filter(f=>f.rule==='mock-of-subject').length")|$(js 'j.dispositioned')"
 # two retires at once
 seed3; pids=()
 (cd "$R" && node "$TOOLS" disposition retire "$RFP_A" --reason "p1" --by w1 >/dev/null 2>&1) & pids+=("$!")
@@ -160,3 +159,30 @@ dis retire "$RFP_A" --reason "r" --by walter
 expect "R7c a held lock: exit 2" 2 "$RC"
 expect "R7c stderr says could not lock (count 1)" 1 "$(printf '%s' "$ERR" | grep -c 'could not lock')"
 expect "R7c store byte-identical and the foreign lock is left alone (owner 4242:held)" "$BEFORE|4242:held" "$(sha)|$(tr -d '\n' < "$R/.a1/dispositions.json.lock.d/owner")"
+
+# ---------- R8: Wave 2 (FR-006) store helpers on pure entry lists: a retired entry clears nothing ----------
+# One list drives the real exported functions (no copy of the logic): A upheld+retired, B upheld, C pending+retired, D overturned+retired, E pending, F overturned.
+cat > "$WORK/r8.cjs" <<'EOF8'
+const S = require(process.argv[2]);
+const mk = (n, review, retired) => ({ kind: 'fidelity', fingerprint: `skipped-test:tests/${n}.test.ts:0123456789abcdef`, reason: 'r', date: '2026-12-11', by: 'fx', ...(retired ? { retired_at: '2026-12-12T08:00:00.000Z', retired_by: `w-${n}`, retired_reason: `gone-${n}` } : {}), review, ...(review === 'pending' ? {} : { review_reason: 'ok', reviewed_at: '2026-12-11T10:00:00.000Z', reviewed_by: 'reviewer' }) });
+const list = [mk('a', 'upheld', true), mk('b', 'upheld', false), mk('c', 'pending', true), mk('d', 'overturned', true), mk('e', 'pending', false), mk('f', 'overturned', false)];
+const name = (fp) => fp.split(':')[1].replace(/^tests\/|\.test\.ts$/g, '');
+const cleared = [...S.clearedFingerprints(list, 'fidelity')].map(name).sort();
+console.log(`cleared=${cleared.join(',')}|${cleared.length}`);
+const other = [...S.clearedFingerprints([{ ...list[0], kind: 'class_sweep' }], 'fidelity')].length;
+console.log(`otherkind=${other}`);
+const map = typeof S.retiredByFingerprint === 'function' ? S.retiredByFingerprint(list) : new Map();
+console.log(`retired=${[...map.keys()].map(name).sort().join(',')}|${map.size}`);
+const v = map.get(list[0].fingerprint) || {};
+console.log(`shape=${Object.keys(v).sort().join(',')}|${v.retired_by}|${v.retired_reason}|${v.retired_at}`);
+console.log(`kindfilter=${typeof S.retiredByFingerprint === 'function' ? S.retiredByFingerprint(list, 'class_sweep').size : -1}`);
+console.log(`isRetired=${list.map((e) => (S.isRetired(e) ? 1 : 0)).join('')}`);
+EOF8
+R8OUT="$(node "$WORK/r8.cjs" "$LIB/disposition-store.cjs" 2>&1)"
+r8() { printf '%s\n' "$R8OUT" | grep "^$1=" | cut -d= -f2-; }
+expect "R8a clearedFingerprints: only the not-retired pending and upheld entries clear (b, e; count 2)" "b,e|2" "$(r8 cleared)"
+expect "R8b clearedFingerprints of another kind: nothing (count 0)" 0 "$(r8 otherkind)"
+expect "R8c retiredByFingerprint: exactly the three retired entries (a, c, d; count 3)" "a,c,d|3" "$(r8 retired)"
+expect "R8d retiredByFingerprint value: the three retired_* keys only, with the entry's values" "retired_at,retired_by,retired_reason|w-a|gone-a|2026-12-12T08:00:00.000Z" "$(r8 shape)"
+expect "R8e retiredByFingerprint with a kind filter that matches no entry: empty (count 0)" 0 "$(r8 kindfilter)"
+expect "R8f isRetired over the six entries" "101100" "$(r8 isRetired)"

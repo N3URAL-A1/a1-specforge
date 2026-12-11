@@ -166,9 +166,17 @@ function loadEntries(project) {
   return parseEntries(text, FILE_GIT);
 }
 
-/** Fingerprints that clear findings of `kind`: pending or upheld entries (an overturned one clears nothing). */
+/** Fingerprints that clear findings of `kind`: pending or upheld entries (an overturned or a retired one clears nothing). */
 function clearedFingerprints(entries, kind) {
-  return new Set(entries.filter((e) => e.kind === kind && e.review !== 'overturned').map((e) => e.fingerprint));
+  return new Set(entries.filter((e) => e.kind === kind && e.review !== 'overturned' && !isRetired(e)).map((e) => e.fingerprint));
+}
+
+/** The retired_* triple of an entry (spec 045 FR-009: what a consumer names when a retired fingerprint returns). */
+function retiredInfo(e) { return { retired_by: e.retired_by, retired_at: e.retired_at, retired_reason: e.retired_reason }; }
+
+/** Map fingerprint -> { retired_by, retired_at, retired_reason } of the retired entries (of `kind` when given). Pure. */
+function retiredByFingerprint(entries, kind) {
+  return new Map(entries.filter((e) => isRetired(e) && (kind === undefined || e.kind === kind)).map((e) => [e.fingerprint, retiredInfo(e)]));
 }
 
 // ---------- write (lock + atomic rename) ----------
@@ -278,9 +286,15 @@ function isSelfReviewed(e) {
 /** Merge-check feed for the entries new/changed base..head: self-reviewed verdicts and the newly upheld list (reported, not blocking). */
 function reviewIntegrity(project, baseRef, headRef = 'HEAD') {
   const changed = changedBetween(project, baseRef, headRef);
-  const selfReviewed = changed.filter(isSelfReviewed).map((e) => ({ reason: 'disposition_self_reviewed', kind: e.kind, fingerprint: e.fingerprint, by: e.by, reviewed_by: e.reviewed_by || null }));
-  const upheld = changed.filter((e) => e.review === 'upheld').map((e) => ({ kind: e.kind, fingerprint: e.fingerprint, by: e.by, reviewed_by: e.reviewed_by || null, reason: e.reason, review_reason: e.review_reason }));
+  const live = changed.filter((e) => !isRetired(e)); // spec 045 FR-007: a retired entry is neither self-reviewed nor upheld nor pending
+  const selfReviewed = live.filter(isSelfReviewed).map((e) => ({ reason: 'disposition_self_reviewed', kind: e.kind, fingerprint: e.fingerprint, by: e.by, reviewed_by: e.reviewed_by || null }));
+  const upheld = live.filter((e) => e.review === 'upheld').map((e) => ({ kind: e.kind, fingerprint: e.fingerprint, by: e.by, reviewed_by: e.reviewed_by || null, reason: e.reason, review_reason: e.review_reason }));
   return { selfReviewed, upheld };
+}
+
+/** Spec 045 FR-008: entries of `headRef` that are retired and new or changed since `baseRef`: [{ kind, fingerprint, retired_by, retired_at, retired_reason }]. Informational. */
+function retiredBetween(project, baseRef, headRef = 'HEAD') {
+  return changedBetween(project, baseRef, headRef).filter(isRetired).map((e) => ({ kind: e.kind, fingerprint: e.fingerprint, ...retiredInfo(e) }));
 }
 
 /**
@@ -288,14 +302,14 @@ function reviewIntegrity(project, baseRef, headRef = 'HEAD') {
  * disposition_unreviewed: a changed entry still pending. disposition_overturned: any overturned entry at head.
  */
 function pendingOrOverturned(project, baseRef, headRef = 'HEAD') {
-  const pending = changedBetween(project, baseRef, headRef).filter((e) => e.review === 'pending').map((e) => ({ reason: 'disposition_unreviewed', kind: e.kind, fingerprint: e.fingerprint }));
-  const overturned = entriesAt(project, headRef).filter((e) => e.review === 'overturned').map((e) => ({ reason: 'disposition_overturned', kind: e.kind, fingerprint: e.fingerprint }));
+  const pending = changedBetween(project, baseRef, headRef).filter((e) => e.review === 'pending' && !isRetired(e)).map((e) => ({ reason: 'disposition_unreviewed', kind: e.kind, fingerprint: e.fingerprint }));
+  const overturned = entriesAt(project, headRef).filter((e) => e.review === 'overturned' && !isRetired(e)).map((e) => ({ reason: 'disposition_overturned', kind: e.kind, fingerprint: e.fingerprint }));
   return [...pending, ...overturned];
 }
 
 module.exports = {
   DispositionError, KINDS, VERDICTS, FILE_GIT, MAX_REASON, MAX_BY,
   normalise, textHash, isSafeFile, fingerprintOf, parseFingerprint, checkFingerprint, checkText,
-  checkEntry, isRetired, parseEntries, loadEntries, clearedFingerprints, withEntries, entriesAt, changedBetween, pendingOrOverturned,
+  checkEntry, isRetired, retiredByFingerprint, retiredBetween, parseEntries, loadEntries, clearedFingerprints, withEntries, entriesAt, changedBetween, pendingOrOverturned,
   isSelfReviewed, reviewIntegrity, acquireLock, releaseLock, ownsLock,
 };
