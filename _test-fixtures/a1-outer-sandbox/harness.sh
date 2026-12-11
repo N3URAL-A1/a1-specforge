@@ -10,6 +10,24 @@ ok()   { echo "PASS  $1"; pass=$((pass + 1)); }
 bad()  { echo "FAIL  $1"; shift; local l; for l in "$@"; do echo "      $l"; done; fail=$((fail + 1)); }
 skp()  { echo "SKIP  $1"; skip=$((skip + 1)); }
 
+# hull_tmp_below <dir>: success when <dir> (resolved) lies below /var/tmp/o, the fixed TMPDIR of the outer hull (spec 044 family B). Inside the outer hull the whole suite scratch is
+# there, so a case that asserts the INNER hull's short TMPDIR /var/tmp/o (or a path length below it) cannot tell the two apart and prints a named SKIP instead; outside the hull it never fires.
+hull_tmp_below() { local r; r="$(cd "$1" 2>/dev/null && pwd -P)" || r="$1"; case "$r/" in /var/tmp/o/*) return 0 ;; esac; return 1; }
+# hull_tmp_skip <label>: the named SKIP for such a case
+hull_tmp_skip() { skp "$1: the suite scratch lies below /var/tmp/o (inside the outer hull), which is the TMPDIR this case asserts for the inner hull; the same case runs outside the hull"; }
+# hull_tmp_selftest: the guard of hull_tmp_below itself, silent when it holds (so no case is added), a FAIL line when it does not: a scratch outside /var/tmp/o never skips, one below it always does
+hull_tmp_selftest() {
+  local d; mk_workdir d "hull-tmp-selftest"; mkdir -p "$d/x" || exit 2
+  # the real scratch: below /var/tmp/o exactly when its resolved path starts there (on a host never, inside the outer hull always)
+  if [[ "$(cd "$d/x" && pwd -P)/" = /var/tmp/o/* ]]; then hull_tmp_below "$d/x" || bad "HT1 hull_tmp_below misses the scratch $d/x below /var/tmp/o"
+  else hull_tmp_below "$d/x" && bad "HT1 hull_tmp_below skips a scratch outside /var/tmp/o: $d/x"; fi
+  hull_tmp_below /var/tmp/ai-harness-7/o/x && bad "HT2 hull_tmp_below matches /var/tmp/ai-harness-7/o/x (TMPDIR outside /var/tmp/o)"
+  hull_tmp_below /var/tmp/o/x/y || bad "HT3 hull_tmp_below does not recognise TMPDIR=/var/tmp/o/x/y"
+  hull_tmp_below /var/tmp/ox/y && bad "HT4 hull_tmp_below matches /var/tmp/ox/y (prefix without the separator)"
+  return 0
+}
+hull_tmp_selftest
+
 mk_workdir ROOT osbx
 STUBS="$ROOT/stubs"
 TOOLS="$ROOT/tools"

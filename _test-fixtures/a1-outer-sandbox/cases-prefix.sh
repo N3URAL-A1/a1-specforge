@@ -53,7 +53,8 @@ px_stub_layout() {
   check "PX2c the whole prefix is never bound (no --bind <prefix> <prefix>)" "$(! argv_seq "$A" --bind "$PX_P" "$PX_P"; echo $?)"
   case_start px-none
   run_osbx "$CASE/wt" -- bash -c 'printenv TMPDIR'
-  check "PX3 no outer_sandbox in the config: TMPDIR is the short fixed /var/tmp/o" "$([[ "$(cat "$CASE/out")" == /var/tmp/o ]]; echo $?)" "out: $(cat "$CASE/out")"
+  if hull_tmp_below "$CASE"; then hull_tmp_skip "PX3"
+  else check "PX3 no outer_sandbox in the config: TMPDIR is the short fixed /var/tmp/o" "$([[ "$(cat "$CASE/out")" == /var/tmp/o ]]; echo $?)" "out: $(cat "$CASE/out")"; fi
   px_case px-fail
   run_osbx "$CASE/wt" -- bash -c 'exit 7'
   check "PX4 a failing command: its exit code comes through and the per-run dir is gone" "$([[ "$RC" -eq 7 && "$(px_left "$PX_P")" = 0 ]]; echo $?)" "rc=$RC left: $(ls -A "$PX_P")"
@@ -230,7 +231,8 @@ px_stub_source() {
   case_start pxc-wt2; px_commit '{}'
   mkdir -m 700 "$CASE/pfx" "$CASE/pfx/x" && printf '%s\n' "$(px_json "$CASE/pfx/x")" > "$CASE/wt/.a1/verify.json" || exit 2
   run_osbx "$CASE/wt" -- bash -c 'printenv TMPDIR'
-  check "PXC3 only the worktree file names a prefix: ignored, TMPDIR is /var/tmp/o and no per-run dir was made" "$([[ "$(cat "$CASE/out")" == /var/tmp/o && "$(px_left "$CASE/pfx/x")" = 0 ]]; echo $?)" "out: $(cat "$CASE/out")"
+  if hull_tmp_below "$CASE"; then hull_tmp_skip "PXC3"
+  else check "PXC3 only the worktree file names a prefix: ignored, TMPDIR is /var/tmp/o and no per-run dir was made" "$([[ "$(cat "$CASE/out")" == /var/tmp/o && "$(px_left "$CASE/pfx/x")" = 0 ]]; echo $?)" "out: $(cat "$CASE/out")"; fi
   # --config-ref reads the given commit (here the branch commit with prefix B)
   px_case pxc-ref; mkdir -m 700 "$CASE/pfx/other-b" || exit 2
   px_commit "$(px_json "$CASE/pfx/other-b")" feat
@@ -240,10 +242,12 @@ px_stub_source() {
   check "PXC4b --config-ref main reads main's config: TMPDIR is below prefix A" "$([[ "$(cat "$CASE/out")" == "$PX_P/a1-outer-"*/tmp ]]; echo $?)" "out: $(cat "$CASE/out")"
   # unresolvable ref and missing file: the defaults
   run_osbx "$CASE/wt" --config-ref 0123456789abcdef0123456789abcdef01234567 -- bash -c 'printenv TMPDIR'
-  check "PXC5 an unresolvable --config-ref gives the defaults (TMPDIR /var/tmp/o, no prefix dir) and says so" "$([[ "$RC" -eq 0 && "$(cat "$CASE/out")" == /var/tmp/o ]] && grep -qi 'does not resolve' "$CASE/err"; echo $?)" "rc=$RC out: $(cat "$CASE/out")" "err: $(head -c 300 "$CASE/err")"
+  if hull_tmp_below "$CASE"; then hull_tmp_skip "PXC5"
+  else check "PXC5 an unresolvable --config-ref gives the defaults (TMPDIR /var/tmp/o, no prefix dir) and says so" "$([[ "$RC" -eq 0 && "$(cat "$CASE/out")" == /var/tmp/o ]] && grep -qi 'does not resolve' "$CASE/err"; echo $?)" "rc=$RC out: $(cat "$CASE/out")" "err: $(head -c 300 "$CASE/err")"; fi
   case_start pxc-nofile; px_git commit -q --allow-empty -m empty
   run_osbx "$CASE/wt" -- bash -c 'printenv TMPDIR'
-  check "PXC6 no .a1/verify.json at the merge-base: defaults" "$([[ "$RC" -eq 0 && "$(cat "$CASE/out")" == /var/tmp/o ]]; echo $?)" "out: $(cat "$CASE/out")"
+  if hull_tmp_below "$CASE"; then hull_tmp_skip "PXC6"
+  else check "PXC6 no .a1/verify.json at the merge-base: defaults" "$([[ "$RC" -eq 0 && "$(cat "$CASE/out")" == /var/tmp/o ]]; echo $?)" "out: $(cat "$CASE/out")"; fi
   run_osbx "$CASE/wt" --config-ref -- true
   check_rc "PXC7 --config-ref without a value: usage, exit 97" 97
   run_osbx "$CASE/wt" --config-ref -x -- true

@@ -110,7 +110,8 @@ sk_runs() {
   rh_case sk1; mkdir -p -m 700 "$CASE/base" || exit 2
   rh_run "$CASE/wt" -- bash -c "$SK_PAYLOAD"
   local n; n="$(sed -n 's/^SOCK_OK \([0-9]*\) .*/\1/p' "$CASE/out")"
-  check "SK1 default TMPDIR: a unix socket can be bound at the longest realistic fixture path and its path is at most $SK_LIMIT bytes" "$([[ -n "$n" && "$n" -le "$SK_LIMIT" ]]; echo $?)" "out: $(head -c 300 "$CASE/out")" "err: $(head -c 300 "$CASE/err")"
+  if hull_tmp_below "$CASE"; then hull_tmp_skip "SK1"
+  else check "SK1 default TMPDIR: a unix socket can be bound at the longest realistic fixture path and its path is at most $SK_LIMIT bytes" "$([[ -n "$n" && "$n" -le "$SK_LIMIT" ]]; echo $?)" "out: $(head -c 300 "$CASE/out")" "err: $(head -c 300 "$CASE/err")"; fi
   rh_case sk2; mkdir -p -m 755 "$CASE/pfx" && mkdir -m 700 "$CASE/base" "$CASE/pfx/ai-server" || exit 2
   px_commit "$(px_json "$CASE/pfx/ai-server")"
   rh_run "$CASE/wt" -- bash -c 'echo "TMPDIR $TMPDIR"'
@@ -133,7 +134,10 @@ arg_runs() {
   check "ARG1 a word with dollar signs, backticks and percent signs reaches the payload byte for byte" "$([[ "$(cat "$CASE/out")" == "$ARG_WORD" ]]; echo $?)" "got: $(head -c 200 "$CASE/out")" "err: $(head -c 200 "$CASE/err")"
 }
 arg_runs
-if [[ "$RH_MODE" != none ]]; then
+if [[ "$RH_MODE" = bwrap ]]; then
+  # spec 044: the stand-in scope is a pass-through that never expands words, so removing the escape cannot change the bytes: the arm has nothing to bind here (RH_MODE=full: it runs)
+  skp "GM mutant systemd-run words not escaped: the stand-in user scope (RH_MODE=bwrap) does not expand words like systemd-run, so ARG1 cannot go red here; it runs where RH_MODE=full"
+elif [[ "$RH_MODE" != none ]]; then
   gm_mutant "systemd-run words not escaped" arg_runs ARG1 'esc+=("${w//\$/\$\$}")' 'esc+=("$w")'
 fi
 
