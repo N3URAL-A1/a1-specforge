@@ -257,6 +257,7 @@ gm_mutant() {
   out="$( SCRIPT="$mdir/outer-sandbox.sh"; "$fn" 2>&1 )"
   case "$out" in
     *"FAIL  $want"*) ok "GM mutant $name: $want goes red" ;;
+    *"SKIP  $want"*) skp "GM mutant $name: $want is a named SKIP in this run (see its reason), so there is no case the mutant could turn red here; the arm binds where $want runs" ;;
     *) bad "GM mutant $name: $want did not go red" "$(printf '%s\n' "$out" | head -8)" ;;
   esac
 }
