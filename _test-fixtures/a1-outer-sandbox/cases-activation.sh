@@ -112,7 +112,8 @@ sk_runs() {
   local n; n="$(sed -n 's/^SOCK_OK \([0-9]*\) .*/\1/p' "$CASE/out")"
   if hull_tmp_below "$CASE"; then
     hull_tmp_skip "SK1"
-    check "SK1h inside the outer hull TMPDIR is the run's own tmp dir (the measured fallback) and a unix socket can be bound there" "$(hull_tmp_fallback "$(sed -n 's/^SOCK_OK [0-9]* //p' "$CASE/out")"; echo $?)" "out: $(head -c 300 "$CASE/out")" "err: $(head -c 300 "$CASE/err")"
+    rh_run "$CASE/wt" -- bash -c 'printf "%s" "$TMPDIR"'   # the socket payload cannot bind at the fallback path (it is longer than a unix socket path allows): that is the reason for the SKIP above
+    check "SK1h inside the outer hull TMPDIR is the run's own tmp dir (the measured fallback)" "$(hull_tmp_fallback "$(cat "$CASE/out")"; echo $?)" "out: $(head -c 300 "$CASE/out")" "err: $(head -c 300 "$CASE/err")"
   else check "SK1 default TMPDIR: a unix socket can be bound at the longest realistic fixture path and its path is at most $SK_LIMIT bytes" "$([[ -n "$n" && "$n" -le "$SK_LIMIT" ]]; echo $?)" "out: $(head -c 300 "$CASE/out")" "err: $(head -c 300 "$CASE/err")"; fi
   rh_case sk2; mkdir -p -m 755 "$CASE/pfx" && mkdir -m 700 "$CASE/base" "$CASE/pfx/ai-server" || exit 2
   px_commit "$(px_json "$CASE/pfx/ai-server")"
