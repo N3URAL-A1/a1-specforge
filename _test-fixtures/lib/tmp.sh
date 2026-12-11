@@ -44,11 +44,13 @@ a1_fx_die() { echo "FAIL  harness (tmp.sh): $*" >&2; exit 2; }
 # a1_fx_ensure_passwd_home — spec 044 family D. Inside the outer hull (A1_OUTER_SANDBOX=1, set only by the hull's own --setenv) /home is a tmpfs, so the
 # passwd home (node os.userInfo().homedir, NEVER $HOME) does not exist and code that resolves it fails closed (owner-store suiteRoot(), the intent
 # commands' A1_HOME_SPLIT). This creates that one directory with mkdir -p in the hull's tmpfs. Everywhere else (no hull: a host, CI) it does nothing;
-# it also does nothing unless /home is a tmpfs mount; it refuses (exit 2) a passwd home that is not an absolute path strictly below /home without "..", and never touches an existing directory.
+# Order of the checks: (1) not in the hull: return 0; (2) the passwd home EXISTS (any path, also one outside /home): return 0, nothing is created or touched; (3) it is MISSING and not an absolute
+# path strictly below /home without "..", "." or "//": exit 2; (4) /home is not a tmpfs mount: return 0 and create nothing; (5) mkdir -p.
 # Certainty that the directory lands in the hull's tmpfs: /home must itself be a tmpfs mount (/proc/self/mountinfo), else nothing is created (a host never has a tmpfs /home).
 # The optional argument is a mountinfo-format file used instead of /proc/self/mountinfo (only the PH cases of a1-outer-sandbox pass it; the runners call without).
 _a1_fx_mount_fstype() { # <mountpoint> [mountinfo file]: filesystem type of the topmost mount at that mount point, empty when none
-  awk -v mp="$1" '$5 == mp { for (i = 6; i <= NF; i++) if ($i == "-") { t = $(i + 1); break } } END { print t }' "${2:-/proc/self/mountinfo}" 2>/dev/null
+  local f="${2:-/proc/self/mountinfo}"   # read through "<": an operand such as mp=x would be an awk assignment (and awk would read stdin), a redirection is always a file
+  { awk -v mp="$1" '$5 == mp { for (i = 6; i <= NF; i++) if ($i == "-") { t = $(i + 1); break } } END { print t }' < "$f"; } 2>/dev/null
 }
 a1_fx_ensure_passwd_home() {
   [[ "${A1_OUTER_SANDBOX:-}" = 1 ]] || return 0
