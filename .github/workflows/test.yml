@@ -8,10 +8,15 @@ name: test
 # this, every push to a PR branch ran the whole suite twice). PR runs of the
 # same ref cancel their predecessor; main pushes get one group per commit so
 # every main commit keeps its own result.
+#
+# 2026-12-10 (owner: save Actions minutes; measured 14 days: 264 runs, ~17,600 job minutes, 66 per run):
+#  - No push run on main. The PR run checked the same tree the squash merge produces.
+#  - The five fixtures-snapshot-locale-* jobs (spec 027 FR-009, 41 of the 66 minutes) run only when this
+#    workflow is started by hand (workflow_dispatch = the "full" run). A release PR cannot pass the job
+#    `checks` without a green full run on its head SHA (step "Release gate", bin/check-release-full.cjs).
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -25,6 +30,10 @@ jobs:
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
 
@@ -160,7 +169,18 @@ jobs:
               | bash .claude/hooks/xprov-deny-allowlist-approve.sh | grep -q '"permissionDecision":"deny"'
           done
 
+      - name: Release gate
+        # A release PR (plugin version changed) needs a green full run (this workflow, started by hand) on its
+        # head SHA with every ci_extra_jobs job green; every other PR passes at once. See bin/check-release-full.cjs.
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node bin/check-release-full.cjs
+
   # Fixture jobs: one per ci_jobs name, literal --job argument (see the Fixtures step).
+
   fixtures-xprov:
     runs-on: ubuntu-latest
     timeout-minutes: 23
@@ -246,6 +266,7 @@ jobs:
   # than the longest existing fixture job. Parallel (no needs:, no job needs them). Called with --extra-job,
   # never --job, so the enforcement job and its needs stay unchanged.
   fixtures-snapshot-locale-xprov-a:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -294,6 +315,7 @@ jobs:
           bash bin/run-suites.sh --locale-native --extra-job fixtures-snapshot-locale-xprov-a
 
   fixtures-snapshot-locale-xprov-b:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 18
     env:
@@ -342,6 +364,7 @@ jobs:
           bash bin/run-suites.sh --locale-native --extra-job fixtures-snapshot-locale-xprov-b
 
   fixtures-snapshot-locale-xprov-c:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -390,6 +413,7 @@ jobs:
           bash bin/run-suites.sh --locale-native --extra-job fixtures-snapshot-locale-xprov-c
 
   fixtures-snapshot-locale-xprov-d:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -438,6 +462,7 @@ jobs:
           bash bin/run-suites.sh --locale-native --extra-job fixtures-snapshot-locale-xprov-d
 
   fixtures-snapshot-locale-heavy:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 18
     env:
@@ -486,6 +511,7 @@ jobs:
           bash bin/run-suites.sh --locale-native --extra-job fixtures-snapshot-locale-heavy
 
   fixtures-snapshot-locale-rest:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:

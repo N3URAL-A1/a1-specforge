@@ -53,7 +53,7 @@ or_valid
 # ---------- DC: the repo's own declaration (spec 044 FR-001) ----------
 # .a1/verify.json carries `outer_sandbox` = {required:false, network:"off", tmp_prefixes:[]} and nothing else changed: with the declaration's line removed the file is the base file byte for
 # byte (sha256 pinned), the `commands` hash is the base hash, and the declaration plans no hull (hullSpec of the repo's own record is null). DC_FILE names another file (the mutant arms).
-DC_BYTES=a88cdc33d94f5dc5aa69e9073782799b8c0cbba501047cb054a6e37cee6eca60
+DC_BYTES=ac07150464c23e7d76a29b5dbdf0b136ec6650d4f8469b24cf172930e3bceaa9
 DC_CMDS=1d92dab79bb0011c0a0304a6bed49763a1c242966d863909258da56b440cef8a
 dc_runs() {
   local f="${DC_FILE:-$REPO_ROOT/.a1/verify.json}" got

@@ -329,7 +329,11 @@ const scanCalls = (flag, re, allowed, known, knownIn) => {
       const jobb = blockAround(n, (x) => /^  [A-Za-z0-9_-]+:\s*$/.test(x), () => 2);
       const gating = (x) => /^\s*(-\s+)?(if|continue-on-error):/.test(x) && !/continue-on-error:\s*["\x27]?false["\x27]?\s*$/.test(x);
       const stepOwn = step.split("\n").filter(gating);
-      const jobOwn = jobb.split("\n").filter((x) => /^    (if|continue-on-error):/.test(x) && gating(x));
+      // The one gating `if` an extra (snapshot-locale) job may carry: run only when the workflow is started by hand (the
+      // "full" run, 2026-12-10). A release PR is held back without that run by bin/check-release-full.cjs; any other `if`
+      // (always(), another event, a draft test) still means the job can skip silently and is refused.
+      const FULL_ONLY = /^    if:\s*github\.event_name == \x27workflow_dispatch\x27\s*$/;
+      const jobOwn = jobb.split("\n").filter((x) => /^    (if|continue-on-error):/.test(x) && gating(x) && !(flag === "extra-job" && FULL_ONLY.test(x)));
       if (why) { /* set +e */ }
       else if (stepOwn.length) why = "in a step with " + stepOwn[0].trim().replace(/^-\s+/, "").split(":")[0] + ":";
       else if (jobOwn.length) why = "in a job with " + jobOwn[0].trim().split(":")[0] + ":";
