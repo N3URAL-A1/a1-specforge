@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-11T06:18:00.039Z",
+  "generated": "2026-12-11T07:06:59.639Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -683,8 +683,8 @@
       ],
       "started": null,
       "finished": null,
-      "spec_path": null,
-      "plan_path": null
+      "spec_path": "project/a1-specforge/spec/044-outer-sandbox-declaration.md",
+      "plan_path": "project/a1-specforge/plans/044-outer-sandbox-declaration-wave-plan.md"
     },
     {
       "id": "054-stale-dispositions",

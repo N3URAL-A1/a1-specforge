@@ -1,3 +1,33 @@
 {
-  "reservations": []
+  "reservations": [
+    {
+      "type": "code_scope",
+      "paths": [
+        ".a1/verify.json",
+        "_test-fixtures/a1-gates-lint/run-tests.sh",
+        "_test-fixtures/a1-outer-sandbox/real-hull.sh",
+        "_test-fixtures/a1-outer-sandbox/vra-lib.sh",
+        "_test-fixtures/a1-outer-sandbox/cases-activation.sh",
+        "_test-fixtures/a1-outer-sandbox/cases-network.sh",
+        "_test-fixtures/a1-outer-sandbox/cases-rundir.sh",
+        "_test-fixtures/a1-outer-sandbox/cases-prefix.sh",
+        "_test-fixtures/a1-outer-sandbox/cases-hardening.sh",
+        "_test-fixtures/a1-outer-sandbox/cases-prefix-real.sh",
+        "_test-fixtures/a1-outer-sandbox/cases-plain.sh",
+        "_test-fixtures/a1-outer-sandbox/cases-gitmeta.sh",
+        "_test-fixtures/a1-outer-sandbox/cases-escapes.sh",
+        "_test-fixtures/a1-outer-sandbox/cases-guards.sh",
+        "_test-fixtures/a1-outer-sandbox/cases-helper.sh",
+        "_test-fixtures/a1-outer-sandbox/cases-integrity.sh",
+        "_test-fixtures/a1-outer-sandbox/cases-nested.sh",
+        "_test-fixtures/a1-outer-sandbox/harness.sh",
+        "_test-fixtures/a1-outer-sandbox/stub-wrapper.sh",
+        "_test-fixtures/a1-outer-sandbox/acceptance-in-hull.sh",
+        "_test-fixtures/a1-verify/cases-outer-sandbox.sh"
+      ],
+      "by": "053-outer-sandbox-declaration",
+      "at": "2026-12-11T07:06:59.695Z",
+      "stage": "started"
+    }
+  ]
 }

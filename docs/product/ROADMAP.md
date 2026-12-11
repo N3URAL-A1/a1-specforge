@@ -551,8 +551,8 @@ features:
       - 047-outer-sandbox-hull
     started: null
     finished: null
-    spec_path: null
-    plan_path: null
+    spec_path: project/a1-specforge/spec/044-outer-sandbox-declaration.md
+    plan_path: project/a1-specforge/plans/044-outer-sandbox-declaration-wave-plan.md
   - id: 054-stale-dispositions
     milestone: continuous
     title: "disposition remove / stale dispositions: a way to retire dispositions whose fingerprint no longer matches (case vf-bim PR #4, Oskar backlog note)"
@@ -650,7 +650,6 @@ None.
 
 ## Changelog
 
-- **2026-11-14** — 028-measured-gap-checks -> verify — stage transition via `product stage`
 - **2026-11-15** — 028-measured-gap-checks -> merge — stage transition via `product stage`
 - **2026-11-15** — 028-measured-gap-checks -> origin-cleanup — stage transition via `product stage`
 - **2026-11-15** — 028-measured-gap-checks -> done — stage transition via `product stage`
@@ -750,6 +749,7 @@ None.
 - **2026-12-10** — 047-outer-sandbox-hull -> done — stage transition via `product stage`
 - **2026-12-11** — feature '053-outer-sandbox-declaration' added — new feature via `product add-feature`
 - **2026-12-11** — feature '054-stale-dispositions' added — new feature via `product add-feature`
+- **2026-12-11** — feature.md created for '053-outer-sandbox-declaration' — formal spec/plan attached via `product feature-init`
 
 ## Appendix — migrated details
 
