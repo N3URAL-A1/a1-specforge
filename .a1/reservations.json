@@ -24,10 +24,12 @@
         "_test-fixtures/a1-test-fidelity/run-tests.sh",
         "_test-fixtures/a1-test-fidelity/cases-retired.sh",
         "_test-fixtures/a1-fix-class-sweep/run-tests.sh",
-        "_test-fixtures/a1-intent/cases/05b-child-seal.sh"
+        "_test-fixtures/a1-intent/cases/05b-child-seal.sh",
+        "skills/a1-pr-review/workflows/02-review.md",
+        "skills/a1-pr-review/workflows/05-merge.md"
       ],
       "by": "054-stale-dispositions",
-      "at": "2026-12-11T21:16:35.824Z",
+      "at": "2026-12-12T01:19:25.154Z",
       "stage": "started"
     }
   ]
