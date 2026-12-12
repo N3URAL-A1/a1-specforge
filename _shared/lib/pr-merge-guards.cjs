@@ -186,9 +186,10 @@ function headFingerprintText(guard, head) {
  * Spec 020 review round (SEC-1/SEC-2): the base and head trees are listed and every guarded path is matched case-insensitively, because
  * a case-insensitive checkout resolves `.a1/LIVE-PROBES.yaml` (or `.A1/...`) to the file the loader reads; and a symlinked `.a1` on either
  * side blocks outright, because the exact-path lookup then returns nothing on both sides while the loader follows the link.
- * @returns {{reasons:object[]}}
+ * guardState is the shared core (spec 045): null when the guarded file is unchanged base..HEAD, else the fingerprint and what was seen.
+ * configChangeCheck below turns it into a reason unless an entry clears it.
  */
-function configChangeCheck(project, baseSha, entriesAtHead, guard, trees) {
+function guardState(project, baseSha, guard, trees) {
   const [baseEntries, headEntries] = trees;
   const unreadable = baseEntries === null || headEntries === null;
   const base = unreadable ? { key: '', matched: [], special: null, variants: [] } : sideOf(project, baseSha, guard, baseEntries);
@@ -199,10 +200,30 @@ function configChangeCheck(project, baseSha, entriesAtHead, guard, trees) {
   const fileOnASide = base.matched.length > 0 || head.matched.length > 0;
   const attrsUnreadable = Boolean(attrs.unreadable) && fileOnASide;
   const attrsChanged = !attrsUnreadable && attrs.base !== attrs.head && fileOnASide;
-  if (!unreadable && !special && !attrsChanged && !attrsUnreadable && base.key === head.key) return { reasons: [] };
+  if (!unreadable && !special && !attrsChanged && !attrsUnreadable && base.key === head.key) return null;
   // The attribute set is part of the fingerprint only when attributes changed, so the plain case keeps its golden fingerprint.
   const attrPart = attrsChanged ? `\nattributes:\n${attrs.head}` : (attrsUnreadable ? '\nattributes:\nunreadable' : '');
   const fingerprint = D.fingerprintOf(guard.rule, guard.rel, unreadable ? 'unreadable-tree' : headFingerprintText(guard, head) + attrPart);
+  return { fingerprint, unreadable, base, head, special, attrsChanged, attrsUnreadable };
+}
+
+/** Spec 045 FR-012/FR-014: the fingerprint of the guarded file's change baseSha..HEAD, or null when unchanged. Independent of any entry. */
+function guardFingerprint(project, baseSha, guard, trees) {
+  const state = guardState(project, baseSha, guard, trees);
+  return state === null ? null : state.fingerprint;
+}
+
+/** Spec 045 FR-014: Map rule -> fingerprint (null = unchanged base..HEAD) for every guarded config file, whether or not an entry clears it. */
+function configFingerprints(project, baseSha) {
+  const trees = [a1TreeEntries(project, baseSha), a1TreeEntries(project, 'HEAD')];
+  return new Map(CONFIG_GUARDS.map((guard) => [guard.rule, guardFingerprint(project, baseSha, guard, trees)]));
+}
+
+/** @returns {{reasons:object[]}} */
+function configChangeCheck(project, baseSha, entriesAtHead, guard, trees) {
+  const state = guardState(project, baseSha, guard, trees);
+  if (state === null) return { reasons: [] };
+  const { fingerprint, unreadable, base, head, special, attrsChanged, attrsUnreadable } = state;
   const cleared = entriesAtHead.some((e) => e.kind === CONFIG_KIND && e.fingerprint === fingerprint && e.review === 'upheld' && !D.isSelfReviewed(e) && !D.isRetired(e));
   if (cleared) return { reasons: [] };
   let change = 'changed';
@@ -223,4 +244,4 @@ function configChangeChecks(project, baseSha, entriesAtHead) {
   return { reasons: CONFIG_GUARDS.flatMap((guard) => configChangeCheck(project, baseSha, entriesAtHead, guard, trees).reasons) };
 }
 
-module.exports = { SHA_RE, headReasons, dispositionsUncommitted, configChangeChecks, statusPaths, CONFIG_KIND, CONFIG_RULE };
+module.exports = { SHA_RE, headReasons, dispositionsUncommitted, configChangeChecks, configFingerprints, CONFIG_GUARDS, statusPaths, CONFIG_KIND, CONFIG_RULE };
