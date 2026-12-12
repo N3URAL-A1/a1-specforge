@@ -39,7 +39,7 @@ expect "S1 shape: ok, action, base" "true|stale|base" "$(js 'j.ok+"|"+j.action+"
 expect "S1 key order ok,action,base,summary,entries (count 1)" 1 "$(js 'Object.keys(j).join()==="ok,action,base,summary,entries"?1:0')"
 expect "S1 summary total,retired,stale,live,unevaluated" "2,0,1,1,0" "$(sumry)"
 expect "S1 entries count equals the entries of the store (count 2)" 2 "$(js 'j.entries.length')"
-expect "S1 entry fields: fingerprint, kind, status, reason (count of 4 keys on the first entry)" 4 "$(js 'Object.keys(j.entries[0]).filter(k=>["fingerprint","kind","status","reason"].includes(k)).length')"
+expect "S1 entry fields in the order of FR-010: kind, fingerprint, status, reason (count 1 for the exact key list)" "kind,fingerprint,status,reason|1" "$(js 'Object.keys(j.entries[0]).join()')|$(js 'j.entries.every(e=>Object.keys(e).join()==="kind,fingerprint,status,reason")?1:0')"
 expect "S1 the finding is still produced at HEAD: live finding_at_head" "live|finding_at_head" "$(ent "$FP_LIVE")"
 expect "S1 an edited line produces no finding: stale no_finding_at_head" "stale|no_finding_at_head" "$(ent "$FP_OLD")"
 expect "S1 entries keep store order (live first)" "$FP_LIVE" "$(js 'j.entries[0].fingerprint')"
@@ -188,3 +188,37 @@ CF="$(node -e '
   const m = g.configFingerprints(process.argv[2], process.argv[3]);
   console.log(`${m.get("fidelity-config")}|${m.get("probes-config")}|${m.size}|${g.CONFIG_GUARDS.length}`);' "$LIB" "$R" "$(G rev-parse base)")"
 expect "S11b configFingerprints returns the fingerprint although an upheld entry clears it; probes unchanged is null" "$CFP|null|2|2" "$CF"
+
+# ---------- S12: SEC-2 `disposition stale` leaves .git/index alone (git status would refresh it: GIT_OPTIONAL_LOCKS=0) ----------
+new_repo; add_mock >/dev/null; add_ed "an edited line"
+dis add --kind config_change --rule fidelity-config --file .a1/fidelity.json --text "x" --reason r --by fx >/dev/null
+G add -A; G commit -q -m store
+touch -d '2001-02-03 04:05:06' "$R/lib/crm/invoices.ts"   # same content, new mtime: a plain `git status` rewrites the index
+isha() { sha256sum "$R/.git/index" | cut -d' ' -f1; }
+IDX_A="$(isha)"; st --base base; IDX_B="$(isha)"
+expect "S12 stale on a tree with a stat-dirty tracked file: exit 0 and .git/index byte-identical (sha256)" "0|$IDX_A" "$RC|$IDX_B"
+expect "S12 the dirty check still ran (a stat-only change is no dirty tree): entries evaluated (live+stale count 3)" 3 "$(js 'j.summary.live+j.summary.stale')"
+G status --porcelain >/dev/null; IDX_C="$(isha)"
+expect "S12 control: a plain git status DOES rewrite the index here (the fixture can see a refresh)" 1 "$([[ "$IDX_C" != "$IDX_A" ]] && echo 1 || echo 0)"
+
+# ---------- S13: SEC-3 an unreadable tree or attribute set is unevaluated scan_failed, never stale ----------
+# base2 = a commit with .a1/fidelity.json; the loose object of one of its trees is removed (path built from git rev-parse, inside the sandbox repo).
+unreadable_repo() { # unreadable_repo <path-of-the-tree-to-break>: sets FP_X (a fidelity-config fingerprint that differs from any computed one)
+  new_repo; mkdir -p "$R/.a1"; printf '{"test_globs":["tests/**/*.test.ts"]}\n' > "$R/.a1/fidelity.json"; G add -A; G commit -q -m cfg-base; G tag base2
+  printf '// more\n' >> "$R/lib/crm/invoices.ts"; G commit -q -am head2
+  dis add --kind config_change --rule fidelity-config --file .a1/fidelity.json --text "an older content" --reason r --by fx >/dev/null
+  dis add --kind config_change --rule probes-config --file .a1/live-probes.yaml --text "never changed" --reason r --by fx >/dev/null
+  G add -A; G commit -q -m store
+  local t; t="$(G rev-parse "base2:$1")"
+  rm -f "$R/.git/objects/${t:0:2}/${t:2}"
+}
+unreadable_repo .a1
+st --base base2
+expect "S13 base .a1 tree unreadable: exit 0 (a report)" 0 "$RC"
+expect "S13 both config entries are unevaluated scan_failed (count 2)" 2 "$(js 'j.entries.filter(e=>e.status==="unevaluated"&&e.reason==="scan_failed").length')"
+expect "S13 nothing is stale (count 0)" 0 "$(js 'j.summary.stale')"
+unreadable_repo lib
+st --base base2
+expect "S13b attribute set of the base unreadable (read-tree fails): exit 0" 0 "$RC"
+expect "S13b the fidelity-config entry (a file exists on a side) is unevaluated scan_failed (count 1)" 1 "$(js 'j.entries.filter(e=>e.status==="unevaluated"&&e.reason==="scan_failed"&&e.fingerprint.startsWith("fidelity-config:")).length')"
+expect "S13b the probes-config entry (no such file on either side, no attribute question) stays stale no_config_change (count 1)" 1 "$(js 'j.entries.filter(e=>e.status==="stale"&&e.reason==="no_config_change"&&e.fingerprint.startsWith("probes-config:")).length')"

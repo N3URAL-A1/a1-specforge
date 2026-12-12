@@ -213,10 +213,21 @@ function guardFingerprint(project, baseSha, guard, trees) {
   return state === null ? null : state.fingerprint;
 }
 
+/**
+ * Spec 045 review round 1 (SEC-3): Map rule -> null (unchanged base..HEAD) or { fingerprint, unreadable } for every guarded config file.
+ * `unreadable` is true when the tree or the attribute set of a side could not be read: the fingerprint then says nothing about the content.
+ */
+function configGuardStates(project, baseSha) {
+  const trees = [a1TreeEntries(project, baseSha), a1TreeEntries(project, 'HEAD')];
+  return new Map(CONFIG_GUARDS.map((guard) => {
+    const state = guardState(project, baseSha, guard, trees);
+    return [guard.rule, state === null ? null : { fingerprint: state.fingerprint, unreadable: state.unreadable || state.attrsUnreadable }];
+  }));
+}
+
 /** Spec 045 FR-014: Map rule -> fingerprint (null = unchanged base..HEAD) for every guarded config file, whether or not an entry clears it. */
 function configFingerprints(project, baseSha) {
-  const trees = [a1TreeEntries(project, baseSha), a1TreeEntries(project, 'HEAD')];
-  return new Map(CONFIG_GUARDS.map((guard) => [guard.rule, guardFingerprint(project, baseSha, guard, trees)]));
+  return new Map([...configGuardStates(project, baseSha)].map(([rule, state]) => [rule, state === null ? null : state.fingerprint]));
 }
 
 /** @returns {{reasons:object[]}} */
@@ -244,4 +255,4 @@ function configChangeChecks(project, baseSha, entriesAtHead) {
   return { reasons: CONFIG_GUARDS.flatMap((guard) => configChangeCheck(project, baseSha, entriesAtHead, guard, trees).reasons) };
 }
 
-module.exports = { SHA_RE, headReasons, dispositionsUncommitted, configChangeChecks, configFingerprints, CONFIG_GUARDS, statusPaths, CONFIG_KIND, CONFIG_RULE };
+module.exports = { SHA_RE, headReasons, dispositionsUncommitted, configChangeChecks, configFingerprints, configGuardStates, CONFIG_GUARDS, statusPaths, CONFIG_KIND, CONFIG_RULE };

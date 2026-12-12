@@ -38,9 +38,9 @@ function mergeBaseOf(project, base) {
   }
 }
 
-/** True when the working tree has a change to a tracked file (D3). null when git cannot say. */
+/** True when the working tree has a change to a tracked file (D3). null when git cannot say. Does not refresh .git/index (SEC-2). */
 function isDirty(project) {
-  const out = require('./verify-base.cjs').gitPinned(project, ['status', '--porcelain', '--untracked-files=no']);
+  const out = require('./verify-base.cjs').gitPinned(project, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=no']); // SEC-2: git status would refresh .git/index; gitPinned drops GIT_OPTIONAL_LOCKS from the environment, so the flag carries it. Every other git call here is read-only plumbing
   return out === null ? null : out.trim() !== '';
 }
 
@@ -90,9 +90,10 @@ function configVerdict(project, mb, guards, entry) {
   if (mb === null) return verdict(UNEVALUATED, 'base_unresolved');
   const { rule } = S.parseFingerprint(entry.fingerprint);
   if (rule === VERIFY_RULE) return verifyConfigVerdict(project, mb, entry);
-  const fp = guards.get(rule);
-  if (fp === undefined || fp === null) return verdict(STALE, 'no_config_change');
-  return fp === entry.fingerprint ? verdict(LIVE, 'fingerprint_matches') : verdict(STALE, 'fingerprint_differs');
+  const state = guards.get(rule);
+  if (state === undefined || state === null) return verdict(STALE, 'no_config_change');
+  if (state.unreadable) return verdict(UNEVALUATED, 'scan_failed'); // SEC-3: a tree or attribute set that cannot be read proves nothing
+  return state.fingerprint === entry.fingerprint ? verdict(LIVE, 'fingerprint_matches') : verdict(STALE, 'fingerprint_differs');
 }
 
 /**
@@ -105,13 +106,13 @@ function staleReport(project, base, opts = {}) {
   const needs = (kind) => open.some((e) => e.kind === kind);
   const scanned = needs('fidelity') ? fidelityScan(project, opts.scan) : null;
   const mb = needs('config_change') ? mergeBaseOf(project, base) : null;
-  const guards = mb === null ? new Map() : require('./pr-merge-guards.cjs').configFingerprints(project, mb);
+  const guards = mb === null ? new Map() : require('./pr-merge-guards.cjs').configGuardStates(project, mb);
   const decide = (e) => {
     if (e.kind === 'fidelity') return fidelityVerdict(scanned, e);
     if (e.kind === 'config_change') return configVerdict(project, mb, guards, e);
     return verdict(UNEVALUATED, e.kind === 'class_sweep' ? 'needs_bug_files' : 'needs_verify_run');
   };
-  const entries = open.map((e) => ({ fingerprint: e.fingerprint, kind: e.kind, ...decide(e) }));
+  const entries = open.map((e) => ({ kind: e.kind, fingerprint: e.fingerprint, ...decide(e) })); // key order of FR-010
   const count = (status) => entries.filter((e) => e.status === status).length;
   const summary = { total: all.length, retired: all.length - open.length, stale: count(STALE), live: count(LIVE), unevaluated: count(UNEVALUATED) };
   return { ok: true, action: 'stale', base, summary, entries };
