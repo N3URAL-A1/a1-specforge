@@ -47,6 +47,19 @@
 #   disposition.cjs cmdRetire(): already_retired check removed                                   : R2a
 #   disposition.cjs cmdAdd(): `retired` refusal replaced by `duplicate`                          : R3
 #   disposition.cjs withRetired(): the three keys appended at the end instead of after `by`      : R1, R6 (SC-001 diff, key order)
+#   Spec 045 Wave 2 (consumers; cases live in cases-retire.sh R7a/R8 and the cases-retired.sh files of a1-pr-merge-check, a1-verify,
+#   a1-test-fidelity, plus A14 in a1-fix-class-sweep), measured red 2026-12-12 on `git archive` snapshots via run-suites.sh --root:
+#   disposition-store.cjs clearedFingerprints(): retired filter removed                          : R7a, R8a, a1-test-fidelity RT1, a1-fix-class-sweep A14, a1-verify RV1
+#   disposition-store.cjs pendingOrOverturned(): retired filter on the pending part removed       : a1-pr-merge-check RC1, RC2
+#   disposition-store.cjs pendingOrOverturned(): retired filter on the overturned part removed    : a1-pr-merge-check RC1
+#   disposition-store.cjs reviewIntegrity(): retired entries stay in selfReviewed / upheld        : a1-pr-merge-check RC1
+#   disposition-store.cjs retiredBetween(): built from all entries of head instead of changed     : a1-pr-merge-check RC2 (base-retired entry listed)
+#   pr-merge-guards.cjs configChangeCheck(): retired entry clears the config change              : a1-pr-merge-check RC5
+#   pr-merge-guards.cjs configChangeCheck(): retired_disposition not added to the reason         : a1-pr-merge-check RC5
+#   verify-dispositions.cjs upheldConfigFingerprints(): retired filter removed                    : a1-pr-merge-check RC6, a1-verify RV2, RV3, RV4
+#   verify-dispositions.cjs explainRetired(): lookup removed (record returned as is)              : a1-pr-merge-check RC6, a1-verify RV2, RV3, RV4
+#   verify-base.cjs applySkipIncrease(): retired_disposition not added                            : a1-verify RV1
+#   test-fidelity.cjs scan(): retired_disposition not added to the finding                        : a1-test-fidelity RT1
 unset A1_VAULT_ROOT A1_VAULT_WRITER_HOST A1_HOST_ID
 set -u
 
