@@ -122,12 +122,13 @@ function cmdReview(args) {
   if (flags.by === undefined) throw new UsageError('--by <reviewer> is required: merge-check refuses a verdict without a named reviewer');
   const by = S.checkText('--by', flags.by, S.MAX_BY);
   const found = S.withEntries(projectOf(flags), (list) => {
-    if (!list.some((e) => e.fingerprint === fingerprint)) return { next: null, result: false };
-    const next = list.map((e) => (e.fingerprint !== fingerprint ? e
-      : { ...e, review: flags.verdict, review_reason: reason, reviewed_at: nowIso(), reviewed_by: by }));
-    return { next, result: true };
+    const hit = list.find((e) => e.fingerprint === fingerprint);
+    if (!hit) return { next: null, result: 'not_found' };
+    if (S.isRetired(hit)) return { next: null, result: 'retired' }; // the audit trail of a retired entry is not rewritten
+    const next = list.map((e) => (e !== hit ? e : { ...e, review: flags.verdict, review_reason: reason, reviewed_at: nowIso(), reviewed_by: by }));
+    return { next, result: 'reviewed' };
   });
-  if (!found) return emit({ ok: false, error: 'not_found', fingerprint }, 1);
+  if (found !== 'reviewed') return emit({ ok: false, error: found, fingerprint }, 1);
   return emit({ ok: true, action: 'review', fingerprint, review: flags.verdict }, 0);
 }
 

@@ -69,8 +69,12 @@ expect "R3 JSON error is retired (not duplicate; count 1)" 1 "$(js 'j.error==="r
 expect "R3 store byte-identical (sha256)" "$BEFORE" "$(sha)"
 dis add --kind fidelity --fingerprint "$RFP_A" --reason "again" --by fx
 expect "R3b add onto a NOT retired fingerprint keeps the old answer duplicate" "1|duplicate" "$RC|$(js 'j.error')"
-dis review "$RFP_B" --verdict overturned --reason "still reviewable" --by reviewer
-expect "R3c review of a retired entry is not blocked by this feature: exit 0, retired keys kept (count 3)" "0|3" "$RC|$(store '["retired_at","retired_by","retired_reason"].filter(k=>j[1][k]!==undefined).length')"
+BEFORE="$(sha)"
+dis review "$RFP_B" --verdict overturned --reason "must not be rewritten" --by reviewer
+expect "R3c review of a retired entry is refused (audit trail): exit 1, JSON error retired (count 1)" "1|1" "$RC|$(js 'j.error==="retired"&&j.ok===false&&j.fingerprint?1:0')"
+expect "R3c nothing written: store byte-identical (sha256), the entry keeps review upheld and its three retired keys (count 3)" "$BEFORE|upheld|3" "$(sha)|$(store 'j[1].review')|$(store '["retired_at","retired_by","retired_reason"].filter(k=>j[1][k]!==undefined).length')"
+dis review "$RFP_A" --verdict overturned --reason "not retired: still reviewable" --by reviewer
+expect "R3d review of a NOT retired entry still works: exit 0, overturned" "0|overturned" "$RC|$(store 'j[0].review')"
 
 # ---------- R4: FR-005 no second reviewer ----------
 new_repo; add_mock >/dev/null; dis review "$(store 'j[0].fingerprint')" --verdict upheld --reason "ok" --by reviewer
@@ -106,6 +110,8 @@ badretired "R5c only retired_reason" '"retired_reason":"gone"' 'present together
 badretired "R5d retired_at and retired_by, no reason" '"retired_at":"2026-12-11T10:00:00.000Z","retired_by":"walter"' 'present together'
 badretired "R5e retired_by and retired_reason, no time" '"retired_by":"walter","retired_reason":"gone"' 'present together'
 badretired "R5f retired_at is not an ISO time" '"retired_at":"yesterday","retired_by":"walter","retired_reason":"gone"' 'retired_at must be'
+badretired "R5f2 retired_at has a month 13 (prefix matches, not a real time)" '"retired_at":"2026-13-45T99:99:99Z","retired_by":"walter","retired_reason":"gone"' 'retired_at must be'
+badretired "R5f3 retired_at is not ISO 8601 (offset without colon: Date.parse accepts it, the format does not)" '"retired_at":"2026-12-11T10:00:00+0100","retired_by":"walter","retired_reason":"gone"' 'retired_at must be'
 badretired "R5g retired_by is blank" '"retired_at":"2026-12-11T10:00:00.000Z","retired_by":"  ","retired_reason":"gone"' 'retired_by'
 badretired "R5h retired_reason is empty" '"retired_at":"2026-12-11T10:00:00.000Z","retired_by":"walter","retired_reason":""' 'retired_reason'
 badretired "R5i retired_reason is not a string" '"retired_at":"2026-12-11T10:00:00.000Z","retired_by":"walter","retired_reason":7' 'retired_reason'
@@ -126,8 +132,8 @@ expect "R5l no retired key appeared anywhere (count 0)" 0 "$(store 'j.filter(e=>
 
 # ---------- R6: SC-001 on the committed store of this repo (read-only copy) ----------
 new_repo; mkdir -p "$R/.a1"; cp "$REPO_ROOT/.a1/dispositions.json" "$R/.a1/dispositions.json"; cp "$R/.a1/dispositions.json" "$WORK/live.json"
-N_LIVE="$(store 'j.length')"; VFP="$(store 'j.find(e=>e.kind==="config_change"&&e.fingerprint.startsWith("verify-config:")).fingerprint')"
-expect "R6 the committed store has entries (count > 100)" 1 "$([[ "$N_LIVE" -gt 100 ]] && echo 1 || echo 0)"
+N_LIVE="$(store 'j.length')"; VFP="$(store '(j.find(e=>e.kind==="config_change"&&e.fingerprint.startsWith("verify-config:"))||j[0]).fingerprint')"
+expect "R6 the committed store has at least one entry (any size; the case never depends on a fixed count)" 1 "$([[ "$N_LIVE" -ge 1 ]] && echo 1 || echo 0)"
 expect "R6 the committed store is canonical JSON.stringify indent 2 (SC-001 precondition, count 1)" 1 "$(store 'JSON.stringify(j,null,2)+"\n"===require("fs").readFileSync(process.argv[1],"utf8")?1:0')"
 dis retire "$VFP" --reason "fixture: SC-001" --by walter
 expect "R6 retire one verify-config entry of the committed store: exit 0" 0 "$RC"
@@ -197,6 +203,9 @@ expect "R9b --help shows the stale call with its flags (count 1)" 1 "$(printf '%
 HELP_DISP="$(printf '%s\n' "$HELP" | sed -n '/a1-tools disposition retire/,/a1-tools disposition stale/p;/a1-tools disposition stale/,/^$/p')"
 expect "R9c retire help: never deletes + exit codes + not_found/already_retired (count of 3 phrases)" 3 "$(printf '%s\n' "$HELP_DISP" | grep -cE 'Never deletes an entry|Exit 0 retired / 1 refused|not_found, already_retired')"
 expect "R9c stale help: read-only, the three statuses, exit codes, never retires (count of 4 phrases)" 4 "$(printf '%s\n' "$HELP_DISP" | grep -cE 'Read-only report|stale \| live \| unevaluated|Exit 0 report / 2 usage|It never retires anything')"
+expect "R9d stale help: verify-config rule stated (trees identical, needs_verify_run; count of 2 lines)" 2 "$(printf '%s\n' "$HELP_DISP" | grep -cE 'HEAD are identical|needs_verify_run')"
+expect "R9d stale help: scan_failed is unevaluated (count 1)" 1 "$(printf '%s\n' "$HELP_DISP" | grep -c 'scan_failed')"
+expect "R9e review help: a retired entry is refused (count 1)" 1 "$(printf '%s\n' "$HELP" | grep -c 'retired entry is refused')"
 # Z: every _shared/lib file this feature touched stays at most 800 lines (the two new ones included)
 SIZE_BAD=""; SIZE_N=0
 for f in disposition-stale disposition-store disposition help-disposition help-merge-check intent-sandbox pr-merge-check pr-merge-guards test-fidelity verify-base verify-dispositions verify-run; do

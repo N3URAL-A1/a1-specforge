@@ -20,19 +20,24 @@ const DISPOSITION_HELP = `  a1-tools disposition add --kind <fidelity|skip_incre
                   Records the reviewer's verdict (a1-pr-review, Reinhard). An overturned entry clears
                   nothing. --by is required (exit 2 without it): merge-check refuses a verdict without reviewed_by/reviewed_at and one whose
                   reviewer is the entry's own author (disposition_self_reviewed). Commit and push the file after
-                  the verdict: merge-check reads HEAD. Exit 0 / 1 unknown fingerprint (exact match only) / 2 usage.
+                  the verdict: merge-check reads HEAD. A retired entry is refused (error retired, nothing written; its audit trail stays as it was).
+                  Exit 0 / 1 unknown fingerprint (exact match only) or retired entry / 2 usage.
   a1-tools disposition retire <fingerprint> --reason <text> --by <who> [--project <dir>]
                   Spec 045-stale-dispositions FR-002. Marks one entry retired (retired_at, retired_by, retired_reason, written
                   right after \`by\`). Never deletes an entry: the file gains three lines and loses none, so the history stays in git.
-                  A retired entry clears nothing and blocks nothing in merge-check, verify, test-fidelity and class-sweep, and it
+                  A retired entry clears nothing and blocks nothing in merge-check, verify, test-fidelity and class-sweep (in merge-check only an
+                  entry that already existed at the merge-base: one created and retired on the branch still counts), and it
                   cannot be added again under the same fingerprint. Needs no second reviewer. Exit 0 retired / 1 refused (JSON
                   \`error\` on stdout: not_found, already_retired) / 2 usage or invalid store.
   a1-tools disposition stale [--base <ref>] [--project <dir>]
                   Spec 045 FR-010. Read-only report (no lock, no write, no .a1 directory): one JSON line with every not-retired
                   entry as stale | live | unevaluated plus a reason, and a summary. stale = proven unneeded (no finding at HEAD for a
                   fidelity entry; no config change since the merge-base with --base, default origin/main, for fidelity-config and
-                  probes-config); live = the finding or change is still there; unevaluated = not provable (dirty tracked file,
-                  scan limit, unresolved base, verify-config, class_sweep, skip_increase). It never retires anything: retire is
+                  probes-config; for verify-config only when the trees of the merge-base and HEAD are identical); live = the finding
+                  or change is still there (for verify-config: the entry matches the config change fingerprint of merge-base..HEAD);
+                  unevaluated = not provable (dirty tracked file, scan limit, scan_failed when a tree or attribute set cannot be read,
+                  unresolved base, verify-config with differing trees and another fingerprint: needs_verify_run, class_sweep,
+                  skip_increase). Never writes, not even .git/index. It never retires anything: retire is
                   a separate call. Exit 0 report / 2 usage or invalid store.`;
 
 module.exports = { DISPOSITION_HELP };

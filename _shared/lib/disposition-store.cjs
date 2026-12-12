@@ -32,6 +32,8 @@ const KINDS = Object.freeze({
 const REVIEWS = Object.freeze(['pending', 'upheld', 'overturned']);
 const VERDICTS = Object.freeze(['upheld', 'overturned']);
 // Spec 045: retired_at / retired_by / retired_reason are optional, all three or none; `disposition retire` writes them directly after `by`.
+// A real ISO 8601 date-time: date, T, hh:mm, optional seconds and fraction, optional zone. Date.parse then rules out month 13 and the like.
+const ISO_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?$/;
 const RETIRED_KEYS = Object.freeze(['retired_at', 'retired_by', 'retired_reason']);
 const ENTRY_KEYS = Object.freeze(['kind', 'fingerprint', 'reason', 'date', 'by', ...RETIRED_KEYS, 'review', 'review_reason', 'reviewed_at', 'reviewed_by']);
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -113,7 +115,7 @@ function checkRetired(e) {
   const present = RETIRED_KEYS.filter((k) => e[k] !== undefined);
   if (present.length === 0) return;
   if (present.length !== RETIRED_KEYS.length) throw bad(`retired_at, retired_by and retired_reason must be present together (found only ${present.join(', ')})`);
-  if (typeof e.retired_at !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(e.retired_at)) throw bad('retired_at must be an ISO timestamp (YYYY-MM-DDThh:mm...)');
+  if (typeof e.retired_at !== 'string' || !ISO_TIMESTAMP_RE.test(e.retired_at) || Number.isNaN(Date.parse(e.retired_at))) throw bad('retired_at must be an ISO timestamp (YYYY-MM-DDThh:mm...)');
   checkText('retired_by', e.retired_by, MAX_BY);
   checkText('retired_reason', e.retired_reason, MAX_REASON);
 }
