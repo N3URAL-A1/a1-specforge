@@ -60,6 +60,19 @@
 #   verify-dispositions.cjs explainRetired(): lookup removed (record returned as is)              : a1-pr-merge-check RC6, a1-verify RV2, RV3, RV4
 #   verify-base.cjs applySkipIncrease(): retired_disposition not added                            : a1-verify RV1
 #   test-fidelity.cjs scan(): retired_disposition not added to the finding                        : a1-test-fidelity RT1
+#   Spec 045 Wave 3 (`disposition stale`; cases in cases-stale.sh), measured red 2026-12-12 on `git archive` snapshots via run-suites.sh --root:
+#   disposition-stale.cjs fidelityScan(): scan_limit mapped to stale                              : S8, S8b
+#   disposition-stale.cjs fidelityScan(): dirty_tree mapped to stale                              : S9
+#   disposition-stale.cjs staleReport(): store read through withEntries (takes the lock)          : S2b, S10 (.a1 created)
+#   disposition-stale.cjs configVerdict(): verify-config falls through to the CONFIG_GUARDS rule  : S7 (D1: live verify-config reads stale)
+#   disposition-stale.cjs verifyConfigVerdict(): identical-tree check removed                     : S7b
+#   disposition-stale.cjs decide(): class_sweep mapped to stale                                   : S4, S4b
+#   disposition-stale.cjs configVerdict(): base_unresolved mapped to stale                        : S6, S7c, S10c
+#   disposition-stale.cjs staleReport(): retired entries listed (filter removed)                  : S3
+#   disposition-stale.cjs isDirty(): untracked files count as dirty                               : S9b
+#   test-fidelity.cjs fullScan(): file cap removed                                                : S8, S11
+#   test-fidelity.cjs fullScan(): unscannable file thrown instead of mapped to scan_limit         : S8b
+#   pr-merge-guards.cjs guardFingerprint(): returns null (fingerprint hidden)                     : S5, S5b, S11b
 unset A1_VAULT_ROOT A1_VAULT_WRITER_HOST A1_HOST_ID
 set -u
 
