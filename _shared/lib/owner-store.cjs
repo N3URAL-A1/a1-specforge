@@ -173,13 +173,20 @@ function resolveDir(create) {
 
 const ensureStateDir = () => resolveDir(true);
 
-function readFileChecked(file) {
+// A record is replaced by rename (transition, writePin). A reader that opened the old file just before the rename sees its
+// inode with nlink 0 on fstat: that is a replace, not a hard-link attack (an attack raises nlink above 1). The reader opens the
+// path again and runs EVERY check on the new file; no check is skipped, and the retries are bounded.
+const REPLACED_READS = 5;
+
+/** One open and checked read. { replaced: true } when the file we opened was unlinked by a rename right after our open. */
+function readFileOnce(file) {
   let fd;
   try { fd = fs.openSync(file, F.O_RDONLY | F.O_NOFOLLOW | F.O_NONBLOCK); } catch (e) {
     return e && e.code === 'ENOENT' ? fail('not_found') : fail('store_unsafe');
   }
   try {
     const st = fs.fstatSync(fd);
+    if (st.isFile() && st.nlink === 0) return { replaced: true };
     if (fileUnsafe(st)) return fail('store_unsafe');
     if (st.size > MAX_FILE_BYTES) return fail('bad_record');
     const buf = Buffer.alloc(st.size);
@@ -193,6 +200,14 @@ function readFileChecked(file) {
     try { parsed = JSON.parse(buf.subarray(0, off).toString('utf8')); } catch (_e) { return fail('bad_record'); }
     return isPlain(parsed) ? { ok: true, record: parsed } : fail('bad_record');
   } catch (_e) { return fail('store_unsafe'); } finally { fs.closeSync(fd); }
+}
+
+function readFileChecked(file) {
+  for (let i = 0; i < REPLACED_READS; i++) {
+    const r = readFileOnce(file);
+    if (!r.replaced) return r;
+  }
+  return fail('store_unsafe');   // replaced again and again: not a plain store, fail closed
 }
 
 function writeTemp(dir, name, text) {
@@ -299,11 +314,16 @@ const writePin = (rec) => writeRecord(rec, pinProblem, 'pin.json', false);
 // stealing and no lock release by a bystander: the creator alone removes it, and only when its own transition did not happen.
 // After a successful transition the marker stays (a consumed or withdrawn question keeps its claim). A crash between claim and
 // write leaves the question open and claimed: every later caller gets `busy` until the question expires (fail closed).
-// A caller that loses the claim re-reads the question: state changed -> `state_mismatch`; still `from` after a short wait -> `busy`
+// A caller that loses the claim re-reads the question: state changed -> `state_mismatch`; still `from` while the claim owner is dead or the wait (BUSY_WAIT_MS) is over -> `busy`
 // (retryable; never reported as a used question while it is still open).
 
-const BUSY_POLLS = 10;
+// A winner holds the marker from its exclusive open to the rename, through a temp write and an fsync: under load that can take
+// well over 250 ms. A loser therefore waits for a LIVE owner (pid in the marker; an empty marker is a winner between its open
+// and its write) up to BUSY_WAIT_MS, and answers `busy` at once for a dead, foreign or unreadable owner. The wait is bounded, so
+// a live but hung owner costs one retryable `busy` after BUSY_WAIT_MS, never a block.
+const BUSY_WAIT_MS = 2000;
 const BUSY_POLL_MS = 25;
+const MAX_BUSY_POLLS = Math.ceil(BUSY_WAIT_MS / BUSY_POLL_MS) + 1;
 const sleepMs = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 /** { ok: true, marker } for the one winner, { ok: false, lost: true } when the marker exists, { ok: false, lost: false } otherwise. */
@@ -321,15 +341,44 @@ function claim(dir, qid) {
   }
 }
 
-/** After a lost claim: state_mismatch once the question left `from`, else busy (bounded wait for a winner in flight). */
-function afterLostClaim(qid, from) {
-  for (let i = 0; i < BUSY_POLLS; i++) {
+/**
+ * True when the claim marker names a live process, or is still empty (its creator is between open and write). Never follows a link;
+ * a marker that is not a plain file, is unreadable or holds no pid counts as no owner. A pid is a hint, not an identity: a reused
+ * pid costs a loser at most BUSY_WAIT_MS, a pid of another PID namespace reads as dead (immediate, retryable `busy`).
+ */
+function ownerAlive(marker) {
+  let fd;
+  try { fd = fs.openSync(marker, F.O_RDONLY | F.O_NOFOLLOW | F.O_NONBLOCK); } catch (_e) { return false; }
+  try {
+    if (!fs.fstatSync(fd).isFile()) return false;
+    const buf = Buffer.alloc(16);
+    const n = fs.readSync(fd, buf, 0, buf.length, 0);
+    if (n === 0) return true;
+    const text = buf.subarray(0, n).toString('utf8');
+    const pid = /^[0-9]{1,10}$/.test(text) ? Number(text) : 0;
+    if (pid < 1) return false;
+    try { process.kill(pid, 0); return true; } catch (e) { return Boolean(e && e.code === 'EPERM'); }
+  } catch (_e) { return false; } finally { fs.closeSync(fd); }
+}
+
+/**
+ * After a lost claim: state_mismatch once the question left `from`, else busy (bounded wait for a live winner in flight).
+ * Order matters: the owner is sampled BEFORE the question is read. An owner that finished and exited between the two steps has
+ * already written its state, so the read that follows sees it (state_mismatch); the other order would answer busy for a done winner.
+ * The wait is bounded by a monotonic deadline AND a poll count, so a clock step cannot stretch it.
+ */
+function afterLostClaim(dir, qid, from) {
+  const marker = path.join(dir, `u-${qid}`);
+  const start = process.hrtime.bigint();
+  for (let polls = 0; ; polls++) {
+    const alive = ownerAlive(marker);
     const cur = readByQid('q', qid, questionProblem);
     if (!cur.ok) return cur;
     if (cur.record.state !== from) return fail('state_mismatch');
+    const waited = Number((process.hrtime.bigint() - start) / 1000000n);
+    if (!alive || waited >= BUSY_WAIT_MS || polls >= MAX_BUSY_POLLS) return fail('busy');
     sleepMs(BUSY_POLL_MS);
   }
-  return fail('busy');
 }
 
 function writeTransition(dir, name, qid, from, to) {
@@ -350,7 +399,7 @@ function transition(qid, from, to) {
   if (!d.ok) return d;
   try { OH.assertWritable(); } catch (e) { return fail(e && e.reason ? e.reason : 'store_unsafe'); }
   const won = claim(d.dir, qid);
-  if (!won.ok) return won.lost ? afterLostClaim(qid, from) : fail('store_unsafe');
+  if (!won.ok) return won.lost ? afterLostClaim(d.dir, qid, from) : fail('store_unsafe');
   let result;
   try { result = writeTransition(d.dir, name, qid, from, to); } catch (_e) { result = fail('store_unsafe'); }
   if (!result.ok) dropQuietly(won.marker);   // our own marker, and nothing changed
