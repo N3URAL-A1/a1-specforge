@@ -81,19 +81,35 @@
 #   cases-retire.sh: case label R8a renamed (index no longer finds it)                            : X1
 #   intent-sandbox.cjs DISPOSITIONS: `disposition stale` dropped                                  : a1-intent 5b-H7f2 (only that case)
 #   intent-sandbox.cjs: retire reason text changed                                                : a1-intent 5b-H7f2 (only that case)
+#   Spec 045 review fix round 1 (SEC-1/2/3, Reinhard optional, NITs), measured red 2026-12-12 on whole-tree `rsync` snapshots (suite of the snapshot):
+#   disposition-store.cjs relievedBy(): old rule (every retired entry relieves)                    : a1-pr-merge-check RC1 (3), RC1c (2), RC5c
+#   disposition-store.cjs relievedBy(): never relieves (a retirement of a base entry blocks too)    : a1-pr-merge-check RC1b (2), RC1c
+#   disposition-store.cjs reviewIntegrity(): old retired filter                                    : a1-pr-merge-check RC1 (3)
+#   disposition-store.cjs pendingOrOverturned(): old retired filter on the pending part             : a1-pr-merge-check RC1 (2), RC1c (2), RC5c
+#   disposition-store.cjs pendingOrOverturned(): old retired filter on the overturned part          : a1-pr-merge-check RC1 (2)
+#   disposition-stale.cjs isDirty(): `--no-optional-locks` removed (git status rewrites .git/index) : S12
+#   disposition-stale.cjs configVerdict(): scan_failed for an unreadable state removed              : S13, S13b
+#   pr-merge-guards.cjs configGuardStates(): unreadable = tree only (attribute set ignored)         : S13b
+#   pr-merge-guards.cjs configGuardStates(): unreadable = attribute set only (tree ignored)         : S13 (2)
+#   disposition.cjs cmdReview(): retired refusal removed                                           : R3c (2)
+#   disposition-store.cjs checkRetired(): Date.parse check removed                                 : R5f2 (6)
+#   disposition-store.cjs ISO_TIMESTAMP_RE: prefix `YYYY-MM-DDT` only                              : R5f3 (6)
+#   disposition-stale.cjs staleReport(): entry keys fingerprint before kind                         : S1
+#   help-disposition.cjs: "A retired entry is refused" removed / verify-config rule / scan_failed    : R9e / R9d / R9d
+#   (A mutant that removed an env wrapper around the other git calls of `stale` survived: those calls are read-only plumbing, so the wrapper was dropped.)
 # Spec 045 requirement index (FR-017: every requirement has at least one named case; the check at the end of this file reads these
 # lines and greps each id as a quoted case label in the five case files / the a1-intent suite, so a renamed or deleted case is red):
-#   FR-001: R5a R5f R5l
+#   FR-001: R5a R5f R5f2 R5f3 R5l
 #   FR-002: R1
 #   FR-003: R2a R2o
-#   FR-004: R3
+#   FR-004: R3 R3c
 #   FR-005: R4a
 #   FR-006: R7a R8a RC5 RT1 RV2
-#   FR-007: RC1
+#   FR-007: RC1 RC1b
 #   FR-008: RC2
 #   FR-009: RC5 RT1 RV1
-#   FR-010: S1 S2
-#   FR-011: S1 S8
+#   FR-010: S1 S2 S12
+#   FR-011: S1 S8 S13 S13b
 #   FR-012: S5 S7
 #   FR-013: S4
 #   FR-014: S11 S11b
