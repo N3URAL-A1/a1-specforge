@@ -186,3 +186,21 @@ expect "R8c retiredByFingerprint: exactly the three retired entries (a, c, d; co
 expect "R8d retiredByFingerprint value: the three retired_* keys only, with the entry's values" "retired_at,retired_by,retired_reason|w-a|gone-a|2026-12-12T08:00:00.000Z" "$(r8 shape)"
 expect "R8e retiredByFingerprint with a kind filter that matches no entry: empty (count 0)" 0 "$(r8 kindfilter)"
 expect "R8f isRetired over the six entries" "101100" "$(r8 isRetired)"
+
+# ---------- R9: FR-015 usage and help name retire and stale; FR-017 size case ----------
+OUT="$(cd "$WORK" && node "$TOOLS" disposition 2>&1 >/dev/null)"; RC=$?
+expect "R9a disposition without a subcommand: exit 2" 2 "$RC"
+expect "R9a usage names retire and stale (count of the two lines)" 2 "$(printf '%s\n' "$OUT" | grep -cE 'a1-tools disposition (retire <fingerprint>|stale \[--base)')"
+HELP="$(node "$TOOLS" --help 2>&1)"
+expect "R9b --help shows the retire call with its flags (count 1)" 1 "$(printf '%s\n' "$HELP" | grep -c 'a1-tools disposition retire <fingerprint> --reason <text> --by <who> \[--project <dir>\]')"
+expect "R9b --help shows the stale call with its flags (count 1)" 1 "$(printf '%s\n' "$HELP" | grep -c 'a1-tools disposition stale \[--base <ref>\] \[--project <dir>\]')"
+HELP_DISP="$(printf '%s\n' "$HELP" | sed -n '/a1-tools disposition retire/,/a1-tools disposition stale/p;/a1-tools disposition stale/,/^$/p')"
+expect "R9c retire help: never deletes + exit codes + not_found/already_retired (count of 3 phrases)" 3 "$(printf '%s\n' "$HELP_DISP" | grep -cE 'Never deletes an entry|Exit 0 retired / 1 refused|not_found, already_retired')"
+expect "R9c stale help: read-only, the three statuses, exit codes, never retires (count of 4 phrases)" 4 "$(printf '%s\n' "$HELP_DISP" | grep -cE 'Read-only report|stale \| live \| unevaluated|Exit 0 report / 2 usage|It never retires anything')"
+# Z: every _shared/lib file this feature touched stays at most 800 lines (the two new ones included)
+SIZE_BAD=""; SIZE_N=0
+for f in disposition-stale disposition-store disposition help-disposition help-merge-check intent-sandbox pr-merge-check pr-merge-guards test-fidelity verify-base verify-dispositions verify-run; do
+  SIZE_N=$((SIZE_N + 1)); n="$(wc -l < "$LIB/$f.cjs" | tr -d ' ')"
+  [[ "$n" -le 800 ]] || SIZE_BAD="$SIZE_BAD $f=$n"
+done
+expect "Z1 the 12 touched or new _shared/lib files have at most 800 lines (checked count 12, over:none)" "12|" "$SIZE_N|$SIZE_BAD"

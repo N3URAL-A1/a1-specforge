@@ -73,6 +73,25 @@
 #   test-fidelity.cjs fullScan(): file cap removed                                                : S8, S11
 #   test-fidelity.cjs fullScan(): unscannable file thrown instead of mapped to scan_limit         : S8b
 #   pr-merge-guards.cjs guardFingerprint(): returns null (fingerprint hidden)                     : S5, S5b, S11b
+# Spec 045 requirement index (FR-017: every requirement has at least one named case; the check at the end of this file reads these
+# lines and greps each id as a quoted case label in the five case files / the a1-intent suite, so a renamed or deleted case is red):
+#   FR-001: R5a R5f R5l
+#   FR-002: R1
+#   FR-003: R2a R2o
+#   FR-004: R3
+#   FR-005: R4a
+#   FR-006: R7a R8a RC5 RT1 RV2
+#   FR-007: RC1
+#   FR-008: RC2
+#   FR-009: RC5 RT1 RV1
+#   FR-010: S1 S2
+#   FR-011: S1 S8
+#   FR-012: S5 S7
+#   FR-013: S4
+#   FR-014: S11 S11b
+#   FR-015: R9a R9b R9c
+#   FR-016: 5b-H7f2
+#   FR-017: Z1 X1
 unset A1_VAULT_ROOT A1_VAULT_WRITER_HOST A1_HOST_ID
 set -u
 
@@ -333,6 +352,18 @@ expect "H8 kind config_change with a rule of another kind is refused: exit 2" 2 
 # ---------- spec 045 (Wave 3): `disposition stale` ----------
 # shellcheck source=cases-stale.sh
 . "$(dirname "${BASH_SOURCE[0]}")/cases-stale.sh"
+
+# ---------- spec 045 (Wave 4, FR-017): every requirement has a named case (index in the header) ----------
+X_FILES=("$REPO_ROOT"/_test-fixtures/a1-disposition/cases-*.sh "$REPO_ROOT"/_test-fixtures/a1-disposition/run-tests.sh \
+  "$REPO_ROOT"/_test-fixtures/a1-pr-merge-check/cases-retired.sh "$REPO_ROOT"/_test-fixtures/a1-test-fidelity/cases-retired.sh \
+  "$REPO_ROOT"/_test-fixtures/a1-verify/cases-retired.sh "$REPO_ROOT"/_test-fixtures/a1-intent/cases/05b-child-seal.sh)
+X_FRS=0; X_MISSING=""
+while read -r _h fr ids; do
+  X_FRS=$((X_FRS + 1)); fr="${fr%:}"
+  [[ -n "$ids" ]] || X_MISSING="$X_MISSING $fr(no-case)"
+  for id in $ids; do grep -qF -e "\"$id " "${X_FILES[@]}" 2>/dev/null || X_MISSING="$X_MISSING $fr/$id"; done
+done < <(grep -E '^#   FR-[0-9]{3}: ' "${BASH_SOURCE[0]}")
+expect "X1 the header index names a live case for each of the 17 requirements (count 17, missing:none)" "17|" "$X_FRS|$X_MISSING"
 
 echo "a1-disposition: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]

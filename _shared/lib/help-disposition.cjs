@@ -1,6 +1,6 @@
 'use strict';
 
-// Help text of `disposition add | disposition review` (spec 017 FR-025). Kept out of help.cjs (size).
+// Help text of `disposition add | review | retire | stale` (spec 017 FR-025, spec 045 FR-015). Kept out of help.cjs (size).
 const DISPOSITION_HELP = `  a1-tools disposition add --kind <fidelity|skip_increase|class_sweep|config_change>
                   (--fingerprint <fp> | --rule <id> --file <path> [--line <n> | --text <t>])
                   --reason <text> --by <who> [--project <dir>]
@@ -20,6 +20,19 @@ const DISPOSITION_HELP = `  a1-tools disposition add --kind <fidelity|skip_incre
                   Records the reviewer's verdict (a1-pr-review, Reinhard). An overturned entry clears
                   nothing. --by is required (exit 2 without it): merge-check refuses a verdict without reviewed_by/reviewed_at and one whose
                   reviewer is the entry's own author (disposition_self_reviewed). Commit and push the file after
-                  the verdict: merge-check reads HEAD. Exit 0 / 1 unknown fingerprint (exact match only) / 2 usage.`;
+                  the verdict: merge-check reads HEAD. Exit 0 / 1 unknown fingerprint (exact match only) / 2 usage.
+  a1-tools disposition retire <fingerprint> --reason <text> --by <who> [--project <dir>]
+                  Spec 045-stale-dispositions FR-002. Marks one entry retired (retired_at, retired_by, retired_reason, written
+                  right after \`by\`). Never deletes an entry: the file gains three lines and loses none, so the history stays in git.
+                  A retired entry clears nothing and blocks nothing in merge-check, verify, test-fidelity and class-sweep, and it
+                  cannot be added again under the same fingerprint. Needs no second reviewer. Exit 0 retired / 1 refused (JSON
+                  \`error\` on stdout: not_found, already_retired) / 2 usage or invalid store.
+  a1-tools disposition stale [--base <ref>] [--project <dir>]
+                  Spec 045 FR-010. Read-only report (no lock, no write, no .a1 directory): one JSON line with every not-retired
+                  entry as stale | live | unevaluated plus a reason, and a summary. stale = proven unneeded (no finding at HEAD for a
+                  fidelity entry; no config change since the merge-base with --base, default origin/main, for fidelity-config and
+                  probes-config); live = the finding or change is still there; unevaluated = not provable (dirty tracked file,
+                  scan limit, unresolved base, verify-config, class_sweep, skip_increase). It never retires anything: retire is
+                  a separate call. Exit 0 report / 2 usage or invalid store.`;
 
 module.exports = { DISPOSITION_HELP };

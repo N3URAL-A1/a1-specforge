@@ -26,7 +26,8 @@ const CAUSE_RULES = Object.freeze(['unresolved_ci_match']); // bound to the find
 const FILE_LEVEL_RULES = Object.freeze(['test-not-in-ci']);
 const USAGE = 'usage: a1-tools disposition add --kind <fidelity|skip_increase|class_sweep|config_change> (--fingerprint <fp> | --rule <id> --file <path> [--line <n> | --text <t>]) --reason <t> --by <who> [--project <dir>]\n'
   + '       a1-tools disposition review <fingerprint> --verdict <upheld|overturned> --reason <t> --by <who> [--project <dir>]\n'
-  + '       a1-tools disposition retire <fingerprint> --reason <t> --by <who> [--project <dir>]\n';
+  + '       a1-tools disposition retire <fingerprint> --reason <t> --by <who> [--project <dir>]\n'
+  + '       a1-tools disposition stale [--base <ref>] [--project <dir>]\n';
 
 class UsageError extends Error {}
 
