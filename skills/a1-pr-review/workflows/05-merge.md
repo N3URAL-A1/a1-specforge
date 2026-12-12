@@ -19,7 +19,8 @@ Reinhard reviews each one; record every verdict with `--by a1-reinhard-reviewer`
 (`disposition_self_reviewed`). An entry that carries `retired_at` needs no verdict and gets no `disposition review`
 (it is refused with `error: retired`). Read `retired_dispositions[]` of the merge check, show each retire (fingerprint,
 `retired_by`, `retired_reason`) in the merge report, and stop if one hides a real finding. A retire of an entry that this
-branch created does not relieve it: the merge check still blocks on it. No changed disposition: nothing to record, go to 5.2.
+branch created does not relieve it: the merge check still blocks on it; remove that entry from the file (revert its add and retire, it never existed on the base), then run 5.3 again.
+No changed disposition: nothing to record, go to 5.2.
 
 The merge check reads verdicts from the committed `HEAD`, not from the working tree (`dispositions_uncommitted`). After the
 last verdict, commit and push the file in the same block (this is the review round's push, `_shared/push-cadence.md` P1), then run
