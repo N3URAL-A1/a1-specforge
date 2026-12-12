@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-11T21:16:35.766Z",
+  "generated": "2026-12-12T01:19:29.500Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -699,6 +699,20 @@
       "finished": null,
       "spec_path": "project/a1-specforge/spec/045-stale-dispositions.md",
       "plan_path": "project/a1-specforge/plans/045-stale-dispositions-wave-plan.md"
+    },
+    {
+      "id": "055-fidelity-unresolved-ci-match",
+      "milestone": "continuous",
+      "title": "Disposition or rule fix for four unresolved_ci_match findings of test-fidelity: the fixture files with the dynamic working-directory runner.temp/snap have no disposition and show up in every PR that touches them (side finding of spec 045 / feature 054)",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [
+        "054-stale-dispositions"
+      ],
+      "started": null,
+      "finished": null,
+      "spec_path": null,
+      "plan_path": null
     }
   ],
   "next": "006-specforge-kritis-profile",
