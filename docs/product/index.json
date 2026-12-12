@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-12T01:19:29.500Z",
+  "generated": "2026-12-12T03:11:40.748Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -690,13 +690,13 @@
       "id": "054-stale-dispositions",
       "milestone": "continuous",
       "title": "disposition remove / stale dispositions: a way to retire dispositions whose fingerprint no longer matches (case vf-bim PR #4, Oskar backlog note)",
-      "status": "planned",
-      "stage": null,
+      "status": "done",
+      "stage": "done",
       "depends_on": [
         "047-outer-sandbox-hull"
       ],
-      "started": null,
-      "finished": null,
+      "started": "2026-12-12",
+      "finished": "2026-12-12",
       "spec_path": "project/a1-specforge/spec/045-stale-dispositions.md",
       "plan_path": "project/a1-specforge/plans/045-stale-dispositions-wave-plan.md"
     },
