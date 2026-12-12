@@ -6,6 +6,7 @@
 //             --kind fidelity|skip_increase|class_sweep|config_change --reason <t> --by <who>
 //             (--fingerprint <fp> | --rule <id> --file <path> [--line <n> | --text <t>]) [--project <dir>]
 //   retire  <fingerprint> --reason <t> --by <who> [--project <dir>]   (spec 045: append-only; never deletes, needs no second reviewer)
+//   stale   [--base <ref>] [--project <dir>]   (spec 045: read-only report, stale | live | unevaluated; see disposition-stale.cjs)
 //   review  <fingerprint> --verdict upheld|overturned --reason <t> --by <who> [--project <dir>]
 // Exit 0 recorded / 1 refused (duplicate, unknown fingerprint; JSON `error` on stdout) / 2 usage or
 // unreadable store. There is no --skip and no --ignore: every unknown option is a usage error.
@@ -160,7 +161,7 @@ function cmdRetire(args) {
 
 /** @param {string|undefined} sub @param {string[]} rest */
 function cmdDisposition(sub, rest) {
-  const commands = { add: cmdAdd, review: cmdReview, retire: cmdRetire };
+  const commands = { add: cmdAdd, review: cmdReview, retire: cmdRetire, stale: (rest) => require('./disposition-stale.cjs').cmdStale(rest) }; // lazy: the report pulls in git and scan code
   if (!Object.prototype.hasOwnProperty.call(commands, sub)) {
     process.stderr.write(USAGE);
     process.exitCode = 2;
@@ -171,6 +172,7 @@ function cmdDisposition(sub, rest) {
 
 module.exports = {
   cmdDisposition,
+  _cli: { parseStrict, projectOf, emit, UsageError }, // for disposition-stale.cjs (required lazily, so no load-time cycle)
   pendingOrOverturned: S.pendingOrOverturned,
   changedBetween: S.changedBetween,
   loadEntries: S.loadEntries,

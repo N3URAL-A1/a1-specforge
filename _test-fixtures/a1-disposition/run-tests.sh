@@ -317,5 +317,9 @@ expect "H8 kind config_change with a rule of another kind is refused: exit 2" 2 
 # shellcheck source=cases-retire.sh
 . "$(dirname "${BASH_SOURCE[0]}")/cases-retire.sh"
 
+# ---------- spec 045 (Wave 3): `disposition stale` ----------
+# shellcheck source=cases-stale.sh
+. "$(dirname "${BASH_SOURCE[0]}")/cases-stale.sh"
+
 echo "a1-disposition: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]
