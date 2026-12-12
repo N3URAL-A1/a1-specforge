@@ -1714,5 +1714,21 @@
     "review_reason": "Reinhard: configChange(merge-base afc5a18, HEAD 7957f07) re-measured with verify-base.cjs = fields [ci_evidence], fingerprint 28da01e89862fa83. Diff vs main: only ci_evidence (checks keeps checks/fixtures-xprov/fixtures-rest/enforcement; 5 snapshot-locale names move to full_only, plus xprov-d which was never a required check); outer_sandbox line identical to main. Diff vs b480e30 (basis of upheld 7494d51b372b5665) is exactly the outer_sandbox line from main/053 (upheld by Samuel, ebd1e035b4829178). full_only not abusable: pr-ci-evidence rejects overlap with checks, only neutralises 'skipping' (red/pending/cancelled still count), checks stays non-empty and required.",
     "reviewed_at": "2026-12-11T20:44:54.396Z",
     "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/xprov-egress-audit.cjs:a1ce169976261aa5",
+    "reason": "Not the replaced-file race of a1-owner-flaky: the egress audit is an append-only file that this module only opens with O_APPEND/O_RDONLY (line 72, open path). The module never renames over it or unlinks it (no renameSync/unlinkSync in xprov-egress-audit.cjs), so a reader can not see a replaced inode with nlink 0. nlink !== 1 here must stay: it refuses a hard link that points at a file outside the audit location.",
+    "date": "2026-12-12",
+    "by": "claude-a1-fix",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/xprov-egress-audit.cjs:3e47d5d5e782b38a",
+    "reason": "Not the replaced-file race of a1-owner-flaky: the egress audit is an append-only file that this module only opens with O_APPEND/O_RDONLY (line 167, read path). The module never renames over it or unlinks it (no renameSync/unlinkSync in xprov-egress-audit.cjs), so a reader can not see a replaced inode with nlink 0. nlink !== 1 here must stay: it refuses a hard link that points at a file outside the audit location.",
+    "date": "2026-12-12",
+    "by": "claude-a1-fix",
+    "review": "pending"
   }
 ]

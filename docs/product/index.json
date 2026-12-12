@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-12T03:11:40.748Z",
+  "generated": "2026-12-12T14:39:35.718Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -709,6 +709,30 @@
       "depends_on": [
         "054-stale-dispositions"
       ],
+      "started": null,
+      "finished": null,
+      "spec_path": null,
+      "plan_path": null
+    },
+    {
+      "id": "056-config-guard-unreadable-blob",
+      "milestone": "continuous",
+      "title": "SEC-5: an unreadable blob must not count as unchanged in the config guards (found in the spec 020 review, fail closed)",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [],
+      "started": null,
+      "finished": null,
+      "spec_path": null,
+      "plan_path": null
+    },
+    {
+      "id": "057-store-putfile-link-window",
+      "milestone": "continuous",
+      "title": "Owner store putFile(exclusive) leaves nlink 2 for a moment: a concurrent reader of q-/a- gets store_unsafe (fail-closed); fix on the writer side, never by relaxing the nlink check (Samuel, PR 228 review)",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [],
       "started": null,
       "finished": null,
       "spec_path": null,
