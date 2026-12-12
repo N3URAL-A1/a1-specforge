@@ -1736,5 +1736,16 @@
     "review_reason": "Reinhard, repo-wide search on main 3fec5cd: the egress audit has one writer (appendEgress via xprov-run.cjs:808, O_APPEND|O_CREAT under lock); no production path replaces, unlinks or hard-links it by rename/unlink, so no reader sees an inode with nlink 0. nlink !== 1 stays as the hard-link guard.",
     "reviewed_at": "2026-12-12T14:41:40.031Z",
     "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/owner-store.cjs:5fcfc282c70f46a3",
+    "reason": "Root site of a1-owner-flaky, intentionally kept: st.nlink !== 1 (owner-store.cjs:144, fileUnsafe) must keep refusing a hard link (nlink 2+). Since PR 228 the replaced-during-read case (regular file, nlink 0) is handled before this check in readFileOnce (line 189, bounded re-open, REPLACED_READS); tests in _test-fixtures/a1-owner/fixtures/store-checks.cjs cover nlink 0 re-read, persistent nlink 0 refused, and nlink 2 refused at once. Relaxing this check would open the store to hard-link attacks.",
+    "date": "2026-12-12",
+    "by": "claude-a1-fix",
+    "review": "upheld",
+    "review_reason": "Reinhard on main b3506fc: the fingerprint is line 144 (fileUnsafe, st.nlink !== 1). readFileOnce handles regular file nlink 0 at line 189 before it, re-open bounded by REPLACED_READS=5, then store_unsafe. Tests store-checks.cjs:411 (rename replace re-read), :419 (persistent nlink 0 refused after 2..8 fstats), :433 (real hard link refused with one fstat) exist and check the right thing. Relaxing nlink !== 1 would allow hard-link attacks.",
+    "reviewed_at": "2026-12-12T15:54:18.941Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   }
 ]
