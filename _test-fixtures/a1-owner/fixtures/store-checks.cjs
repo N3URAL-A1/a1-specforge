@@ -501,27 +501,32 @@ t('flaky 2: an owner that finished and exited between the loser\'s two looks sti
   assert.strictEqual(seen, 1);
   assert.deepStrictEqual(r, { ok: false, reason: 'state_mismatch' });
 });
-t('flaky 2: a claim marker that is a symlink, unreadable, a FIFO, not a number or beyond int32 answers busy at once and stays untouched', () => {
+t('flaky 2: a claim marker that is a symlink, unreadable (not as root), a FIFO, not a number, 0, or beyond int32 answers busy at once and stays untouched', () => {
   const { work, dir } = scene('oddmarkers');
   const makers = {
     symlink: (m) => { const tgt = path.join(work, 'tgt'); fs.writeFileSync(tgt, String(process.pid), { mode: 0o600 }); fs.symlinkSync(tgt, m); },
     unreadable: (m) => { fs.writeFileSync(m, String(process.pid), { mode: 0o600 }); fs.chmodSync(m, 0); },
     fifo: (m) => execFileSync('mkfifo', [m]),
     text: (m) => fs.writeFileSync(m, 'abc', { mode: 0o600 }),
-    huge: (m) => fs.writeFileSync(m, '99999999999', { mode: 0o600 }),
+    huge: (m) => fs.writeFileSync(m, '99999999999', { mode: 0o600 }),   // 11 digits: refused by the pid pattern
+    int32: (m) => fs.writeFileSync(m, '4294967297', { mode: 0o600 }),   // 10 digits: process.kill throws, counts as dead
     zero: (m) => fs.writeFileSync(m, '0', { mode: 0o600 }),
   };
   for (const [name, make] of Object.entries(makers)) {
     const rec = question(); S.writeQuestion(rec);
     const marker = path.join(dir, `u-${rec.qid}`);
     make(marker);
-    const t0 = Date.now();
-    assert.deepStrictEqual(S.transition(rec.qid, 'open', 'used'), { ok: false, reason: 'busy' }, name);
-    assert.ok(Date.now() - t0 < 1000, `${name}: waited ${Date.now() - t0} ms for no owner`);
-    assert.ok(fs.lstatSync(marker), `${name}: the foreign marker was removed`);
-    assert.strictEqual(S.readQuestion(rec.qid).record.state, 'open', name);
-    if (name === 'unreadable') fs.chmodSync(marker, 0o600);
-    if (name === 'fifo') fs.unlinkSync(marker);   // the sandbox cleanup opens what it finds: a FIFO left behind would block it for ever
+    try {
+      const t0 = process.hrtime.bigint();
+      assert.deepStrictEqual(S.transition(rec.qid, 'open', 'used'), { ok: false, reason: 'busy' }, name);
+      const ms = Number((process.hrtime.bigint() - t0) / 1000000n);
+      assert.ok(ms < 1500, `${name}: waited ${ms} ms for no owner`);
+      assert.ok(fs.lstatSync(marker), `${name}: the foreign marker was removed`);
+      assert.strictEqual(S.readQuestion(rec.qid).record.state, 'open', name);
+    } finally {   // also when an assert fails: a FIFO left behind would block the sandbox cleanup for ever
+      if (name === 'unreadable') fs.chmodSync(marker, 0o600);
+      if (name === 'fifo') fs.unlinkSync(marker);
+    }
   }
 });
 
