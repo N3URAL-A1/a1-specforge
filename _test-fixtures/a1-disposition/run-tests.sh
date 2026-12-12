@@ -73,6 +73,14 @@
 #   test-fidelity.cjs fullScan(): file cap removed                                                : S8, S11
 #   test-fidelity.cjs fullScan(): unscannable file thrown instead of mapped to scan_limit         : S8b
 #   pr-merge-guards.cjs guardFingerprint(): returns null (fingerprint hidden)                     : S5, S5b, S11b
+#   Spec 045 Wave 4 (surface, sandbox table, index), measured red 2026-12-12 on `git archive` snapshots (run-tests.sh of the snapshot):
+#   disposition.cjs USAGE: the `stale` line removed                                               : R9a
+#   help-disposition.cjs: "Never deletes an entry" removed                                        : R9c
+#   help-disposition.cjs: the whole `stale` block removed                                         : R9b, R9c
+#   verify-run.cjs: padded over 800 lines                                                         : Z1
+#   cases-retire.sh: case label R8a renamed (index no longer finds it)                            : X1
+#   intent-sandbox.cjs DISPOSITIONS: `disposition stale` dropped                                  : a1-intent 5b-H7f2 (only that case)
+#   intent-sandbox.cjs: retire reason text changed                                                : a1-intent 5b-H7f2 (only that case)
 # Spec 045 requirement index (FR-017: every requirement has at least one named case; the check at the end of this file reads these
 # lines and greps each id as a quoted case label in the five case files / the a1-intent suite, so a renamed or deleted case is red):
 #   FR-001: R5a R5f R5l
