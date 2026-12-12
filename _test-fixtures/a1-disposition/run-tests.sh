@@ -41,6 +41,81 @@
 #   test-fidelity.cjs scan(): dispositions not applied                                    : A2, A3, A5, A8 (and a1-test-fidelity H4b)
 #   test-fidelity.cjs scan(): any kind of disposition clears (not only fidelity)          : A2, A3, A5, A8
 #   test-fidelity.cjs scan(): store not loaded                                            : A2, A3, A5, A8, D1-D8
+#   Spec 045 Wave 1 (cases-retire.sh), measured red 2026-12-12 (same method; A1_FX_TOOLS points at the snapshot):
+#   disposition-store.cjs checkRetired(): all-or-none check removed (message "present together") : R5a, R5b, R5c, R5d, R5e
+#   disposition-store.cjs checkRetired(): retired_at ISO check removed                           : R5f
+#   disposition.cjs cmdRetire(): already_retired check removed                                   : R2a
+#   disposition.cjs cmdAdd(): `retired` refusal replaced by `duplicate`                          : R3
+#   disposition.cjs withRetired(): the three keys appended at the end instead of after `by`      : R1, R6 (SC-001 diff, key order)
+#   Spec 045 Wave 2 (consumers; cases live in cases-retire.sh R7a/R8 and the cases-retired.sh files of a1-pr-merge-check, a1-verify,
+#   a1-test-fidelity, plus A14 in a1-fix-class-sweep), measured red 2026-12-12 on `git archive` snapshots via run-suites.sh --root:
+#   disposition-store.cjs clearedFingerprints(): retired filter removed                          : R7a, R8a, a1-test-fidelity RT1, a1-fix-class-sweep A14, a1-verify RV1
+#   disposition-store.cjs pendingOrOverturned(): retired filter on the pending part removed       : a1-pr-merge-check RC1, RC2
+#   disposition-store.cjs pendingOrOverturned(): retired filter on the overturned part removed    : a1-pr-merge-check RC1
+#   disposition-store.cjs reviewIntegrity(): retired entries stay in selfReviewed / upheld        : a1-pr-merge-check RC1
+#   disposition-store.cjs retiredBetween(): built from all entries of head instead of changed     : a1-pr-merge-check RC2 (base-retired entry listed)
+#   pr-merge-guards.cjs configChangeCheck(): retired entry clears the config change              : a1-pr-merge-check RC5
+#   pr-merge-guards.cjs configChangeCheck(): retired_disposition not added to the reason         : a1-pr-merge-check RC5
+#   verify-dispositions.cjs upheldConfigFingerprints(): retired filter removed                    : a1-pr-merge-check RC6, a1-verify RV2, RV3, RV4
+#   verify-dispositions.cjs explainRetired(): lookup removed (record returned as is)              : a1-pr-merge-check RC6, a1-verify RV2, RV3, RV4
+#   verify-base.cjs applySkipIncrease(): retired_disposition not added                            : a1-verify RV1
+#   test-fidelity.cjs scan(): retired_disposition not added to the finding                        : a1-test-fidelity RT1
+#   Spec 045 Wave 3 (`disposition stale`; cases in cases-stale.sh), measured red 2026-12-12 on `git archive` snapshots via run-suites.sh --root:
+#   disposition-stale.cjs fidelityScan(): scan_limit mapped to stale                              : S8, S8b
+#   disposition-stale.cjs fidelityScan(): dirty_tree mapped to stale                              : S9
+#   disposition-stale.cjs staleReport(): store read through withEntries (takes the lock)          : S2b, S10 (.a1 created)
+#   disposition-stale.cjs configVerdict(): verify-config falls through to the CONFIG_GUARDS rule  : S7 (D1: live verify-config reads stale)
+#   disposition-stale.cjs verifyConfigVerdict(): identical-tree check removed                     : S7b
+#   disposition-stale.cjs decide(): class_sweep mapped to stale                                   : S4, S4b
+#   disposition-stale.cjs configVerdict(): base_unresolved mapped to stale                        : S6, S7c, S10c
+#   disposition-stale.cjs staleReport(): retired entries listed (filter removed)                  : S3
+#   disposition-stale.cjs isDirty(): untracked files count as dirty                               : S9b
+#   test-fidelity.cjs fullScan(): file cap removed                                                : S8, S11
+#   test-fidelity.cjs fullScan(): unscannable file thrown instead of mapped to scan_limit         : S8b
+#   pr-merge-guards.cjs guardFingerprint(): returns null (fingerprint hidden)                     : S5, S5b, S11b
+#   Spec 045 Wave 4 (surface, sandbox table, index), measured red 2026-12-12 on `git archive` snapshots (run-tests.sh of the snapshot):
+#   disposition.cjs USAGE: the `stale` line removed                                               : R9a
+#   help-disposition.cjs: "Never deletes an entry" removed                                        : R9c
+#   help-disposition.cjs: the whole `stale` block removed                                         : R9b, R9c
+#   verify-run.cjs: padded over 800 lines                                                         : Z1
+#   cases-retire.sh: case label R8a renamed (index no longer finds it)                            : X1
+#   intent-sandbox.cjs DISPOSITIONS: `disposition stale` dropped                                  : a1-intent 5b-H7f2 (only that case)
+#   intent-sandbox.cjs: retire reason text changed                                                : a1-intent 5b-H7f2 (only that case)
+#   Spec 045 review fix round 1 (SEC-1/2/3, Reinhard optional, NITs), measured red 2026-12-12 on whole-tree `rsync` snapshots (suite of the snapshot):
+#   disposition-store.cjs relievedBy(): old rule (every retired entry relieves)                    : a1-pr-merge-check RC1 (3), RC1c (2), RC5c
+#   disposition-store.cjs relievedBy(): never relieves (a retirement of a base entry blocks too)    : a1-pr-merge-check RC1b (2), RC1c
+#   disposition-store.cjs reviewIntegrity(): old retired filter                                    : a1-pr-merge-check RC1 (3)
+#   disposition-store.cjs pendingOrOverturned(): old retired filter on the pending part             : a1-pr-merge-check RC1 (2), RC1c (2), RC5c
+#   disposition-store.cjs pendingOrOverturned(): old retired filter on the overturned part          : a1-pr-merge-check RC1 (2)
+#   disposition-stale.cjs isDirty(): `--no-optional-locks` removed (git status rewrites .git/index) : S12
+#   disposition-stale.cjs configVerdict(): scan_failed for an unreadable state removed              : S13, S13b
+#   pr-merge-guards.cjs configGuardStates(): unreadable = tree only (attribute set ignored)         : S13b
+#   pr-merge-guards.cjs configGuardStates(): unreadable = attribute set only (tree ignored)         : S13 (2)
+#   disposition.cjs cmdReview(): retired refusal removed                                           : R3c (2)
+#   disposition-store.cjs checkRetired(): Date.parse check removed                                 : R5f2 (6)
+#   disposition-store.cjs ISO_TIMESTAMP_RE: prefix `YYYY-MM-DDT` only                              : R5f3 (6)
+#   disposition-stale.cjs staleReport(): entry keys fingerprint before kind                         : S1
+#   help-disposition.cjs: "A retired entry is refused" removed / verify-config rule / scan_failed    : R9e / R9d / R9d
+#   (A mutant that removed an env wrapper around the other git calls of `stale` survived: those calls are read-only plumbing, so the wrapper was dropped.)
+# Spec 045 requirement index (FR-017: every requirement has at least one named case; the check at the end of this file reads these
+# lines and greps each id as a quoted case label in the five case files / the a1-intent suite, so a renamed or deleted case is red):
+#   FR-001: R5a R5f R5f2 R5f3 R5l
+#   FR-002: R1
+#   FR-003: R2a R2o
+#   FR-004: R3 R3c
+#   FR-005: R4a
+#   FR-006: R7a R8a RC5 RT1 RV2
+#   FR-007: RC1 RC1b
+#   FR-008: RC2
+#   FR-009: RC5 RT1 RV1
+#   FR-010: S1 S2 S12
+#   FR-011: S1 S8 S13 S13b
+#   FR-012: S5 S7
+#   FR-013: S4
+#   FR-014: S11 S11b
+#   FR-015: R9a R9b R9c
+#   FR-016: 5b-H7f2
+#   FR-017: Z1 X1
 unset A1_VAULT_ROOT A1_VAULT_WRITER_HOST A1_HOST_ID
 set -u
 
@@ -293,6 +368,26 @@ dis add --kind config_change --rule verify-config --file .a1/verify.json --text 
 expect "H7b kind config_change with rule verify-config (round B verify_config_changed) is accepted: exit 0, fingerprint starts verify-config:.a1/verify.json:" "0|1" "$RC|$(store 'j.filter(e=>e.kind==="config_change"&&e.fingerprint.startsWith("verify-config:.a1/verify.json:")).length')"
 dis add --kind config_change --rule skipped-test --file .a1/fidelity.json --text x --reason "fixture: cfg" --by fx
 expect "H8 kind config_change with a rule of another kind is refused: exit 2" 2 "$RC"
+
+# ---------- spec 045 (Wave 1): retired state and `disposition retire` ----------
+# shellcheck source=cases-retire.sh
+. "$(dirname "${BASH_SOURCE[0]}")/cases-retire.sh"
+
+# ---------- spec 045 (Wave 3): `disposition stale` ----------
+# shellcheck source=cases-stale.sh
+. "$(dirname "${BASH_SOURCE[0]}")/cases-stale.sh"
+
+# ---------- spec 045 (Wave 4, FR-017): every requirement has a named case (index in the header) ----------
+X_FILES=("$REPO_ROOT"/_test-fixtures/a1-disposition/cases-*.sh "$REPO_ROOT"/_test-fixtures/a1-disposition/run-tests.sh \
+  "$REPO_ROOT"/_test-fixtures/a1-pr-merge-check/cases-retired.sh "$REPO_ROOT"/_test-fixtures/a1-test-fidelity/cases-retired.sh \
+  "$REPO_ROOT"/_test-fixtures/a1-verify/cases-retired.sh "$REPO_ROOT"/_test-fixtures/a1-intent/cases/05b-child-seal.sh)
+X_FRS=0; X_MISSING=""
+while read -r _h fr ids; do
+  X_FRS=$((X_FRS + 1)); fr="${fr%:}"
+  [[ -n "$ids" ]] || X_MISSING="$X_MISSING $fr(no-case)"
+  for id in $ids; do grep -qF -e "\"$id " "${X_FILES[@]}" 2>/dev/null || X_MISSING="$X_MISSING $fr/$id"; done
+done < <(grep -E '^#   FR-[0-9]{3}: ' "${BASH_SOURCE[0]}")
+expect "X1 the header index names a live case for each of the 17 requirements (count 17, missing:none)" "17|" "$X_FRS|$X_MISSING"
 
 echo "a1-disposition: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]

@@ -31,7 +31,11 @@ const KINDS = Object.freeze({
 });
 const REVIEWS = Object.freeze(['pending', 'upheld', 'overturned']);
 const VERDICTS = Object.freeze(['upheld', 'overturned']);
-const ENTRY_KEYS = Object.freeze(['kind', 'fingerprint', 'reason', 'date', 'by', 'review', 'review_reason', 'reviewed_at', 'reviewed_by']);
+// Spec 045: retired_at / retired_by / retired_reason are optional, all three or none; `disposition retire` writes them directly after `by`.
+// A real ISO 8601 date-time: date, T, hh:mm, optional seconds and fraction, optional zone. Date.parse then rules out month 13 and the like.
+const ISO_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?$/;
+const RETIRED_KEYS = Object.freeze(['retired_at', 'retired_by', 'retired_reason']);
+const ENTRY_KEYS = Object.freeze(['kind', 'fingerprint', 'reason', 'date', 'by', ...RETIRED_KEYS, 'review', 'review_reason', 'reviewed_at', 'reviewed_by']);
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const MAX_ENTRIES = 5000;
 const MAX_REASON = 2000;
@@ -103,6 +107,19 @@ function checkText(name, value, max) {
   return value;
 }
 
+/** True when the entry carries the retired state (spec 045). A retired entry clears nothing and blocks nothing. */
+function isRetired(e) { return e.retired_at !== undefined; }
+
+/** Spec 045 FR-001: the three retired keys are present together or not at all; text and ISO time are validated. */
+function checkRetired(e) {
+  const present = RETIRED_KEYS.filter((k) => e[k] !== undefined);
+  if (present.length === 0) return;
+  if (present.length !== RETIRED_KEYS.length) throw bad(`retired_at, retired_by and retired_reason must be present together (found only ${present.join(', ')})`);
+  if (typeof e.retired_at !== 'string' || !ISO_TIMESTAMP_RE.test(e.retired_at) || Number.isNaN(Date.parse(e.retired_at))) throw bad('retired_at must be an ISO timestamp (YYYY-MM-DDThh:mm...)');
+  checkText('retired_by', e.retired_by, MAX_BY);
+  checkText('retired_reason', e.retired_reason, MAX_REASON);
+}
+
 /** Validates one stored entry; returns it unchanged, throws DispositionError. */
 function checkEntry(e) {
   if (e === null || typeof e !== 'object' || Array.isArray(e)) throw bad('entry must be an object');
@@ -114,6 +131,7 @@ function checkEntry(e) {
   if (typeof e.date !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(e.date)) throw bad('date must start with YYYY-MM-DD');
   if (!REVIEWS.includes(e.review)) throw bad(`review must be ${REVIEWS.join(' | ')}`);
   if (e.review !== 'pending') checkText('review_reason', e.review_reason, MAX_REASON);
+  checkRetired(e);
   return e;
 }
 
@@ -150,9 +168,17 @@ function loadEntries(project) {
   return parseEntries(text, FILE_GIT);
 }
 
-/** Fingerprints that clear findings of `kind`: pending or upheld entries (an overturned one clears nothing). */
+/** Fingerprints that clear findings of `kind`: pending or upheld entries (an overturned or a retired one clears nothing). */
 function clearedFingerprints(entries, kind) {
-  return new Set(entries.filter((e) => e.kind === kind && e.review !== 'overturned').map((e) => e.fingerprint));
+  return new Set(entries.filter((e) => e.kind === kind && e.review !== 'overturned' && !isRetired(e)).map((e) => e.fingerprint));
+}
+
+/** The retired_* triple of an entry (spec 045 FR-009: what a consumer names when a retired fingerprint returns). */
+function retiredInfo(e) { return { retired_by: e.retired_by, retired_at: e.retired_at, retired_reason: e.retired_reason }; }
+
+/** Map fingerprint -> { retired_by, retired_at, retired_reason } of the retired entries (of `kind` when given). Pure. */
+function retiredByFingerprint(entries, kind) {
+  return new Map(entries.filter((e) => isRetired(e) && (kind === undefined || e.kind === kind)).map((e) => [e.fingerprint, retiredInfo(e)]));
 }
 
 // ---------- write (lock + atomic rename) ----------
@@ -259,27 +285,45 @@ function isSelfReviewed(e) {
   return e.reviewed_by.trim().toLowerCase() === String(e.by).trim().toLowerCase();
 }
 
+/**
+ * Spec 045 review round 1 (SEC-1): the entries of `headRef` whose retirement counts in merge-check. A retired entry relieves a block only when
+ * its fingerprint was already in the store at the merge-base; one created AND retired on the branch counts like a not retired one (retire must
+ * not be a bypass of disposition_unreviewed / disposition_self_reviewed). Returns a predicate over entries of `headRef`.
+ */
+function relievedBy(project, baseRef) {
+  const atBase = new Set(entriesAt(project, baseRef).map((e) => e.fingerprint));
+  return (e) => isRetired(e) && atBase.has(e.fingerprint);
+}
+
 /** Merge-check feed for the entries new/changed base..head: self-reviewed verdicts and the newly upheld list (reported, not blocking). */
 function reviewIntegrity(project, baseRef, headRef = 'HEAD') {
-  const changed = changedBetween(project, baseRef, headRef);
-  const selfReviewed = changed.filter(isSelfReviewed).map((e) => ({ reason: 'disposition_self_reviewed', kind: e.kind, fingerprint: e.fingerprint, by: e.by, reviewed_by: e.reviewed_by || null }));
-  const upheld = changed.filter((e) => e.review === 'upheld').map((e) => ({ kind: e.kind, fingerprint: e.fingerprint, by: e.by, reviewed_by: e.reviewed_by || null, reason: e.reason, review_reason: e.review_reason }));
+  const relieved = relievedBy(project, baseRef);
+  const live = changedBetween(project, baseRef, headRef).filter((e) => !relieved(e)); // spec 045 FR-007 + SEC-1: only a retirement of a base entry relieves
+  const selfReviewed = live.filter(isSelfReviewed).map((e) => ({ reason: 'disposition_self_reviewed', kind: e.kind, fingerprint: e.fingerprint, by: e.by, reviewed_by: e.reviewed_by || null }));
+  const upheld = live.filter((e) => e.review === 'upheld').map((e) => ({ kind: e.kind, fingerprint: e.fingerprint, by: e.by, reviewed_by: e.reviewed_by || null, reason: e.reason, review_reason: e.review_reason }));
   return { selfReviewed, upheld };
+}
+
+/** Spec 045 FR-008: entries of `headRef` that are retired and new or changed since `baseRef`: [{ kind, fingerprint, retired_by, retired_at, retired_reason }]. Informational. */
+function retiredBetween(project, baseRef, headRef = 'HEAD') {
+  return changedBetween(project, baseRef, headRef).filter(isRetired).map((e) => ({ kind: e.kind, fingerprint: e.fingerprint, ...retiredInfo(e) }));
 }
 
 /**
  * The merge-check feed (wave 10): [{ reason, kind, fingerprint }].
  * disposition_unreviewed: a changed entry still pending. disposition_overturned: any overturned entry at head.
+ * An entry retired on the branch is skipped only when it already existed at the merge-base (relievedBy).
  */
 function pendingOrOverturned(project, baseRef, headRef = 'HEAD') {
-  const pending = changedBetween(project, baseRef, headRef).filter((e) => e.review === 'pending').map((e) => ({ reason: 'disposition_unreviewed', kind: e.kind, fingerprint: e.fingerprint }));
-  const overturned = entriesAt(project, headRef).filter((e) => e.review === 'overturned').map((e) => ({ reason: 'disposition_overturned', kind: e.kind, fingerprint: e.fingerprint }));
+  const relieved = relievedBy(project, baseRef);
+  const pending = changedBetween(project, baseRef, headRef).filter((e) => e.review === 'pending' && !relieved(e)).map((e) => ({ reason: 'disposition_unreviewed', kind: e.kind, fingerprint: e.fingerprint }));
+  const overturned = entriesAt(project, headRef).filter((e) => e.review === 'overturned' && !relieved(e)).map((e) => ({ reason: 'disposition_overturned', kind: e.kind, fingerprint: e.fingerprint }));
   return [...pending, ...overturned];
 }
 
 module.exports = {
   DispositionError, KINDS, VERDICTS, FILE_GIT, MAX_REASON, MAX_BY,
   normalise, textHash, isSafeFile, fingerprintOf, parseFingerprint, checkFingerprint, checkText,
-  checkEntry, parseEntries, loadEntries, clearedFingerprints, withEntries, entriesAt, changedBetween, pendingOrOverturned,
+  checkEntry, isRetired, retiredByFingerprint, retiredBetween, parseEntries, loadEntries, clearedFingerprints, withEntries, entriesAt, changedBetween, pendingOrOverturned,
   isSelfReviewed, reviewIntegrity, acquireLock, releaseLock, ownsLock,
 };

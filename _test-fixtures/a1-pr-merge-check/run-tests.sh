@@ -658,10 +658,17 @@ expect "CE37c decide: event push is not counted" "check_missing" "$(decwhy "{raw
 expect "CE37d decide: another workflow is not counted" "check_missing" "$(decwhy "{raw:$RAW,list:m=>[m('a','pass'),m('b','pass',{workflow:'lint'})]}")"
 expect "CE37b link without /actions/runs/ is not counted" "check_missing" "$(decwhy "{raw:$RAW,list:m=>[m('a','pass'),m('b','pass',{link:'https://github.com/o/r/runs/3'})]}")"
 expect "CE38 decide: listed skipping -> ci_check_red" '"reasons":["ci_check_red:b"]' "$(dec "{raw:$RAW,list:m=>[m('a','pass'),m('b','skipping')]}" | sed 's/.*\("reasons":[^]]*]\).*/\1/')"
+RAWF='{workflow:"test",checks:["a","b"],unchanged:["guard.txt"],full_only:["f"]}'
+expect "CE38b decide: a skipped full_only job is neutral -> used" '{"used":true,"why":"ok","reasons":[],"listed":1}' "$(dec "{raw:$RAWF,list:m=>[m('a','pass'),m('b','pass'),m('f','skipping')]}")"
+expect "CE38c decide: a skipped job NOT in full_only still means local run" "workflow_entry_not_pass" "$(decwhy "{raw:$RAWF,list:m=>[m('a','pass'),m('b','pass'),m('g','skipping')]}")"
+expect "CE38d decide: a red full_only job is still red" '"reasons":["ci_check_red:f"]' "$(dec "{raw:$RAWF,list:m=>[m('a','pass'),m('b','pass'),m('f','fail')]}" | sed 's/.*\("reasons":[^]]*]\).*/\1/')"
+expect "CE38e decide: a skipped checks job stays red next to a skipped full_only job" '"reasons":["ci_check_red:b"]' "$(dec "{raw:$RAWF,list:m=>[m('a','pass'),m('b','skipping'),m('f','skipping')]}" | sed 's/.*\("reasons":[^]]*]\).*/\1/')"
 echo changed > "$P/guard.txt"; g "$P" commit -q -am g
 expect "CE39 decide: guarded path changed -> protected_path_changed, gh never asked" "protected_path_changed|0" "$(decwhy "{raw:$RAW,list:m=>[]}")|$(dec "{raw:$RAW,list:m=>[]}" | sed 's/.*"listed":\([0-9]*\).*/\1/')"
 expect "CE41 decide: counting reporter in the plan -> counting_reporter, gh never asked" '{"used":false,"why":"counting_reporter","reasons":[],"listed":0}' "$(dec "{raw:{workflow:'test',checks:['a','b']},counting:true,list:m=>[m('a','pass'),m('b','pass')]}")"
 expect "CE42 R-4 pathsChanged is literal: a glob and pathspec magic do not match the changed guard.txt, the exact name does" "false|false|true" "$(node -e 'const CE=require(process.argv[1]+"/_shared/lib/pr-ci-evidence.cjs");const b=require("child_process").execFileSync("git",["-C",process.argv[2],"rev-parse","main"],{encoding:"utf8"}).trim();console.log([["gua*.txt"],[":(top)guard.txt"],["guard.txt"]].map(p=>CE.pathsChanged(process.argv[2],b,p)).join("|"))' "$LIBROOT" "$P")"
+expect "CE40b parseCiEvidence: full_only must be an array" "bad_config" "$(node -e 'const CE=require(process.argv[1]+"/_shared/lib/pr-ci-evidence.cjs");try{CE.parseCiEvidence({ci_evidence:{workflow:"t",checks:["a"],full_only:"f"}})}catch(e){console.log(e.reason||e.code)}' "$LIBROOT")"
+expect "CE40c parseCiEvidence: full_only must not repeat a checks name" "bad_config" "$(node -e 'const CE=require(process.argv[1]+"/_shared/lib/pr-ci-evidence.cjs");try{CE.parseCiEvidence({ci_evidence:{workflow:"t",checks:["a"],full_only:["a"]}})}catch(e){console.log(e.reason||e.code)}' "$LIBROOT")"
 expect "CE40 parseCiEvidence: workflow is required" "bad_config" "$(node -e 'const CE=require(process.argv[1]+"/_shared/lib/pr-ci-evidence.cjs");try{CE.parseCiEvidence({ci_evidence:{checks:["a"]}})}catch(e){console.log(e.reason||e.code)}' "$LIBROOT")"
 
 # ---------- CEW: ci_evidence_why in the gate-log record (spec 027 FR-004, Task 3.1) ----------
@@ -690,6 +697,7 @@ expect "CEW4 every record of CEW1-3 has an integer duration_ms" "true|true|true"
 . "$(dirname "${BASH_SOURCE[0]}")/cases-bootstrap.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/cases-status-pins.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/cases-hull.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/cases-retired.sh"
 
 echo "a1-pr-merge-check: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]

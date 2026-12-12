@@ -1684,6 +1684,17 @@
   },
   {
     "kind": "config_change",
+    "fingerprint": "verify-config:.a1/verify.json:7494d51b372b5665",
+    "reason": "ci_evidence: five snapshot-locale names leave checks (they run only in the manual full run), new full_only list with the same six names; spec 027 FR-009 amendment 2026-12-10, PR 209",
+    "date": "2026-12-10",
+    "by": "ai-harness-8",
+    "review": "upheld",
+    "review_reason": "Reinhard re-review of b480e30: full_only cannot be abused (base ci_evidence must equal head, .github/ and suite-groups.json are in unchanged); checks stays required and the release gate is enforced by the main ruleset",
+    "reviewed_at": "2026-12-10T08:17:29.114Z",
+    "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "config_change",
     "fingerprint": "verify-config:.a1/verify.json:ebd1e035b4829178",
     "reason": "Feature 053 (spec 044 FR-001): .a1/verify.json gains exactly one key, outer_sandbox {required:false, network:off, tmp_prefixes:[]}; sha256 of the file without that line equals main, commands hash unchanged. Declaration only, required:false forces no hull. Needs a second reviewer (FR-019 bootstrap case).",
     "date": "2026-12-11",
@@ -1692,5 +1703,16 @@
     "review_reason": "Samuel (2nd reviewer, not author): configChange(merge-base 85190c8, HEAD ae94908) = fields [outer_sandbox], fingerprint ebd1e035b4829178, re-measured with verify-base.cjs; diff is exactly one line outer_sandbox {required:false, network:off, tmp_prefixes:[]}; sha256 without it = main a88cdc33...; bootstrap run uses base-export hull, network off; fixes bb70193..ae94908 close SEC-1/2/3, no MAJOR/BLOCKER",
     "reviewed_at": "2026-12-11T09:10:25.909Z",
     "reviewed_by": "samuel"
+  },
+  {
+    "kind": "config_change",
+    "fingerprint": "verify-config:.a1/verify.json:28da01e89862fa83",
+    "reason": "ci_evidence: five snapshot-locale names leave checks (manual full run only), new full_only list with the same six names; spec 027 FR-009 amendment 2026-12-10, PR 209. Same change as 7494d51b372b5665, re-fingerprinted after main (053) added outer_sandbox to the base.",
+    "date": "2026-12-11",
+    "by": "ai-harness-8",
+    "review": "upheld",
+    "review_reason": "Reinhard: configChange(merge-base afc5a18, HEAD 7957f07) re-measured with verify-base.cjs = fields [ci_evidence], fingerprint 28da01e89862fa83. Diff vs main: only ci_evidence (checks keeps checks/fixtures-xprov/fixtures-rest/enforcement; 5 snapshot-locale names move to full_only, plus xprov-d which was never a required check); outer_sandbox line identical to main. Diff vs b480e30 (basis of upheld 7494d51b372b5665) is exactly the outer_sandbox line from main/053 (upheld by Samuel, ebd1e035b4829178). full_only not abusable: pr-ci-evidence rejects overlap with checks, only neutralises 'skipping' (red/pending/cancelled still count), checks stays non-empty and required.",
+    "reviewed_at": "2026-12-11T20:44:54.396Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   }
 ]

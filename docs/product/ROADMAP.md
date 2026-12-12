@@ -4,7 +4,7 @@ type: roadmap
 project: a1-specforge
 title: "a1-specforge — Roadmap"
 status: active
-updated: 2026-12-11
+updated: 2026-12-12
 source: "migrated from docs/roadmap.md v3.0 (2026-07-10)"
 milestones:
   - id: m0-repo-extract
@@ -556,10 +556,21 @@ features:
   - id: 054-stale-dispositions
     milestone: continuous
     title: "disposition remove / stale dispositions: a way to retire dispositions whose fingerprint no longer matches (case vf-bim PR #4, Oskar backlog note)"
+    status: done
+    stage: done
+    depends_on:
+      - 047-outer-sandbox-hull
+    started: 2026-12-12
+    finished: 2026-12-12
+    spec_path: project/a1-specforge/spec/045-stale-dispositions.md
+    plan_path: project/a1-specforge/plans/045-stale-dispositions-wave-plan.md
+  - id: 055-fidelity-unresolved-ci-match
+    milestone: continuous
+    title: "Disposition or rule fix for four unresolved_ci_match findings of test-fidelity: the fixture files with the dynamic working-directory runner.temp/snap have no disposition and show up in every PR that touches them (side finding of spec 045 / feature 054)"
     status: planned
     stage: null
     depends_on:
-      - 047-outer-sandbox-hull
+      - 054-stale-dispositions
     started: null
     finished: null
     spec_path: null
@@ -650,11 +661,6 @@ None.
 
 ## Changelog
 
-- **2026-11-16** — 027-lean-pipeline -> started — stage transition via `product stage`
-- **2026-11-24** — 027-lean-pipeline -> done — stage transition via `product stage`
-- **2026-11-28** — feature '032-context-pressure-gate' added — A runtime hook reads the latest usage record of the session transcript, warns past a context threshold and points to STATUS/PLAN instead of writing an LLM summary; gate id context-pressure in gates-registry.md, fixtures for 200k and 1M windows. Ships _shared/lib/hook-runtime.cjs (stable hook ids, disable list, fail-closed input cap, watchdog) because this is the second runtime hook. Source: analysis project/a1-specforge/analyses/2026-11-27-general.md F-001, F-008.
-- **2026-11-28** — feature '033-review-dedupe-verify' added — a1-pr-review and a1-analyze merge duplicate findings of several reviewers by offending evidence (strictest severity kept) and send each unique BLOCKER/MAJOR to a second agent that tries to refute it; bad input fails closed. Check the Workflow tool API before relying on it. Source: analysis project/a1-specforge/analyses/2026-11-27-general.md F-006.
-- **2026-11-28** — feature '034-skill-trace-grading' added — a1-tools skill trace-grade checks a recorded tool-call timeline against a skill's step order with deterministic matchers (tool name plus argument regex), no LLM classifier; one compliant and one non-compliant trace fixture per skill; result feeds a1-evolve. Live runs are opt-in and outside CI. Source: analysis project/a1-specforge/analyses/2026-11-27-general.md F-002.
 - **2026-11-28** — feature '035-unicode-check-code-files' added — _shared/lib/dashboard-read.cjs, depth-pass.cjs and xprov-filter.cjs hold their invisible characters as numeric escapes, then bin/check-unicode-safety.cjs also scans .cjs, .sh, .jsonl, .toml and .html; deliberate probes in test files get a named exemption. Follow-up of PR #143.
 - **2026-11-28** — 035-unicode-check-code-files: four tracked test scripts also hold one raw invisible character each (_test-fixtures/a1-depth-pass/run-tests.sh, a1-intent/cases/09-schema.sh, a1-xprov/parts/03-hardening.sh, a1-xprov/parts/33-handover-check.sh) — review of PR #144: spec 035 must list them as exemptions or escape candidates; spec 032 must carry _shared/lib/context-pressure.cjs (message.id dedupe as in cost.cjs), hook ids in gates-registry.md and no profiles before three hooks
 - **2026-12-01** — feature '036-ci-cost-guard' added — Prevent runaway GitHub Actions minutes in every project
@@ -750,6 +756,11 @@ None.
 - **2026-12-11** — 053-outer-sandbox-declaration -> merge — stage transition via `product stage`
 - **2026-12-11** — 053-outer-sandbox-declaration -> origin-cleanup — stage transition via `product stage`
 - **2026-12-11** — 053-outer-sandbox-declaration -> done — stage transition via `product stage`
+- **2026-12-11** — feature.md created for '054-stale-dispositions' — formal spec/plan attached via `product feature-init`
+- **2026-12-12** — feature '055-fidelity-unresolved-ci-match' added — new feature via `product add-feature`
+- **2026-12-12** — 054-stale-dispositions -> merge — stage transition via `product stage`
+- **2026-12-12** — 054-stale-dispositions -> origin-cleanup — stage transition via `product stage`
+- **2026-12-12** — 054-stale-dispositions -> done — stage transition via `product stage`
 
 ## Appendix — migrated details
 

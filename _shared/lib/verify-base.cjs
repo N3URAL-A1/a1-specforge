@@ -550,16 +550,18 @@ function skipFingerprint(commandId, baseSkipped, headSkipped) {
  * recorded. Counts that are unknown on either side (no report) are not judged.
  * @param {object[]} commands settled head records
  * @param {Map<string, number|null>} baseSkipped skipped count per command id on the base side
- * @param {Set<string>} cleared fingerprints of non-overturned skip_increase dispositions
+ * @param {Set<string>} cleared fingerprints of non-overturned, not retired skip_increase dispositions
+ * @param {Map<string, object>} [retired] spec 045: retired skip_increase entries by fingerprint; a returning one is named in `skip_increase.retired_disposition`
  * @returns {object[]} new records; a record with an increase carries `skip_increase: {base, head, fingerprint, dispositioned}`
  */
-function applySkipIncrease(commands, baseSkipped, cleared) {
+function applySkipIncrease(commands, baseSkipped, cleared, retired = new Map()) {
   return commands.map((c) => {
     const base = baseSkipped.get(c.id);
     if (typeof c.skipped !== 'number' || typeof base !== 'number' || c.skipped <= base) return c;
     const fingerprint = skipFingerprint(c.id, base, c.skipped);
     const dispositioned = cleared.has(fingerprint);
-    return { ...c, reason: c.reason === null && !dispositioned ? 'skip_increase' : c.reason, skip_increase: { base, head: c.skipped, fingerprint, dispositioned } };
+    const retiredInfo = !dispositioned && retired.has(fingerprint) ? { retired_disposition: retired.get(fingerprint) } : {}; // spec 045 FR-009
+    return { ...c, reason: c.reason === null && !dispositioned ? 'skip_increase' : c.reason, skip_increase: { base, head: c.skipped, fingerprint, dispositioned, ...retiredInfo } };
   });
 }
 

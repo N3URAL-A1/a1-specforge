@@ -202,12 +202,13 @@
       "paths": [
         "_shared/lib/disposition-store.cjs",
         "_shared/lib/disposition.cjs",
+        "_shared/lib/disposition-stale.cjs",
         "_shared/lib/help-disposition.cjs"
       ],
       "reach": [
         "bash",
         "-c",
-        "node _shared/a1-tools.cjs disposition add --kind fidelity --fingerprint rule-x:src/a.js:abc123def4567890 --reason probe --by pilot --project \"$TMPDIR\" 2>&1"
+        "out=\"$(node _shared/a1-tools.cjs disposition stale --project \"$TMPDIR\" 2>&1)\"; case \"$out\" in *\\\"action\\\":\\\"stale\\\"*) ;; *) echo \"stale report broken: $out\"; exit 9;; esac; node _shared/a1-tools.cjs disposition add --kind fidelity --fingerprint rule-x:src/a.js:abc123def4567890 --reason probe --by pilot --project \"$TMPDIR\" 2>&1"
       ],
       "expect": {
         "exit": 2,
@@ -967,6 +968,7 @@
         "_shared/lib/verify-base.cjs",
         "_shared/lib/verify-check.cjs",
         "_shared/lib/verify-cli.cjs",
+        "_shared/lib/verify-dispositions.cjs",
         "_shared/lib/verify-feature-map.cjs",
         "_shared/lib/verify-host.cjs",
         "_shared/lib/verify-lock.cjs",
