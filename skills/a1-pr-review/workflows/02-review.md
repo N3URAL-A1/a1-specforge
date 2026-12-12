@@ -140,6 +140,8 @@ Exit 2: STOP (the head moved since 2.1b: re-run 2.1b and 2.2). Exit 1 is the rec
 Reinhard reviews every disposition added or changed in the diff: `git -C "<worktree_path>" diff main...HEAD -- .a1/dispositions.json`
 (list the fingerprints for the 2.2 brief before spawning). Each gets a verdict: `upheld` (the reason justifies it) or
 `overturned` (the reason does not justify it, or the finding is real). Record each one. `disposition` takes no `--phase`.
+An entry that carries `retired_at` (merge check: `retired_dispositions[]`) gets no verdict and no `disposition review`
+(the command refuses it with `error: retired`); Reinhard reads only the retire reason and flags a retire that hides a real finding.
 No changed disposition: nothing to record, go to 2.4.
 
 ```bash

@@ -274,7 +274,10 @@ const XPROV_RECOMMEND = 'prints the hint for the Codex-review chat question and 
 const TRANSCRIPTS = 'reads Claude Code session transcripts under ~/.claude/projects/';
 const ROW_R = 'row R (progress) has no Bash';
 const OWN_FINDINGS = 'an autonomous child must not clear its own findings (reviewed human or reviewer decision)';
-const DISPOSITIONS = Object.freeze({ 'disposition add': OWN_FINDINGS, 'disposition review': OWN_FINDINGS });
+// Spec 045 FR-016: retire edits the store and the report runs a full scan plus git merge-base reads; both stay owner-side.
+const RETIRE_FINDINGS = "an autonomous child must not retire its own or others' findings (reviewed human or reviewer decision)";
+const STALE_REPORT = 'runs a full test-fidelity scan and git merge-base reads; stays owner-side so the sandbox surface does not grow';
+const DISPOSITIONS = Object.freeze({ 'disposition add': OWN_FINDINGS, 'disposition review': OWN_FINDINGS, 'disposition retire': RETIRE_FINDINGS, 'disposition stale': STALE_REPORT });
 const SPAWNS_PROCESSES = 'spawns non-git processes; runs owner-side (SEC-5)';
 // Spec 027 slice 4 PR B: `wave checks` runs the realpath, schema and test-fidelity gates as node children of the facade and writes their gate-log lines (a write).
 const WAVE_CHECKS = 'spawns the three per-wave gates as node child processes (a write: one gate-log line each); runs owner-side (SEC-5, as verify run)';

@@ -841,6 +841,28 @@ h7f_excl="$(node -e '
 if [[ -z "$h7f_bad" && "$h7f_n" -eq 14 && "$h7f_excl" == "6/0" ]]; then ok "5b-H7f disposition add/review: refused 77 for 7 actions (14 calls), nothing written, reason recorded for 6 actions, on no allowlist ($h7f_excl) [FR-041, spec 017 Q23]"
 else bad "5b-H7f disposition add/review: refused 77 for every action, nothing written, reason recorded, on no allowlist [FR-041, spec 017 Q23]" "calls $h7f_n; bad:$h7f_bad; excl/allow $h7f_excl"; fi
 
+# ---------- H7f2 (spec 045 FR-016): disposition retire / stale are owner-side too ----------
+# Same two directions as H7f: the table holds the exact reason for all six skill actions and no allowlist has the call; a child call
+# in `execute` is refused with 77 and writes no store. The 14-call loop above stays as it is (more calls would only cost a1-intent time).
+w5b_probe_sandbox h7f2
+h7f2_bad=""
+for h7f2_sub in retire stale; do
+  child execute real-proj disposition "$h7f2_sub" "skipped-test:src/a.js:0123456789abcdef" --reason r --by x
+  [[ "$RC" -eq 77 ]] || h7f2_bad="$h7f2_bad execute/$h7f2_sub=$RC"
+done
+[[ ! -e "$CWD/.a1/dispositions.json" && ! -e "$W5B_PRIMARY/.a1/dispositions.json" ]] || h7f2_bad="$h7f2_bad wrote-dispositions-file"
+h7f2_excl="$(node -e '
+  const C = require(process.argv[1] + "/intent-constants.cjs");
+  const want = {
+    "disposition retire": "an autonomous child must not retire its own or others\x27 findings (reviewed human or reviewer decision)",
+    "disposition stale": "runs a full test-fidelity scan and git merge-base reads; stays owner-side so the sandbox surface does not grow",
+  };
+  const acts = ["new-feature", "continue-feature", "plan", "execute", "fix", "progress"];
+  console.log(acts.filter((a) => Object.keys(want).every((k) => C.INTENT_CHILD_EXCLUSIONS[a][k] === want[k])).length
+    + "/" + acts.filter((a) => Object.keys(want).some((k) => C.INTENT_CHILD_ALLOWLIST[a].includes(k))).length);' "$INTENT_LIB" 2>&1)"
+if [[ -z "$h7f2_bad" && "$h7f2_excl" == "6/0" ]]; then ok "5b-H7f2 disposition retire/stale: refused 77 in execute (2 calls), nothing written, exact reason recorded for 6 actions, on no allowlist ($h7f2_excl) [FR-016, spec 045]"
+else bad "5b-H7f2 disposition retire/stale: refused 77 in execute, nothing written, exact reason recorded, on no allowlist [FR-016, spec 045]" "bad:$h7f2_bad; excl/allow $h7f2_excl"; fi
+
 # ---------- H7g (spec 017 review SEC-5): verify run and fix class-sweep spawn non-git processes -> owner-side ----------
 # Both are refused with 77 for every action, are on no allowlist, and each action that runs the skill records the reason in
 # INTENT_CHILD_EXCLUSIONS (both directions: refused AND classified).

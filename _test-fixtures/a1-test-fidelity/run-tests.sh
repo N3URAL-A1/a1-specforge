@@ -723,6 +723,7 @@ pw1; pwc 'import { defineConfig, devices } from "@playwright/test"; export defau
 expect "CI13ax defineConfig from @playwright/test is read" 0 "$RC"
 
 . "$(dirname "${BASH_SOURCE[0]}")/cases-status.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/cases-retired.sh"
 
 echo "a1-test-fidelity: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]

@@ -159,6 +159,14 @@ FPF="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1
 expect "A13 a fidelity entry exists beside the class_sweep one (count)" "2" "$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).length)' "$R/.a1/dispositions.json")"
 sw --verify "$BUG"
 expect "A13 a fidelity disposition does not clear a class-sweep match: exit 1" "1" "$RC"
+# spec 045 FR-006: a retired class_sweep entry clears nothing; the match is open again
+dis review "$FP" --verdict upheld --reason "fixture: re-reviewed" --by reviewer
+sw --verify "$BUG"
+expect "A14 control: the upheld class_sweep entry accepts the match again: exit 0, accepted=1 open=0" "0/1/0" "$RC/$(js 'j.counts.accepted')/$(js 'j.counts.open')"
+dis retire "$FP" --reason "PR merged" --by walter
+expect "A14 retire exits 0" "0" "$RC"
+sw --verify "$BUG"
+expect "A14 retired class_sweep entry clears nothing: verify exit 1 class_sweep_open, accepted=0 open=1 (the same fixture with the entry not retired stayed cleared)" "1/class_sweep_open/0/1" "$RC/$(js 'j.reason')/$(js 'j.counts.accepted')/$(js 'j.counts.open')"
 
 # ============================================================================
 # B. FR-031: the cap is 50 matches per glob scope

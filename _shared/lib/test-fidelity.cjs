@@ -30,6 +30,7 @@ const SCAN_DEADLINE_MS = 30000;
 const CONFIG_REL = path.join('.a1', 'fidelity.json');
 const SNIPPET_MAX = 160;
 const TEST_LIKE_MAX = 20;
+const SCAN_LIMIT = 'scan_limit';
 const NO_SCAN_HINT = 'add test_globs to .a1/fidelity.json';
 
 class UsageError extends Error {}
@@ -137,10 +138,12 @@ function compareFindings(a, b) {
   return a.file.localeCompare(b.file) || a.line - b.line || a.rule.localeCompare(b.rule);
 }
 
-/** @returns {{findings: object[], scanned: number, dispositioned: number, testLike: string[], ciJobs: object}} */
-function scan(project, base) {
-  const cfg = loadConfig(project);
-  const files = changedFiles(project, base);
+/**
+ * The shared scan core: every finding (with fingerprint, sorted) of the test files among `files`; the other files are the changed
+ * sources the repo rules see. Dispositions are not read here.
+ * @returns {{all: object[], tests: string[], ctx: object}}
+ */
+function scanFiles(project, cfg, files, deadline) {
   const tests = files.filter((f) => isTestFile(f, cfg.testGlobs));
   const testSet = new Set(tests);
   const ctx = {
@@ -152,16 +155,59 @@ function scan(project, base) {
     changedFiles: files,
     testFiles: tests,
   };
-  const deadline = Date.now() + SCAN_DEADLINE_MS;
   const perFile = tests.flatMap((rel) => scanFile(ctx, rel, deadline));
   const repo = REPO_RULES.flatMap((rule) => rule(ctx));
   const all = [...perFile, ...repo].sort(compareFindings).map((f) => ({ ...f, fingerprint: D.fingerprintOf(f.rule, f.file, f.text) }));
+  return { all, tests, ctx };
+}
+
+/** @returns {{findings: object[], scanned: number, dispositioned: number, testLike: string[], ciJobs: object}} */
+function scan(project, base) {
+  const cfg = loadConfig(project);
+  const files = changedFiles(project, base);
+  const { all, tests, ctx } = scanFiles(project, cfg, files, Date.now() + SCAN_DEADLINE_MS);
   // FR-025: only a committed `fidelity` disposition with this exact fingerprint clears a finding (an overturned one clears nothing).
-  const cleared = D.clearedFingerprints(D.loadEntries(project), 'fidelity');
-  const findings = all.filter((f) => !cleared.has(f.fingerprint));
+  const entries = D.loadEntries(project);
+  const cleared = D.clearedFingerprints(entries, 'fidelity');
+  // Spec 045 FR-006/FR-009: a retired entry clears nothing; its finding stays and names it (key added only then).
+  const retired = D.retiredByFingerprint(entries, 'fidelity');
+  const findings = all.filter((f) => !cleared.has(f.fingerprint)).map((f) => (retired.has(f.fingerprint) ? { ...f, retired_disposition: retired.get(f.fingerprint) } : f));
   // FR-019: test-like changed files, only needed when nothing was scanned (a vacuous pass must not read as clean).
   const testLike = tests.length === 0 ? files.filter(looksLikeTest).sort() : [];
   return { findings, scanned: tests.length, dispositioned: all.length - findings.length, testLike, ciJobs: ciJobsFor(ctx) };
+}
+
+/** All files tracked at HEAD (spec 045 FR-011: the full scan reads the tree, not a diff). */
+function trackedFiles(project) {
+  try {
+    return execFileSync('git', ['-C', project, 'ls-tree', '-r', '-z', '--name-only', 'HEAD'], {
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: GIT_TIMEOUT_MS, maxBuffer: GIT_MAX_BUFFER,
+    }).split('\0').filter((f) => f !== '');
+  } catch (e) {
+    const msg = (e.stderr && e.stderr.toString().trim().split('\n')[0]) || e.message;
+    throw new UsageError(`git ls-tree failed: ${msg}`.slice(0, 300));
+  }
+}
+
+/**
+ * Spec 045 FR-011/FR-014: the fingerprints of every finding the rules produce for ALL test files tracked at HEAD, ignoring dispositions.
+ * Every tracked non-test file counts as a changed source (the conservative choice: more findings, never a wrongly stale entry).
+ * A limit (file cap, deadline, a file that cannot be scanned) is returned as `{ limit: 'scan_limit' }`, never thrown and never an empty set.
+ * A bad `.a1/fidelity.json` still throws FidelityConfigError.
+ * @param {string} project @param {{maxFiles?: number, deadlineMs?: number}} [opts]
+ * @returns {{fingerprints: Set<string>}|{limit: 'scan_limit'}}
+ */
+function fullScan(project, { maxFiles = MAX_FILES, deadlineMs = SCAN_DEADLINE_MS } = {}) {
+  const cfg = loadConfig(project);
+  try {
+    const files = trackedFiles(project);
+    if (files.length > maxFiles) return { limit: SCAN_LIMIT };
+    const { all } = scanFiles(project, cfg, files, Date.now() + deadlineMs);
+    return { fingerprints: new Set(all.map((f) => f.fingerprint)) };
+  } catch (e) {
+    if (e instanceof UsageError) return { limit: SCAN_LIMIT };
+    throw e;
+  }
 }
 
 function fail2(message) {
@@ -193,4 +239,4 @@ function cmdTestFidelity(sub, rest) {
   }
 }
 
-module.exports = { cmdTestFidelity, scan, summarize };
+module.exports = { cmdTestFidelity, scan, fullScan, summarize };
