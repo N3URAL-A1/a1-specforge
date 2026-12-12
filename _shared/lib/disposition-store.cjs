@@ -283,10 +283,20 @@ function isSelfReviewed(e) {
   return e.reviewed_by.trim().toLowerCase() === String(e.by).trim().toLowerCase();
 }
 
+/**
+ * Spec 045 review round 1 (SEC-1): the entries of `headRef` whose retirement counts in merge-check. A retired entry relieves a block only when
+ * its fingerprint was already in the store at the merge-base; one created AND retired on the branch counts like a not retired one (retire must
+ * not be a bypass of disposition_unreviewed / disposition_self_reviewed). Returns a predicate over entries of `headRef`.
+ */
+function relievedBy(project, baseRef) {
+  const atBase = new Set(entriesAt(project, baseRef).map((e) => e.fingerprint));
+  return (e) => isRetired(e) && atBase.has(e.fingerprint);
+}
+
 /** Merge-check feed for the entries new/changed base..head: self-reviewed verdicts and the newly upheld list (reported, not blocking). */
 function reviewIntegrity(project, baseRef, headRef = 'HEAD') {
-  const changed = changedBetween(project, baseRef, headRef);
-  const live = changed.filter((e) => !isRetired(e)); // spec 045 FR-007: a retired entry is neither self-reviewed nor upheld nor pending
+  const relieved = relievedBy(project, baseRef);
+  const live = changedBetween(project, baseRef, headRef).filter((e) => !relieved(e)); // spec 045 FR-007 + SEC-1: only a retirement of a base entry relieves
   const selfReviewed = live.filter(isSelfReviewed).map((e) => ({ reason: 'disposition_self_reviewed', kind: e.kind, fingerprint: e.fingerprint, by: e.by, reviewed_by: e.reviewed_by || null }));
   const upheld = live.filter((e) => e.review === 'upheld').map((e) => ({ kind: e.kind, fingerprint: e.fingerprint, by: e.by, reviewed_by: e.reviewed_by || null, reason: e.reason, review_reason: e.review_reason }));
   return { selfReviewed, upheld };
@@ -300,10 +310,12 @@ function retiredBetween(project, baseRef, headRef = 'HEAD') {
 /**
  * The merge-check feed (wave 10): [{ reason, kind, fingerprint }].
  * disposition_unreviewed: a changed entry still pending. disposition_overturned: any overturned entry at head.
+ * An entry retired on the branch is skipped only when it already existed at the merge-base (relievedBy).
  */
 function pendingOrOverturned(project, baseRef, headRef = 'HEAD') {
-  const pending = changedBetween(project, baseRef, headRef).filter((e) => e.review === 'pending' && !isRetired(e)).map((e) => ({ reason: 'disposition_unreviewed', kind: e.kind, fingerprint: e.fingerprint }));
-  const overturned = entriesAt(project, headRef).filter((e) => e.review === 'overturned' && !isRetired(e)).map((e) => ({ reason: 'disposition_overturned', kind: e.kind, fingerprint: e.fingerprint }));
+  const relieved = relievedBy(project, baseRef);
+  const pending = changedBetween(project, baseRef, headRef).filter((e) => e.review === 'pending' && !relieved(e)).map((e) => ({ reason: 'disposition_unreviewed', kind: e.kind, fingerprint: e.fingerprint }));
+  const overturned = entriesAt(project, headRef).filter((e) => e.review === 'overturned' && !relieved(e)).map((e) => ({ reason: 'disposition_overturned', kind: e.kind, fingerprint: e.fingerprint }));
   return [...pending, ...overturned];
 }
 
