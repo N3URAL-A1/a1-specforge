@@ -208,7 +208,7 @@
       "reach": [
         "bash",
         "-c",
-        "node _shared/a1-tools.cjs disposition add --kind fidelity --fingerprint rule-x:src/a.js:abc123def4567890 --reason probe --by pilot --project \"$TMPDIR\" 2>&1"
+        "out=\"$(node _shared/a1-tools.cjs disposition stale --project \"$TMPDIR\" 2>&1)\"; case \"$out\" in *\\\"action\\\":\\\"stale\\\"*) ;; *) echo \"stale report broken: $out\"; exit 9;; esac; node _shared/a1-tools.cjs disposition add --kind fidelity --fingerprint rule-x:src/a.js:abc123def4567890 --reason probe --by pilot --project \"$TMPDIR\" 2>&1"
       ],
       "expect": {
         "exit": 2,
