@@ -575,6 +575,26 @@ features:
     finished: null
     spec_path: null
     plan_path: null
+  - id: 056-config-guard-unreadable-blob
+    milestone: continuous
+    title: "SEC-5: an unreadable blob must not count as unchanged in the config guards (found in the spec 020 review, fail closed)"
+    status: planned
+    stage: null
+    depends_on: []
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
+  - id: 057-store-putfile-link-window
+    milestone: continuous
+    title: "Owner store putFile(exclusive) leaves nlink 2 for a moment: a concurrent reader of q-/a- gets store_unsafe (fail-closed); fix on the writer side, never by relaxing the nlink check (Samuel, PR 228 review)"
+    status: planned
+    stage: null
+    depends_on: []
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
 next: 006-specforge-kritis-profile
 ---
 
@@ -661,8 +681,6 @@ None.
 
 ## Changelog
 
-- **2026-11-28** — feature '035-unicode-check-code-files' added — _shared/lib/dashboard-read.cjs, depth-pass.cjs and xprov-filter.cjs hold their invisible characters as numeric escapes, then bin/check-unicode-safety.cjs also scans .cjs, .sh, .jsonl, .toml and .html; deliberate probes in test files get a named exemption. Follow-up of PR #143.
-- **2026-11-28** — 035-unicode-check-code-files: four tracked test scripts also hold one raw invisible character each (_test-fixtures/a1-depth-pass/run-tests.sh, a1-intent/cases/09-schema.sh, a1-xprov/parts/03-hardening.sh, a1-xprov/parts/33-handover-check.sh) — review of PR #144: spec 035 must list them as exemptions or escape candidates; spec 032 must carry _shared/lib/context-pressure.cjs (message.id dedupe as in cost.cjs), hook ids in gates-registry.md and no profiles before three hooks
 - **2026-12-01** — feature '036-ci-cost-guard' added — Prevent runaway GitHub Actions minutes in every project
 - **2026-12-01** — feature.md created for '036-ci-cost-guard' — formal spec/plan attached via `product feature-init`
 - **2026-12-01** — 036-ci-cost-guard -> started — stage transition via `product stage`
@@ -761,6 +779,8 @@ None.
 - **2026-12-12** — 054-stale-dispositions -> merge — stage transition via `product stage`
 - **2026-12-12** — 054-stale-dispositions -> origin-cleanup — stage transition via `product stage`
 - **2026-12-12** — 054-stale-dispositions -> done — stage transition via `product stage`
+- **2026-12-12** — feature '056-config-guard-unreadable-blob' added — new feature via `product add-feature`
+- **2026-12-12** — feature '057-store-putfile-link-window' added — new feature via `product add-feature`
 
 ## Appendix — migrated details
 
