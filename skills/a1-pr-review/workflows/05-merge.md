@@ -16,7 +16,10 @@ Preconditions:
 
 List the dispositions added or changed since the base: `git diff <base>...HEAD -- .a1/dispositions.json`.
 Reinhard reviews each one; record every verdict with `--by a1-reinhard-reviewer`. The author of an entry never reviews it
-(`disposition_self_reviewed`). No changed disposition: nothing to record, go to 5.2.
+(`disposition_self_reviewed`). An entry that carries `retired_at` needs no verdict and gets no `disposition review`
+(it is refused with `error: retired`). Read `retired_dispositions[]` of the merge check, show each retire (fingerprint,
+`retired_by`, `retired_reason`) in the merge report, and stop if one hides a real finding. A retire of an entry that this
+branch created does not relieve it: the merge check still blocks on it. No changed disposition: nothing to record, go to 5.2.
 
 The merge check reads verdicts from the committed `HEAD`, not from the working tree (`dispositions_uncommitted`). After the
 last verdict, commit and push the file in the same block (this is the review round's push, `_shared/push-cadence.md` P1), then run
