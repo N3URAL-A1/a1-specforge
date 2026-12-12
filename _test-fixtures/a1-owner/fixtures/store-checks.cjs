@@ -445,20 +445,20 @@ const slowWinner = (work, dir, qid, delayMs) => {
   const { spawn } = require('child_process');
   const mod = path.join(process.env.A1_TREE, '_shared/lib/owner-store.cjs');
   const c = spawn(process.execPath, ['-e', "const S=require(process.argv[1]);const r=S.transition(process.argv[2],'open','used');console.log(JSON.stringify(r.ok))", mod, qid],
-    { env: { ...process.env, A1_OWNER_STATE_DIR: dir, NODE_OPTIONS: `--require ${preload}` }, stdio: 'ignore' });
+    { env: { ...process.env, A1_OWNER_STATE_DIR: dir, NODE_OPTIONS: `--require ${preload}${process.env.NODE_OPTIONS ? ` ${process.env.NODE_OPTIONS}` : ''}` }, stdio: 'ignore' });
   const marker = path.join(dir, `u-${qid}`);
-  for (let i = 0; i < 200 && !fs.existsSync(marker); i++) sleepSync(25);
-  assert.ok(fs.existsSync(marker), 'the slow winner never took its claim');
+  for (let i = 0; i < 400 && !fs.existsSync(marker); i++) sleepSync(25);
+  if (!fs.existsSync(marker)) { c.kill(); assert.fail('the slow winner never took its claim'); }
   return c;   // the event loop never runs inside these synchronous tests: the winner is judged by the stored state, not by its output
 };
 t('flaky 2: a loser waits for a winner that is slow inside its claim (live owner) and answers state_mismatch, never busy', () => {
   const { work, dir } = scene('slowwin');
   const rec = question(); S.writeQuestion(rec);
   const w = slowWinner(work, dir, rec.qid, 600);   // the winner sleeps 600 ms inside its fsync, holding the claim
-  const r = S.transition(rec.qid, 'open', 'used');
-  assert.deepStrictEqual(r, { ok: false, reason: 'state_mismatch' });
-  assert.ok(w.pid > 0);
-  assert.strictEqual(S.readQuestion(rec.qid).record.state, 'used');
+  try {
+    assert.deepStrictEqual(S.transition(rec.qid, 'open', 'used'), { ok: false, reason: 'state_mismatch' });
+    assert.strictEqual(S.readQuestion(rec.qid).record.state, 'used');
+  } finally { w.kill(); }
 });
 t('flaky 2: a claim marker of a dead owner answers busy at once (no waiting for nobody)', () => {
   const { dir } = scene('deadowner');
@@ -481,6 +481,47 @@ t('flaky 2: a live owner that never finishes (or an empty marker) costs at most 
     assert.ok(waited >= 1500 && waited < 4500, `waited ${waited} ms (a live owner is waited for about 2 s, never longer)`);
     assert.ok(fs.existsSync(marker), 'the foreign marker was removed');
     assert.strictEqual(S.readQuestion(rec.qid).record.state, 'open');
+  }
+});
+t('flaky 2: an owner that finished and exited between the loser\'s two looks still gives state_mismatch (owner sampled before the read)', () => {
+  const { dir } = scene('finished');
+  const rec = question(); S.writeQuestion(rec);
+  const file = path.join(dir, `q-${rec.qid}.json`);
+  fs.writeFileSync(path.join(dir, `u-${rec.qid}`), '4194305', { mode: 0o600 });   // the owner is already gone ...
+  const realKill = process.kill; let seen = 0;
+  process.kill = (pid, sig) => {   // ... and its record is written the moment the loser asks whether it lives
+    seen += 1;
+    const tmp = path.join(dir, '.done.tmp');
+    fs.writeFileSync(tmp, `${JSON.stringify({ ...rec, state: 'used' })}\n`, { mode: 0o600 });
+    fs.chmodSync(tmp, 0o600); fs.renameSync(tmp, file);
+    return realKill.call(process, pid, sig);
+  };
+  let r;
+  try { r = S.transition(rec.qid, 'open', 'used'); } finally { process.kill = realKill; }
+  assert.strictEqual(seen, 1);
+  assert.deepStrictEqual(r, { ok: false, reason: 'state_mismatch' });
+});
+t('flaky 2: a claim marker that is a symlink, unreadable, a FIFO, not a number or beyond int32 answers busy at once and stays untouched', () => {
+  const { work, dir } = scene('oddmarkers');
+  const makers = {
+    symlink: (m) => { const tgt = path.join(work, 'tgt'); fs.writeFileSync(tgt, String(process.pid), { mode: 0o600 }); fs.symlinkSync(tgt, m); },
+    unreadable: (m) => { fs.writeFileSync(m, String(process.pid), { mode: 0o600 }); fs.chmodSync(m, 0); },
+    fifo: (m) => execFileSync('mkfifo', [m]),
+    text: (m) => fs.writeFileSync(m, 'abc', { mode: 0o600 }),
+    huge: (m) => fs.writeFileSync(m, '99999999999', { mode: 0o600 }),
+    zero: (m) => fs.writeFileSync(m, '0', { mode: 0o600 }),
+  };
+  for (const [name, make] of Object.entries(makers)) {
+    const rec = question(); S.writeQuestion(rec);
+    const marker = path.join(dir, `u-${rec.qid}`);
+    make(marker);
+    const t0 = Date.now();
+    assert.deepStrictEqual(S.transition(rec.qid, 'open', 'used'), { ok: false, reason: 'busy' }, name);
+    assert.ok(Date.now() - t0 < 1000, `${name}: waited ${Date.now() - t0} ms for no owner`);
+    assert.ok(fs.lstatSync(marker), `${name}: the foreign marker was removed`);
+    assert.strictEqual(S.readQuestion(rec.qid).record.state, 'open', name);
+    if (name === 'unreadable') fs.chmodSync(marker, 0o600);
+    if (name === 'fifo') fs.unlinkSync(marker);   // the sandbox cleanup opens what it finds: a FIFO left behind would block it for ever
   }
 });
 

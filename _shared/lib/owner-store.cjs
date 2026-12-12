@@ -323,6 +323,7 @@ const writePin = (rec) => writeRecord(rec, pinProblem, 'pin.json', false);
 // a live but hung owner costs one retryable `busy` after BUSY_WAIT_MS, never a block.
 const BUSY_WAIT_MS = 2000;
 const BUSY_POLL_MS = 25;
+const MAX_BUSY_POLLS = Math.ceil(BUSY_WAIT_MS / BUSY_POLL_MS) + 1;
 const sleepMs = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 /** { ok: true, marker } for the one winner, { ok: false, lost: true } when the marker exists, { ok: false, lost: false } otherwise. */
@@ -340,11 +341,16 @@ function claim(dir, qid) {
   }
 }
 
-/** True when the claim marker names a live process, or is still empty (its creator is between open and write). Never follows a link. */
+/**
+ * True when the claim marker names a live process, or is still empty (its creator is between open and write). Never follows a link;
+ * a marker that is not a plain file, is unreadable or holds no pid counts as no owner. A pid is a hint, not an identity: a reused
+ * pid costs a loser at most BUSY_WAIT_MS, a pid of another PID namespace reads as dead (immediate, retryable `busy`).
+ */
 function ownerAlive(marker) {
   let fd;
   try { fd = fs.openSync(marker, F.O_RDONLY | F.O_NOFOLLOW | F.O_NONBLOCK); } catch (_e) { return false; }
   try {
+    if (!fs.fstatSync(fd).isFile()) return false;
     const buf = Buffer.alloc(16);
     const n = fs.readSync(fd, buf, 0, buf.length, 0);
     if (n === 0) return true;
@@ -355,15 +361,22 @@ function ownerAlive(marker) {
   } catch (_e) { return false; } finally { fs.closeSync(fd); }
 }
 
-/** After a lost claim: state_mismatch once the question left `from`, else busy (bounded wait for a live winner in flight). */
+/**
+ * After a lost claim: state_mismatch once the question left `from`, else busy (bounded wait for a live winner in flight).
+ * Order matters: the owner is sampled BEFORE the question is read. An owner that finished and exited between the two steps has
+ * already written its state, so the read that follows sees it (state_mismatch); the other order would answer busy for a done winner.
+ * The wait is bounded by a monotonic deadline AND a poll count, so a clock step cannot stretch it.
+ */
 function afterLostClaim(dir, qid, from) {
   const marker = path.join(dir, `u-${qid}`);
-  const deadline = Date.now() + BUSY_WAIT_MS;
-  for (;;) {
+  const start = process.hrtime.bigint();
+  for (let polls = 0; ; polls++) {
+    const alive = ownerAlive(marker);
     const cur = readByQid('q', qid, questionProblem);
     if (!cur.ok) return cur;
     if (cur.record.state !== from) return fail('state_mismatch');
-    if (Date.now() >= deadline || !ownerAlive(marker)) return fail('busy');
+    const waited = Number((process.hrtime.bigint() - start) / 1000000n);
+    if (!alive || waited >= BUSY_WAIT_MS || polls >= MAX_BUSY_POLLS) return fail('busy');
     sleepMs(BUSY_POLL_MS);
   }
 }
