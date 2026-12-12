@@ -1721,7 +1721,10 @@
     "reason": "Not the replaced-file race of a1-owner-flaky: the egress audit is an append-only file that this module only opens with O_APPEND/O_RDONLY (line 72, open path). The module never renames over it or unlinks it (no renameSync/unlinkSync in xprov-egress-audit.cjs), so a reader can not see a replaced inode with nlink 0. nlink !== 1 here must stay: it refuses a hard link that points at a file outside the audit location.",
     "date": "2026-12-12",
     "by": "claude-a1-fix",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard, repo-wide search on main 3fec5cd: the egress audit has one writer (appendEgress via xprov-run.cjs:808, O_APPEND|O_CREAT under lock); no production path replaces, unlinks or hard-links it by rename/unlink, so no reader sees an inode with nlink 0. nlink !== 1 stays as the hard-link guard.",
+    "reviewed_at": "2026-12-12T14:41:39.997Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1729,6 +1732,9 @@
     "reason": "Not the replaced-file race of a1-owner-flaky: the egress audit is an append-only file that this module only opens with O_APPEND/O_RDONLY (line 167, read path). The module never renames over it or unlinks it (no renameSync/unlinkSync in xprov-egress-audit.cjs), so a reader can not see a replaced inode with nlink 0. nlink !== 1 here must stay: it refuses a hard link that points at a file outside the audit location.",
     "date": "2026-12-12",
     "by": "claude-a1-fix",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard, repo-wide search on main 3fec5cd: the egress audit has one writer (appendEgress via xprov-run.cjs:808, O_APPEND|O_CREAT under lock); no production path replaces, unlinks or hard-links it by rename/unlink, so no reader sees an inode with nlink 0. nlink !== 1 stays as the hard-link guard.",
+    "reviewed_at": "2026-12-12T14:41:40.031Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   }
 ]
