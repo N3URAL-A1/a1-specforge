@@ -83,9 +83,16 @@ cfg '{"commands":[{"id":"nofail","argv":["./bin/nofail"]}]}'; seal
 vrun "$P" --no-cache
 check "RO12 no failure line: no fail_lines key" 1 'Object.prototype.hasOwnProperty.call(j.commands[0].output_tail,"fail_lines")' "false"
 
-# RO13: a secret that starts before the 300-character line cut is masked in fail_lines (mask before cut), env value included, 4 KiB byte bound
+# RO13: a secret that starts before the 300-character line cut is masked (RED-proof: old code showed "x gh"/"x pl") in fail_lines (mask before cut), env value included, 4 KiB byte bound
 newproj ro13; stub longfail 'pad=$(head -c 290 /dev/zero | tr "\0" "x"); echo "  FAIL $pad ghp_abcdefghijklmnopqrstuvwxyz0123456789ABCD"; echo "  FAIL $pad $MY_API_KEY"; i=0; while [ $i -lt 40 ]; do echo "  FAIL $pad-$i"; i=$((i+1)); done; exit 1'
 cfg '{"commands":[{"id":"longfail","argv":["./bin/longfail"]}]}'; seal
 MY_API_KEY=plainvalue0123456789 vrun "$P" --no-cache
 check "RO13 fail_lines: no secret prefix after the 300-char cut, at most 4096 bytes" 1 \
-  'const f=j.commands[0].output_tail.fail_lines; (f.includes("ghp_")||f.includes("plainvalue"))+"/"+(Buffer.byteLength(f)<=4096)' "false/true"
+  'const f=j.commands[0].output_tail.fail_lines; f.split("\n").slice(0,2).map((l)=>l.slice(-4)).join("|")+"/"+(Buffer.byteLength(f)<=4096)' "x [R|x [R/true"
+
+# RO14: the partial last line at the 4 MiB scan bound is dropped (its first characters would show a secret that the bound cut)
+newproj ro14; stub bigfail 'echo "  FAIL first"; head -c 4194276 /dev/zero | tr "\0" "y"; echo; echo "  FAIL $MY_API_KEY"; exit 1'
+cfg '{"commands":[{"id":"bigfail","argv":["./bin/bigfail"]}]}'; seal
+MY_API_KEY=plainvalue0123456789 vrun "$P" --no-cache
+check "RO14 4 MiB bound: first FAIL kept, no prefix of the cut secret" 1 \
+  'const f=j.commands[0].output_tail.fail_lines; f.includes("first")+"/"+f.includes("plain")' "true/false"
