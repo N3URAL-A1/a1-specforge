@@ -1857,5 +1857,16 @@
     "review_reason": "Reinhard review 2026-12-13: site is a helper probe, plumbing or contract probe, not the output of a verdict command; guarded or named follow-up.",
     "reviewed_at": "2026-12-13T05:54:52.906Z",
     "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/verify-red-output.cjs:0733462166154e42",
+    "reason": "Use of the tail line bound inside redTail; the failure-line scan is a separate bounded function guarded by RO11.",
+    "date": "2026-12-13",
+    "by": "ai-harness-10",
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-13: line 40 is a correct use of the tail bound in redTail; failLines is the fix for the class.",
+    "reviewed_at": "2026-12-13T07:45:36.656Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   }
 ]
