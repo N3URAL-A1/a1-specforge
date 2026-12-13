@@ -24,7 +24,7 @@ const affectedLib = require('./verify-affected.cjs');
 const lockLib = require('./verify-lock.cjs');
 const runnerLib = require('./verify-runner-path.cjs');
 const W = require('./verify-wrapper.cjs');
-const redactLib = require('./intent-redact.cjs');
+const { redOutput } = require('./verify-red-output.cjs');
 
 const { VerifyError } = vb;
 
@@ -287,40 +287,6 @@ function spawnGroup(argv, cwd, stdoutFile, timeoutMs, env, stderrFile, termGrace
 
 const SPAWN_LOG_ENV = 'A1_VERIFY_SPAWN_LOG';
 
-const TAIL_READ_BYTES = 64 * 1024;
-const TAIL_MAX_LINES = 60;
-const TAIL_MAX_BYTES = 6 * 1024;
-
-/**
- * The masked end of one capture file of a red command: last 64 KiB read, secrets masked (intent-redact patterns) before any
- * cut, last 60 lines, last 6 KiB. '' for a missing, empty or unreadable file. Never throws: a red verdict must not turn into a tool error here.
- */
-function redTail(file) {
-  let fd = null;
-  try {
-    fd = fs.openSync(file, 'r');
-    const size = fs.fstatSync(fd).size;
-    const len = Math.min(size, TAIL_READ_BYTES);
-    const buf = Buffer.alloc(len);
-    fs.readSync(fd, buf, 0, len, size - len);
-    const text = redactLib.filterOutput({ text: buf.toString('utf8'), cut: size > len });
-    const joined = redactLib.tailLines(text, TAIL_MAX_LINES).join('\n');
-    const b = Buffer.from(joined, 'utf8');
-    return b.length <= TAIL_MAX_BYTES ? joined : b.subarray(b.length - TAIL_MAX_BYTES).toString('utf8').replace(/^\uFFFD+/, '');
-  } catch (_e) { return ''; } finally {
-    if (fd !== null) { try { fs.closeSync(fd); } catch (_e) { /* nothing to keep */ } }
-  }
-}
-
-/** FR-keep-red-output: a red command keeps the masked end of stdout and stderr in its record (never for a green one). */
-function redOutput(r, stdoutFile, errFile) {
-  const red = r.timedOut === true || (typeof r.status === 'number' && r.status !== 0) || (r.signal !== null && r.signal !== undefined);
-  if (!red) return {};
-  const stdout = redTail(stdoutFile);
-  const stderr = errFile ? redTail(errFile) : '';
-  return stdout === '' && stderr === '' ? {} : { output_tail: { stdout, stderr } };
-}
-
 /** Test seam (spec 027 FR-011): with an absolute path in A1_VERIFY_SPAWN_LOG, one `<label>\t<id>` line per spawned command. */
 function noteSpawn(label, id) {
   const file = process.env[SPAWN_LOG_ENV];
@@ -365,7 +331,7 @@ function runCommand(cmd, cwd, tmp, label, env) {
     passed: counts ? counts.passed : null, failed: counts ? counts.failed : null, skipped: counts ? counts.skipped : null,
     failed_ids: counts ? counts.failedIds : [],
     duration_ms: durationMs,
-    ...redOutput(r, stdoutFile, errFile),
+    ...redOutput(r, stdoutFile, errFile, env),
   };
 }
 

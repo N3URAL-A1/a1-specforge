@@ -1,7 +1,6 @@
 # Sourced by run-tests.sh (bug huelle-reboot-oomguard-rot, step 1: a red command keeps the end of its output). Not named run*.sh on purpose.
 #
-# RED-proof (applied once on a scratch copy): verify-run.cjs runCommand(): drop `...redOutput(...)` -> RO1, RO2, RO3 red;
-#   redOutput(): drop the `red` test (always attach) -> RO4 red; redTail(): skip filterOutput -> RO5 red.
+# RED-proof (scratch copy): verify-run.cjs runCommand(): drop `...redOutput(...)` -> RO1, RO2, RO3 red; verify-red-output.cjs: drop the `red` test -> RO4; skip filterOutput -> RO5; drop envSecrets -> RO6; cut before mask -> RO7; verify-cli.cjs writeOut: keep output_tail -> RO9.
 
 # RO1: a red command (exit 1) keeps the end of stdout and stderr, bounded to 60 lines
 newproj ro1; stub bad 'i=0; while [ $i -lt 200 ]; do echo "out-line-$i"; i=$((i+1)); done; echo "boom on stderr" >&2; exit 1'
@@ -36,3 +35,30 @@ cfg '{"commands":[{"id":"leak","argv":["./bin/leak"]}]}'; seal
 vrun "$P" --no-cache
 check "RO5 secret in the output: masked in output_tail" 1 \
   'const s=j.commands[0].output_tail.stdout; s.includes("ghp_abcdefghijklmnopqrstuvwxyz0123456789ABCD")+"/"+s.includes("[REDACTED")' "false/true"
+
+# RO6: the exact value of a secret-named env variable is masked even when no pattern matches it
+newproj ro6; stub envleak 'echo "auth failed with key $MY_API_KEY"; exit 1'
+cfg '{"commands":[{"id":"envleak","argv":["./bin/envleak"]}]}'; seal
+MY_API_KEY=plainvalue0123456789 vrun "$P" --no-cache
+check "RO6 env secret value: masked in output_tail" 1 \
+  'const s=j.commands[0].output_tail.stdout; s.includes("plainvalue0123456789")+"/"+s.includes("[REDACTED")' "false/true"
+
+# RO7: masking happens before the 6 KiB cut (a token that starts before the cut is not left half visible), and cut is reported
+newproj ro7; stub longline 'head -c 7000 /dev/zero | tr "\0" "a"; echo " ghp_abcdefghijklmnopqrstuvwxyz0123456789ABCD"; exit 1'
+cfg '{"commands":[{"id":"longline","argv":["./bin/longline"]}]}'; seal
+vrun "$P" --no-cache
+check "RO7 token after a 7000-byte line: masked, at most 6144 bytes, cut true" 1 \
+  'const t=j.commands[0].output_tail; (t.stdout.includes("ghp_")||t.stdout.includes("abcdefghijklmnop"))+"/"+(Buffer.byteLength(t.stdout)<=6144)+"/"+t.cut' "false/true/true"
+
+# RO8: a red command with no output carries no output_tail; --out evidence never carries output_tail
+newproj ro8; stub quiet 'exit 1'
+cfg '{"commands":[{"id":"quiet","argv":["./bin/quiet"]}]}'; seal
+vrun "$P" --no-cache
+check "RO8 red without output: no output_tail key" 1 'Object.prototype.hasOwnProperty.call(j.commands[0],"output_tail")' "false"
+
+# RO9: the evidence file written with --out never carries output_tail, the stdout JSON still does
+newproj ro9; stub bad9 'echo "visible-in-json"; exit 1'
+cfg '{"commands":[{"id":"bad9","argv":["./bin/bad9"]}]}'; seal
+vrun "$P" --no-cache --out "$P/.a1/phases/ro9/VERIFICATION.md"
+check "RO9 --out file has no output_tail, stdout JSON has" 1 \
+  'const f=require("fs").readFileSync(j.out,"utf8"); f.includes("output_tail")+"/"+j.commands[0].output_tail.stdout.includes("visible-in-json")' "false/true"

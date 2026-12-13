@@ -1743,7 +1743,10 @@
     "reason": "Helper probe (git, ps, cp, host probe) whose result is judged by exit status and message, not the output of a red verdict command.",
     "date": "2026-12-13",
     "by": "ai-harness-10",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard review 2026-12-13: site is a helper probe, plumbing or contract probe, not the output of a verdict command; guarded or named follow-up.",
+    "reviewed_at": "2026-12-13T05:54:52.587Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1751,7 +1754,10 @@
     "reason": "Helper probe (git, ps, cp, host probe) whose result is judged by exit status and message, not the output of a red verdict command.",
     "date": "2026-12-13",
     "by": "ai-harness-10",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard review 2026-12-13: site is a helper probe, plumbing or contract probe, not the output of a verdict command; guarded or named follow-up.",
+    "reviewed_at": "2026-12-13T05:54:52.620Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1759,7 +1765,10 @@
     "reason": "Helper probe (git, ps, cp, host probe) whose result is judged by exit status and message, not the output of a red verdict command.",
     "date": "2026-12-13",
     "by": "ai-harness-10",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard review 2026-12-13: site is a helper probe, plumbing or contract probe, not the output of a verdict command; guarded or named follow-up.",
+    "reviewed_at": "2026-12-13T05:54:52.652Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1767,7 +1776,10 @@
     "reason": "Helper probe (git, ps, cp, host probe) whose result is judged by exit status and message, not the output of a red verdict command.",
     "date": "2026-12-13",
     "by": "ai-harness-10",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard review 2026-12-13: site is a helper probe, plumbing or contract probe, not the output of a verdict command; guarded or named follow-up.",
+    "reviewed_at": "2026-12-13T05:54:52.682Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1775,7 +1787,10 @@
     "reason": "Helper probe (git, ps, cp, host probe) whose result is judged by exit status and message, not the output of a red verdict command.",
     "date": "2026-12-13",
     "by": "ai-harness-10",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard review 2026-12-13: site is a helper probe, plumbing or contract probe, not the output of a verdict command; guarded or named follow-up.",
+    "reviewed_at": "2026-12-13T05:54:52.713Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1783,7 +1798,10 @@
     "reason": "Helper probe (git, ps, cp, host probe) whose result is judged by exit status and message, not the output of a red verdict command.",
     "date": "2026-12-13",
     "by": "ai-harness-10",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard review 2026-12-13: site is a helper probe, plumbing or contract probe, not the output of a verdict command; guarded or named follow-up.",
+    "reviewed_at": "2026-12-13T05:54:52.743Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1791,7 +1809,10 @@
     "reason": "Helper probe (git, ps, cp, host probe) whose result is judged by exit status and message, not the output of a red verdict command.",
     "date": "2026-12-13",
     "by": "ai-harness-10",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard review 2026-12-13: site is a helper probe, plumbing or contract probe, not the output of a verdict command; guarded or named follow-up.",
+    "reviewed_at": "2026-12-13T05:54:52.777Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1799,7 +1820,10 @@
     "reason": "Internal plumbing of the group runner: stdin ignore or the runner process own stderr. The stdout and stderr of the verdict command itself are now kept by redOutput; guarded by cases-red-output.sh.",
     "date": "2026-12-13",
     "by": "ai-harness-10",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard review 2026-12-13: site is a helper probe, plumbing or contract probe, not the output of a verdict command; guarded or named follow-up.",
+    "reviewed_at": "2026-12-13T05:54:52.810Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1807,7 +1831,10 @@
     "reason": "Internal plumbing of the group runner: stdin ignore or the runner process own stderr. The stdout and stderr of the verdict command itself are now kept by redOutput; guarded by cases-red-output.sh.",
     "date": "2026-12-13",
     "by": "ai-harness-10",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard review 2026-12-13: site is a helper probe, plumbing or contract probe, not the output of a verdict command; guarded or named follow-up.",
+    "reviewed_at": "2026-12-13T05:54:52.841Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1815,7 +1842,10 @@
     "reason": "Internal plumbing of the group runner: stdin ignore or the runner process own stderr. The stdout and stderr of the verdict command itself are now kept by redOutput; guarded by cases-red-output.sh.",
     "date": "2026-12-13",
     "by": "ai-harness-10",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard review 2026-12-13: site is a helper probe, plumbing or contract probe, not the output of a verdict command; guarded or named follow-up.",
+    "reviewed_at": "2026-12-13T05:54:52.874Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -1823,6 +1853,9 @@
     "reason": "Contract probe of bin/run-suites.sh (spawnSync), not a suite verdict command; stderr of the long runner path is a separate follow-up, named in the bug report under Not covered.",
     "date": "2026-12-13",
     "by": "ai-harness-10",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard review 2026-12-13: site is a helper probe, plumbing or contract probe, not the output of a verdict command; guarded or named follow-up.",
+    "reviewed_at": "2026-12-13T05:54:52.906Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   }
 ]
