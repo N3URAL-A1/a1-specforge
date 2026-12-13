@@ -13,7 +13,7 @@ const SECRET_MIN_LEN = 8;
 const FAIL_SCAN_BYTES = 4 * 1024 * 1024;
 const FAIL_MAX_LINES = 40;
 const FAIL_MAX_BYTES = 4 * 1024;
-const FAIL_LINE_RE = /(^|\s)(FAIL|FAILED|not ok|ERROR|Error)\b/;
+const FAIL_LINE_RE = /(^|[\s[(])(FAIL|FAILED|not ok|ERROR|Error)\b/;
 const NO_FOLLOW = fs.constants.O_NOFOLLOW || 0;
 const NON_BLOCK = fs.constants.O_NONBLOCK || 0;
 
@@ -49,7 +49,7 @@ function redTail(file, secrets) {
 }
 
 /**
- * The failure lines of one capture file: the first 40 lines (4 KiB) of the first 4 MiB that name a failure (FAIL, FAILED, not ok, ERROR, Error),
+ * The failure lines of one capture file (limits per stream): the first 40 lines (4 KiB) of the first 4 MiB that name a failure (FAIL, FAILED, not ok, ERROR, Error),
  * masked. A tail of 60 lines misses them when the suite prints more after the failing check. '' for a missing, non-regular or unreadable file.
  */
 function failLines(file, secrets) {
@@ -60,11 +60,13 @@ function failLines(file, secrets) {
     if (!st.isFile()) return '';
     const len = Math.min(st.size, FAIL_SCAN_BYTES);
     const buf = Buffer.alloc(len);
-    fs.readSync(fd, buf, 0, len, 0);
-    const hits = buf.toString('utf8').split('\n').filter((l) => FAIL_LINE_RE.test(l)).slice(0, FAIL_MAX_LINES).map((l) => l.slice(0, 300));
+    const n = fs.readSync(fd, buf, 0, len, 0);
+    let text = buf.subarray(0, n).toString('utf8');
+    if (st.size > len) text = text.slice(0, Math.max(0, text.lastIndexOf('\n'))); // drop the partial last line: a secret cut by the scan bound must not show its start
+    const masked = redactLib.filterOutput({ text, cut: false }, secrets); // mask the whole text before any filter or cut
+    const hits = masked.split('\n').filter((l) => FAIL_LINE_RE.test(l)).slice(0, FAIL_MAX_LINES).map((l) => l.slice(0, 300));
     if (hits.length === 0) return '';
-    const masked = redactLib.filterOutput({ text: hits.join('\n'), cut: false }, secrets);
-    return Buffer.from(masked, 'utf8').subarray(0, FAIL_MAX_BYTES).toString('utf8').replace(/\uFFFD+$/, '');
+    return Buffer.from(hits.join('\n'), 'utf8').subarray(0, FAIL_MAX_BYTES).toString('utf8').replace(/\uFFFD+$/, '');
   } catch (_e) { return ''; } finally {
     if (fd !== null) { try { fs.closeSync(fd); } catch (_e) { /* nothing to keep */ } }
   }
