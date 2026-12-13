@@ -69,3 +69,16 @@ cfg '{"commands":[{"id":"shortpath","argv":["./bin/shortpath"]}]}'; seal
 vrun "$P" --no-cache
 check "RO10 short output: cut false, PWD path not masked" 1 \
   'const t=j.commands[0].output_tail; t.cut+"/"+t.stdout.includes("/src/a.js:3")+"/"+t.stdout.includes("[REDACTED")' "false/true/false"
+
+# RO11: a failure line far before the tail is kept in fail_lines (tail alone shows only the last 60 lines), masked, bounded to 40 lines
+newproj ro11; stub manyfail 'i=0; while [ $i -lt 300 ]; do echo "  ok check-$i"; i=$((i+1)); done; echo "  FAIL the-bad-check token=ghp_abcdefghijklmnopqrstuvwxyz0123456789ABCD"; i=0; while [ $i -lt 300 ]; do echo "  ok later-$i"; i=$((i+1)); done; i=0; while [ $i -lt 60 ]; do echo "  FAIL extra-$i"; i=$((i+1)); done; exit 1'
+cfg '{"commands":[{"id":"manyfail","argv":["./bin/manyfail"]}]}'; seal
+vrun "$P" --no-cache
+check "RO11 fail_lines: early FAIL kept and masked, at most 40 lines, absent from the 60-line tail" 1 \
+  'const t=j.commands[0].output_tail; const f=t.fail_lines; f.includes("the-bad-check")+"/"+f.includes("ghp_abcdef")+"/"+(f.split("\n").length<=40)+"/"+t.stdout.includes("the-bad-check")' "true/false/true/false"
+
+# RO12: a red command without any failure line has no fail_lines key
+newproj ro12; stub nofail 'echo "something odd"; exit 1'
+cfg '{"commands":[{"id":"nofail","argv":["./bin/nofail"]}]}'; seal
+vrun "$P" --no-cache
+check "RO12 no failure line: no fail_lines key" 1 'Object.prototype.hasOwnProperty.call(j.commands[0].output_tail,"fail_lines")' "false"
