@@ -24,6 +24,7 @@ const affectedLib = require('./verify-affected.cjs');
 const lockLib = require('./verify-lock.cjs');
 const runnerLib = require('./verify-runner-path.cjs');
 const W = require('./verify-wrapper.cjs');
+const { redOutput } = require('./verify-red-output.cjs');
 
 const { VerifyError } = vb;
 
@@ -301,7 +302,7 @@ function runCommand(cmd, cwd, tmp, label, env) {
   const rwDir = cmd.hull ? W.hullScratch(tmp, label) : null; // spec 043 FR-015: the report file of a hull command lives in a scratch dir bound read-write into the hull
   const reportFile = rwDir ? path.join(rwDir, 'report') : path.join(tmp, `report-${label}`);
   const stdoutFile = path.join(tmp, `stdout-${label}`);
-  const errFile = cmd.hull ? path.join(tmp, `stderr-${label}`) : undefined; // what the hull says when it cannot start (read below, then removed)
+  const errFile = path.join(tmp, `stderr-${label}`); // a hull command: what the hull says when it cannot start; every command: the stderr tail kept for a red record (removed with tmp)
   const ex = W.exportFor(cmd, tmp, label);
   let hx = null;
   const t0 = process.hrtime.bigint();
@@ -318,7 +319,7 @@ function runCommand(cmd, cwd, tmp, label, env) {
     if (ex) { try { ex.release(); } catch (e) { discardError = e; } } // a spawn failure keeps its own error; a failed discard alone is reported below
   }
   if (discardError) throw new VerifyError('wrapper_unavailable', `cannot remove the wrapper export of command ${JSON.stringify(String(cmd.id).slice(0, 120))} (${discardError.code || discardError.message}); stopping`);
-  W.assertHullRan(cmd, r, errFile ? W.readHead(errFile) : ''); // spec 043 FR-017: exit 97 or 99 of the hull, before the wrapper's own mapping; never a retry or a bare run
+  W.assertHullRan(cmd, r, cmd.hull ? W.readHead(errFile) : ''); // spec 043 FR-017: exit 97 or 99 of the hull, before the wrapper's own mapping; never a retry or a bare run
   W.assertWrapperRan(cmd, r); // spec 037 FR-006: before the generic spawn_failed, and never a retry or a bare run
   const durationMs = Math.round(Number(process.hrtime.bigint() - t0) / 1e6);
   // FR-041: a command that cannot start (unknown runner) is an error of the tool, never a verdict.
@@ -330,6 +331,7 @@ function runCommand(cmd, cwd, tmp, label, env) {
     passed: counts ? counts.passed : null, failed: counts ? counts.failed : null, skipped: counts ? counts.skipped : null,
     failed_ids: counts ? counts.failedIds : [],
     duration_ms: durationMs,
+    ...redOutput(r, stdoutFile, errFile, env),
   };
 }
 

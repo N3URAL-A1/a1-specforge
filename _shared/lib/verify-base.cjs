@@ -412,7 +412,7 @@ function writeCache(project, sha, hash, results) {
   const file = cacheFile(project, sha, hash);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify({ version: CACHE_VERSION, sha, command_hash: hash, results }), 'utf8');
+  fs.writeFileSync(tmp, JSON.stringify({ version: CACHE_VERSION, sha, command_hash: hash, results }), { encoding: 'utf8', mode: 0o600 });
   fs.renameSync(tmp, file);
 }
 
