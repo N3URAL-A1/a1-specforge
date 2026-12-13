@@ -24,6 +24,7 @@ const affectedLib = require('./verify-affected.cjs');
 const lockLib = require('./verify-lock.cjs');
 const runnerLib = require('./verify-runner-path.cjs');
 const W = require('./verify-wrapper.cjs');
+const redactLib = require('./intent-redact.cjs');
 
 const { VerifyError } = vb;
 
@@ -286,6 +287,40 @@ function spawnGroup(argv, cwd, stdoutFile, timeoutMs, env, stderrFile, termGrace
 
 const SPAWN_LOG_ENV = 'A1_VERIFY_SPAWN_LOG';
 
+const TAIL_READ_BYTES = 64 * 1024;
+const TAIL_MAX_LINES = 60;
+const TAIL_MAX_BYTES = 6 * 1024;
+
+/**
+ * The masked end of one capture file of a red command: last 64 KiB read, secrets masked (intent-redact patterns) before any
+ * cut, last 60 lines, last 6 KiB. '' for a missing, empty or unreadable file. Never throws: a red verdict must not turn into a tool error here.
+ */
+function redTail(file) {
+  let fd = null;
+  try {
+    fd = fs.openSync(file, 'r');
+    const size = fs.fstatSync(fd).size;
+    const len = Math.min(size, TAIL_READ_BYTES);
+    const buf = Buffer.alloc(len);
+    fs.readSync(fd, buf, 0, len, size - len);
+    const text = redactLib.filterOutput({ text: buf.toString('utf8'), cut: size > len });
+    const joined = redactLib.tailLines(text, TAIL_MAX_LINES).join('\n');
+    const b = Buffer.from(joined, 'utf8');
+    return b.length <= TAIL_MAX_BYTES ? joined : b.subarray(b.length - TAIL_MAX_BYTES).toString('utf8').replace(/^\uFFFD+/, '');
+  } catch (_e) { return ''; } finally {
+    if (fd !== null) { try { fs.closeSync(fd); } catch (_e) { /* nothing to keep */ } }
+  }
+}
+
+/** FR-keep-red-output: a red command keeps the masked end of stdout and stderr in its record (never for a green one). */
+function redOutput(r, stdoutFile, errFile) {
+  const red = r.timedOut === true || (typeof r.status === 'number' && r.status !== 0) || (r.signal !== null && r.signal !== undefined);
+  if (!red) return {};
+  const stdout = redTail(stdoutFile);
+  const stderr = errFile ? redTail(errFile) : '';
+  return stdout === '' && stderr === '' ? {} : { output_tail: { stdout, stderr } };
+}
+
 /** Test seam (spec 027 FR-011): with an absolute path in A1_VERIFY_SPAWN_LOG, one `<label>\t<id>` line per spawned command. */
 function noteSpawn(label, id) {
   const file = process.env[SPAWN_LOG_ENV];
@@ -301,7 +336,7 @@ function runCommand(cmd, cwd, tmp, label, env) {
   const rwDir = cmd.hull ? W.hullScratch(tmp, label) : null; // spec 043 FR-015: the report file of a hull command lives in a scratch dir bound read-write into the hull
   const reportFile = rwDir ? path.join(rwDir, 'report') : path.join(tmp, `report-${label}`);
   const stdoutFile = path.join(tmp, `stdout-${label}`);
-  const errFile = cmd.hull ? path.join(tmp, `stderr-${label}`) : undefined; // what the hull says when it cannot start (read below, then removed)
+  const errFile = path.join(tmp, `stderr-${label}`); // a hull command: what the hull says when it cannot start; every command: the stderr tail kept for a red record (removed with tmp)
   const ex = W.exportFor(cmd, tmp, label);
   let hx = null;
   const t0 = process.hrtime.bigint();
@@ -318,7 +353,7 @@ function runCommand(cmd, cwd, tmp, label, env) {
     if (ex) { try { ex.release(); } catch (e) { discardError = e; } } // a spawn failure keeps its own error; a failed discard alone is reported below
   }
   if (discardError) throw new VerifyError('wrapper_unavailable', `cannot remove the wrapper export of command ${JSON.stringify(String(cmd.id).slice(0, 120))} (${discardError.code || discardError.message}); stopping`);
-  W.assertHullRan(cmd, r, errFile ? W.readHead(errFile) : ''); // spec 043 FR-017: exit 97 or 99 of the hull, before the wrapper's own mapping; never a retry or a bare run
+  W.assertHullRan(cmd, r, cmd.hull ? W.readHead(errFile) : ''); // spec 043 FR-017: exit 97 or 99 of the hull, before the wrapper's own mapping; never a retry or a bare run
   W.assertWrapperRan(cmd, r); // spec 037 FR-006: before the generic spawn_failed, and never a retry or a bare run
   const durationMs = Math.round(Number(process.hrtime.bigint() - t0) / 1e6);
   // FR-041: a command that cannot start (unknown runner) is an error of the tool, never a verdict.
@@ -330,6 +365,7 @@ function runCommand(cmd, cwd, tmp, label, env) {
     passed: counts ? counts.passed : null, failed: counts ? counts.failed : null, skipped: counts ? counts.skipped : null,
     failed_ids: counts ? counts.failedIds : [],
     duration_ms: durationMs,
+    ...redOutput(r, stdoutFile, errFile),
   };
 }
 
