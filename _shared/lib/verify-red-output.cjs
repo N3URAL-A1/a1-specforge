@@ -8,13 +8,14 @@ const TAIL_READ_BYTES = 64 * 1024;
 const TAIL_MAX_LINES = 60;
 const TAIL_MAX_BYTES = 6 * 1024;
 const SECRET_NAME_RE = /(KEY|TOKEN|SECRET|PASS|PWD|CRED|AUTH|COOKIE|SESSION)/i;
+const NOT_SECRET_NAMES = new Set(['PWD', 'OLDPWD', 'SSH_AUTH_SOCK', 'XAUTHORITY']); // path variables that only match the name pattern
 const SECRET_MIN_LEN = 8;
 const NO_FOLLOW = fs.constants.O_NOFOLLOW || 0;
 const NON_BLOCK = fs.constants.O_NONBLOCK || 0;
 
 /** Exact-value masks for the secret-named variables of the env the command received. */
 function envSecrets(env) {
-  const values = Object.entries(env || {}).filter(([k, v]) => SECRET_NAME_RE.test(k) && typeof v === 'string' && v.length >= SECRET_MIN_LEN).map(([, v]) => v);
+  const values = Object.entries(env || {}).filter(([k, v]) => SECRET_NAME_RE.test(k) && !NOT_SECRET_NAMES.has(k) && typeof v === 'string' && v.length >= SECRET_MIN_LEN).map(([, v]) => v);
   return redactLib.knownSecrets({}, values);
 }
 
@@ -36,8 +37,8 @@ function redTail(file, secrets) {
     const joined = lines.join('\n');
     const b = Buffer.from(joined, 'utf8');
     const byteCut = b.length > TAIL_MAX_BYTES;
-    const text = byteCut ? b.subarray(b.length - TAIL_MAX_BYTES).toString('utf8').replace(/^�+/, '') : joined;
-    return { text, cut: st.size > len || masked.split('\n').length > lines.length || byteCut };
+    const text = byteCut ? b.subarray(b.length - TAIL_MAX_BYTES).toString('utf8').replace(/^\uFFFD+/, '') : joined;
+    return { text, cut: st.size > len || (masked === '' ? 0 : masked.replace(/\n$/, '').split('\n').length) > lines.length || byteCut };
   } catch (_e) { return { text: '', cut: false }; } finally {
     if (fd !== null) { try { fs.closeSync(fd); } catch (_e) { /* nothing to keep */ } }
   }

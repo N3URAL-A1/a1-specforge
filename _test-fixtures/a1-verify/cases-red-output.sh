@@ -62,3 +62,10 @@ cfg '{"commands":[{"id":"bad9","argv":["./bin/bad9"]}]}'; seal
 vrun "$P" --no-cache --out "$P/.a1/phases/ro9/VERIFICATION.md"
 check "RO9 --out file has no output_tail, stdout JSON has" 1 \
   'const f=require("fs").readFileSync(j.out,"utf8"); f.includes("output_tail")+"/"+j.commands[0].output_tail.stdout.includes("visible-in-json")' "false/true"
+
+# RO10: a short output is not cut; a path variable such as PWD is not masked
+newproj ro10; stub shortpath 'echo "Error at $PWD/src/a.js:3"; exit 1'
+cfg '{"commands":[{"id":"shortpath","argv":["./bin/shortpath"]}]}'; seal
+vrun "$P" --no-cache
+check "RO10 short output: cut false, PWD path not masked" 1 \
+  'const t=j.commands[0].output_tail; t.cut+"/"+t.stdout.includes("/src/a.js:3")+"/"+t.stdout.includes("[REDACTED")' "false/true/false"
