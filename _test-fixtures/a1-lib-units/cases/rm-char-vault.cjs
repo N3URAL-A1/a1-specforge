@@ -279,4 +279,85 @@ sec('ux-gate.cjs run (227): the detector scratch dir is removed whatever the det
   L.push(`run dir after: ${JSON.stringify(tree(runDir).map((x) => x.replace(/gate-scratch-\w+/, 'gate-scratch-<r>')))} store written below the scene account home: ${tree(s.join('acct-home')).length > 0}`);
 });
 
+// ---- hostile site tests (spec 046 Wave 8): the migrated sites refuse an out-of-root target loudly and delete nothing ----
+// A canary file sits outside every allowed root of the site; the scene is below WORK, never a real vault or home.
+function hostileScene(name) {
+  const s = mirrorScene(name, [['docs/product/ROADMAP.md', 'road\n']]);
+  const outside = s.join('outside');
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(outside, 'canary.md'), 'canary');
+  return { ...s, outside, canary: path.join(outside, 'canary.md') };
+}
+const refused = (r) => /FAIL rm-guard: /.test(r.stderr) && /E_RM_GUARD/.test(r.threw || '');
+
+{
+  // vault-mirror: the prune op is named removeFile (M5) and gets the real set root
+  const M = mod('vault-mirror.cjs');
+  const s = hostileScene('mirror-op');
+  M.applyMirror(M.planMirror({ repoRoot: s.repo, vaultRoot: s.vault, slug: s.slug, warn: () => {} }), {});
+  const extra = path.join(s.vault, 'project', s.slug, 'product', 'extra.md');
+  fs.writeFileSync(extra, 'x');
+  const calls = [];
+  const plan = M.planMirror({ repoRoot: s.repo, vaultRoot: s.vault, slug: s.slug, warn: () => {} });
+  const counts = M.applyMirror(plan, { prune: true, fsOps: { removeFile: (p, roots) => { calls.push({ p, roots }); } } });
+  check('vault-mirror prune goes through the removeFile op with the real set root', calls.length === 1 && calls[0].p === extra && JSON.stringify(calls[0].roots) === JSON.stringify([path.join(fs.realpathSync(path.join(s.vault, 'project', s.slug)), 'product')]) && counts.pruned === 1, JSON.stringify(calls));
+  check('vault-mirror: the injected removeFile replaced the delete (file still there)', fs.existsSync(extra));
+}
+{
+  // vault-mirror: a set sub folder linked out of the vault after the plan; the default delete must not follow it
+  const M = mod('vault-mirror.cjs');
+  const s = hostileScene('mirror-link');
+  M.applyMirror(M.planMirror({ repoRoot: s.repo, vaultRoot: s.vault, slug: s.slug, warn: () => {} }), {});
+  const prod = path.join(s.vault, 'project', s.slug, 'product');
+  fs.symlinkSync(s.outside, path.join(prod, 'sub'));
+  const plan = { vaultRoot: s.vault, slug: s.slug, sets: ['product'], skipped: [], entries: [{ action: 'extra', set: 'product', dst: path.join(prod, 'sub', 'canary.md') }] };
+  const r = capture(() => M.applyMirror(plan, { prune: true }));
+  check('vault-mirror prune through a linked sub folder is refused (FAIL rm-guard line, E_RM_GUARD)', refused(r), `${r.threw} | ${r.stderr}`);
+  check('vault-mirror prune through a linked sub folder: the outside canary survives', fs.existsSync(s.canary));
+}
+{
+  // vault-sync: the mirror op keeps its own checks and the delete itself runs through the guard
+  const { guardedUnlink } = loadPriv('vault-sync.cjs', ['guardedUnlink']);
+  const s = hostileScene('sync-link');
+  const M = mod('vault-mirror.cjs');
+  M.applyMirror(M.planMirror({ repoRoot: s.repo, vaultRoot: s.vault, slug: s.slug, warn: () => {} }), {});
+  const prod = path.join(s.vault, 'project', s.slug, 'product');
+  fs.symlinkSync(s.outside, path.join(prod, 'sub'));
+  const r = capture(() => guardedUnlink(s.vault, s.slug)(path.join(prod, 'sub', 'canary.md'), [prod]));
+  check('vault-sync prune through a linked sub folder is refused', /refusing to delete/.test(r.threw || ''), r.threw);
+  check('vault-sync prune through a linked sub folder: the outside canary survives', fs.existsSync(s.canary));
+  fs.writeFileSync(path.join(prod, 'in.md'), 'x');
+  const r2 = capture(() => guardedUnlink(s.vault, s.slug)(path.join(prod, 'in.md')));
+  check('vault-sync prune of a regular file in the set folder still works', !r2.threw && !fs.existsSync(path.join(prod, 'in.md')), r2.threw);
+  // M5: the op key applyWithGuard injects is removeFile; a guardedUnlink wired to the old key would never run
+  fs.writeFileSync(path.join(prod, 'pruned.md'), 'x');
+  const plan = M.planMirror({ repoRoot: s.repo, vaultRoot: s.vault, slug: s.slug, warn: () => {} });
+  const counts = M.applyMirror(plan, { prune: true, fsOps: { removeFile: guardedUnlink(s.vault, s.slug) } });
+  check('vault-sync guarded op under the removeFile key prunes the stray file', counts.pruned === 1 && !fs.existsSync(path.join(prod, 'pruned.md')), JSON.stringify(counts));
+}
+{
+  // pack: a manifest name that climbs out of .a1/packs must not delete the folder it points at
+  const s = hostileScene('pack-name');
+  const src = path.join(ROOT, '_test-fixtures', 'a1-pack', 'valid-pack');
+  const pk = s.join('pk');
+  fs.mkdirSync(pk);
+  spawnSync('cp', ['-R', `${src}/.`, pk]);
+  fs.writeFileSync(path.join(pk, 'pack.yaml'), fs.readFileSync(path.join(pk, 'pack.yaml'), 'utf8').replace(/^name: .*$/m, 'name: ../../../outside'));
+  const dest = s.join('dest');
+  fs.mkdirSync(dest);
+  const r = cli(s, `require(${JSON.stringify(path.join(LIB, 'pack.cjs'))}).cmdPackImport([${JSON.stringify(pk)}, '--dest', ${JSON.stringify(dest)}])`);
+  check('pack import with a name that climbs out of .a1/packs is refused (FAIL rm-guard line)', r.status !== 0 && /FAIL rm-guard: /.test(String(r.stderr)), cliLines(r));
+  check('pack import with a climbing name: the outside folder and its canary survive', fs.existsSync(s.canary));
+}
+{
+  // dashboard: the tmp cleanup no longer runs through the injected ops
+  const { writeAtomic } = loadPriv('dashboard.cjs', ['writeAtomic']);
+  const s = scene('dash-op');
+  const target = s.join('out', 'DASH.md');
+  let viaOps = 0;
+  const ops = { mkdirSync: fs.mkdirSync, writeFileSync: (p, t, o) => fs.writeFileSync(p, t, o), renameSync: () => { throw new Error('rename boom'); }, unlinkSync: (p) => { viaOps += 1; return fs.unlinkSync(p); } };
+  capture(() => writeAtomic(target, 'x', ops));
+  check('dashboard tmp cleanup is done by the guard, not by the injected unlink op', viaOps === 0 && tree(s.join('out')).length === 0, `viaOps=${viaOps} tree=${JSON.stringify(tree(s.join('out')))}`);
+}
+
 finish();
