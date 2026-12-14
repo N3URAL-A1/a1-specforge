@@ -145,7 +145,7 @@ function bash(s, script, extraEnv) {
   const shim = s.join('shim');
   fs.mkdirSync(shim, { recursive: true });
   fs.writeFileSync(path.join(shim, 'getent'), '#!/bin/sh\necho "tester:x:1000:1000::$FAKE_PW_HOME:/bin/sh"\n', { mode: 0o755 });
-  const r = spawnSync('bash', ['-c', script], { cwd: s.dir, encoding: 'utf8', env: { PATH: `${shim}:${process.env.PATH}`, FAKE_PW_HOME: s.join('acct-home'), HOME: s.join('home'), TMPDIR: s.tmp, ...extraEnv } });
+  const r = spawnSync('bash', ['-c', `. ${q(path.join(ROOT, '_shared', 'bin', 'rm-guard.sh'))}\n${script}`], { cwd: s.dir, encoding: 'utf8', env: { PATH: `${shim}:${process.env.PATH}`, FAKE_PW_HOME: s.join('acct-home'), HOME: s.join('home'), TMPDIR: s.tmp, ...extraEnv } });
   return `rc=${r.status} stdout=${JSON.stringify(String(r.stdout).split(s.dir).join('<S>').trim())} stderr=${JSON.stringify(String(r.stderr).split(s.dir).join('<S>').trim())}`;
 }
 const q = (v) => `'${String(v).replace(/'/g, `'\\''`)}'`;
@@ -318,6 +318,195 @@ sec('outer-sandbox-prefix.sh osbx_rm_run_dir / osbx_rm_prefix_dir (osbx_wipe, 26
   L.push(`prefix dir with another inode: ${pfxCall(pd, `${pd}|1:1|${pfx}`)} kept ${fs.existsSync(pd)}`);
   L.push(`prefix dir registered: ${pfxCall(pd, `${pd}|${ino}|${pfx}`)} tree ${JSON.stringify(tree(pfx))}`);
 });
+
+// ---- Wave 9 (spec 046): site-level checks of the MIGRATED shell group. They sit outside the golden (the golden text stays as recorded
+// on the unmigrated code); each one is red on the unmigrated code and green after the migration:
+//   spy checks   the removal goes through the twin with the root of the register (the old code deletes directly: no spy line)
+//   env-home     a root that is an ancestor of $HOME (not of the account-database home) is refused by the twin; the old checks look at
+//                the account home only, so the old code deleted the in-root target
+//   lock-glob    every expanded name of the lock-file glob is checked; a DIRECTORY named like a glob entry is refused loudly
+//   twin-missing a script without its twin refuses with rc 2 before anything runs
+const TWIN = path.join(ROOT, '_shared', 'bin', 'rm-guard.sh');
+// a function that the migration adds is missing on the old code: the spy checks then go red instead of the whole case dying
+const extractOr = (f, n) => { try { return extract(f, n); } catch (_e) { return ''; } };
+const RMG_LINE = /FAIL rm-guard: target=\S* reason=(\S+) roots=/;
+// like bash(), but with set -u and the raw result (the spy log is read from the scene)
+function bashRaw(s, script, extraEnv) {
+  const shim = s.join('shim');
+  fs.mkdirSync(shim, { recursive: true });
+  fs.writeFileSync(path.join(shim, 'getent'), '#!/bin/sh\necho "tester:x:1000:1000::$FAKE_PW_HOME:/bin/sh"\n', { mode: 0o755 });
+  return spawnSync('bash', ['-c', `set -u\n. ${q(TWIN)}\n${script}`], { cwd: s.dir, encoding: 'utf8', env: { PATH: `${shim}:${process.env.PATH}`, FAKE_PW_HOME: s.join('acct-home'), HOME: s.join('home'), TMPDIR: s.tmp, ...extraEnv } });
+}
+const readLog = (f) => { try { return fs.readFileSync(f, 'utf8').trim(); } catch (_e) { return ''; } };
+const reason = (stderr) => { const m = RMG_LINE.exec(String(stderr)); return m ? m[1] : 'none'; };
+
+for (const [fn, file, pat, label] of [
+  ['at_rm_below', 'bin/affected-trace.sh', 'a1-affected-*', 'affected-trace.sh:76'],
+  ['gl_rm_below', 'bin/ci-install-gitleaks.sh', 'a1-gitleaks-*', 'ci-install-gitleaks.sh:50'],
+  ['rs_rm_below', 'bin/run-suites-proc.sh', 'a1-suite-*', 'run-suites-proc.sh:407'],
+]) {
+  const text = extract(file, fn);
+  const real = (p) => fs.realpathSync(p);
+  {
+    const s = rmScene(`${fn}-spy`);
+    const t = s.join('top', pat.replace('*', 'one'));
+    fs.mkdirSync(t);
+    plantTarget(t, false);
+    const log = s.join('spy.log');
+    const want = `SPY ${real(t)} ${real(s.join('top'))}`;
+    const r = bashRaw(s, `a1_rm_guard_tree() { printf 'SPY %s\\n' "$*" >> ${q(log)}; }\n${text}\n${fn} ${q(s.join('top'))} ${q(t)} ${q(pat)}\n`);
+    check(`${label} ${fn}: the removal goes through the twin with the root (spy), the target is not removed by the function itself`,
+      readLog(log) === want && fs.existsSync(path.join(t, 'f')), `rc=${r.status} log=${JSON.stringify(readLog(log))} stderr=${JSON.stringify(r.stderr)}`);
+  }
+  {
+    // the root is an ancestor of $HOME but not of the account-database home: only the twin sees it
+    const s = rmScene(`${fn}-envhome`);
+    fs.mkdirSync(s.join('top', 'hb'));
+    const t = s.join('top', pat.replace('*', 'one'));
+    fs.mkdirSync(t);
+    plantTarget(t, false);
+    const r = bashRaw(s, `${text}\n${fn} ${q(s.join('top'))} ${q(t)} ${q(pat)}\n`, { HOME: s.join('top', 'hb') });
+    check(`${label} ${fn}: a root above $HOME (not above the account home) is refused by the twin, the target stays`,
+      reason(r.stderr) === 'root-protected' && fs.existsSync(path.join(t, 'f')), `reason=${reason(r.stderr)} kept=${fs.existsSync(path.join(t, 'f'))} stderr=${JSON.stringify(r.stderr)}`);
+  }
+  {
+    // the plan's hostile root: the parent of the (fake) account home
+    const s = rmScene(`${fn}-acct`);
+    const t = s.join('top', pat.replace('*', 'one'));
+    fs.mkdirSync(t);
+    plantTarget(t, false);
+    const r = bashRaw(s, `${text}\n${fn} ${q(path.join(s.join('acct-home'), '..'))} ${q(t)} ${q(pat)}\n`);
+    check(`${label} ${fn}: root = $FAKE_PW_HOME/.. is refused, the target and the canary stay`,
+      /refusing to remove/.test(r.stderr) && fs.existsSync(path.join(t, 'f')) && fs.existsSync(s.join('outside', 'canary.txt')), `stderr=${JSON.stringify(r.stderr)}`);
+  }
+}
+
+{
+  // run-suites-proc.sh:444 / 446 through the twin
+  const fns = ['rs_lock_dir_ok', 'rs_dir_age', 'rs_rmdir_below', 'rs_lock_drop_dir'].map((n) => extractOr('bin/run-suites-proc.sh', n)).join('\n');
+  const spyHead = (log) => `a1_rm_guard_file() { printf 'FILE %s\\n' "$*" >> ${q(log)}; }\na1_rm_guard_dir() { printf 'DIR %s\\n' "$*" >> ${q(log)}; }\n`;
+  const lockScene = (name, files) => {
+    const s = rmScene(name);
+    const d = s.join('top', 'lock');
+    fs.mkdirSync(d);
+    for (const f of files) fs.writeFileSync(path.join(d, f), f === 'pid' ? '4242\n' : 'x');
+    return { s, d };
+  };
+  {
+    const { s, d } = lockScene('lockspy', ['pid', 'pid.tmp.1', 'pid.tmp.2', 'run_id', 'runner']);
+    const log = s.join('spy.log');
+    const top = fs.realpathSync(s.join('top'));
+    const lock = fs.realpathSync(d);
+    const r = bashRaw(s, `RS_LOCK_INIT_BOUND=10\n${fns}\n${spyHead(log)}rs_lock_drop_dir ${q(d)}\n`);
+    const want = ['pid', 'pid.tmp.1', 'pid.tmp.2', 'run_id', 'runner'].map((n) => `FILE ${lock}/${n} ${lock}`).concat(`DIR ${lock} ${top}`).join('\n');
+    check('run-suites-proc.sh:444/446 rs_lock_drop_dir: one twin call per existing name with the lock dir as root, then the dir with its parent as root (spy)',
+      readLog(log) === want, `got ${JSON.stringify(readLog(log))} want ${JSON.stringify(want)} rc=${r.status} stderr=${JSON.stringify(r.stderr)}`);
+  }
+  {
+    // lock-glob: pid.tmp.x is a symlink to an outside canary; the name is checked, the canary stays
+    const { s, d } = lockScene('lockglob-link', ['pid', 'runner']);
+    fs.symlinkSync(s.join('outside', 'canary.txt'), path.join(d, 'pid.tmp.x'));
+    const r = bashRaw(s, `RS_LOCK_INIT_BOUND=10\n${fns}\nrs_lock_drop_dir ${q(d)}; echo "ret=$?"\n`);
+    check('lock-glob (symlink name): the canary behind pid.tmp.x stays, the link and the lock dir go through the twin',
+      fs.existsSync(s.join('outside', 'canary.txt')) && !fs.existsSync(d) && r.stderr === '', `kept=${fs.existsSync(s.join('outside', 'canary.txt'))} lock=${fs.existsSync(d)} stderr=${JSON.stringify(r.stderr)}`);
+    // the same glob name through the twin only: a name that resolves outside the lock dir (a link in a symlinked dir) is not reachable by a relative glob
+  }
+  {
+    // lock-glob: pid.tmp.x is a DIRECTORY holding a canary: the twin refuses that name loudly (is-directory); nothing below it is removed
+    const { s, d } = lockScene('lockglob-dir', ['pid', 'runner']);
+    fs.mkdirSync(path.join(d, 'pid.tmp.x'));
+    fs.writeFileSync(path.join(d, 'pid.tmp.x', 'canary.txt'), 'keep');
+    const r = bashRaw(s, `RS_LOCK_INIT_BOUND=10\n${fns}\nrs_lock_drop_dir ${q(d)}; echo "ret=$?"\n`);
+    check('lock-glob (directory name): the twin refuses pid.tmp.x (is-directory) with its stderr line, the canary and the lock dir stay',
+      reason(r.stderr) === 'is-directory' && fs.existsSync(path.join(d, 'pid.tmp.x', 'canary.txt')) && fs.existsSync(d), `reason=${reason(r.stderr)} stderr=${JSON.stringify(r.stderr)}`);
+  }
+  {
+    // rs_lock_restore (582): the claimed dir is removed through the twin with its parent as root
+    const s = rmScene('restorespy');
+    const fns2 = ['rs_lock_dir_ok', 'rs_dir_age', 'rs_rmdir_below', 'rs_lock_drop_dir', 'rs_mkdir_excl', 'rs_lock_restore'].map((n) => extractOr('bin/run-suites-proc.sh', n)).join('\n');
+    const moved = s.join('top', 'moved');
+    const lock = s.join('top', 'lock');
+    fs.mkdirSync(moved);
+    for (const f of ['run_id', 'runner', 'pgids', 'pid']) fs.writeFileSync(path.join(moved, f), f === 'pid' ? '77\n' : 'x');
+    const shim = s.join('mvshim');
+    fs.mkdirSync(shim);
+    fs.writeFileSync(path.join(shim, 'mv'), '#!/bin/sh\ncase "$2" in */pgids) exit 1 ;; esac\nexec /bin/mv "$@"\n', { mode: 0o755 });
+    const log = s.join('spy.log');
+    const topReal = fs.realpathSync(s.join('top'));
+    const r = bashRaw(s, `PATH=${q(shim)}:$PATH\nRS_LOCK_INIT_BOUND=10\nRS_EEXIST_RC=17\n${fns2}\n${spyHead(log)}rs_lock_restore ${q(moved)} ${q(lock)}; echo "ret=$?"\n`);
+    check('run-suites-proc.sh:582 rs_lock_restore: the claimed dir is removed through the twin with its parent as root (spy)',
+      readLog(log) === `DIR ${topReal}/lock ${topReal}`, `got ${JSON.stringify(readLog(log))} stderr=${JSON.stringify(r.stderr)}`);
+  }
+}
+
+// osbx_wipe: the twin with --one-file-system, the target and the base dir / the registered prefix as root
+{
+  const s = rmScene('osbx-new');
+  const stubs = [
+    'osbx_err() { echo "outer-sandbox: $*" >&2; }',
+    'osbx_canon() { realpath -m -- "$1" 2>/dev/null; }',
+    'osbx_forbidden() { OSBX_WHY=""; case "$1" in /|/home|/root|/usr|/etc) OSBX_WHY="protected path"; return 0;; esac; return 1; }',
+    `OSBX_HOST_PATH=${q(process.env.PATH)}`,
+    'OSBX_META=meta; OSBX_MARKER=marker',
+  ].join('\n');
+  const prefixFile = path.join(ROOT, '_shared', 'bin', 'outer-sandbox-prefix.sh');
+  const base = fs.realpathSync(s.join('top'));
+  const mkRun = (name) => {
+    const d = path.join(base, name);
+    fs.mkdirSync(path.join(d, 'meta'), { recursive: true });
+    fs.writeFileSync(path.join(d, 'meta', 'marker'), 'x');
+    fs.writeFileSync(path.join(d, 'f'), 'x');
+    return d;
+  };
+  const head = (b) => `${stubs}\nOSBX_BASE=${q(b)}\n. ${q(prefixFile)}\n`;
+  let d = mkRun('run.SpY123');
+  let log = s.join('spy.log');
+  let r = bashRaw(s, `${head(base)}a1_rm_guard_tree() { printf 'TREE %s\\n' "$*" >> ${q(log)}; }\nosbx_rm_run_dir ${q(d)}; echo "ret=$?"\n`);
+  check('outer-sandbox-prefix.sh:26 osbx_rm_run_dir: osbx_wipe calls the twin with --one-file-system, the run dir and OSBX_BASE as root (spy)',
+    readLog(log) === `TREE --one-file-system ${d} ${base}`, `got ${JSON.stringify(readLog(log))} stderr=${JSON.stringify(r.stderr)}`);
+  // a base that is an ancestor of $HOME (not of the account home): the twin refuses, the run dir stays
+  d = mkRun('run.EnvHm');
+  fs.mkdirSync(path.join(base, 'hb'));
+  r = bashRaw(s, `${head(base)}osbx_rm_run_dir ${q(d)}; echo "ret=$?"\n`, { HOME: path.join(base, 'hb') });
+  check('outer-sandbox-prefix.sh:26 osbx_rm_run_dir: a base above $HOME is refused by the twin, the run dir stays', reason(r.stderr) === 'root-protected' && fs.existsSync(path.join(d, 'f')), `reason=${reason(r.stderr)} stderr=${JSON.stringify(r.stderr)}`);
+  const pfx = path.join(base, 'prefix');
+  fs.mkdirSync(pfx);
+  const pd = path.join(pfx, 'a1-outer-Sp1234');
+  fs.mkdirSync(pd);
+  fs.writeFileSync(path.join(pd, 'f'), 'x');
+  const ino = spawnSync('stat', ['-c', '%d:%i', pd], { encoding: 'utf8' }).stdout.trim();
+  log = s.join('spy2.log');
+  r = bashRaw(s, `${head(base)}OSBX_PFX_DIRS=(${q(`${pd}|${ino}|${pfx}`)})\na1_rm_guard_tree() { printf 'TREE %s\\n' "$*" >> ${q(log)}; }\nosbx_rm_prefix_dir ${q(pd)}; echo "ret=$?"\n`);
+  check('outer-sandbox-prefix.sh:26 osbx_rm_prefix_dir: osbx_wipe calls the twin with the registered prefix as root (spy)',
+    readLog(log) === `TREE --one-file-system ${pd} ${pfx}`, `got ${JSON.stringify(readLog(log))} stderr=${JSON.stringify(r.stderr)}`);
+}
+
+// a script without its twin refuses with rc 2 before anything runs
+{
+  const s = rmScene('twin-missing');
+  const copy = (rel, withTwin) => {
+    const dir = s.join(withTwin ? 'with' : 'without');
+    fs.mkdirSync(path.join(dir, 'bin'), { recursive: true });
+    fs.copyFileSync(path.join(ROOT, rel), path.join(dir, rel));
+    if (withTwin) { fs.mkdirSync(path.join(dir, '_shared', 'bin'), { recursive: true }); fs.copyFileSync(TWIN, path.join(dir, '_shared', 'bin', 'rm-guard.sh')); }
+    return path.join(dir, rel);
+  };
+  const hex = 'a'.repeat(64);
+  const arch = s.join('fake.tgz');
+  fs.writeFileSync(arch, 'x');
+  const sh = (args) => spawnSync('bash', args, { cwd: s.dir, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: s.join('home'), TMPDIR: s.tmp } });
+  const noTwin = (r) => r.status === 2 && /rm-guard\.sh/.test(r.stderr);
+  const gl = sh([copy('bin/ci-install-gitleaks.sh', false), '8.30.1', hex, s.join('dest'), '--archive', arch]);
+  check('ci-install-gitleaks.sh without its twin: rc 2 with the twin named, no work dir was made', noTwin(gl) && fs.readdirSync(s.tmp).length === 0, `rc=${gl.status} stderr=${JSON.stringify(gl.stderr)} tmp=${JSON.stringify(fs.readdirSync(s.tmp))}`);
+  const glOk = sh([copy('bin/ci-install-gitleaks.sh', true), '8.30.1', hex, s.join('dest'), '--archive', arch]);
+  check('ci-install-gitleaks.sh with its twin next to it: runs on (checksum mismatch, rc 1), the work dir is gone again', glOk.status === 1 && /checksum mismatch/.test(glOk.stderr) && fs.readdirSync(s.tmp).length === 0, `rc=${glOk.status} stderr=${JSON.stringify(glOk.stderr)}`);
+  const at = sh([copy('bin/affected-trace.sh', false), '--out', s.join('out')]);
+  check('affected-trace.sh without its twin: rc 2 with the twin named', noTwin(at), `rc=${at.status} stderr=${JSON.stringify(at.stderr)}`);
+  const proc = sh(['-c', `. ${q(copy('bin/run-suites-proc.sh', false))}; echo "after-source rc=$?"`]);
+  check('run-suites-proc.sh without its twin: sourcing returns 2 with the twin named', /after-source rc=2/.test(proc.stdout) && /rm-guard\.sh/.test(proc.stderr), `stdout=${JSON.stringify(proc.stdout)} stderr=${JSON.stringify(proc.stderr)}`);
+  const procOk = sh(['-c', `. ${q(copy('bin/run-suites-proc.sh', true))}; echo "after-source rc=$?"; type a1_rm_guard_tree >/dev/null && echo twin-loaded`]);
+  check('run-suites-proc.sh with its twin next to it: sourcing returns 0 and defines the twin functions', /after-source rc=0/.test(procOk.stdout) && /twin-loaded/.test(procOk.stdout), `stdout=${JSON.stringify(procOk.stdout)} stderr=${JSON.stringify(procOk.stderr)}`);
+}
 
 if (spawnSync('sh', ['-c', 'command -v strace'], { encoding: 'utf8' }).status !== 0) console.log('SKIP  affected-trace.sh:105 (rm -f "$rcf" in trace_one): strace is not installed; the site is not driven by this case on any host');
 
