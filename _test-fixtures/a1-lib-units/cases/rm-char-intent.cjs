@@ -391,7 +391,7 @@ sec('worktree.cjs cmdWorktreeExit (git worktree remove, 414): keep and discard r
 // ---- wave 7: the guard refuses a target outside the named root (spec 046 FR-009; each site: wrong or foreign target -> FAIL line, nothing deleted) ----
 {
   const GUARD_MARK = 'E_RM_GUARD';
-  const refused = (r) => typeof r.threw === 'string' && r.threw.includes(GUARD_MARK) && /FAIL rm-guard:/.test(r.stderr);
+  const refused = (r) => typeof r.threw === 'string' && r.threw.includes(GUARD_MARK) && /FAIL rm-guard:.* reason=target-outside-root /.test(r.stderr); // the reason matters: a root-protected refusal must not pass for it
   const stubGit = (dir, log, exitCode) => {
     const f = path.join(dir, 'git-stub.sh');
     fs.writeFileSync(f, `#!/bin/sh\necho "$@" >> '${log}'\nexit ${exitCode}\n`, { mode: 0o755 });
@@ -512,6 +512,7 @@ sec('worktree.cjs cmdWorktreeExit (git worktree remove, 414): keep and discard r
   {
     const { removeTree } = loadPriv('intent-seal.cjs', ['removeTree']);
     const s = iscene('g-seal');
+    process.env.HOME = path.join(WORK, 'seal-home'); // not below the scene dir: a root above the fake HOME would be refused for another reason
     const root = s.join('sealroot');
     fs.mkdirSync(root);
     const c = canaryAt(s.join('outside-seal', 'f'));
