@@ -21,7 +21,7 @@
 vra_case() {
   rh_case "$1"
   VRA_PFX="$CASE/pfx/ai-server"
-  mkdir -p -m 755 "$CASE/pfx" && mkdir -m 700 "$VRA_PFX" "$CASE/base" "$CASE/vlock" || exit 2
+  mkdir -p -m 755 "$CASE/pfx" && mkdir -m 700 "$VRA_PFX" "$CASE/base" || exit 2
   mkdir -p "$CASE/wt/bin" "$CASE/wt/src" && printf 'module.exports = 1;\n' > "$CASE/wt/src/app.js" || exit 2
   printf '%s\n' '#!/usr/bin/env bash' '[ "${A1_OUTER_SANDBOX:-}" = 1 ] || { echo "not inside the hull" >&2; exit 4; }' \
     'PFX=$1' 'case "$(realpath "$TMPDIR")/" in "$PFX"/*) ;; *) echo "ABBRUCH - TMPDIR $TMPDIR is not under $PFX" >&2; exit 3;; esac' \
@@ -35,14 +35,14 @@ vra_case() {
 
 vra_base() {
   if [[ "$RH_MODE" = none ]]; then rh_skip "VRA verify run through the real hull"; return 0; fi
-  vra_case vra1 '{"required":true,"tmp_prefixes":["@PFX@"]}'; mkdir -m 700 "$CASE/tmp" || exit 2
+  vra_case vra1 '{"required":true,"tmp_prefixes":["@PFX@"]}'; mkdir -m 700 "$CASE/tmp" "$CASE/tmp/vlock" || exit 2
   vra_run --base main
   check "VRA1 verify run --base with a required hull and a tmp prefix: the command passes (it needs the hull and a TMPDIR below the prefix)" "$([[ "$RC" -eq 0 && "$(vra_js 'j.verdict')" = pass ]]; echo $?)" "rc=$RC out: $(head -c 500 "$CASE/out")" "err: $(head -c 500 "$CASE/err")"
   check "VRA2 after the run no a1-outer-* entry is left below the prefix and no run dir in the base dir" "$([[ "$(vra_left)" = 0/0 ]]; echo $?)" "left (prefix/base): $(vra_left)"
-  vra_case vra1c '{"required":false,"tmp_prefixes":["@PFX@"]}'; mkdir -m 700 "$CASE/tmp" || exit 2
+  vra_case vra1c '{"required":false,"tmp_prefixes":["@PFX@"]}'; mkdir -m 700 "$CASE/tmp" "$CASE/tmp/vlock" || exit 2
   vra_run
   check "VRA1c control: the same repo with the hull not required: the command aborts (not in the hull), verdict fail" "$([[ "$RC" -eq 1 && "$(vra_js 'j.verdict')" = fail ]]; echo $?)" "rc=$RC out: $(head -c 300 "$CASE/out")"
-  vra_case vra1d '{"required":true}'; mkdir -m 700 "$CASE/tmp" || exit 2
+  vra_case vra1d '{"required":true}'; mkdir -m 700 "$CASE/tmp" "$CASE/tmp/vlock" || exit 2
   vra_run
   check "VRA1e control (the 043b situation): the hull is required but no tmp_prefixes are declared: TMPDIR is <run>/tmp and the ai-server style check fails" "$([[ "$RC" -eq 1 && "$(vra_js 'j.verdict')" = fail ]]; echo $?)" "rc=$RC out: $(head -c 300 "$CASE/out")"
 }
@@ -50,7 +50,7 @@ vra_base
 
 vra_worktree() {
   if [[ "$RH_MODE" = none ]]; then rh_skip "VRA verify run (work tree) through the real hull"; return 0; fi
-  vra_case vra3 '{"required":true,"tmp_prefixes":["@PFX@"]}'; mkdir -m 700 "$CASE/tmp" || exit 2
+  vra_case vra3 '{"required":true,"tmp_prefixes":["@PFX@"]}'; mkdir -m 700 "$CASE/tmp" "$CASE/tmp/vlock" || exit 2
   vra_run
   check "VRA3 verify run without --base (the command runs in the project work tree): through the hull, passes" "$([[ "$RC" -eq 0 && "$(vra_js 'j.verdict')" = pass ]]; echo $?)" "rc=$RC out: $(head -c 500 "$CASE/out")" "err: $(head -c 500 "$CASE/err")"
   check "VRA4 the work tree is left as it was (no new entry, HEAD unchanged) and nothing is left below the prefix" "$([[ -z "$(git -C "$CASE/wt" status --porcelain)" && "$(vra_left)" = 0/0 ]]; echo $?)" "status: $(git -C "$CASE/wt" status --porcelain | head -3) left: $(vra_left)"
@@ -149,7 +149,7 @@ fi
 # comes only from the hull's own --setenv) and starts the command in a bwrap of its own (a stand-in for a real test-sandbox wrapper), nested in the hull's. The command proves both layers:
 # it sees the nested hostname and the hull's marker. Where bwrap cannot be nested inside the hull on this host (measured first by a probe inside the hull) the case is a named SKIP.
 vrn_case() {
-  rh_case vrn; mkdir -m 700 "$CASE/base" "$CASE/vlock" "$CASE/tmp" || exit 2
+  rh_case vrn; mkdir -m 700 "$CASE/base" "$CASE/tmp" "$CASE/tmp/vlock" || exit 2
   local g=(git -C "$CASE/wt" -c commit.gpgsign=false -c user.name=t -c user.email=t@t)
   mkdir -p "$CASE/wt/bin" "$CASE/wt/src" && printf 'module.exports = 1;\n' > "$CASE/wt/src/app.js" || exit 2
   printf '%s\n' '#!/usr/bin/env bash' '[ "${A1_OUTER_SANDBOX:-}" = 1 ] || { echo "the wrapper runs outside the hull" >&2; exit 4; }' \

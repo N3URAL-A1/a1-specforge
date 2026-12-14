@@ -5,9 +5,10 @@
 VRA_TOOLS="${RH_SHARED:-$REPO_ROOT/_shared}/a1-tools.cjs"   # RH_SHARED: the copy with the stand-in on the hull PATH (bwrap mode only, see real-hull.sh)
 
 # vra_run [verify run args...]: the real runner in a cleared environment; JSON in $CASE/out, status in RC
+# The lock dir sits inside TMPDIR ($CASE/tmp/vlock): its sibling lock tree then has a parent at the tmp root, which the production rm guard (spec 046 FR-002) accepts; $CASE (an ancestor of the fake HOME) it protects.
 vra_run() {
   env -i PATH="$RH_PATH" XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" HOME="$CASE/home" LANG=C.UTF-8 \
-    TMPDIR="$CASE/tmp" A1_OUTER_BASE="$CASE/base" A1_VERIFY_LOCK_DIR="$CASE/vlock" A1_VERIFY_LOCK_WAIT_MS=20000 ${VRA_ENV[@]+"${VRA_ENV[@]}"} \
+    TMPDIR="$CASE/tmp" A1_OUTER_BASE="$CASE/base" A1_VERIFY_LOCK_DIR="$CASE/tmp/vlock" A1_VERIFY_LOCK_WAIT_MS=20000 ${VRA_ENV[@]+"${VRA_ENV[@]}"} \
     node "${VRA_TOOLS_USED:-$VRA_TOOLS}" verify run --project "$CASE/wt" --phase fx "$@" >"$CASE/out" 2>"$CASE/err"
   RC=$?
 }
