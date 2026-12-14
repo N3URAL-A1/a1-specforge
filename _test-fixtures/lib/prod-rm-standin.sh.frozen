@@ -1,0 +1,5 @@
+# FROZEN (spec 046 Wave 2): the unguarded stand-in of a production shell deletion site, the red witness of prod-rm-counter-test.sh.
+# Never change it. Source it, then: a1_standin_rm "$target". An empty target means the cwd (a variable that came out empty).
+a1_standin_rm() {
+  rm -rf -- "${1:-$PWD}"
+}
