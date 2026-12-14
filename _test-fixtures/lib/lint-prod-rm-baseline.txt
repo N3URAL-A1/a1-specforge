@@ -1,0 +1,62 @@
+# lint-prod-rm-baseline.txt: accepted raw deletions in shipped code, `<count><TAB><path>` per file (spec 046).
+# The counts may only fall (lint-prod-rm.sh --shrink-baseline after each migration wave). Empty at feature close.
+
+# group: state
+2	_shared/lib/disposition-store.cjs
+3	_shared/lib/gate-log.cjs
+7	_shared/lib/locks.cjs
+1	_shared/lib/owner-store.cjs
+1	_shared/lib/pr-merge-guards.cjs
+4	_shared/lib/verify-base.cjs
+1	_shared/lib/verify-feature-run.cjs
+5	_shared/lib/verify-lock.cjs
+3	_shared/lib/verify-reuse.cjs
+1	_shared/lib/verify-runner-path.cjs
+1	_shared/lib/verify-wrapper.cjs
+
+# group: xprov
+1	_shared/lib/xprov-artifacts.cjs
+6	_shared/lib/xprov-audit.cjs
+1	_shared/lib/xprov-consent-asked.cjs
+1	_shared/lib/xprov-consent-decline.cjs
+1	_shared/lib/xprov-consent-hits.cjs
+1	_shared/lib/xprov-consent-marker.cjs
+1	_shared/lib/xprov-consent-record.cjs
+1	_shared/lib/xprov-consent-request.cjs
+1	_shared/lib/xprov-decline.cjs
+1	_shared/lib/xprov-delta.cjs
+1	_shared/lib/xprov-gate.cjs
+1	_shared/lib/xprov-recover.cjs
+1	_shared/lib/xprov-request-store.cjs
+5	_shared/lib/xprov-run.cjs
+3	_shared/lib/xprov-scan-records.cjs
+4	_shared/lib/xprov-snapshot-exclude.cjs
+5	_shared/lib/xprov-snapshot.cjs
+
+# group: intent
+7	_shared/lib/intent-agent.cjs
+4	_shared/lib/intent-approve.cjs
+1	_shared/lib/intent-child.cjs
+4	_shared/lib/intent-ledger.cjs
+3	_shared/lib/intent-run.cjs
+1	_shared/lib/intent-seal.cjs
+3	_shared/lib/intent-tick.cjs
+1	_shared/lib/intent-worktree.cjs
+1	_shared/lib/worktree.cjs
+
+# group: vault-tooling
+1	_shared/lib/dashboard.cjs
+1	_shared/lib/fs-safe.cjs
+1	_shared/lib/pack.cjs
+4	_shared/lib/vault-mirror.cjs
+2	_shared/lib/vault-sync.cjs
+1	_shared/lib/vault-writer.cjs
+1	bin/check-unicode-safety.cjs
+1	skills/a1-ux-studio/scripts/gate/ux-gate.cjs
+1	skills/a1-ux-studio/scripts/run/run.cjs
+
+# group: shell
+1	_shared/bin/outer-sandbox-prefix.sh
+2	bin/affected-trace.sh
+1	bin/ci-install-gitleaks.sh
+4	bin/run-suites-proc.sh
