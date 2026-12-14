@@ -344,7 +344,9 @@ function main() {
     refused('F2 the root itself', s, call(s, 'rmFile', [s.root, { roots: [s.root] }]), 'target-is-root');
     refused('F2 root checks still run: "/"', s, call(s, 'rmFile', [path.join(s.ctl, 'file'), { roots: ['/'] }]), 'root-protected');
     refused('F2 root checks still run: real home', s, call(s, 'rmFile', [path.join(s.ctl, 'file'), { roots: [s.acct] }]), 'root-protected');
-    refused('F2 ancestor link out of the root', s, call(s, 'rmFile', [path.join(lnk, 'x'), { roots: [s.root] }]), 'target-outside-root');
+    const lnk2 = path.join(s.root, 'dlink2');
+    fs.symlinkSync(s.outside, lnk2);
+    refused('F2 ancestor link out of the root', s, call(s, 'rmFile', [path.join(lnk2, 'sub-keep'), { roots: [s.root] }]), 'target-outside-root');
   }
 
   // D - rmDir (P2): the same error as the raw empty-dir removal.
