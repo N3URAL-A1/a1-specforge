@@ -410,6 +410,7 @@ rs_rm_below() {
     h="$(cd "$h" 2>/dev/null && pwd -P)" || continue
     case "$h/" in "$t"/*|"$r"/*) echo "run-suites: refusing to remove $p (home or above, or under a protected root)" >&2; return 0 ;; esac
   done
+  a1_rm_guard_check "$t" "$r" || return 1   # the twin first: a refused target never reaches the chmod below
   find -P "$t" -xdev -type d -exec chmod u+rwx -- {} + 2>/dev/null || true   # read-only trees (a suite's own chmod) must still go; no link is followed, no mount point is crossed
   a1_rm_guard_tree "$t" "$r"
 }

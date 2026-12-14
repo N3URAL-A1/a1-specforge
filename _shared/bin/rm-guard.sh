@@ -3,6 +3,7 @@
 #   a1_rm_guard_tree [--one-file-system] TARGET ROOT [ROOT...]   recursive removal of a tree
 #   a1_rm_guard_file TARGET ROOT [ROOT...]                        removal of one file or link (refuses a directory)
 #   a1_rm_guard_dir  TARGET ROOT [ROOT...]                        removal of an EMPTY directory
+#   a1_rm_guard_check TARGET ROOT [ROOT...]                       the checks of a tree removal only (like assertRemovable): deletes nothing; a caller that must change modes before the removal calls it first
 #
 # Same checks, same reason ids and the same single stderr line as the node guard:
 #   FAIL rm-guard: target=<t> reason=<id> roots=<r1,r2>
@@ -232,6 +233,10 @@ a1_rm_guard_tree() {
   if [ "${1:-}" = "--one-file-system" ]; then ofs="--one-file-system"; shift; fi
   _a1_rg_check tree "${1:-}" "${@:2}" || return 1
   if [ -n "$ofs" ]; then rm -rf --one-file-system -- "$_A1_RG_CAND"; else rm -rf -- "$_A1_RG_CAND"; fi
+}
+
+a1_rm_guard_check() {
+  _a1_rg_check tree "${1:-}" "${@:2}"
 }
 
 a1_rm_guard_file() {

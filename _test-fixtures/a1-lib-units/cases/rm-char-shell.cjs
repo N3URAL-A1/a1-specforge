@@ -369,6 +369,21 @@ for (const [fn, file, pat, label] of [
     check(`${label} ${fn}: a root above $HOME (not above the account home) is refused by the twin, the target stays`,
       reason(r.stderr) === 'root-protected' && fs.existsSync(path.join(t, 'f')), `reason=${reason(r.stderr)} kept=${fs.existsSync(path.join(t, 'f'))} stderr=${JSON.stringify(r.stderr)}`);
   }
+  if (fn === 'rs_rm_below') {
+    // review round 1 (F5): a refusal by the twin must never reach the chmod that opens read-only dirs; the mode stays as it was
+    const s = rmScene(`${fn}-envhome-mode`);
+    fs.mkdirSync(s.join('top', 'hb'));
+    const t = s.join('top', pat.replace('*', 'one'));
+    fs.mkdirSync(t);
+    plantTarget(t, false);
+    const closed = path.join(t, 'closed');
+    fs.mkdirSync(closed);
+    fs.chmodSync(closed, 0o500);
+    const r = bashRaw(s, `${text}\n${fn} ${q(s.join('top'))} ${q(t)} ${q(pat)}\n`, { HOME: s.join('top', 'hb') });
+    const mode = fs.statSync(closed).mode & 0o777;
+    fs.chmodSync(closed, 0o700);
+    check(`${label} ${fn}: a target refused by the twin keeps its modes (the chmod comes after the check)`, reason(r.stderr) === 'root-protected' && mode === 0o500, `reason=${reason(r.stderr)} mode=${mode.toString(8)}`);
+  }
   {
     // the plan's hostile root: the parent of the (fake) account home
     const s = rmScene(`${fn}-acct`);
@@ -469,6 +484,15 @@ for (const [fn, file, pat, label] of [
   fs.mkdirSync(path.join(base, 'hb'));
   r = bashRaw(s, `${head(base)}osbx_rm_run_dir ${q(d)}; echo "ret=$?"\n`, { HOME: path.join(base, 'hb') });
   check('outer-sandbox-prefix.sh:26 osbx_rm_run_dir: a base above $HOME is refused by the twin, the run dir stays', reason(r.stderr) === 'root-protected' && fs.existsSync(path.join(d, 'f')), `reason=${reason(r.stderr)} stderr=${JSON.stringify(r.stderr)}`);
+  // review round 1 (F5): the refusal comes before the chmod that opens read-only dirs; the mode of a dir inside the refused run dir stays
+  d = mkRun('run.ModeKp');
+  const closedDir = path.join(d, 'closed');
+  fs.mkdirSync(closedDir);
+  fs.chmodSync(closedDir, 0o500);
+  r = bashRaw(s, `${head(base)}osbx_rm_run_dir ${q(d)}; echo "ret=$?"\n`, { HOME: path.join(base, 'hb') });
+  const keptMode = fs.statSync(closedDir).mode & 0o777;
+  fs.chmodSync(closedDir, 0o700);
+  check('outer-sandbox-prefix.sh:26 osbx_rm_run_dir: a run dir refused by the twin keeps its modes (check before chmod)', reason(r.stderr) === 'root-protected' && keptMode === 0o500, `reason=${reason(r.stderr)} mode=${keptMode.toString(8)}`);
   const pfx = path.join(base, 'prefix');
   fs.mkdirSync(pfx);
   const pd = path.join(pfx, 'a1-outer-Sp1234');

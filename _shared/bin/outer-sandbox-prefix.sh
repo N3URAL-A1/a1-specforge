@@ -20,9 +20,11 @@ osbx_rm_pre() {
 
 # osbx_wipe DIR ROOT: the one recursive removal of this script (DIR passed the guards of its caller), through the shell twin rm-guard.sh
 # (spec 046) with ROOT as the allowed root: the base dir for a run dir, the registered prefix for a prefix dir. The sandboxed command may have
-# made read-only or mode-000 dirs: restore access first, one chmod per directory before find reads it (never follows symlinks).
+# made read-only or mode-000 dirs: restore access first, one chmod per directory before find reads it (never follows symlinks). The twin checks
+# first (a1_rm_guard_check): a refused target never reaches the chmod.
 osbx_wipe() {
   local PATH=$OSBX_HOST_PATH
+  a1_rm_guard_check "$1" "${2:-}" || { osbx_err "removal of '$1' failed"; return 1; }
   find "$1" -type d -exec chmod u+rwx {} \; 2>/dev/null || true
   a1_rm_guard_tree --one-file-system "$1" "${2:-}" || { osbx_err "removal of '$1' failed"; return 1; }
   [ ! -e "$1" ] || { osbx_err "'$1' is still there after removal"; return 1; }

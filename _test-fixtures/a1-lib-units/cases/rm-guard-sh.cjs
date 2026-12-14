@@ -115,7 +115,8 @@ function main() {
     eq('E sourcing prints nothing and works under set -u', [r.status, r.stdout, r.stderr], [0, '', '']);
     eq('E sourcing created nothing', fs.readdirSync(s.root).join(','), before);
     const d = spawnSync('bash', ['-c', '. "$0"; declare -F | sed "s/declare -f //" | grep -v "^_a1_rg_" | sort | tr "\\n" " "', TWIN], { env: envOf(s, {}), encoding: 'utf8' });
-    eq('E the public functions', d.stdout, 'a1_rm_guard_dir a1_rm_guard_file a1_rm_guard_tree ');
+    // re-pinned on purpose (review round 1, F5): a1_rm_guard_check is the check-only twin of assertRemovable, so a caller can check before it changes modes
+    eq('E the public functions', d.stdout, 'a1_rm_guard_check a1_rm_guard_dir a1_rm_guard_file a1_rm_guard_tree ');
     const g = spawnSync(NODE, ['-e', 'const m = require(process.argv[1]); console.log(JSON.stringify(Object.keys(m).sort()))', GUARD_FILE], { encoding: 'utf8' });
     check('E node exports rmTree rmFile rmDir assertRemovable', ['assertRemovable', 'rmDir', 'rmFile', 'rmTree'].every((k) => g.stdout.includes(`"${k}"`)), g.stdout);
     const spy = path.join(work, 'rgs-spy.cjs');
@@ -234,6 +235,18 @@ function main() {
     s.dir('root', 'h');
     eq('I set -u: removal works', sh(s, FN.tree[1], path.join(R, 'h'), [R], { pre: 'set -u' }).status, 0);
     bothRefuse('I set -u: refusal still returns 1', s, 'tree', '', [R], 'target-empty', {});
+  }
+
+  // K - a1_rm_guard_check (review round 1, F5): the checks of a tree removal, deletes nothing, same refusal line as the node guard.
+  {
+    const s = scene('check');
+    const ok = sh(s, 'a1_rm_guard_check', s.ctl, [s.root]);
+    eq('K an allowed target: status 0, no output', [ok.status, ok.stderr], [0, '']);
+    check('K an allowed target: nothing was deleted and rm was never called', present(path.join(s.ctl, 'file')) && logLines(s.argvlog).length === 0);
+    const bad = sh(s, 'a1_rm_guard_check', s.outside, [s.root]);
+    const node = nd(s, 'assertRemovable', s.outside, [s.root]);
+    eq('K an outside target: status 1 and the node line', [bad.status, lines(bad)], [1, lines(node)]);
+    check('K an outside target: reason target-outside-root, canaries intact, rm never called', lines(bad)[0].includes(' reason=target-outside-root ') && gone(s.canaries).length === 0 && logLines(s.argvlog).length === 0, JSON.stringify(lines(bad)));
   }
 
   // C - the call without arguments never succeeds.
