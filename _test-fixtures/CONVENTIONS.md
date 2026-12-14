@@ -181,13 +181,15 @@ API (node, `require('<rel>/_shared/lib/rm-guard.cjs')`):
 | `RmGuardError` | `code` `E_RM_GUARD`, fields `reason`, `target`, `roots` |
 
 Shell twin: `a1_rm_guard_tree [--one-file-system] TARGET ROOT...`, `a1_rm_guard_file TARGET ROOT...`,
-`a1_rm_guard_dir TARGET ROOT...`. A refusal returns 1 and deletes nothing. The twin has no `prefix` option (a shell site names
+`a1_rm_guard_dir TARGET ROOT...`, and `a1_rm_guard_check TARGET ROOT...` (the checks of a tree removal only, deletes nothing; the twin of
+`assertRemovable`; call it BEFORE a `chmod` that opens a tree, so a refused target never gets its modes changed). A refusal returns 1 and deletes nothing. The twin has no `prefix` option (a shell site names
 a narrower root instead). Its removal runs `rm -rf --`, `rm -f --` or `rmdir --` on the normalized absolute path.
 
 Checks, in this order: roots (array, not empty, string, no NUL, absolute, not `/`, `/home`, `/Users`, `/root`, existing
-directory, not protected), target (string, not empty, no NUL, absolute, no `..` element), protected target (tree only), realpath
-of the nearest existing ancestor of the parent, strictly below one root, optional prefix on the first path element below the
-root. Protected: `/`, `/home`, `/Users`, `/root`, the account-database home, every ancestor of it and `$HOME` itself. A fake
+directory, not protected), the shape of the optional prefix (`bad-prefix`: a non-empty string without `/` or NUL; checked BEFORE the
+target, node only), target (string, not empty, no NUL, absolute, no `..` element), protected target (tree only), realpath
+of the nearest existing ancestor of the parent, strictly below one root, optional prefix match on the first path element below the
+root (`prefix-mismatch`). Protected: `/`, `/home`, `/Users`, `/root`, the account-database home, every ancestor of it and `$HOME` itself. A fake
 `HOME` strictly below `realpath(os.tmpdir())` does not protect its own ancestors for a root at or below that tmp dir (the
 rule of `lib/tmp.sh`; the suite runner puts a fake HOME below `TMPDIR`). The protected set is read at call time, never cached.
 
@@ -208,7 +210,7 @@ Roots per group (the register of the plan; the final expression per site is in `
 
 | Group | Allowed root |
 |---|---|
-| state (locks, stores, verify-*) | the parent of the lock or tmp dir the site owns (`path.dirname(lockDir)`), the store dir, or `realpath(os.tmpdir())` with the site's prefix (`a1-attr-`, `a1-fx-verify-`, `a1-fx-feature-`, `a1-verify-runner-`) |
+| state (locks, stores, verify-*) | the parent of the lock or tmp dir the site owns (`path.dirname(lockDir)`), the store dir, or `realpath(os.tmpdir())` with the site's prefix (`a1-attr-`, `a1-fx-verify-`, `a1-verify-` (also the prefix of `a1-verify-runner-`), `a1-fx-feature-`) |
 | xprov (`xprov-*.cjs`) | the xprov home, the artifacts, snapshots, scan-records, hits or marker dir the site writes to, or `realpath(os.tmpdir())` with the site's prefix (`a1-xprov-*`) |
 | intent (`intent-*.cjs`, `worktree.cjs`) | `<homedir>/.a1-intents/...` (runs, ledger), `<homedir>/Library/LaunchAgents`, the seal root, `<projects>/a1-worktrees` for `git worktree remove` |
 | vault-tooling (dashboard, fs-safe, pack, vault-*, ux-gate, run) | the parent of the file written (`path.dirname(file)`), `<destRepo>/.a1/packs`, the mirror set root (`realSetRoot`), the gate `runDir`, `realpath(os.tmpdir())` with `a1-unicode-` |

@@ -9,6 +9,7 @@
 # Scope: every *.cjs *.js *.mjs *.sh under the repo root, except _test-fixtures, .a1, docs (at the root), node_modules and .git
 # (anywhere). Allowlisted by exact path: _shared/lib/rm-guard.cjs and _shared/bin/rm-guard.sh (whether they exist or not).
 # With --paths the given files and directories are scanned as they are (no scope filter, the allowlist still applies).
+# Known limit (accepted, spec 046 review round 1): the lint reads text, so a deliberately obfuscated call (a name built from pieces, an eval) passes it; it catches the honest mistake, not an adversary in the repo.
 #
 # Rules (rule id: what it flags). A finding is one `file:line rule text` line; one line can hold several findings.
 #   fs-remove-token        the names of the node removal primitives (rm + Sync, rmdir + Sync, unlink + Sync, rimraf) anywhere in code:
