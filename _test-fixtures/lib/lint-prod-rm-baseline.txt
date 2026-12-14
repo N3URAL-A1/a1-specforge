@@ -10,7 +10,3 @@
 # group: vault-tooling
 
 # group: shell
-1	_shared/bin/outer-sandbox-prefix.sh
-2	bin/affected-trace.sh
-1	bin/ci-install-gitleaks.sh
-4	bin/run-suites-proc.sh
