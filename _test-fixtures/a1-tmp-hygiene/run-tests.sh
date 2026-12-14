@@ -423,5 +423,16 @@ else
   bad "L1 lint-selftest.sh missing"
 fi
 
+# ---------- L2: self-test of the production deletion lint (spec 046 FR-012), hosted here (no new suite dir) ----------
+if [[ -f "$SUITE_DIR/prod-rm-lint-selftest.sh" ]]; then
+  prod_out="$(bash "$SUITE_DIR/prod-rm-lint-selftest.sh" 2>&1 </dev/null)"; prod_rc=$?
+  prod_line="$(printf '%s\n' "$prod_out" | grep '^PROD-RM-SELFTEST ' | tail -1)"
+  echo "$prod_line"
+  if [[ $prod_rc -eq 0 && "$prod_line" =~ ^PROD-RM-SELFTEST\ rules=9\ bad=[1-9][0-9]*\ good=[1-9][0-9]*\ missed=0$ ]]; then ok "L2 production lint self-test: every rule flags its fixture, no clean line is flagged, the ratchet is red both ways"
+  else bad "L2 production lint self-test failed (rc=$prod_rc)" "$(printf '%s\n' "$prod_out" | head -12)"; fi
+else
+  bad "L2 prod-rm-lint-selftest.sh missing"
+fi
+
 echo "a1-tmp-hygiene: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]

@@ -1,0 +1,126 @@
+## Planted lines for prod-rm-lint-selftest.sh (spec 046, FR-012). One case per line: KIND<TAB>RULE<TAB>TEXT.
+## KIND B = lint-prod-rm.sh must flag the line with exactly RULE; G = it must not flag the line (RULE is -). @sh / @cjs start a section.
+## This file is data: the production lint never scans it (not a script extension, and _test-fixtures is out of its scope).
+@cjs
+## --- fs-remove-destructure: removal names pulled out of fs, fs/promises, rimraf (also aliased)
+B	fs-remove-destructure	const { unlinkSync: u } = require('fs');
+B	fs-remove-destructure	const { rm } = require('node:fs/promises');
+B	fs-remove-destructure	const { rmdir: rd } = fs.promises;
+B	fs-remove-destructure	import { rm } from 'fs/promises';
+B	fs-remove-destructure	const { rimraf } = require('rimraf');
+B	fs-remove-destructure	const { existsSync, rmSync: kill } = require("node:fs");
+## --- fs-remove-token: the primitive named anywhere in code (call, alias, injected key, string)
+B	fs-remove-token	fs.rmSync(p, { recursive: true, force: true });
+B	fs-remove-token	fs.unlinkSync(p);
+B	fs-remove-token	fs.rmdirSync(d);
+B	fs-remove-token	  unlink: fs.unlinkSync,
+B	fs-remove-token	  unlinkSync: (p) => ops.drop(p),
+B	fs-remove-token	const rimraf = require('rimraf');
+B	fs-remove-token	try { realFs.rmSync(a); } catch {}
+B	fs-remove-token	const name = 'rmSync';
+B	fs-remove-token	const f = fs['unlinkSync'];
+## --- fs-remove-call: async, callback and promise forms; any .rm( .rmdir( .unlink( call
+B	fs-remove-call	await fs.promises.rm(p, { recursive: true });
+B	fs-remove-call	await fsp.rm(p, { force: true });
+B	fs-remove-call	await fs.promises.unlink(p);
+B	fs-remove-call	d.unlink(p);
+B	fs-remove-call	fs.rm(p, cb);
+B	fs-remove-call	fs.rmdir(d, cb);
+B	fs-remove-call	fs.unlink(p, cb);
+B	fs-remove-call	await promises.rm(p);
+## --- child-rm: removal through a child process (argv form and shell string)
+B	child-rm	spawnSync('rm', ['-rf', d]);
+B	child-rm	execSync('rm -rf ' + d);
+B	child-rm	execSync(`rm -rf "${d}"`);
+B	child-rm	cp.execFileSync('rm', [d]);
+B	child-rm	spawn("/bin/rm", ["-rf", d]);
+B	child-rm	execSync('sudo rm -rf x');
+B	child-rm	exec('cd x && rm -rf y');
+B	child-rm	spawnSync('rmdir', [d]);
+B	child-rm	spawnSync('unlink', [f]);
+## --- child-find-delete
+B	child-find-delete	execSync('find . -name x -delete');
+B	child-find-delete	spawnSync('find', [d, '-delete']);
+## --- git-clean
+B	git-clean	git(['-C', d, 'clean', '-fdq']);
+B	git-clean	execSync('git clean -fdx');
+B	git-clean	runGit(d, ['clean', '-fd']);
+B	git-clean	const args = ['-C', d, 'clean', '-fdq'];
+## --- git-worktree-remove
+B	git-worktree-remove	spawnSync('git', ['worktree', 'remove', '--force', p]);
+B	git-worktree-remove	const argv = ['worktree', 'remove', p];
+B	git-worktree-remove	execSync('git worktree remove ' + p);
+B	git-worktree-remove	git(['-C', repo, 'worktree', 'remove', p]);
+## --- clean lines: nothing here may be flagged
+G	-	fs.existsSync(p);
+G	-	fs.renameSync(a, b);
+G	-	const x = 'remove the file';
+G	-	// fs.rmSync(p) in a line comment
+G	-	/* fs.rmSync(p) in an inline block comment */
+G	-	const g = 'src/**/*.js'; fs.readdirSync(d);
+G	-	console.log(`  git worktree remove <path>   remove a worktree`);
+G	-	console.log('rm -rf is dangerous');
+G	-	const msg = `run: rm -rf ${d}`;
+G	-	guard.rmTree(t, { roots: [base] });
+G	-	guard.rmFile(f, { roots: [base] });
+G	-	const { rmTree, rmFile } = require('./rm-guard.cjs');
+G	-	spawnSync('git', ['status', '--short']);
+G	-	execSync('ls -la');
+G	-	git(['-C', d, 'status', '--clean']);
+G	-	const states = ['dirty', 'clean'];
+G	-	const confirmed = confirm(x) && inform(y) && format(z);
+G	-	const out = run.rmTreeResult;
+@sh
+## --- sh-rm: rm, rmdir, unlink as a command word, any quoting, wrapper or position
+B	sh-rm	rm -rf "$t"
+B	sh-rm	rm -f "$f"
+B	sh-rm	rm "$f"
+B	sh-rm	/bin/rm -rf "$x"
+B	sh-rm	\rm -rf "$x"
+B	sh-rm	command rm -f x
+B	sh-rm	sudo rm -rf "$x"
+B	sh-rm	xargs rm -f
+B	sh-rm	find . -name x -exec rm {} \;
+B	sh-rm	rmdir "$d"
+B	sh-rm	rmdir -p "$d"
+B	sh-rm	unlink "$f"
+B	sh-rm	$RM -rf "$x"
+B	sh-rm	trap 'rm -rf "$t"' EXIT
+B	sh-rm	bash -c 'rm -rf "$1"' _ "$t"
+B	sh-rm	y=$(rm -f "$z")
+B	sh-rm	[ -d "$d" ] && rm -rf "$d"
+B	sh-rm	echo "rm -rf x"
+B	sh-rm	rm -rf "$t" # trailing comment
+B	sh-rm	r""m -rf "$x"
+## --- sh-find-delete
+B	sh-find-delete	find "$d" -type f -delete
+B	sh-find-delete	find . -name '*.tmp' -delete
+B	sh-find-delete	find "$d" -mindepth 1 -delete
+## --- git-clean in shell
+B	git-clean	git -C "$d" clean -fdq
+B	git-clean	git clean -fdx
+B	git-clean	cd x && git clean -fd
+B	git-clean	mg_git "$d" clean -fd
+## --- git-worktree-remove in shell
+B	git-worktree-remove	git worktree remove "$p"
+B	git-worktree-remove	git -C "$r" worktree remove --force "$p"
+B	git-worktree-remove	mg_git "$r" worktree remove "$p"
+## --- a primitive named inside a shell line (node -e payload) is still a finding
+B	fs-remove-token	node -e "require('fs').rmSync(process.argv[1], { recursive: true })" "$t"
+B	fs-remove-token	node -e 'fs.unlinkSync(process.argv[1])' "$f"
+## --- clean lines
+G	-	echo done
+G	-	# rm -rf "$t" in a comment
+G	-	git -C d rm -r --cached x
+G	-	a1_rm_guard_tree "$t" "$root"
+G	-	mkdir -p "$d"
+G	-	echo "worktree remove is not run here"
+G	-	git worktree list
+G	-	git status --short
+G	-	echo "git clean -fd is what the user types"
+G	-	ls "$d" | grep -v rmx
+G	-	form=1
+G	-	rm_guard_ready=1
+G	-	printf 'remove\n'
+G	-	[ -n "$norm" ] && echo "$norm"
+G	-	git worktree add "$p" -b "$b"
