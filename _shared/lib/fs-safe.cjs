@@ -15,31 +15,14 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+// lexists / nearestExistingAncestor / insideLexically live in rm-guard.cjs (node core only, spec 046 PD-1); re-exported here.
+const { nearestExistingAncestor, insideLexically } = require('./rm-guard.cjs');
 
 const TMP_SUFFIX_BYTES = 6;
 
 /** `<file>.tmp.<12 hex>` — a fresh random temp path next to `file`. */
 function tmpPathFor(file) {
   return `${file}.tmp.${crypto.randomBytes(TMP_SUFFIX_BYTES).toString('hex')}`;
-}
-
-function lexists(p) {
-  try { fs.lstatSync(p); return true; } catch (_e) { return false; }
-}
-
-/** The closest path at or above `p` that exists (lstat — a dangling link counts). */
-function nearestExistingAncestor(p) {
-  let cur = path.resolve(p);
-  while (!lexists(cur)) {
-    const up = path.dirname(cur);
-    if (up === cur) return cur;
-    cur = up;
-  }
-  return cur;
-}
-
-function insideLexically(candidate, root) {
-  return candidate === root || candidate.startsWith(root + path.sep);
 }
 
 /** Throws when `realRoot` is set and the nearest existing ancestor of `dir`
@@ -87,4 +70,4 @@ function writeTextAtomic(file, content) {
   writeViaTmp(file, content);
 }
 
-module.exports = { tmpPathFor, nearestExistingAncestor, assertAncestorInside, assertVaultWriteContained, writeViaTmp, writeTextAtomic };
+module.exports = { tmpPathFor, nearestExistingAncestor, insideLexically, assertAncestorInside, assertVaultWriteContained, writeViaTmp, writeTextAtomic };
