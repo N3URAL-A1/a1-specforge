@@ -75,6 +75,7 @@ const { parseIntentFrontmatter, readIntentFile, validateIntentFile } = require('
 const { sign } = require('./intent-sign.cjs');
 const { loadDevices, lookupDevice, requireTty } = require('./intent-devices.cjs');
 const { withLedgerLock } = require('./intent-ledger.cjs');
+const guard = require('./rm-guard.cjs');
 const {
   requireExecutorHost, locateLifecycleFile, decide, decideError,
 } = require('./intent-lifecycle.cjs');
@@ -121,7 +122,7 @@ function lifecycleDeps(deps) {
     homedir: os.homedir,
     now: Date.now,
     link: fs.linkSync,
-    unlink: fs.unlinkSync,
+    removeFile: (p, roots) => guard.rmFile(p, { roots }), // spec 046 M5: every removal names its roots
     writeText: writeTextAtomic,
     validate: validateIntentFile,
     vault: process.env.A1_VAULT_ROOT || null,
@@ -284,6 +285,8 @@ function isRealDir(dir) {
 function publishNoClobber(text, source, dest, d) {
   assertVaultWriteContained(dest);
   const tmp = tmpPathFor(dest);
+  const tmpRoots = [path.dirname(dest)]; // queued/
+  const intentRoots = [path.dirname(path.dirname(dest))]; // the intent folder holding queued/ and rejected/
   const { O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW } = fs.constants;
   const fd = fs.openSync(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o644);
   try {
@@ -295,12 +298,12 @@ function publishNoClobber(text, source, dest, d) {
   try {
     d.link(tmp, dest);
   } catch (e) {
-    fs.unlinkSync(tmp);
+    d.removeFile(tmp, tmpRoots);
     if (e && e.code === 'EEXIST') return false;
     throw e;
   }
-  fs.unlinkSync(tmp);
-  d.unlink(source);
+  d.removeFile(tmp, tmpRoots);
+  d.removeFile(source, intentRoots);
   return true;
 }
 

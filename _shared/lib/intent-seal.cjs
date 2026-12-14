@@ -51,6 +51,7 @@ const path = require('path');
 const { INTENT_SEAL_SKILL_REWRITE, INTENT_SKILL_ROWS, rowAllow } = require('./intent-constants.cjs');
 const { executorConfig } = require('./intent-lifecycle.cjs');
 const { openPrivate, assertPrivateDirAt } = require('./intent-devices.cjs');
+const guard = require('./rm-guard.cjs');
 
 const INSTALLED_REL = path.join('.claude', 'plugins', 'installed_plugins.json');
 const PLUGIN_KEY = 'a1-specforge@a1-specforge';
@@ -181,11 +182,12 @@ function makeWritable(dir) {
   for (const d of walkTree(dir).dirs) fs.chmodSync(path.join(dir, d), PRIVATE_DIR_MODE);
 }
 
-function removeTree(dir) {
+// `root` is the seal root: finalDir and staging are its direct children (spec 046 FR-009).
+function removeTree(dir, root) {
   if (!fs.existsSync(dir)) return;
   if (!fs.lstatSync(dir).isDirectory()) throw new Error(`intent seal: ${dir} is not a directory; remove it by hand`);
   makeWritable(dir);
-  fs.rmSync(dir, { recursive: true, force: true });
+  guard.rmTree(dir, { roots: [root], force: true });
 }
 
 // Copies the walked bytes into `staging` and removes every write bit.
@@ -291,10 +293,10 @@ function sealPlugin(deps = {}) {
     if (!d.rewrite && rootHash(files) !== sourceRoot) {
       throw new SealRefusal('seal_root_mismatch', 'the copy differs from the confirmed source root; nothing was kept');
     }
-    removeTree(finalDir);
+    removeTree(finalDir, root);
     fs.renameSync(staging, finalDir);
   } finally {
-    removeTree(staging);
+    removeTree(staging, root);
   }
   writeAtomic(path.join(root, EMPTY_MCP_FILE), EMPTY_MCP_BYTES, FILE_MODE);
   const manifest = {

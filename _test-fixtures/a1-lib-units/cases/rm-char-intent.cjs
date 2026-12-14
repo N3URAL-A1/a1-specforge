@@ -158,7 +158,7 @@ sec('intent-agent.cjs plist files: writeTmp failure (330), installNew (382, 386)
   const bad = { status: 5, stderr: 'boom' };
   const d = (r) => ({ uid: 501, launchctl: 'launchctl', exec: () => r, homedir: () => s.home });
   // writeTmp fails after the file exists: the tmp file is removed, a refusal is thrown (330)
-  const w = withPatched(fs, 'chmodSync', () => { throw Object.assign(new Error('chmod injected'), { code: 'EPERM' }); }, () => capture(() => A.writeTmp(file, 'text')));
+  const w = withPatched(fs, 'chmodSync', () => { throw Object.assign(new Error('chmod injected'), { code: 'EPERM' }); }, () => capture(() => A.writeTmp(file, 'text', path.dirname(file))));
   L.push(`writeTmp with a failing chmod: threw ${w.threw}; tree ${JSON.stringify(names())}`);
   // installNew: bootstrap ok keeps the file, bootstrap failure removes the new file again (386); tmp name is removed (382)
   let r = capture(() => A.installNew(d(ok), file, 'v1'));
@@ -192,7 +192,7 @@ sec('intent-agent.cjs plist files: writeTmp failure (330), installNew (382, 386)
 });
 
 sec('intent-approve.cjs publishNoClobber (298, 302, 303): publish removes tmp and source; EEXIST removes tmp only', (L) => {
-  const { publishNoClobber } = loadPriv('intent-approve.cjs', ['publishNoClobber']);
+  const { publishNoClobber, lifecycleDeps } = loadPriv('intent-approve.cjs', ['publishNoClobber', 'lifecycleDeps']);
   const s = iscene('approve');
   const vault = s.join('vault');
   process.env.A1_VAULT_ROOT = vault;
@@ -200,7 +200,7 @@ sec('intent-approve.cjs publishNoClobber (298, 302, 303): publish removes tmp an
   fs.mkdirSync(path.join(vault, 'intent', 'rejected'), { recursive: true });
   const dest = path.join(vault, 'intent', 'queued', 'a.md');
   const src = path.join(vault, 'intent', 'rejected', 'a.md');
-  const deps = { link: fs.linkSync, unlink: fs.unlinkSync };
+  const deps = lifecycleDeps({ link: fs.linkSync }); // wave 7: the injected `unlink` became `removeFile`, supplied by lifecycleDeps (driver adapted)
   fs.writeFileSync(src, 'old');
   let r = capture(() => publishNoClobber('new text', src, dest, deps));
   L.push(`publish: ${JSON.stringify(r.value)} threw ${r.threw || '-'} tree ${JSON.stringify(tree(path.join(vault, 'intent')))}`);
@@ -289,22 +289,25 @@ sec('intent-run.cjs: removeRunDir (171, 172) and dropCancel (301)', (L) => {
 sec('intent-seal.cjs removeTree (188): read-only tree, missing dir, non-directory refused', (L) => {
   const { removeTree } = loadPriv('intent-seal.cjs', ['removeTree']);
   const s = iscene('seal');
+  // wave 7 driver adaptation: removeTree now takes the seal root; the scene dir is the root, so HOME must not live below it (a root above the fake HOME is protected)
+  fs.mkdirSync(path.join(WORK, 'seal-home'), { recursive: true });
+  process.env.HOME = path.join(WORK, 'seal-home');
   fs.mkdirSync(s.join('seal', 'a', 'b'), { recursive: true });
   fs.writeFileSync(s.join('seal', 'a', 'b', 'f'), 'x');
   fs.chmodSync(s.join('seal', 'a', 'b'), 0o500);
   fs.chmodSync(s.join('seal', 'a'), 0o500);
   fs.chmodSync(s.join('seal'), 0o500);
-  removeTree(s.join('seal'));
+  removeTree(s.join('seal'), s.dir);
   L.push(`read-only tree removed: ${JSON.stringify(tree(s.dir))}`);
-  removeTree(s.join('seal'));
+  removeTree(s.join('seal'), s.dir);
   L.push('missing: no throw');
   fs.writeFileSync(s.join('plain'), 'x');
-  const r = capture(() => removeTree(s.join('plain')));
+  const r = capture(() => removeTree(s.join('plain'), s.dir));
   L.push(`a file: threw ${r.threw} kept ${fs.existsSync(s.join('plain'))}`);
   fs.mkdirSync(s.join('target'));
   fs.writeFileSync(s.join('target', 'precious'), 'x');
   fs.symlinkSync(s.join('target'), s.join('lnk'));
-  const r2 = capture(() => removeTree(s.join('lnk')));
+  const r2 = capture(() => removeTree(s.join('lnk'), s.dir));
   L.push(`a symlink to a dir: threw ${r2.threw} target kept ${fs.existsSync(s.join('target', 'precious'))}`);
 });
 
@@ -315,13 +318,13 @@ sec('intent-tick.cjs markers: dropMarker (210), markerHolds (219), claimApply st
   const sha = 'a'.repeat(64);
   const mp = (stem, kind) => path.join(s.runs, `${stem}.${kind}`);
   fs.writeFileSync(mp('n1', 'applied'), sha);
-  L.push(`markerHolds with the right content: ${T.markerHolds(mp('n1', 'applied'), sha)} kept ${fs.existsSync(mp('n1', 'applied'))}`);
+  L.push(`markerHolds with the right content: ${T.markerHolds(mp('n1', 'applied'), sha, d)} kept ${fs.existsSync(mp('n1', 'applied'))}`);
   fs.writeFileSync(mp('n1', 'applied'), 'other');
-  L.push(`markerHolds with other content: ${T.markerHolds(mp('n1', 'applied'), sha)} kept ${fs.existsSync(mp('n1', 'applied'))}`);
-  L.push(`markerHolds on a missing file: ${T.markerHolds(mp('n1', 'applied'), sha)}`);
+  L.push(`markerHolds with other content: ${T.markerHolds(mp('n1', 'applied'), sha, d)} kept ${fs.existsSync(mp('n1', 'applied'))}`);
+  L.push(`markerHolds on a missing file: ${T.markerHolds(mp('n1', 'applied'), sha, d)}`);
   fs.writeFileSync(s.join('t'), sha);
   fs.symlinkSync(s.join('t'), mp('n2', 'applied'));
-  L.push(`markerHolds on a link: ${T.markerHolds(mp('n2', 'applied'), sha)} link kept ${fs.existsSync(mp('n2', 'applied'))} target kept ${fs.existsSync(s.join('t'))}`);
+  L.push(`markerHolds on a link: ${T.markerHolds(mp('n2', 'applied'), sha, d)} link kept ${fs.existsSync(mp('n2', 'applied'))} target kept ${fs.existsSync(s.join('t'))}`);
   fs.writeFileSync(mp('n3', 'applying'), 'x');
   L.push(`claimApply with a fresh .applying: ${JSON.stringify(T.claimApply('n3', sha, d))}`);
   aged(mp('n3', 'applying'), 3600 * 1000);
@@ -384,5 +387,169 @@ sec('worktree.cjs cmdWorktreeExit (git worktree remove, 414): keep and discard r
   r = capture(() => W.cmdWorktreeExit([four.id, '--mode', 'keep']));
   L.push(`exit keep with the folder already gone: ${trim(r.value)} exit ${r.exit}`);
 });
+
+// ---- wave 7: the guard refuses a target outside the named root (spec 046 FR-009; each site: wrong or foreign target -> FAIL line, nothing deleted) ----
+{
+  const GUARD_MARK = 'E_RM_GUARD';
+  const refused = (r) => typeof r.threw === 'string' && r.threw.includes(GUARD_MARK) && /FAIL rm-guard:/.test(r.stderr);
+  const stubGit = (dir, log, exitCode) => {
+    const f = path.join(dir, 'git-stub.sh');
+    fs.writeFileSync(f, `#!/bin/sh\necho "$@" >> '${log}'\nexit ${exitCode}\n`, { mode: 0o755 });
+    return f;
+  };
+  const logText = (log) => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '');
+  const canaryAt = (file) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, 'canary'); return file; };
+
+  // intent-worktree.cjs 244: a folder outside <projects>/a1-worktrees never reaches git
+  {
+    const { removeWorktreeAndBranch } = loadPriv('intent-worktree.cjs', ['removeWorktreeAndBranch']);
+    const s = iscene('g-iwt');
+    const proj = s.join('proj');
+    fs.mkdirSync(proj);
+    const log = s.join('git.log');
+    const d = { git: stubGit(s.dir, log, 1) };
+    const inRoot = s.join('a1-worktrees', 'ok');
+    fs.mkdirSync(inRoot, { recursive: true });
+    const r0 = capture(() => removeWorktreeAndBranch(proj, inRoot, ID1, process.env, d));
+    check('wave7 intent-worktree: an in-root folder reaches git worktree remove --force (stub control)', /worktree remove --force /.test(logText(log)) && !r0.threw, logText(log));
+    fs.writeFileSync(log, '');
+    const outside = canaryAt(s.join('elsewhere', 'wt', 'canary.txt'));
+    const r = capture(() => removeWorktreeAndBranch(proj, path.dirname(outside), ID1, process.env, d));
+    check('wave7 intent-worktree: a folder outside the worktrees root records no git worktree call', !/worktree remove/.test(logText(log)), logText(log));
+    check('wave7 intent-worktree: the refusal is reported as a failed step with the FAIL line', Array.isArray(r.value) && r.value.includes('worktree_remove') && /FAIL rm-guard:/.test(r.stderr), JSON.stringify(r));
+    check('wave7 intent-worktree: the outside folder is untouched', fs.existsSync(outside));
+    const fake = path.join(s.dir, 'a1-worktrees-lookalike', 'x');
+    canaryAt(path.join(fake, 'c'));
+    fs.writeFileSync(log, '');
+    capture(() => removeWorktreeAndBranch(proj, fake, ID1, process.env, d));
+    check('wave7 intent-worktree: a sibling folder with a similar name is refused too', !/worktree remove/.test(logText(log)), logText(log));
+  }
+
+  // worktree.cjs 414: a registry entry whose worktree_path lies outside <repo parent>/a1-worktrees never reaches git
+  {
+    const W = mod('worktree.cjs');
+    const s = iscene('g-wt');
+    const proj = s.join('proj');
+    gitRepo(proj, [['a.txt', 'a\n']]);
+    const prep = (slug) => {
+      const r = capture(() => W.cmdWorktreePrepare([proj, slug]));
+      if (!(r.value && r.value.id)) throw new Error(`prepare failed: ${JSON.stringify(r)}`);
+      return r.value;
+    };
+    const ok = prep('g-ok');
+    const bad = prep('g-bad');
+    const regFile = path.join(s.home, '.a1-worktrees-registry.json');
+    const reg = JSON.parse(fs.readFileSync(regFile, 'utf8'));
+    const outsideCanary = canaryAt(s.join('elsewhere', 'wt', 'canary.txt'));
+    fs.writeFileSync(regFile, JSON.stringify({ ...reg, worktrees: reg.worktrees.map((w) => (w.id === bad.id ? { ...w, worktree_path: path.dirname(outsideCanary) } : w)) }));
+    fs.mkdirSync(ok.worktree_path, { recursive: true });
+    const log = s.join('git.log');
+    const bin = s.join('bin');
+    fs.mkdirSync(bin);
+    fs.renameSync(stubGit(s.dir, log, 0), path.join(bin, 'git'));
+    const savedPath = process.env.PATH;
+    process.env.PATH = `${bin}:${savedPath}`;
+    try {
+      const r0 = capture(() => W.cmdWorktreeExit([ok.id, '--mode', 'keep']));
+      check('wave7 worktree: an in-root worktree_path reaches git worktree remove (stub control)', /worktree remove /.test(logText(log)) && r0.exit === null, JSON.stringify(r0));
+      fs.writeFileSync(log, '');
+      const r = capture(() => W.cmdWorktreeExit([bad.id, '--mode', 'keep']));
+      check('wave7 worktree: a worktree_path outside the worktrees root exits non-zero', r.exit === 1, JSON.stringify(r));
+      check('wave7 worktree: the refusal prints the FAIL line', /FAIL rm-guard:/.test(r.stderr), r.stderr);
+      check('wave7 worktree: no git worktree call was made', !/worktree remove/.test(logText(log)), logText(log));
+      check('wave7 worktree: the outside folder is untouched', fs.existsSync(outsideCanary));
+    } finally {
+      process.env.PATH = savedPath;
+    }
+  }
+
+  // intent-tick.cjs 210, 219, 231: a runs dir that is a link to an outside dir is refused (root is ~/.a1-intents)
+  {
+    const T = loadPriv('intent-tick.cjs', ['dropMarker', 'markerHolds', 'claimApply']);
+    const s = scene('g-tick');
+    const home = s.join('home');
+    fs.mkdirSync(path.join(home, '.a1-intents'), { recursive: true, mode: 0o700 });
+    const outRuns = s.join('outside-runs');
+    fs.mkdirSync(outRuns);
+    fs.symlinkSync(outRuns, path.join(home, '.a1-intents', 'runs'));
+    const d = { homedir: () => home, now: () => Date.now() };
+    const sha = 'a'.repeat(64);
+    const c1 = canaryAt(path.join(outRuns, 'n1.applying'));
+    const r1 = capture(() => T.dropMarker('n1', 'applying', d));
+    check('wave7 intent-tick dropMarker: a runs link to an outside dir is refused', refused(r1), JSON.stringify(r1));
+    check('wave7 intent-tick dropMarker: the outside canary stays', fs.existsSync(c1));
+    const c2 = canaryAt(path.join(outRuns, 'n2.applied'));
+    const r2 = capture(() => T.markerHolds(path.join(home, '.a1-intents', 'runs', 'n2.applied'), sha, d));
+    check('wave7 intent-tick markerHolds: refused, canary stays', refused(r2) && fs.existsSync(c2), JSON.stringify(r2));
+    const c3 = canaryAt(path.join(outRuns, 'n3.applying'));
+    aged(c3, 3600 * 1000);
+    const r3 = capture(() => T.claimApply('n3', sha, d));
+    check('wave7 intent-tick claimApply: the stale takeover is refused, canary stays', refused(r3) && fs.existsSync(c3), JSON.stringify(r3));
+  }
+
+  // intent-run.cjs 171, 301: a run dir or runs dir that is a link to an outside dir is refused
+  {
+    const R = loadPriv('intent-run.cjs', ['removeRunDir', 'dropCancel']);
+    const s = iscene('g-run');
+    const d = { homedir: () => s.home };
+    const outDir = s.join('outside-run');
+    const c1 = canaryAt(path.join(outDir, 'stdout.txt'));
+    fs.symlinkSync(outDir, path.join(s.runs, ID1));
+    const r1 = capture(() => R.removeRunDir(ID1, d));
+    check('wave7 intent-run removeRunDir: a run dir link to an outside dir is refused', refused(r1), JSON.stringify(r1));
+    check('wave7 intent-run removeRunDir: the outside file stays', fs.existsSync(c1));
+    const s2 = scene('g-run2');
+    const home2 = s2.join('home');
+    fs.mkdirSync(path.join(home2, '.a1-intents'), { recursive: true, mode: 0o700 });
+    const outRuns = s2.join('outside-runs');
+    const c2 = canaryAt(path.join(outRuns, `${ID1}.cancel`));
+    fs.symlinkSync(outRuns, path.join(home2, '.a1-intents', 'runs'));
+    const r2 = capture(() => R.dropCancel(ID1, { homedir: () => home2 }));
+    check('wave7 intent-run dropCancel: a runs link to an outside dir is refused, canary stays', refused(r2) && fs.existsSync(c2), JSON.stringify(r2));
+  }
+
+  // intent-seal.cjs 188: a directory outside the seal root is refused
+  {
+    const { removeTree } = loadPriv('intent-seal.cjs', ['removeTree']);
+    const s = iscene('g-seal');
+    const root = s.join('sealroot');
+    fs.mkdirSync(root);
+    const c = canaryAt(s.join('outside-seal', 'f'));
+    const r = capture(() => removeTree(s.join('outside-seal'), root));
+    check('wave7 intent-seal removeTree: a directory outside the seal root is refused', refused(r), JSON.stringify(r));
+    check('wave7 intent-seal removeTree: the outside file stays', fs.existsSync(c));
+    canaryAt(path.join(root, 'in', 'f'));
+    const r2 = capture(() => removeTree(path.join(root, 'in'), root));
+    check('wave7 intent-seal removeTree: a directory below the seal root goes', !r2.threw && !fs.existsSync(path.join(root, 'in')), JSON.stringify(r2));
+  }
+
+  // intent-approve.cjs 124, 298, 302, 303: the source to drop lies outside the vault intent dir
+  {
+    const { publishNoClobber, lifecycleDeps } = loadPriv('intent-approve.cjs', ['publishNoClobber', 'lifecycleDeps']);
+    const s = iscene('g-approve');
+    const vault = s.join('vault');
+    process.env.A1_VAULT_ROOT = vault;
+    fs.mkdirSync(path.join(vault, 'intent', 'queued'), { recursive: true });
+    const dest = path.join(vault, 'intent', 'queued', 'a.md');
+    const c = canaryAt(s.join('outside', 'a.md'));
+    const r = capture(() => publishNoClobber('x', c, dest, lifecycleDeps({ link: fs.linkSync })));
+    check('wave7 intent-approve publishNoClobber: a source outside the vault intent dir is refused', refused(r), JSON.stringify(r));
+    check('wave7 intent-approve publishNoClobber: the outside source stays', fs.existsSync(c));
+    delete process.env.A1_VAULT_ROOT;
+  }
+
+  // intent-agent.cjs 382: a plist file outside ~/Library/LaunchAgents leaves its tmp file in place (refused)
+  {
+    const A = loadPriv('intent-agent.cjs', ['installNew']);
+    const s = iscene('g-agent');
+    fs.mkdirSync(path.join(s.home, 'Library', 'LaunchAgents'), { recursive: true });
+    const outside = s.join('outside');
+    const file = path.join(outside, 'x.plist');
+    const d = { uid: 501, launchctl: 'launchctl', exec: () => ({ status: 0, stderr: '' }), homedir: () => s.home };
+    const r = capture(() => A.installNew(d, file, 'v1'));
+    check('wave7 intent-agent installNew: a plist outside LaunchAgents is refused', refused(r), JSON.stringify(r));
+    check('wave7 intent-agent installNew: nothing outside was deleted (the tmp file is still there)', fs.readdirSync(outside).some((n) => n.includes('.tmp.')), JSON.stringify(fs.readdirSync(outside)));
+  }
+}
 
 finish();

@@ -97,6 +97,7 @@ const { spawnSync } = require('child_process');
 
 const { executorConfig } = require('./intent-lifecycle.cjs');
 const { openPrivate, devicesDir } = require('./intent-devices.cjs');
+const guard = require('./rm-guard.cjs');
 
 const EXIT_OK = 0;
 const EXIT_REFUSED = 1;
@@ -305,6 +306,8 @@ function readTemplate(sealDir) {
 
 const plistDir = (d) => path.join(d.homedir(), LAUNCH_AGENTS_REL);
 const plistPath = (d) => path.join(plistDir(d), PLIST_FILE);
+// Every plist-side deletion names the LaunchAgents dir as its root (spec 046 FR-009): the guard refuses a path outside it, loudly.
+const dropPlistFile = (d, p) => guard.rmFile(p, { roots: [plistDir(d)], force: true });
 const domainTarget = (d) => `gui/${d.uid}/${LABEL}`;
 
 // -> null (absent) | text. A link or a non-regular file throws `unsafeCode`.
@@ -320,14 +323,14 @@ function readExisting(file, unsafeCode) {
   return fs.readFileSync(file, 'utf8');
 }
 
-function writeTmp(file, text) {
+function writeTmp(file, text, root) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.tmp.${process.pid}.${crypto.randomBytes(6).toString('hex')}`; // unpredictable: a leftover of a crashed run never collides
   try {
     fs.writeFileSync(tmp, text, { mode: PLIST_MODE, flag: 'wx' });
     fs.chmodSync(tmp, PLIST_MODE);
   } catch (e) {
-    fs.rmSync(tmp, { force: true });
+    guard.rmFile(tmp, { roots: [root], force: true });
     throw new AgentRefusal('io_error', `cannot write ${tmp} (${e.code || 'error'})`);
   }
   return tmp;
@@ -373,36 +376,36 @@ function gateInstall(d) {
 
 // New file: link(2) never replaces. Bootstrap failure -> the new plist is unlinked.
 function installNew(d, file, text) {
-  const tmp = writeTmp(file, text);
+  const tmp = writeTmp(file, text, plistDir(d));
   try {
     fs.linkSync(tmp, file);
   } catch (e) {
     throw new AgentRefusal('plist_exists_differs', `${file} appeared after your confirmation (${e.code || 'error'}); nothing was changed`);
   } finally {
-    fs.rmSync(tmp, { force: true });
+    dropPlistFile(d, tmp);
   }
   const r = d.exec(d.launchctl, ['bootstrap', `gui/${d.uid}`, file]);
   if (ran(r)) return;
-  fs.rmSync(file, { force: true });
+  dropPlistFile(d, file);
   throw new AgentRefusal('launchctl_failed', failText('bootstrap', r), 'rolled back: the new plist was removed.');
 }
 
 // Existing file: tmp, old -> .bak (link), bootout, rename, bootstrap; restore on failure.
 function installReplace(d, file, text) {
-  const tmp = writeTmp(file, text);
+  const tmp = writeTmp(file, text, plistDir(d));
   const bak = `${file}.bak.${process.pid}.${crypto.randomBytes(6).toString('hex')}`;
   try {
     fs.linkSync(file, bak);
     d.exec(d.launchctl, ['bootout', domainTarget(d)]); // a failure only means it was not loaded
     fs.renameSync(tmp, file);
   } catch (e) {
-    fs.rmSync(tmp, { force: true });
-    fs.rmSync(bak, { force: true });
+    dropPlistFile(d, tmp);
+    dropPlistFile(d, bak);
     throw new AgentRefusal('io_error', `cannot replace ${file} (${e.code || 'error'})`);
   }
   const r = d.exec(d.launchctl, ['bootstrap', `gui/${d.uid}`, file]);
   if (ran(r)) {
-    fs.rmSync(bak, { force: true });
+    dropPlistFile(d, bak);
     return;
   }
   let outcome;
@@ -448,7 +451,7 @@ function uninstall(d) {
       throw new AgentRefusal('bootout_failed', `${failText('bootout', r)}; the job is ${state}`, 'the plist was kept.');
     }
   }
-  if (existing !== null) fs.unlinkSync(file);
+  if (existing !== null) guard.rmFile(file, { roots: [plistDir(d)] });
   return { ok: true, action: 'uninstalled', plist: file, booted_out: bootedOut, plist_removed: existing !== null };
 }
 

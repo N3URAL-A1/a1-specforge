@@ -6,6 +6,7 @@ const path = require('path');
 const { usage } = require('./help.cjs');
 const { parseFlags, nowIso, copyDirRecursive } = require('./io.cjs');
 const { emitExit } = require('./emit-exit.cjs');
+const guard = require('./rm-guard.cjs');
 
 // worktree registry + git helpers live in lib/worktree-registry.cjs
 const {
@@ -29,6 +30,7 @@ const {
   holdsId,
   sameRepo,
   resolveRealOrAbs,
+  repoParentWorktreeDir,
 } = require('./worktree-registry.cjs');
 
 function cmdWorktreePrepare(args) {
@@ -411,9 +413,18 @@ function cmdWorktreeExit(args) {
 
   // Remove worktree (if it exists on disk)
   if (fs.existsSync(entry.worktree_path)) {
-    const removeArgs = ['worktree', 'remove'];
-    if (mode === 'discard' && flags['force-discard']) removeArgs.push('--force');
-    removeArgs.push(entry.worktree_path);
+    // spec 046 FR-009: git runs only for a folder strictly below <repo parent>/a1-worktrees; otherwise the FAIL line is printed and the command stops
+    let removeArgs;
+    try {
+      removeArgs = guard.gitRemovalArgv('worktree-remove', entry.worktree_path, {
+        roots: [repoParentWorktreeDir(entry.repo_root)],
+        flags: mode === 'discard' && flags['force-discard'] ? ['--force'] : [],
+      });
+    } catch (e) {
+      if (!(e instanceof guard.RmGuardError)) throw e;
+      process.stderr.write(`error: refusing to remove ${entry.worktree_path}: outside the worktrees folder\n`);
+      process.exit(1);
+    }
     const res = git(entry.repo_root, removeArgs, { allowFail: true });
     if (res && typeof res === 'object' && res.__error) {
       process.stderr.write(`error: git worktree remove failed: ${res.__error}\n`);

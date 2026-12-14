@@ -57,6 +57,7 @@ const path = require('path');
 
 const { isPidDead, sleepSyncMs } = require('./locks.cjs');
 const { openPrivate, assertPrivateDir } = require('./intent-devices.cjs');
+const guard = require('./rm-guard.cjs');
 
 const LEDGER_FILE = '.a1-intents-ledger.json';
 const LEDGER_MODE = 0o600;
@@ -179,6 +180,9 @@ function reclaimable(file, hostname, now) {
 
 const sameLock = (a, b) => a !== null && b !== null && a.raw === b.raw && a.st.mtimeMs === b.st.mtimeMs;
 
+// Lock and claim files live next to each other: the lock's own directory is the root (spec 046 FR-009).
+const dropLockFile = (file) => guard.rmFile(file, { roots: [path.dirname(file)] });
+
 // Removes the lock only if it is still the judged one (see header).
 function reclaim(file, judged) {
   const key = crypto.createHash('sha256').update(`${judged.raw}\n${judged.st.mtimeMs}`).digest('hex').slice(0, 32);
@@ -190,11 +194,11 @@ function reclaim(file, judged) {
     throw e;
   }
   if (!sameLock(readLockOrNull(claim), judged)) {
-    fs.unlinkSync(claim); // the path holds a new lock meanwhile: keep that one
+    dropLockFile(claim); // the path holds a new lock meanwhile: keep that one
     return false;
   }
-  fs.unlinkSync(file);
-  fs.unlinkSync(claim);
+  dropLockFile(file);
+  dropLockFile(claim);
   return true;
 }
 
@@ -247,7 +251,7 @@ function acquireLedgerLock(deps) {
 // Unlinks the lock only while its content still carries this process's token.
 function releaseLedgerLock({ file, token }) {
   const info = readLockOrNull(file);
-  if (info && info.holder && typeof info.holder === 'object' && info.holder.token === token) fs.unlinkSync(file);
+  if (info && info.holder && typeof info.holder === 'object' && info.holder.token === token) dropLockFile(file);
 }
 
 // Runs fn() while holding the ledger lock; releases it on every path.

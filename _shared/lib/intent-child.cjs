@@ -54,6 +54,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { spawnSync } = require('child_process');
+const guard = require('./rm-guard.cjs');
 
 const CHILD_FLAG = 'A1_INTENT_CHILD';
 const INTENTS_DIR = '.a1-intents';
@@ -464,7 +465,7 @@ function removeChildContextLock(lock, deps = {}) {
   const now = readLock(d);
   if (!now.present) return { removed: false, why: 'absent' };
   if (now.doc === null || JSON.stringify(now.doc) !== JSON.stringify(lock)) return { removed: false, why: 'not_own_lock' };
-  fs.unlinkSync(lockPath(d));
+  guard.rmFile(lockPath(d), { roots: [path.join(d.passwdHome(), INTENTS_DIR)] });
   return { removed: true };
 }
 
