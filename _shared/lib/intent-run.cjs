@@ -169,6 +169,7 @@ function removeRunDir(id, deps = {}) {
   const d = { ...defaultDeps(), ...deps };
   if (!INTENT_ID_RE.test(String(id))) throw inputError('intent id');
   const root = runsRoot(d);
+  if (!fs.existsSync(root)) return;   // rule M4: a runs root that was never created holds nothing to delete (the guard refuses a missing root)
   const dir = path.join(root, id);
   for (const name of [...RUN_OUTPUTS, RUN_SNAPSHOT, ...RUN_MARKERS]) guard.rmFile(path.join(dir, name), { roots: [root], force: true });
   guard.rmDir(dir, { roots: [root] });

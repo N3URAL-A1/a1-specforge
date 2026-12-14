@@ -508,6 +508,17 @@ sec('worktree.cjs cmdWorktreeExit (git worktree remove, 414): keep and discard r
     check('wave7 intent-run dropCancel: a runs link to an outside dir is refused, canary stays', refused(r2) && fs.existsSync(c2), JSON.stringify(r2));
   }
 
+  // review round 1 (F3): ~/.a1-intents/runs absent (never created): nothing to delete, no guard refusal (rule M4)
+  {
+    const R = loadPriv('intent-run.cjs', ['removeRunDir']);
+    const s = scene('g-run3');
+    const home3 = s.join('home');
+    fs.mkdirSync(path.join(home3, '.a1-intents'), { recursive: true, mode: 0o700 });
+    const r3 = capture(() => R.removeRunDir(ID1, { homedir: () => home3 }));
+    check('review1 intent-run removeRunDir with the runs root absent: no guard refusal', !/E_RM_GUARD/.test(r3.threw || '') && !/FAIL rm-guard/.test(r3.stderr), JSON.stringify(r3));
+    check('review1 intent-run removeRunDir with the runs root absent: the runs root is not created', !fs.existsSync(path.join(home3, '.a1-intents', 'runs')));
+  }
+
   // intent-seal.cjs 188: a directory outside the seal root is refused
   {
     const { removeTree } = loadPriv('intent-seal.cjs', ['removeTree']);
