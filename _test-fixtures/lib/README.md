@@ -1,7 +1,8 @@
 # _test-fixtures/lib
 
-Shared helpers of the fixture suites. The conventions (rules, lint, threat model) live in `../CONVENTIONS.md`, section
-"Deleting in tests: the guard"; this file is the reference for the files in this directory.
+Shared helpers of the fixture suites. The conventions (rules, lint, threat model) live in `../CONVENTIONS.md`, sections
+"Deleting in tests: the guard" and "Deleting in production code: the guard (spec 046)"; this file is the reference for the
+files in this directory.
 
 **HARD RULE: no real path (real home, repository, worktree, vault) is ever a deletion target, not even with a broken guard.**
 Defect proofs run only on scene paths; the "real home" of such a test is a fake one made with a `getent` shim (bash,
@@ -19,6 +20,11 @@ proof wiped the sandbox's writable worktree mount).
 | `allowlist-guard-test.sh` | sandbox only: the full evidence matrix for the guards of the bin scripts and their `mktemp` creation sites. |
 | `rm-dummy.sh`, `fs-root-dummy.cjs` | the root dummy: `a1_fx_install_rm_dummy <dir>` shadows `rm` (and a node preload shadows `fs.rmSync`) so that a target that resolves to `/` (`/`, `//`, `/.`, `/..`, a symlink to `/`) is logged to `RM_LOG` and skipped, never deleted (resolved with `cd -P` / `fs.realpathSync`; a child calling an absolute-path `rm` is not covered). Tests that hand `/` to a guard use it. |
 | `old-tmp.sh.frozen` | the pre-guard helper, kept only as the counter-test's baseline. Never scanned. |
+| `lint-prod-rm.sh` | the production lint (spec 046, 9 rules, one awk process over `*.cjs *.js *.mjs *.sh` outside `_test-fixtures`, `.a1`, `docs`): shipped code deletes only through `_shared/lib/rm-guard.cjs` and `_shared/bin/rm-guard.sh`. Prints `PROD-RM-LINT files=.. findings=..`; exit 0 at `findings=0`. `BASELINE_MAX=0`. Self-test: `../a1-tmp-hygiene/prod-rm-lint-selftest.sh` (`PROD-RM-SELFTEST ... missed=0`). |
+| `lint-prod-rm-baseline.txt` | empty since Wave 10 of spec 046 (header comment only). Format `<count><TAB><path>`; any entry above `BASELINE_MAX=0` fails. |
+| `prod-rm-counter-test.sh` | sandbox only: ten hostile target classes against the frozen stand-ins (red, a canary dies) and against the node guard and the shell twin (green, `canary_deleted=0`). Not named `run*.sh`; exit 2 without `A1_OUTER_SANDBOX=1`. |
+| `prod-rm-standin.cjs.frozen`, `prod-rm-standin.sh.frozen` | the unguarded stand-ins of the counter-test (the only place of the deletion literal). Data files, never scanned or run by the suites. |
+| `../a1-lib-units/rm-char-golden/*.txt` | golden transcripts of the five production groups (`state`, `xprov`, `intent`, `vault-tooling`, `shell`): the behaviour of every migrated site, compared byte for byte by `a1-lib-units`. Written only by hand with `A1_RM_CHAR_WRITE=1` on unmigrated code. |
 | `bounded.sh`, `vlock.sh` | unrelated helpers (bounded runs, verify lock). |
 
 ## tmp.sh
@@ -72,11 +78,12 @@ time-of-check to time-of-use window between the realpath check and the delete ex
 
 ## Sandbox tests
 
-`sandbox-counter-test.sh` and `allowlist-guard-test.sh` exit 2 unless `A1_OUTER_SANDBOX=1`:
+`sandbox-counter-test.sh`, `allowlist-guard-test.sh` and `prod-rm-counter-test.sh` exit 2 unless `A1_OUTER_SANDBOX=1`:
 
 ```bash
 bash outer-sbx.sh <worktree> -- bash _test-fixtures/lib/sandbox-counter-test.sh
 bash outer-sbx.sh <worktree> -- bash _test-fixtures/lib/allowlist-guard-test.sh
+bash outer-sbx.sh <worktree> -- bash _test-fixtures/lib/prod-rm-counter-test.sh
 ```
 
 Even there the hard rule holds: only scene targets, a fake real home through the getent shim.
