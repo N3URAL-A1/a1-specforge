@@ -1,0 +1,84 @@
+== xprov-artifacts.cjs sweepRunHomes (174): old run homes removed, fresh/foreign/symlink/file kept
+removed ["run-home-old"] kept ["run-home-new"]
+  d other-old/
+  f other-old/f
+  f run-home-file
+  l run-home-link -> <W>/s1-art-sweep
+  d run-home-new/
+  f run-home-new/f
+absent root: [] false
+
+== xprov-audit.cjs lock: acquire/release (293), stale takeover (248 250 252), stale guard (227), foreign lock kept (286)
+inside the lock: ["f .consent-audit.lock"]; after: []
+takeover of a stale lock: true tree []
+takeover with a replaced lock: false tree ["f .consent-audit.lock"]
+stale empty guard: false tree ["f .consent-audit.lock"]
+stale non-empty guard: false tree ["f .consent-audit.lock","d .consent-audit.lock.takeover.stale.<x>/","f .consent-audit.lock.takeover.stale.<x>/f"]
+fresh guard: false tree ["f .consent-audit.lock","d .consent-audit.lock.takeover/"]
+guard is a file: undefined A1_INPUT <W>/s3-audit-lock/home/.a1-xprov/.consent-audit.lock.takeover exists and is not a directory; remove it yourself so the audit log can be written; nothing written tree ["f .consent-audit.lock","f .consent-audit.lock.takeover"]
+lock replaced during the body is kept: someone else tree ["f .consent-audit.lock"]
+
+== xprov-consent-marker.cjs dropMarkers (213) and xprov-consent-asked.cjs dropFreshMarker (160)
+before: 3 files
+dropMarkers returns 2; left 1 file(s), foreign repo marker kept true
+dropMarkers again returns 0
+dropFreshMarker twice: left 0 file(s)
+
+== xprov-decline.cjs decline: success keeps the marker dir, an unreadable index removes it (89)
+success: ok true  artifacts ["d declined-<ms>-<hex>/","f declined-<ms>-<hex>/a1-declined.json"]
+unreadable index: {"ok":false,"refused":"decline_unwritable","detail":"not written: index.json changed underneath the command"} 
+artifacts after: ["d declined-<ms>-<hex>/","f declined-<ms>-<hex>/a1-declined.json"]
+unknown scan: {"refused":"scan_unusable"}
+
+== xprov-request-store.cjs write (72): success, a failed marker write removes the run dir, an off-format marker writes nothing
+success: a1-requested.json dir kept ["d requested-<run>/","f requested-<run>/a1-requested.json"]
+marker write fails: threw ENOSPC disk full injected; base ["d requested-<run>/","f requested-<run>/a1-requested.json"]
+off-format marker: threw A1_INPUT request store: the marker is off-format; nothing written; base entries 2
+
+== xprov-consent-request.cjs writeRecords (207): success, a malformed index removes the run dir
+success: ok true  run dirs 1 index rows 1
+malformed index: ok false reason request_unwritable  run dirs 1
+
+== xprov-consent-hits.cjs writeHits (94) and xprov-scan-records.cjs write/remove/sweep (90, 135, 158)
+writeHits: snap-a.hits.json tree ["f snap-a.hits.json"]
+writeHits with a failing rename: threw rename injected; tree ["f snap-a.hits.json"]
+writeScanRecord with a failing rename: threw rename injected; tree ["f snap-a.hits.json","f snap-r.json"]
+removeScanRecord present true, again false
+removeScanRecord of a directory false tree ["f snap-a.hits.json","d snap-dirrec.json/"]
+sweep: removed ["snap-gone.json","snap-old.json"] kept ["snap-a.hits.json","snap-keep.json"] tree ["f notes.txt","f snap-a.hits.json","f snap-keep.json"]
+
+== xprov-delta.cjs cleanup (156) and xprov-recover.cjs removePlugins (254)
+cleanup: ["d home/","d tmp/"]
+removePlugins present true, again false tree ["f keep"]
+removePlugins on a link false link kept true target kept true
+removePlugins on a file false tree ["f plugins"]
+
+== xprov-run.cjs: removeRunHome (393), resetSystemSkills (482), removeRunDir (573), revertSnapshot git clean (355)
+removeRunHome: ["d plain-dir/","f plain-dir/f"] home kept true
+resetSystemSkills: null tree ["f auth.json","d skills/","d skills/mine/"]
+resetSystemSkills again: null
+with a symlink in the home: "the dedicated Codex home holds symlinks (skills/link) — refusing to spawn" tree ["f auth.json","d skills/","l skills/link -> <W>/s10-run/home","d skills/mine/"]
+removeRunDir: ["f claudex-file","d other-1/","f other-1/f"]
+revertSnapshot: t.txt = "tracked\n" tree ["f .gitignore","f ign.log","f t.txt"]
+revertSnapshot on a missing dir: no throw
+
+== xprov-snapshot.cjs: removeDir (125), stripRepoLocal (567), runnerLikeGit (648), gitleaksBlobs (729); xprov-snapshot-exclude.cjs noteInputs (139)
+removeDir: ["d home/","d tmp/"]
+stripRepoLocal: [".codex","AGENTS.md",".agents"] tree ["f README.md"]
+stripRepoLocal again: []
+runnerLikeGit: status 0 stdout "true" tmp entries 0
+runnerLikeGit on a missing dir: status nonzero tmp entries 0
+gitleaksBlobs: tmp entries 0
+noteInputs: note excluded (unchanged, secret hit): a.txt tmp ["d a1-xprov-excl-<r>/","f a1-xprov-excl-<r>/feedback.md"]
+after cleanup (twice): tmp entries 0
+
+== xprov-snapshot-exclude.cjs excludeFromClone (85, 89, 104): work-tree file, loose objects and old packs go
+clone status 0
+result {"ok":true,"excluded":["secret.txt"]}
+work tree: ["f keep.txt"]
+loose object dirs left 0; pack files ["f pack-<id>.idx","f pack-<id>.pack","f pack-<id>.rev"]
+path without a blob: {"ok":false,"detail":"exclude: a path has no blob at HEAD"}
+
+== xprov-consent-record.cjs revokeConsent (253): .a1/xprov.json handling
+revoke: {"ok":true,"changed":true,"removed":["repo-file"]}  exit null
+.a1 after: [] home: ["f consent-audit.jsonl","d consent-markers/"]

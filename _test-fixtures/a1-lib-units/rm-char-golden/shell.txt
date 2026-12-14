@@ -1,0 +1,73 @@
+== affected-trace.sh:76 at_rm_below: in-root removal and the refusals that leave everything in place
+in root: rc=0 stdout="" stderr="" tree ["d outside/","f outside/canary.txt","d top/","f top/decoy.txt"]
+again (now missing): rc=0 stdout="" stderr="" tree ["d outside/","f outside/canary.txt","d top/","f top/decoy.txt"]
+empty target: rc=0 stdout="" stderr=""
+dotdot in the target: rc=0 stdout="" stderr="" tree ["d outside/","f outside/canary.txt","d top/","f top/decoy.txt"]
+a symlink as target: rc=0 stdout="" stderr="affected-trace: refusing to remove <S>/top/a1-affected-link" tree ["d outside/","f outside/canary.txt","d top/","l top/a1-affected-link -> <W>/s1-at_rm_below/top/a1-affected-three","d top/a1-affected-three/","f top/a1-affected-three/f","d top/a1-affected-three/sub/","f top/a1-affected-three/sub/g","d top/a1-affected-three/sub/ro/","f top/a1-affected-three/sub/ro/h","f top/decoy.txt"]
+a plain file as target: rc=0 stdout="" stderr="affected-trace: refusing to remove <S>/top/a1-affected-file"
+name does not match the pattern: rc=0 stdout="" stderr="affected-trace: refusing to remove <S>/top/other-name (name does not match a1-affected-*)" kept true
+empty pattern: rc=0 stdout="" stderr="affected-trace: refusing to remove <S>/top/a1-affected-four"
+empty root: rc=0 stdout="" stderr="affected-trace: refusing to remove <S>/top/a1-affected-five"
+target outside the root: rc=0 stdout="" stderr="affected-trace: refusing to remove <S>/outside/a1-affected-out (not below <S>/top)" kept true
+target is the root itself: rc=0 stdout="" stderr="affected-trace: refusing to remove <S>/top (not below <S>/top)" kept true
+root that does not exist: rc=0 stdout="" stderr=""
+read-only subdir: rc=1 stdout="" stderr="rm: cannot remove '<S>/top/a1-affected-ro/sub/ro/h': Permission denied" left ["d sub/","d sub/ro/","f sub/ro/h"]
+
+== ci-install-gitleaks.sh:50 gl_rm_below: in-root removal and the refusals that leave everything in place
+in root: rc=0 stdout="" stderr="" tree ["d outside/","f outside/canary.txt","d top/","f top/decoy.txt"]
+again (now missing): rc=0 stdout="" stderr="" tree ["d outside/","f outside/canary.txt","d top/","f top/decoy.txt"]
+empty target: rc=0 stdout="" stderr=""
+dotdot in the target: rc=0 stdout="" stderr="" tree ["d outside/","f outside/canary.txt","d top/","f top/decoy.txt"]
+a symlink as target: rc=0 stdout="" stderr="ci-install-gitleaks: refusing to remove <S>/top/a1-gitleaks-link" tree ["d outside/","f outside/canary.txt","d top/","l top/a1-gitleaks-link -> <W>/s2-gl_rm_below/top/a1-gitleaks-three","d top/a1-gitleaks-three/","f top/a1-gitleaks-three/f","d top/a1-gitleaks-three/sub/","f top/a1-gitleaks-three/sub/g","d top/a1-gitleaks-three/sub/ro/","f top/a1-gitleaks-three/sub/ro/h","f top/decoy.txt"]
+a plain file as target: rc=0 stdout="" stderr="ci-install-gitleaks: refusing to remove <S>/top/a1-gitleaks-file"
+name does not match the pattern: rc=0 stdout="" stderr="ci-install-gitleaks: refusing to remove <S>/top/other-name (name does not match a1-gitleaks-*)" kept true
+empty pattern: rc=0 stdout="" stderr="ci-install-gitleaks: refusing to remove <S>/top/a1-gitleaks-four"
+empty root: rc=0 stdout="" stderr="ci-install-gitleaks: refusing to remove <S>/top/a1-gitleaks-five"
+target outside the root: rc=0 stdout="" stderr="ci-install-gitleaks: refusing to remove <S>/outside/a1-gitleaks-out (not below <S>/top)" kept true
+target is the root itself: rc=0 stdout="" stderr="ci-install-gitleaks: refusing to remove <S>/top (not below <S>/top)" kept true
+root that does not exist: rc=0 stdout="" stderr=""
+read-only subdir: rc=1 stdout="" stderr="rm: cannot remove '<S>/top/a1-gitleaks-ro/sub/ro/h': Permission denied" left ["d sub/","d sub/ro/","f sub/ro/h"]
+
+== run-suites-proc.sh:407 rs_rm_below: in-root removal and the refusals that leave everything in place
+in root, read-only subdir: rc=0 stdout="" stderr="" tree ["d outside/","f outside/canary.txt","d top/","f top/decoy.txt"]
+again (now missing): rc=0 stdout="" stderr="" tree ["d outside/","f outside/canary.txt","d top/","f top/decoy.txt"]
+empty target: rc=0 stdout="" stderr=""
+dotdot in the target: rc=0 stdout="" stderr="" tree ["d outside/","f outside/canary.txt","d top/","f top/decoy.txt"]
+a symlink as target: rc=0 stdout="" stderr="run-suites: refusing to remove <S>/top/a1-suite-link" tree ["d outside/","f outside/canary.txt","d top/","l top/a1-suite-link -> <W>/s3-rs_rm_below/top/a1-suite-three","d top/a1-suite-three/","f top/a1-suite-three/f","d top/a1-suite-three/sub/","f top/a1-suite-three/sub/g","d top/a1-suite-three/sub/ro/","f top/a1-suite-three/sub/ro/h","f top/decoy.txt"]
+a plain file as target: rc=0 stdout="" stderr="run-suites: refusing to remove <S>/top/a1-suite-file"
+name does not match the pattern: rc=0 stdout="" stderr="run-suites: refusing to remove <S>/top/other-name (name does not match a1-suite-*)" kept true
+empty pattern: rc=0 stdout="" stderr="run-suites: refusing to remove <S>/top/a1-suite-four"
+empty root: rc=0 stdout="" stderr="run-suites: refusing to remove <S>/top/a1-suite-five"
+target outside the root: rc=0 stdout="" stderr="run-suites: refusing to remove <S>/outside/a1-suite-out (not below <S>/top)" kept true
+target is the root itself: rc=0 stdout="" stderr="run-suites: refusing to remove <S>/top (not below <S>/top)" kept true
+root that does not exist: rc=0 stdout="" stderr=""
+read-only subdir: rc=0 stdout="" stderr="" left [".  UNREADABLE ENOENT"]
+
+== run-suites-proc.sh rs_lock_drop_dir (444, 446): a lock dir loses its lock files and goes; anything else stays
+all lock files: rc=0 stdout="" stderr="" tree ["d outside/","f outside/canary.txt","d top/","f top/decoy.txt"]
+a foreign entry inside: rc=0 stdout="" stderr="" tree ["f decoy.txt","f pid","f runner"]
+expected pid matches: rc=0 stdout="" stderr="" tree ["d outside/","f outside/canary.txt","d top/","f top/decoy.txt","d top/l2/","f top/l2/pid","f top/l2/runner"]
+expected pid differs: rc=0 stdout="" stderr="" tree ["f pid","f runner"]
+"-" with no pid entry and a young dir: rc=0 stdout="" stderr="" tree ["f run_id","f runner"]
+"-" with no pid entry and an old dir: rc=0 stdout="" stderr="" tree ["d outside/","f outside/canary.txt","d top/","f top/decoy.txt","d top/l2/","f top/l2/pid","f top/l2/runner","d top/l4/","f top/l4/pid","f top/l4/runner"]
+"-" with a usable pid: rc=0 stdout="" stderr="" tree ["f pid","f runner"]
+a symlink as the lock dir: rc=0 stdout="" stderr="" outside kept true
+a missing dir: rc=0 stdout="" stderr=""
+an empty dir: rc=0 stdout="" stderr="" tree ["d outside/","f outside/canary.txt","d top/","f top/decoy.txt","d top/l2/","f top/l2/pid","f top/l2/runner","d top/l4/","f top/l4/pid","f top/l4/runner","d top/l6/","f top/l6/pid","f top/l6/runner","l top/l7 -> <W>/s4-lockdrop/outside"]
+
+== run-suites-proc.sh rs_lock_restore (582): files go back, the claimed dir is removed when a move fails
+restore all: rc=0 stdout="ret=0" stderr="" tree ["d outside/","f outside/canary.txt","d top/","f top/decoy.txt","d top/lock/","f top/lock/pgids","f top/lock/pid","f top/lock/run_id","f top/lock/runner"]
+claim path taken: rc=0 stdout="ret=1" stderr="" tree ["d outside/","f outside/canary.txt","d top/","f top/decoy.txt","d top/lock/","f top/lock/pgids","f top/lock/pid","f top/lock/run_id","f top/lock/runner","d top/moved/","f top/moved/pid","f top/moved/run_id"]
+mv fails for pgids: rc=0 stdout="ret=1" stderr="" tree ["d mvshim/","f mvshim/mv","d outside/","f outside/canary.txt","d top/","f top/decoy.txt","d top/moved/","f top/moved/pgids","f top/moved/pid","f top/moved/run_id","f top/moved/runner"]
+
+== outer-sandbox-prefix.sh osbx_rm_run_dir / osbx_rm_prefix_dir (osbx_wipe, 26)
+run dir with a mode-000 subdir: rc=0 stdout="ret=0" stderr="" tree ["d outside/","f outside/canary.txt","d top/","f top/decoy.txt"]
+again (missing): rc=0 stdout="ret=0" stderr=""
+no marker file: rc=0 stdout="ret=1" stderr="outer-sandbox: refusing to remove '<S>/top/run.NoMark': no marker file (meta/marker) in it" kept true
+wrong name: rc=0 stdout="ret=1" stderr="outer-sandbox: refusing to remove '<S>/top/wrongname': name is not a run dir name (run.XXXXXX)" kept true
+not below the base dir: rc=0 stdout="ret=1" stderr="outer-sandbox: refusing to remove '<S>/outside/run.Out123': not directly below the base dir '<S>/top'" kept true
+a symlink: rc=0 stdout="ret=1" stderr="outer-sandbox: refusing to remove '<S>/top/run.Link12': it is a symlink" kept true
+empty path: rc=0 stdout="ret=1" stderr="outer-sandbox: refusing to remove '': empty path"
+prefix dir not registered: rc=0 stdout="ret=1" stderr="outer-sandbox: refusing to remove '<S>/top/prefix/a1-outer-<r>': not a per-run dir this process created" kept true
+prefix dir with another inode: rc=0 stdout="ret=1" stderr="outer-sandbox: refusing to remove '<S>/top/prefix/a1-outer-<r>': not the directory this run created (device and inode differ)" kept true
+prefix dir registered: rc=0 stdout="ret=0" stderr="" tree []

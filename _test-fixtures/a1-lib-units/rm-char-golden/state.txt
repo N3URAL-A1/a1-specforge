@@ -1,0 +1,126 @@
+== locks.cjs release (219): present, missing, directory-less path
+after release of a present lock: ["d tmp/"]
+second release (missing): no throw
+release below a missing dir: no throw
+release of a path that is a directory: no throw, tree ["d res.json.lock/","d tmp/"]
+
+== locks.cjs acquire then release (219) and stale reclaim with a failed rename (196)
+acquired: <W>/s2-locks-acquire/res/r.json.lock tree ["d res/","f res/r.json.lock","d tmp/"]
+released: tree ["d res/","d tmp/"]
+reclaim after one failed rename: exit null threw - value true tree ["f r.json.lock"]
+
+== locks.cjs writeAllOrNothing success: write, overwrite, delete (365), rmdir (366)
+exit null threw - stderr ""
+  d proj/
+  d proj/new/
+  d proj/new/deep/
+  f proj/new/deep/n.txt
+  f proj/old.txt
+  f proj.lock
+  d tmp/
+old.txt = newer
+
+== locks.cjs writeAllOrNothing rollback after an injected failure: created file (403), tmp (410), created dirs (413), restored delete/rmdir
+fail at 0: exit 1 stderr "error: char: write failed, all changes rolled back: A1_TEST_FAIL_RENAME_AT_INDEX injected failure at index 0\n"
+  d proj/
+  f proj/del.txt
+  d proj/gone/
+  f proj/old.txt
+  d tmp/
+  old.txt = old
+fail at 1: exit 1 stderr "error: char: write failed, all changes rolled back: A1_TEST_FAIL_RENAME_AT_INDEX injected failure at index 1\n"
+  d proj/
+  f proj/del.txt
+  d proj/gone/
+  f proj/old.txt
+  d tmp/
+  old.txt = old
+fail at 3: exit 1 stderr "error: char: write failed, all changes rolled back: A1_TEST_FAIL_RENAME_AT_INDEX injected failure at index 3\n"
+  d proj/
+  f proj/del.txt
+  d proj/gone/
+  f proj/old.txt
+  d tmp/
+  old.txt = old
+
+== locks.cjs writeAllOrNothing refused target: a symlink leaves nothing behind
+exit 1 stderr "error: char: write failed, all changes rolled back: <W>/s5-locks-wan-refuse/proj/link.txt is a symbolic link — refusing to read or replace it; nothing was written\n"
+  d proj/
+  l proj/link.txt -> <W>/s5-locks-wan-refuse/victim.txt
+  d tmp/
+  f victim.txt
+victim = victim
+
+== disposition-store.cjs lock: release own (236), release foreign token, steal stale (206)
+acquired: owned true tree ["d d.json.lock.d/","f d.json.lock.d/owner","d tmp/"]
+release with a foreign token: tree ["d d.json.lock.d/","f d.json.lock.d/owner","d tmp/"]
+release own (with an extra file inside): tree ["d tmp/"]
+release again (missing): no throw
+after stealing a stale lock: owned true tree ["d d.json.lock.d/","f d.json.lock.d/owner","d tmp/"]
+final: ["d tmp/"]
+
+== gate-log.cjs lock: release own (223), release a stolen lock, steal stale (196), steal refused for a live swap
+acquired: tree ["d gl.lock.d/","f gl.lock.d/owner","d tmp/"]
+release with a foreign token: tree ["d gl.lock.d/","f gl.lock.d/owner","d tmp/"]
+release own: tree ["d tmp/"]
+release again: no throw
+steal a stale lock whose owner matches: true tree ["d tmp/"]
+steal a young lock: false tree ["d gl.lock.d/","f gl.lock.d/owner","d tmp/"]
+steal a missing lock: false
+
+== owner-store.cjs dropQuietly (220): present, missing, directory
+tree ["d d/","d tmp/"]
+
+== pr-merge-guards.cjs attrKeyOf (159): temp dir removed on success and on a git failure
+ok: "a.txt\u0000text=set" tmp []
+bad rev: null tmp []
+not a repo: null tmp []
+
+== verify-base.cjs rmTree (116): tree, missing, read-only tree, parent rule
+plain tree: ["d tmp/"]
+missing: no throw
+read-only tree (0500 dirs): ["d tmp/"]
+child of the given parent: []
+grandchild of the parent: refusing to remove <W>/s10-vb-tree/p/c2/deep: not a direct child of <W>/s10-vb-tree/p tree ["d c2/","d c2/deep/"]
+parent given but target missing: ok
+
+== verify-base.cjs snapshots: withSnapshot (331), extractSnapshot failure (rmTree), node_modules copy failure (148)
+withSnapshot returns val; inside: ["f b.txt","d src/","f src/a.txt"]; tmp after: []
+withSnapshot with a throwing callback: boom; tmp after: []
+extractSnapshot with an unknown sha: threw git ls-tree failed (object missing in a shallow clone? run: git fetch --unshallow) (exporting <treeish>); tmp after: []
+cp failure: exit null threw - stderr "verify: node_modules copy failed (status 1, signal null), snapshot uses a symlink\n"
+snapshot tree: ["f b.txt","l node_modules -> <W>/s11-vb-snap/proj/node_modules","d src/","f src/a.txt"]
+node_modules is a symlink to the project one: true
+tmp at the end: []
+
+== verify-feature-run.cjs executeEntries (152): the run temp dir is removed
+no entries: [] tmp []
+unrunnable entries: [{"id":"p","status":"unrunnable","exit_code":null,"reason":"proposed","duration_ms":0,"retried":false},{"id":"n","status":"unrunnable","exit_code":null,"reason":"no_reach","duration_ms":0,"retried":false}] tmp []
+
+== verify-lock.cjs: acquire/release (155), owner write failure (110), stale takeover (120, 139, 144)
+held: mode held tree ["d lock/","f lock/owner.json","d tmp/"]
+released: tree ["d tmp/"]
+second release: no throw
+owner record cannot be written: lock_unusable: cannot write the owner record in <W>/s13-vlock/lock: ps boom tree ["d tmp/"]
+takeover of a dead owner with a stale guard: mode held tree ["d lock/","f lock/owner.json","d tmp/"]
+after release: ["d tmp/"]
+live owner: lock_timeout tree ["d lock/","f lock/owner.json","d tmp/"]
+
+== verify-reuse.cjs writeReportCopy: prune (89), failed write removes tmp (122) and target (123)
+write: path true error - files 101 oldest kept no second-oldest kept no foreign file kept true
+failed rename: path null error rename boom leftover tmp/target []
+target is a directory: path null error target is a symlink or not a regular file dir kept true
+
+== verify-runner-path.cjs prepareRunner (133): release removes the copy, failures remove it too
+ok: true copy exists true files ["d _test-fixtures/","f _test-fixtures/suite-groups.json","d bin/","f bin/run-suites-proc.sh","f bin/run-suites-report.sh","f bin/run-suites.sh"]
+after release: tmp []
+release twice: no throw
+no contract line: {"ok":false,"why":"no_contract"} tmp []
+runner files missing at the base: {"ok":false,"why":"base_copy_missing"} tmp []
+
+== verify-wrapper.cjs readHead (577): the capture file is removed afterwards
+small: "hull says hi\n"
+big: length 16385 starts hhh ends ttt
+missing: ""
+directory: ""
+tree ["d dir.err/","d tmp/"]
