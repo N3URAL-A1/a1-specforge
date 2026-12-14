@@ -112,7 +112,7 @@ failed rename: path null error rename boom leftover tmp/target []
 target is a directory: path null error target is a symlink or not a regular file dir kept true
 
 == verify-runner-path.cjs prepareRunner (133): release removes the copy, failures remove it too
-ok: true copy exists true files ["d _test-fixtures/","f _test-fixtures/suite-groups.json","d bin/","f bin/run-suites-proc.sh","f bin/run-suites-report.sh","f bin/run-suites.sh"]
+ok: true copy exists true files ["d _shared/","d _shared/bin/","f _shared/bin/rm-guard.sh","d _test-fixtures/","f _test-fixtures/suite-groups.json","d bin/","f bin/run-suites-proc.sh","f bin/run-suites-report.sh","f bin/run-suites.sh"]
 after release: tmp []
 release twice: no throw
 no contract line: {"ok":false,"why":"no_contract"} tmp []

@@ -440,9 +440,9 @@ sec('verify-runner-path.cjs prepareRunner (133): release removes the copy, failu
   const s = scene('vrp');
   const good = s.join('good');
   const contract = '#!/bin/sh\necho "a1-suite-runner-contract 1"\n';
-  const sha = gitRepo(good, [['bin/run-suites.sh', contract, 0o755], ['bin/run-suites-proc.sh', 'p\n'], ['bin/run-suites-report.sh', 'r\n'], ['_test-fixtures/suite-groups.json', '{}\n']]);
+  const sha = gitRepo(good, [['bin/run-suites.sh', contract, 0o755], ['bin/run-suites-proc.sh', 'p\n'], ['bin/run-suites-report.sh', 'r\n'], ['_test-fixtures/suite-groups.json', '{}\n'], ['_shared/bin/rm-guard.sh', '#\n']]);
   const noc = s.join('noc');
-  const sha2 = gitRepo(noc, [['bin/run-suites.sh', '#!/bin/sh\necho nope\n', 0o755], ['bin/run-suites-proc.sh', 'p\n'], ['bin/run-suites-report.sh', 'r\n'], ['_test-fixtures/suite-groups.json', '{}\n']]);
+  const sha2 = gitRepo(noc, [['bin/run-suites.sh', '#!/bin/sh\necho nope\n', 0o755], ['bin/run-suites-proc.sh', 'p\n'], ['bin/run-suites-report.sh', 'r\n'], ['_test-fixtures/suite-groups.json', '{}\n'], ['_shared/bin/rm-guard.sh', '#\n']]);
   const none = s.join('none');
   const sha3 = gitRepo(none, [['x.txt', 'x\n']]);
   process.env.TMPDIR = s.tmp;
@@ -617,7 +617,7 @@ function withMkdtemp(dir, fn) {
     const evilR = mk(s, H); fs.mkdirSync(evilR); fs.writeFileSync(path.join(evilR, 'canary.txt'), 'canary');
     const contract = '#!/bin/sh\necho "a1-suite-runner-contract 1"\n';
     const rr = path.join(s.dir, 'good');
-    const rsha = gitRepo(rr, [['bin/run-suites.sh', contract, 0o755], ['bin/run-suites-proc.sh', 'p\n'], ['bin/run-suites-report.sh', 'r\n'], ['_test-fixtures/suite-groups.json', '{}\n']]);
+    const rsha = gitRepo(rr, [['bin/run-suites.sh', contract, 0o755], ['bin/run-suites-proc.sh', 'p\n'], ['bin/run-suites-report.sh', 'r\n'], ['_test-fixtures/suite-groups.json', '{}\n'], ['_shared/bin/rm-guard.sh', '#\n']]);
     siteCheck(`site verify-runner-path.cjs:133 release, dir ${name}`, { home: null, reason: /reason=(target-outside-root|prefix-mismatch)/, throws: true, kept: () => exists(evilR, 'canary.txt'), run: () => { process.env.TMPDIR = s.tmp; const ok = withMkdtemp(evilR, () => P.prepareRunner(rr, rsha, process.env)); ok.release(); } });
     rmTree(evilR);
   }
