@@ -16,7 +16,7 @@ const RUNNER_TMP_PREFIX = 'a1-verify-runner-';
 
 const { VerifyError } = vb;
 
-const RUNNER_FILES = Object.freeze(['bin/run-suites.sh', 'bin/run-suites-proc.sh', 'bin/run-suites-report.sh', '_test-fixtures/suite-groups.json']);
+const RUNNER_FILES = Object.freeze(['bin/run-suites.sh', 'bin/run-suites-proc.sh', 'bin/run-suites-report.sh', '_test-fixtures/suite-groups.json', '_shared/bin/rm-guard.sh']);
 const CONTRACT_LINE = 'a1-suite-runner-contract 1';
 const MAX_RESULT_BYTES = 1024 * 1024;
 const FIXTURE_PREFIX = '_test-fixtures/';

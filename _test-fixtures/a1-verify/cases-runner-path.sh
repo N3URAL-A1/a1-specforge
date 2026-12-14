@@ -23,7 +23,7 @@ rp_suite() {
   mkdir -p "$P/_test-fixtures/$1"
   printf '#!/usr/bin/env bash\necho "s: 1 passed, 0 failed"\n%s\n' "$2" > "$P/_test-fixtures/$1/run-tests.sh"
 }
-rp_runner_files() { cp "$REPO_ROOT"/bin/run-suites.sh "$REPO_ROOT"/bin/run-suites-proc.sh "$REPO_ROOT"/bin/run-suites-report.sh "$P/bin/"; }
+rp_runner_files() { cp "$REPO_ROOT"/bin/run-suites.sh "$REPO_ROOT"/bin/run-suites-proc.sh "$REPO_ROOT"/bin/run-suites-report.sh "$P/bin/"; mkdir -p "$P/_shared/bin"; cp "$REPO_ROOT"/_shared/bin/rm-guard.sh "$P/_shared/bin/"; }
 # rp_repo <label> [base-hook] [head-hook]: hooks are shell snippets run in $P before the base / head commit
 rp_repo() {
   newproj "$1"; mkdir -p "$P/_test-fixtures"

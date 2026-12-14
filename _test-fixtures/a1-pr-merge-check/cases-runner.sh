@@ -18,6 +18,7 @@ mr_repo() {
   printf 'module.exports = 1;\n' > "$P/src/app.js"
   mr_suite s1 'exit 0'; mr_suite s2 'exit 0'
   cp "$REPO_ROOT"/bin/run-suites.sh "$REPO_ROOT"/bin/run-suites-proc.sh "$REPO_ROOT"/bin/run-suites-report.sh "$P/bin/"
+  mkdir -p "$P/_shared/bin"; cp "$REPO_ROOT"/_shared/bin/rm-guard.sh "$P/_shared/bin/"
   printf '%s\n' '{"serial":[],"no_count":[],"ci_jobs":{},"timings":{}}' > "$P/_test-fixtures/suite-groups.json"
   printf '%s\n' '{"each":"_test-fixtures/*/run*.sh","argv_prefix":["bash"],"timeout_ms":60000}' > "$P/.a1/verify.json"
   (cd "$P" && eval "${2:-:}"); g "$P" add -A; g "$P" commit -q -m base; g "$P" checkout -q -b feat

@@ -40,6 +40,7 @@ function baseRepo(name, files) {
   rmTree(d);
   fs.mkdirSync(path.join(d, 'bin'), { recursive: true });
   fs.mkdirSync(path.join(d, '_test-fixtures'), { recursive: true });
+  fs.mkdirSync(path.join(d, '_shared', 'bin'), { recursive: true });
   g(d, 'init', '-q', '-b', 'main');
   for (const [rel, content] of Object.entries(files)) fs.writeFileSync(path.join(d, rel), content, { mode: 0o755 });
   g(d, 'add', '-A'); g(d, 'commit', '-q', '-m', 'base');
@@ -49,7 +50,7 @@ const real = (n) => fs.readFileSync(path.join(repo, 'bin', n), 'utf8');
 const GROUPS = '{"serial":[],"no_count":[],"ci_jobs":{},"timings":{}}';
 const env = { ...process.env, A1_VERIFY_LOCK_DIR: path.join(work, 'rc-lock'), A1_VERIFY_LOCK_WAIT_MS: '1000' };
 
-const full = baseRepo('rc2', { 'bin/run-suites.sh': real('run-suites.sh'), 'bin/run-suites-proc.sh': real('run-suites-proc.sh'), 'bin/run-suites-report.sh': real('run-suites-report.sh'), '_test-fixtures/suite-groups.json': GROUPS });
+const full = baseRepo('rc2', { 'bin/run-suites.sh': real('run-suites.sh'), 'bin/run-suites-proc.sh': real('run-suites-proc.sh'), 'bin/run-suites-report.sh': real('run-suites-report.sh'), '_test-fixtures/suite-groups.json': GROUPS, '_shared/bin/rm-guard.sh': fs.readFileSync(path.join(repo, '_shared', 'bin', 'rm-guard.sh'), 'utf8') });
 const p2 = rp.prepareRunner(full.d, full.sha, env);
 rec('RC2 prepareRunner on a base with the real runner: ok, 4 files', p2.ok === true && rp.RUNNER_FILES.every((f) => fs.existsSync(path.join(p2.dir, f))), JSON.stringify(p2.why || ''));
 if (p2.ok) { p2.release(); rec('RC2b release removes the dir', !fs.existsSync(p2.dir)); }
@@ -58,7 +59,7 @@ const noRunner = baseRepo('rc3', { '_test-fixtures/suite-groups.json': GROUPS })
 const p3 = rp.prepareRunner(noRunner.d, noRunner.sha, env);
 rec('RC3 base without bin/run-suites.sh: base_copy_missing', p3.ok === false && p3.why === 'base_copy_missing', JSON.stringify(p3.why));
 
-const stubFiles = (body) => ({ 'bin/run-suites.sh': body, 'bin/run-suites-proc.sh': '#', 'bin/run-suites-report.sh': '#', '_test-fixtures/suite-groups.json': GROUPS });
+const stubFiles = (body) => ({ 'bin/run-suites.sh': body, 'bin/run-suites-proc.sh': '#', 'bin/run-suites-report.sh': '#', '_test-fixtures/suite-groups.json': GROUPS, '_shared/bin/rm-guard.sh': '#' });
 const s4 = baseRepo('rc4', stubFiles('#!/usr/bin/env bash\nexit 2\n'));
 const p4 = rp.prepareRunner(s4.d, s4.sha, env);
 rec('RC4 base runner stub exit 2: no_contract', p4.ok === false && p4.why === 'no_contract', JSON.stringify(p4.why));

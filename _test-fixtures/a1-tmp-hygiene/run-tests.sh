@@ -386,6 +386,7 @@ fi
 # REAL scripts as text and run in a child bash with the getent shim (fake account home inside $PARENT). This runs bare, also in CI.
 # A1_HYGIENE_BIN_DIR points the test at a copy of bin/ (defect proofs: a copy whose helper lacks the home check turns B1..B3 red).
 BIN_DIR="${A1_HYGIENE_BIN_DIR:-$FX_DIR/../bin}"
+B_TWIN="$FX_DIR/../_shared/bin/rm-guard.sh"   # the extracted functions call the shell twin of the deletion guard (spec 046); a function cut out as text does not load it
 b_extract() { awk -v name="$2" '$0 ~ "^" name "\\(\\) \\{" { p = 1 } p { print } p && /^}/ { exit }' "$1"; }
 b_scene() { # fresh scene: root/a1-x (content F), outside/a1-x (F), the fake account home (F)
   BS="$PARENT/b-$1"; mkdir -p "$BS/root/a1-x" "$BS/outside/a1-x" "$BS/home"; : > "$BS/root/a1-x/F"; : > "$BS/outside/a1-x/F"; : > "$REAL_HOME_H/F"
@@ -395,7 +396,7 @@ for b_spec in "rs_rm_below|run-suites-proc.sh|B1" "at_rm_below|affected-trace.sh
   b_text="$(b_extract "$BIN_DIR/$b_file" "$b_fn")"
   if [[ -z "$b_text" ]]; then bad "$b_id $b_fn not found in $BIN_DIR/$b_file"; continue; fi
   b_run() { # <root> <target> <pattern>
-    env -i PATH="$GSHIM:$PATH" FAKE_PW_HOME="$REAL_HOME_H" HOME="$BS/home" bash -c "$b_text"$'\n''"'"$b_fn"'" "$1" "$2" "$3" 2>/dev/null; echo "rc=$?"' _ "$1" "$2" "$3" >/dev/null 2>&1 </dev/null
+    env -i PATH="$GSHIM:$PATH" FAKE_PW_HOME="$REAL_HOME_H" HOME="$BS/home" bash -c '. "$4"'$'\n'"$b_text"$'\n''"'"$b_fn"'" "$1" "$2" "$3" 2>/dev/null; echo "rc=$?"' _ "$1" "$2" "$3" "$B_TWIN" >/dev/null 2>&1 </dev/null
   }
   b_scene "$b_id-home"; b_run "$PARENT" "$REAL_HOME_H" "realhome"
   [[ -e "$REAL_HOME_H/F" ]] && ok "$b_id $b_fn refuses the (fake) account home as the target" || bad "$b_id $b_fn deleted the account home"
