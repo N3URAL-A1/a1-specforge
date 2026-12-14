@@ -11,6 +11,7 @@
 const fs = require('fs');
 const path = require('path');
 const mirror = require(path.join(__dirname, '..', '..', '..', '_shared', 'lib', 'vault-mirror.cjs'));
+const guard = require(path.join(__dirname, '..', '..', '..', '_shared', 'lib', 'rm-guard.cjs'));
 
 function argValue(argv, flag) {
   const i = argv.indexOf(flag);
@@ -22,7 +23,7 @@ function recordingOps(events) {
     mkdirSync: (p, o) => { events.push({ op: 'mkdir', path: p }); return fs.mkdirSync(p, o); },
     writeFileSync: (p, data, o) => { events.push({ op: 'write', path: p, flag: (o && o.flag) || null }); return fs.writeFileSync(p, data, o); },
     renameSync: (from, to) => { events.push({ op: 'rename', from, to }); return fs.renameSync(from, to); },
-    unlinkSync: (p) => { events.push({ op: 'unlink', path: p }); return fs.unlinkSync(p); },
+    removeFile: (p, roots) => { events.push({ op: 'unlink', path: p }); return guard.rmFile(p, { roots }); },
   };
 }
 

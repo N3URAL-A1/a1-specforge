@@ -207,7 +207,7 @@ sec('vault-mirror.cjs applyMirror: write, prune (338), failed write removes the 
   const r = capture(() => M.applyMirror(mk(), { fsOps: { renameSync: () => { throw Object.assign(new Error('rename boom'), { code: 'EIO' }); } } }));
   L.push(`failing rename: threw ${r.threw} tree ${JSON.stringify(tree(path.join(s.vault, 'project', s.slug, 'product')))} content ${fs.readFileSync(path.join(s.vault, 'project', s.slug, 'product', 'ROADMAP.md'), 'utf8').trim()}`);
   fs.writeFileSync(path.join(s.vault, 'project', s.slug, 'product', 'gone-soon.md'), 'x');
-  const r2 = capture(() => M.applyMirror(mk(), { prune: true, fsOps: { unlinkSync: () => { throw new Error('unlink boom'); } } }));
+  const r2 = capture(() => M.applyMirror(mk(), { prune: true, fsOps: { removeFile: () => { throw new Error('unlink boom'); } } }));
   L.push(`failing unlink with prune: threw ${r2.threw}`);
 });
 
@@ -230,7 +230,7 @@ sec('vault-sync.cjs guardedUnlink (232) and the injected unlinkSync (312): prune
   L.push(`missing file: ${tryIt(path.join(prod, 'nope.md'))}`);
   fs.writeFileSync(path.join(prod, 'pruned.md'), 'x');
   const plan = M.planMirror({ repoRoot: s.repo, vaultRoot: s.vault, slug: s.slug, warn: () => {} });
-  L.push(`applyMirror prune with the guard: ${JSON.stringify(M.applyMirror(plan, { prune: true, fsOps: { unlinkSync: guardedUnlink(s.vault, s.slug) } }))} tree ${JSON.stringify(tree(prod))}`);
+  L.push(`applyMirror prune with the guard: ${JSON.stringify(M.applyMirror(plan, { prune: true, fsOps: { removeFile: guardedUnlink(s.vault, s.slug) } }))} tree ${JSON.stringify(tree(prod))}`);
 });
 
 sec('vault-writer.cjs renameIfUnchanged (286): tmp removed when the hub changed, kept when renamed', (L) => {
