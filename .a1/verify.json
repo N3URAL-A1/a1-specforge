@@ -21,6 +21,14 @@
       "reporter": "none"
     },
     {
+      "id": "_test-fixtures/lib/lint-prod-rm.sh",
+      "argv": [
+        "bash",
+        "_test-fixtures/lib/lint-prod-rm.sh"
+      ],
+      "reporter": "none"
+    },
+    {
       "id": "_test-fixtures/lib/sandbox-counter-test.sh",
       "argv": [
         "bash",
