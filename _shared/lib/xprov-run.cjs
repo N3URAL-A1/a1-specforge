@@ -359,9 +359,9 @@ function revertSnapshot(snapshot, base) {
   const roots = [base === undefined ? X.snapshotsDir() : base];
   const haveRoot = fs.existsSync(roots[0]); // no root, so no snapshot below it: nothing to clean (spec 046 M4)
   if (haveRoot) G.assertRemovable(snapshot, { roots });
+  const cleanArgv = haveRoot ? G.gitRemovalArgv(GIT_CLEAN_KIND, snapshot, { roots }) : null; // refuses a symlink as the final name before git touches anything
   spawnSync(C.gitBin(), ['-C', snapshot, 'checkout', '--quiet', '--', '.'], opts);
-  if (!haveRoot) return;
-  const cleanArgv = G.gitRemovalArgv(GIT_CLEAN_KIND, snapshot, { roots });
+  if (cleanArgv === null) return;
   spawnSync(C.gitBin(), cleanArgv, opts);
 }
 
