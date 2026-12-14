@@ -140,6 +140,8 @@ function extract(file, name) {
   if (r.status !== 0 || r.stdout.trim() === '') throw new Error(`${name} not found in ${file}`);
   return r.stdout;
 }
+// a function that the migration adds is missing on the old code: the spy checks then go red instead of the whole case dying
+const extractOr = (f, n) => { try { return extract(f, n); } catch (_e) { return ''; } };
 // runs `script` in a child bash; the account database answers with `fakeHome` (getent shim), HOME is the scene's
 function bash(s, script, extraEnv) {
   const shim = s.join('shim');
@@ -210,7 +212,7 @@ for (const [fn, file, pat, label] of [
 }
 
 sec('run-suites-proc.sh rs_lock_drop_dir (444, 446): a lock dir loses its lock files and goes; anything else stays', (L) => {
-  const fns = ['rs_lock_dir_ok', 'rs_dir_age', 'rs_lock_drop_dir'].map((n) => extract('bin/run-suites-proc.sh', n)).join('\n');
+  const fns = ['rs_lock_dir_ok', 'rs_dir_age', 'rs_rmdir_below', 'rs_lock_drop_dir'].map((n) => extractOr('bin/run-suites-proc.sh', n)).join('\n');
   const s = rmScene('lockdrop');
   const call = (d, exp) => bash(s, `RS_LOCK_INIT_BOUND=10\n${fns}\nrs_lock_drop_dir ${q(d)}${exp === undefined ? '' : ` ${q(exp)}`}\n`);
   const mkLock = (name, files) => {
@@ -243,7 +245,7 @@ sec('run-suites-proc.sh rs_lock_drop_dir (444, 446): a lock dir loses its lock f
 });
 
 sec('run-suites-proc.sh rs_lock_restore (582): files go back, the claimed dir is removed when a move fails', (L) => {
-  const fns = ['rs_lock_dir_ok', 'rs_dir_age', 'rs_lock_drop_dir', 'rs_mkdir_excl', 'rs_lock_restore'].map((n) => extract('bin/run-suites-proc.sh', n)).join('\n');
+  const fns = ['rs_lock_dir_ok', 'rs_dir_age', 'rs_rmdir_below', 'rs_lock_drop_dir', 'rs_mkdir_excl', 'rs_lock_restore'].map((n) => extractOr('bin/run-suites-proc.sh', n)).join('\n');
   const s = rmScene('lockrestore');
   const head = `RS_LOCK_INIT_BOUND=10\nRS_EEXIST_RC=17\n${fns}\n`;
   const moved = s.join('top', 'moved');
@@ -327,8 +329,6 @@ sec('outer-sandbox-prefix.sh osbx_rm_run_dir / osbx_rm_prefix_dir (osbx_wipe, 26
 //   lock-glob    every expanded name of the lock-file glob is checked; a DIRECTORY named like a glob entry is refused loudly
 //   twin-missing a script without its twin refuses with rc 2 before anything runs
 const TWIN = path.join(ROOT, '_shared', 'bin', 'rm-guard.sh');
-// a function that the migration adds is missing on the old code: the spy checks then go red instead of the whole case dying
-const extractOr = (f, n) => { try { return extract(f, n); } catch (_e) { return ''; } };
 const RMG_LINE = /FAIL rm-guard: target=\S* reason=(\S+) roots=/;
 // like bash(), but with set -u and the raw result (the spy log is read from the scene)
 function bashRaw(s, script, extraEnv) {
@@ -465,7 +465,7 @@ for (const [fn, file, pat, label] of [
   check('outer-sandbox-prefix.sh:26 osbx_rm_run_dir: osbx_wipe calls the twin with --one-file-system, the run dir and OSBX_BASE as root (spy)',
     readLog(log) === `TREE --one-file-system ${d} ${base}`, `got ${JSON.stringify(readLog(log))} stderr=${JSON.stringify(r.stderr)}`);
   // a base that is an ancestor of $HOME (not of the account home): the twin refuses, the run dir stays
-  d = mkRun('run.EnvHm');
+  d = mkRun('run.EnvHom');
   fs.mkdirSync(path.join(base, 'hb'));
   r = bashRaw(s, `${head(base)}osbx_rm_run_dir ${q(d)}; echo "ret=$?"\n`, { HOME: path.join(base, 'hb') });
   check('outer-sandbox-prefix.sh:26 osbx_rm_run_dir: a base above $HOME is refused by the twin, the run dir stays', reason(r.stderr) === 'root-protected' && fs.existsSync(path.join(d, 'f')), `reason=${reason(r.stderr)} stderr=${JSON.stringify(r.stderr)}`);

@@ -25,6 +25,13 @@ fi
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "ci-install-gitleaks: version must look like 8.30.1 (got: $VERSION)" >&2; exit 2; }
 [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]] || { echo "ci-install-gitleaks: sha256 must be 64 lowercase hex characters" >&2; exit 2; }
 
+# The deletion guard (spec 046): the removal below goes through the shell twin, found by the real location of this script.
+# A missing twin ends the run with exit 2 before anything is created.
+GL_RMG="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd -P)/_shared/bin/rm-guard.sh"
+[[ -f "$GL_RMG" ]] || { echo "ci-install-gitleaks: the deletion guard $GL_RMG is missing; refusing to run" >&2; exit 2; }
+# shellcheck disable=SC1090
+. "$GL_RMG" || exit 2
+
 # gl_rm_below <root> <dir> <name-pattern>: rm -rf of <dir>, only when ALL hold: <dir> resolves (cd -P) strictly below <root>; its
 # name matches <name-pattern> (a case pattern, e.g. a1-affected-*); it is no symlink; neither <root> nor <dir> is empty, "/",
 # /home, /Users, /root, the account home (getent, macOS dscl; HOME only when both give nothing) or a directory above it; ".." is resolved
@@ -47,7 +54,7 @@ gl_rm_below() {
     h="$(cd "$h" 2>/dev/null && pwd -P)" || continue
     case "$h/" in "$t"/*|"$r"/*) echo "ci-install-gitleaks: refusing to remove $p (home or above, or under a protected root)" >&2; return 0 ;; esac
   done
-  rm -rf "$t"
+  a1_rm_guard_tree "$t" "$r"
 }
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/a1-gitleaks-install.XXXXXX")" || exit 2

@@ -8,6 +8,13 @@
 # Portability: Bash 3.2 and GNU. Indexed arrays only, no `wait -n`, no `setsid`, no associative arrays.
 # Never `pkill`/`killall`: only process groups this runner started are signalled.
 
+# The deletion guard (spec 046): every removal below goes through the shell twin, found by the real location of this file.
+# A missing twin makes the source fail with 2 before anything is defined that could delete.
+RS_RMG="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd -P)/_shared/bin/rm-guard.sh"
+[ -f "$RS_RMG" ] || { echo "run-suites: the deletion guard $RS_RMG is missing; refusing to run" >&2; return 2; }
+# shellcheck disable=SC1090
+. "$RS_RMG" || return 2
+
 RS_WORKER_MIN=1
 RS_WORKER_MAX=6
 RS_WORKER_RESERVE=2
@@ -404,7 +411,7 @@ rs_rm_below() {
     case "$h/" in "$t"/*|"$r"/*) echo "run-suites: refusing to remove $p (home or above, or under a protected root)" >&2; return 0 ;; esac
   done
   find -P "$t" -xdev -type d -exec chmod u+rwx -- {} + 2>/dev/null || true   # read-only trees (a suite's own chmod) must still go; no link is followed, no mount point is crossed
-  rm -rf "$t"
+  a1_rm_guard_tree "$t" "$r"
 }
 
 # rs_lock_dir_ok <dir> — a lock directory holds only lock files: never "/", the home (HOME or the account database) or a
@@ -421,6 +428,17 @@ rs_lock_dir_ok() {
   [ -z "$(find "$t" -mindepth 1 -maxdepth 1 ! -name pid ! -name 'pid.tmp' ! -name 'pid.tmp.*' ! -name run_id ! -name runner ! -name pgids ! -name 'pgids.tmp' ! -name 'pgids.tmp.*' 2>/dev/null)" ]
 }
 
+# rs_rmdir_below <dir>: removes the EMPTY directory <dir> through the twin; the root is the real path of its parent. A refusal of the
+# twin stays visible on stderr (its FAIL rm-guard line); the plain failures of rmdir (not empty, already gone) stay quiet, as before.
+rs_rmdir_below() {
+  local p="${1%/*}" n="${1##*/}" r e
+  [ -n "$p" ] || p="/"
+  r="$(cd "$p" 2>/dev/null && pwd -P)" || return 1
+  e="$(a1_rm_guard_dir "$r/$n" "$r" 2>&1)" && return 0
+  case "$e" in *"FAIL rm-guard:"*) printf '%s\n' "$e" >&2 ;; esac
+  return 1
+}
+
 # rs_lock_drop_dir <dir> [expected-pid] — removes a lock directory this runner moved aside or created (flat files only).
 # With an expected pid the files go only while the pid file still holds it when they are about to be removed.
 # With "-" they go only while there is still no usable pid (missing, empty, link, not a regular file, not ours):
@@ -430,7 +448,7 @@ rs_lock_dir_ok() {
 # Acts only on a user-owned non-symlink directory, re-checked from inside it: cd, then pwd -P must equal
 # the parent's real path plus the name, and the files go by relative name.
 rs_lock_drop_dir() {
-  local d="$1" exp="${2:-}" parent real
+  local d="$1" exp="${2:-}" parent real here f failed
   [ -n "$d" ] && [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] || return 0
   rs_lock_dir_ok "$d" || return 0
   parent="${d%/*}"; [ -n "$parent" ] || parent="/"
@@ -441,9 +459,14 @@ rs_lock_drop_dir() {
       || { [ "$exp" = "-" ] && { [ ! -s pid ] || [ -L pid ] || [ ! -f pid ] || [ ! -O pid ]; } \
         && { [ -e pid ] || [ -L pid ] || [ "$(rs_dir_age .)" -ge "$RS_LOCK_INIT_BOUND" ]; }; } \
       || [ "$(head -c 32 pid 2>/dev/null | head -n 1)" = "$exp" ]; } \
-    && rm -f pid pid.tmp pid.tmp.* run_id runner pgids pgids.tmp pgids.tmp.* 2>/dev/null ) || return 0
+    && { here="$(pwd -P)"; failed=0
+         for f in pid pid.tmp pid.tmp.* run_id runner pgids pgids.tmp pgids.tmp.*; do
+           { [ -e "$f" ] || [ -L "$f" ]; } || continue   # an unmatched glob stays literal; a name that is gone is nothing to do
+           a1_rm_guard_file "$here/$f" "$here" || failed=1   # every expanded name is checked on its own, the lock dir is the root
+         done
+         [ "$failed" = 0 ]; } ) || return 0
   [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] || return 0
-  rmdir "$d" 2>/dev/null || true
+  rs_rmdir_below "$d" || true
 }
 
 # rs_lock_foreign <dir> — true when the directory holds anything but the lock files (pid, run_id, runner, pgids).
@@ -579,7 +602,7 @@ rs_lock_restore() {
       moved="$moved $f"
     else
       for g in $moved; do mv "$2/$g" "$1/$g" 2>/dev/null || true; done
-      rmdir "$2" 2>/dev/null || true
+      rs_rmdir_below "$2" || true
       return 1
     fi
   done
