@@ -425,7 +425,7 @@ function hullSpec(outer, project, src) {
 }
 
 // FR-019: which hull may run when the PR itself touches the hull -------------------------------------------------------------------------
-const HULL_PATHS = Object.freeze(['_shared/bin/outer-sandbox.sh', '_shared/bin/outer-sandbox-prefix.sh']); // the script and its sourced helper, in this order
+const HULL_PATHS = Object.freeze(['_shared/bin/outer-sandbox.sh', '_shared/bin/outer-sandbox-prefix.sh', '_shared/bin/rm-guard.sh']); // the script and its two sourced helpers (the run dir helper and the deletion guard twin), in this order
 const WRITABLE_BY_OTHERS = 0o022;
 const HULL_EXPORT_FILE_MODE = 0o555;
 const HULL_EXPORT_DIR_MODE = 0o500;
@@ -493,7 +493,7 @@ function hullSource(outer, c) {
 
 /**
  * The base commit's hull files in a fresh private directory under `tmp` (files 0555, directory 0500), created before and removed after every
- * spawn; the helper is optional (a hull that sources it fails with exit 97, which is outer_sandbox_unavailable).
+ * spawn; the helpers are optional (a hull that sources a missing one fails with exit 97, which is outer_sandbox_unavailable).
  * @returns {{bin: string, release: () => void}}
  */
 function exportHull(src, tmp, label) {
