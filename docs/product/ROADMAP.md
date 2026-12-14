@@ -469,11 +469,11 @@ features:
   - id: 046-production-rmtree-guard
     milestone: continuous
     title: "Guard for the 60 production rmSync/rm sites (allowed-roots variant, not test scratch); follow-up of 045"
-    status: planned
-    stage: null
+    status: in-flight
+    stage: complete
     depends_on:
       - 045-specforge-test-guard
-    started: null
+    started: 2026-12-14
     finished: null
     spec_path: project/a1-specforge/spec/046-production-rmtree-guard.md
     plan_path: null
@@ -681,7 +681,6 @@ None.
 
 ## Changelog
 
-- **2026-12-01** — feature.md created for '036-ci-cost-guard' — formal spec/plan attached via `product feature-init`
 - **2026-12-01** — 036-ci-cost-guard -> started — stage transition via `product stage`
 - **2026-12-01** — 036-ci-cost-guard -> complete — stage transition via `product stage`
 - **2026-12-01** — 036-ci-cost-guard -> review — stage transition via `product stage`
@@ -781,6 +780,7 @@ None.
 - **2026-12-12** — feature '056-config-guard-unreadable-blob' added — new feature via `product add-feature`
 - **2026-12-12** — feature '057-store-putfile-link-window' added — new feature via `product add-feature`
 - **2026-12-14** — feature.md created for '046-production-rmtree-guard' — formal spec/plan attached via `product feature-init`
+- **2026-12-14** — 046-production-rmtree-guard -> complete — stage transition via `product stage`
 
 ## Appendix — migrated details
 
