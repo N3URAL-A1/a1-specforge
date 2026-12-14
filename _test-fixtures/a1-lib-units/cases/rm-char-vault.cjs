@@ -336,6 +336,18 @@ const refused = (r) => /FAIL rm-guard: /.test(r.stderr) && /E_RM_GUARD/.test(r.t
   check('vault-sync guarded op under the removeFile key prunes the stray file', counts.pruned === 1 && !fs.existsSync(path.join(prod, 'pruned.md')), JSON.stringify(counts));
 }
 {
+  // review round 1 (F2): a repo without docs/product has only the phases folder in the vault; the guard must not demand the missing set folder
+  const { guardedUnlink } = loadPriv('vault-sync.cjs', ['guardedUnlink']);
+  const s = hostileScene('sync-oneset');
+  const phases = path.join(s.vault, 'project', s.slug, 'phases');
+  fs.mkdirSync(phases, { recursive: true });
+  fs.writeFileSync(path.join(phases, 'extra.md'), 'x');
+  const r = capture(() => guardedUnlink(s.vault, s.slug)(path.join(phases, 'extra.md'), [phases]));
+  check('vault-sync prune with only the phases folder present removes the stray file', !r.threw && !fs.existsSync(path.join(phases, 'extra.md')), r.threw);
+  check('vault-sync prune with only the phases folder present: the outside canary survives', fs.existsSync(s.canary));
+  check('vault-sync prune with only the phases folder present: the missing set folder was not created', !fs.existsSync(path.join(s.vault, 'project', s.slug, 'product')));
+}
+{
   // pack: a manifest name that climbs out of .a1/packs must not delete the folder it points at
   const s = hostileScene('pack-name');
   const src = path.join(ROOT, '_test-fixtures', 'a1-pack', 'valid-pack');

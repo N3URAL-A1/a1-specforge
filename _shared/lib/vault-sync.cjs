@@ -226,11 +226,11 @@ function guardedUnlink(vaultRoot, slug) {
   const roots = SETS.map((s) => path.join(projectReal, s));
   return (p) => {
     const parent = realOrSelf(path.dirname(p));
-    const inside = roots.some((r) => isInside(parent, r));
-    if (!inside || isConflictCopy(path.basename(p)) || !fs.lstatSync(p).isFile()) {
+    const own = roots.filter((r) => isInside(parent, r));   // the set folder of this entry: it exists (the parent is inside it); a set folder that does not exist must not be a guard root (root-missing)
+    if (own.length === 0 || isConflictCopy(path.basename(p)) || !fs.lstatSync(p).isFile()) {
       throw new Error(`vault sync: refusing to delete ${p} (outside the mirror folders, a conflict copy or not a regular file)`);
     }
-    guard.rmFile(p, { roots });
+    guard.rmFile(p, { roots: own });
   };
 }
 
