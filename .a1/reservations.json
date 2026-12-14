@@ -82,11 +82,21 @@
         ".a1/verify.json",
         ".github/workflows/test.yml",
         ".a1/phases/046-production-rmtree-guard/",
-        "--"
+        "--",
+        "_shared/lib/verify-runner-path.cjs",
+        "_test-fixtures/a1-owner/fixtures/consent-base.json",
+        "_test-fixtures/a1-owner/fixtures/no-network-checks.cjs",
+        "_test-fixtures/a1-pr-merge-check/cases-runner.sh",
+        "_test-fixtures/a1-tmp-hygiene/run-tests.sh",
+        "_test-fixtures/a1-verify/cases-runner-path.sh",
+        "_test-fixtures/a1-verify/check-runner-contract.cjs",
+        "_test-fixtures/a1-xprov/parts/58-oskar-adversarial.sh",
+        "_test-fixtures/unicode-safety/run-tests.sh",
+        "_test-fixtures/a1-verify/cases-outer-sandbox.sh"
       ],
       "by": "046-production-rmtree-guard",
-      "at": "2026-12-14T19:25:37.375Z",
-      "stage": "started"
+      "at": "2026-12-14T22:28:19.956Z",
+      "stage": "complete"
     }
   ]
 }
