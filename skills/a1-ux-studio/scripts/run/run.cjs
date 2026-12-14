@@ -14,6 +14,7 @@ const https = require('https');
 const picks = require('./picks.cjs');
 const boardCheck = require('./boards.cjs');
 const assets = require('./assets.cjs');
+const guard = require('../../../../_shared/lib/rm-guard.cjs');
 const families = require('./families.cjs');
 const { withTasteVaultRule } = require('../taste/board-guard.cjs');
 const { CTRL_RE, Refusal, parseArgs, requireSlug, resolveDate, clean } = require('./common.cjs');
@@ -220,7 +221,7 @@ async function init(args) {
   const base = path.join(projectDir, 'ux', specId);
   assertInsideVault(process.env.A1_VAULT_ROOT, base);
   const dir = createRunDir(base, `${date}-${screen}`);
-  try { assertInsideVault(process.env.A1_VAULT_ROOT, dir); } catch (e) { fs.rmdirSync(dir); throw e; }
+  try { assertInsideVault(process.env.A1_VAULT_ROOT, dir); } catch (e) { guard.rmDir(dir, { roots: [path.dirname(dir)] }); throw e; }
   const shown = { ...brief, reference: safeRef };
   const body = renderRun(tpl, { spec_id: specId, project, screen, created: date, status: 'brief', ...templateVars(shown) });
   fs.writeFileSync(path.join(dir, 'run.md'), body, { flag: 'wx' });

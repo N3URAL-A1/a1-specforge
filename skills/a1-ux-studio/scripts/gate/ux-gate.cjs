@@ -20,6 +20,7 @@ const { spawnSync } = require('node:child_process');
 const { checkFonts } = require('./font-check.cjs');
 const { checkHandoff } = require('./handoff-check.cjs');
 const store = require('./gate-store.cjs');
+const guard = require('../../../../_shared/lib/rm-guard.cjs');
 const { terminalProblem } = require('./terminal-guard.cjs');
 const { resultTasteVaultProblems } = require('../taste/board-guard.cjs');
 
@@ -224,7 +225,7 @@ function cmdRun(opts) {
   if (vaultHits.length > 0) throw new UsageError(`result breaks the taste-vault rule: ${safeText(vaultHits.join('; '), 400)}`);
   const scratch = fs.mkdtempSync(path.join(runDir, '.gate-scratch-'));
   let scan;
-  try { scan = interpret(spawnDetector(target, scratch)); } finally { fs.rmSync(scratch, { recursive: true, force: true }); }
+  try { scan = interpret(spawnDetector(target, scratch)); } finally { guard.rmTree(scratch, { roots: [runDir], prefix: '.gate-scratch-', force: true }); }
   if (scan.status !== 'error' && sha256Of(target) !== sha) scan = { exit_code: scan.exit_code, status: 'error', cause: 'target changed while the detector ran', findings: [] };
   const rec = buildRecord(target, scan, checkFonts(html, ALLOWLIST), sha);
   store.recordRun(runDir, rec); // the store line first: a record without it never passes handoff, and a failing store aborts the run (exit 3)

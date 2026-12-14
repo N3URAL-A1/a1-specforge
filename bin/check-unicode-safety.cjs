@@ -9,6 +9,7 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const guard = require('../_shared/lib/rm-guard.cjs');
 
 // Scanned formats: the ones that carry instructions and configuration. Code files are out of scope (three lib
 // files hold such characters as literal regex classes).
@@ -107,7 +108,7 @@ function selfTest() {
     if (!same) { console.error(`self-test FAILED:\n got  ${JSON.stringify(got)}\n want ${JSON.stringify(want)}`); return 1; }
     console.log(`self-test ok (${want.length} planted characters found, clean file and skipped files silent)`);
     return 0;
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { guard.rmTree(dir, { roots: [os.tmpdir()], prefix: 'a1-unicode-', force: true }); }
 }
 
 function main(argv) {
