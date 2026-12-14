@@ -44,8 +44,8 @@ export LC_ALL
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO="$(cd "$HERE/../.." && pwd -P)"
 BASELINE="$HERE/lint-prod-rm-baseline.txt"
-# The cap on the baseline sum: the lint's own count on the real tree at the end of Wave 3 (spec 046 D-1). It only goes down (0 in Wave 10).
-BASELINE_MAX=110
+# The cap on the baseline sum: the lint's own count on the real tree at the end of Wave 3 (spec 046 D-1). It only goes down; it is 0 since Wave 10.
+BASELINE_MAX=0
 BM_OVERRIDE=0
 ROOT_GIVEN=0
 USE_BASELINE=1
