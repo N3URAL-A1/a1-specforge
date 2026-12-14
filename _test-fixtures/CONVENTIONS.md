@@ -196,8 +196,9 @@ and the node guard then throws `RmGuardError`, so a caller that swallows the err
 Reason ids (node): `roots-empty`, `roots-not-array`, `root-not-string`, `root-empty`, `root-nul`, `root-not-absolute`,
 `root-protected`, `root-missing`, `root-not-dir`, `target-not-string`, `target-empty`, `target-nul`, `target-relative`,
 `target-dotdot`, `target-protected`, `ancestor-unresolvable`, `target-is-root`, `target-ancestor-of-root`,
-`target-outside-root`, `bad-prefix`, `prefix-mismatch`, `is-directory`, `bad-kind`, `bad-flags`. The twin uses the same ids
-except those that need a type, a NUL, a prefix, a kind or flags.
+`target-outside-root`, `bad-prefix`, `prefix-mismatch`, `is-directory`, `bad-kind`, `bad-flags`, `target-is-symlink` (the git
+kinds only: git follows a symlink in the final name, the tree removal does not). The twin uses the same ids
+except those that need a type, a NUL, a prefix, a kind or flags; it has no git kind, so no `target-is-symlink`.
 
 **Symlinks.** A symlink as target is removed as a link; its target is never followed or touched (the final name is not
 resolved, only the parent chain). A symlink in the PARENT chain is resolved: a target below a link that leaves the root is

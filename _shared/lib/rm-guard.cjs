@@ -266,6 +266,10 @@ function gitRemovalArgv(kind, target, options) {
     refuse('bad-flags', target, o.roots);
   }
   const candidate = resolveCheck(target, { roots: o.roots, prefix: o.prefix }, KIND_TREE);
+  // git follows a symlink in the final name (`git -C <link> clean`, `git worktree remove <link>`), unlike the tree removal: refuse it
+  let st = null;
+  try { st = fs.lstatSync(candidate); } catch (_e) { st = null; }
+  if (st && st.isSymbolicLink()) refuse('target-is-symlink', target, o.roots);
   if (kind === 'worktree-remove') return ['worktree', 'remove', ...flags, candidate];
   return ['-C', candidate, 'clean', ...(flags.length > 0 ? flags : GIT_CLEAN_DEFAULT_FLAGS)];
 }

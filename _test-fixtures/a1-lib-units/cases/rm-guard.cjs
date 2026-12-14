@@ -392,6 +392,14 @@ function main() {
     refused('W unknown kind', s, call(s, 'gitRemovalArgv', ['prune', wt, { roots: [s.root] }]), 'bad-kind');
     refused('W flag that is not an option', s, call(s, 'gitRemovalArgv', ['worktree-remove', wt, { roots: [s.root], flags: ['x'] }]), 'bad-flags');
     refused('W empty roots', s, call(s, 'gitRemovalArgv', ['clean', wt, { roots: [] }]), 'roots-empty');
+    // review round 1 (F4): git follows a symlink in the final name (`-C <link> clean`, `worktree remove <link>`), the tree removal does not
+    const lnk = path.join(s.root, 'wt-link');
+    fs.symlinkSync(s.outside, lnk);
+    refused('W worktree-remove of a symlink as final name', s, call(s, 'gitRemovalArgv', ['worktree-remove', lnk, { roots: [s.root] }]), 'target-is-symlink');
+    refused('W clean of a symlink as final name', s, call(s, 'gitRemovalArgv', ['clean', lnk, { roots: [s.root] }]), 'target-is-symlink');
+    check('W the symlink and its target are untouched', fs.lstatSync(lnk).isSymbolicLink() && fs.existsSync(s.outside));
+    const real = call(s, 'rmTree', [lnk, { roots: [s.root] }]);
+    check('W rmTree still removes a symlink as a link (the symlink rule is for the git kinds only)', real.ok === true && !fs.existsSync(lnk) && fs.existsSync(s.outside), JSON.stringify([real.ok, real.reason]));
   }
 
   // V - a refusal stays visible when the caller swallows the error (the driver catches and prints nothing itself).
