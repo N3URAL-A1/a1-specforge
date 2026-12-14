@@ -4,7 +4,7 @@ type: roadmap
 project: a1-specforge
 title: "a1-specforge — Roadmap"
 status: active
-updated: 2026-12-12
+updated: 2026-12-14
 source: "migrated from docs/roadmap.md v3.0 (2026-07-10)"
 milestones:
   - id: m0-repo-extract
@@ -475,7 +475,7 @@ features:
       - 045-specforge-test-guard
     started: null
     finished: null
-    spec_path: null
+    spec_path: project/a1-specforge/spec/046-production-rmtree-guard.md
     plan_path: null
   - id: 047-outer-sandbox-hull
     milestone: continuous
@@ -681,7 +681,6 @@ None.
 
 ## Changelog
 
-- **2026-12-01** — feature '036-ci-cost-guard' added — Prevent runaway GitHub Actions minutes in every project
 - **2026-12-01** — feature.md created for '036-ci-cost-guard' — formal spec/plan attached via `product feature-init`
 - **2026-12-01** — 036-ci-cost-guard -> started — stage transition via `product stage`
 - **2026-12-01** — 036-ci-cost-guard -> complete — stage transition via `product stage`
@@ -781,6 +780,7 @@ None.
 - **2026-12-12** — 054-stale-dispositions -> done — stage transition via `product stage`
 - **2026-12-12** — feature '056-config-guard-unreadable-blob' added — new feature via `product add-feature`
 - **2026-12-12** — feature '057-store-putfile-link-window' added — new feature via `product add-feature`
+- **2026-12-14** — feature.md created for '046-production-rmtree-guard' — formal spec/plan attached via `product feature-init`
 
 ## Appendix — migrated details
 
