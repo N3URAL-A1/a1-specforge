@@ -60,8 +60,8 @@ After: see the next section.
 
 ### Full run `bin/run-suites.sh` through the hull
 
-Before (tree of `2bd20d4`): 76 suites, 76 PASS, 0 FAIL, 20246 cases (sum over 75 suites with a count). `a1-lib-units` 1252 (run-tests.sh summary: 1251 passed + 1 failed on the red tree; the before-run of the clean tree is the line in the log).
+Before (tree of `2bd20d4`): 76 suites, 76 PASS, 0 FAIL, 20246 cases (sum over 75 suites with a count). `a1-lib-units` 1234 (clean tree).
 After (worktree at `4b46c34` plus the uncommitted Wave 4 case files of the parallel batch): 76 suites, 74 PASS, 2 FAIL.
-- Equal counts for every suite except `a1-tmp-hygiene` 83 to 84 (Wave 3 self-test hook).
+- Equal counts for every suite except `a1-tmp-hygiene` 83 to 84, and `a1-lib-units` (1234 to 1753, the rm-guard case plus the Wave 4 cases) (Wave 3 self-test hook).
 - `a1-verify/run-hull.sh` FAIL `DC2`/`DC3`: `_test-fixtures/a1-verify/cases-outer-sandbox.sh:67` pins the sha256 of the three existing `.a1/verify.json` commands; Wave 3 (`8045a7d`) added the lint entry to `commands[]`. Not caused by Wave 1 (this wave touches no verify config).
 - `a1-lib-units` FAIL `intent: golden has no section the case did not run` and `intent-ledger.cjs ... section missing in golden`: the Wave 4 intent case file and golden were still being written (untracked) during the run. Not Wave 1: the `rm-guard` and `fs-safe` cases pass in that run.
