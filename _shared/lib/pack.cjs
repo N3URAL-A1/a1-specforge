@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { parseFlags, vaultRoot, copyDirRecursive } = require('./io.cjs');
 const { emitExit } = require('./emit-exit.cjs');
+const guard = require('./rm-guard.cjs');
 
 // ---------------------------------------------------------------------------
 // pack — Gate-Pack system (ADR 2026-07-05-gate-pack-format).
@@ -245,8 +246,8 @@ function cmdPackValidate(rest) {
   return emitExit(1, '', `pack: INVALID — ${res.errors.length} problem(s):\n` + res.errors.map((e) => `  - ${e}\n`).join(''));
 }
 
-function rmDirRecursive(p) {
-  if (fs.existsSync(p)) fs.rmSync(p, { recursive: true, force: true });
+function rmDirRecursive(p, packsDir) {
+  if (fs.existsSync(p)) guard.rmTree(p, { roots: [packsDir], force: true });
 }
 
 function cmdPackImport(rest) {
@@ -282,7 +283,7 @@ function cmdPackImport(rest) {
       return emitExit(0, `pack ${name}@${version} already staged at ${stagedDir} — idempotent, apply via a1-evolve\n`, '');
     }
     note = `replaced ${existingVersion || 'unknown'} → ${version}`;
-    rmDirRecursive(stagedDir);
+    rmDirRecursive(stagedDir, path.join(destRepo, '.a1', 'packs'));
   }
   copyDirRecursive(path.resolve(dir), stagedDir);
   emitExit(0, `pack ${name}@${version} staged at ${stagedDir} (${note}), apply via a1-evolve\n`, '');

@@ -14,6 +14,7 @@
 const fs = require('fs');
 const path = require('path');
 const { usage } = require('./help.cjs');
+const guard = require('./rm-guard.cjs');
 const { emitExit } = require('./emit-exit.cjs');
 const { parseFlags, parseFrontmatter, tmpPathFor } = require('./io.cjs');
 const { isLink, rootProblem, warnSkipped } = require('./vault-common.cjs');
@@ -149,7 +150,7 @@ function writeAtomic(target, text, ops) {
     ops.writeFileSync(tmp, text, { flag: 'wx' });
     ops.renameSync(tmp, target);
   } catch (e) {
-    try { ops.unlinkSync(tmp); } catch (_e) { /* tmp never created or already gone */ }
+    try { guard.rmFile(tmp, { roots: [path.dirname(target)] }); } catch (_e) { /* tmp never created or already gone */ }
     throw refusal('write_failed', `could not write ${NOTE_NAME} (${(e && e.code) || e.message})`);
   }
 }

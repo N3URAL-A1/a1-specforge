@@ -16,7 +16,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 // lexists / nearestExistingAncestor / insideLexically live in rm-guard.cjs (node core only, spec 046 PD-1); re-exported here.
-const { nearestExistingAncestor, insideLexically } = require('./rm-guard.cjs');
+const { nearestExistingAncestor, insideLexically, rmFile } = require('./rm-guard.cjs');
 
 const TMP_SUFFIX_BYTES = 6;
 
@@ -55,7 +55,7 @@ function writeViaTmp(file, content) {
     fs.writeFileSync(tmp, content, { encoding: 'utf8', flag: 'wx' });
     fs.renameSync(tmp, file);
   } catch (e) {
-    try { fs.unlinkSync(tmp); } catch (_e) { /* never created */ }
+    try { rmFile(tmp, { roots: [path.dirname(file)] }); } catch (_e) { /* never created */ }
     throw e;
   }
 }
