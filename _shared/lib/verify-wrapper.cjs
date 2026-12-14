@@ -14,6 +14,7 @@
 const fs = require('fs');
 const path = require('path');
 const vb = require('./verify-base.cjs');
+const rmGuard = require('./rm-guard.cjs');
 const { splitNul } = require('./verify-check.cjs');
 const { fingerprintOf } = require('./disposition-store.cjs');
 
@@ -574,7 +575,7 @@ function readHead(file) {
     return `${head}\n${tail.toString('utf8', 0, fs.readSync(fd, tail, 0, tail.length, tailFrom))}`;
   } catch (_e) { return ''; } finally {
     if (fd !== null) fs.closeSync(fd);
-    try { fs.rmSync(file, { force: true }); } catch (_e) { /* the run's tmp dir is removed at the end anyway */ }
+    try { rmGuard.rmFile(path.resolve(file), { roots: [path.dirname(path.resolve(file))], force: true }); } catch (_e) { /* the run's tmp dir is removed at the end anyway */ }
   }
 }
 

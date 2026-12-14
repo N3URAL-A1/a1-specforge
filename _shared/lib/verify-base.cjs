@@ -26,6 +26,7 @@ function verifyGitEnv(project) {
   return env;
 }
 const { fingerprintOf } = require('./disposition-store.cjs');
+const rmGuard = require('./rm-guard.cjs');
 
 const CACHE_DIR = '.a1/verify-cache';
 const CACHE_EXCLUDE = '.a1/verify-cache/';
@@ -107,13 +108,37 @@ function makeWritable(p) {
   fs.readdirSync(p).forEach((n) => makeWritable(path.join(p, n)));
 }
 
+// The temp dir names this module's callers register for removal (a1-fx-verify-: snapshots, a1-verify-: the run's tmp dir (also the
+// prefix of a1-verify-runner-), a1-fx-feature-: feature runs). The guard checks the first name below the temp dir against one of them.
+const TMP_PREFIXES = Object.freeze(['a1-fx-verify-', 'a1-verify-', 'a1-fx-feature-']);
+const SNAPSHOT_PREFIX = TMP_PREFIXES[0];
+
+/** The canonical temp dir (the allowed root of the dirs this module creates); the plain path when it cannot be resolved. */
+function tmpRoot() {
+  try { return fs.realpathSync(os.tmpdir()); } catch (_e) { return path.resolve(os.tmpdir()); }
+}
+
+function tmpPrefixOf(p) {
+  const segs = path.resolve(p).split(path.sep);
+  return TMP_PREFIXES.find((pre) => segs.some((s) => s.startsWith(pre))) || SNAPSHOT_PREFIX;
+}
+
 /**
  * Removes a tree, also a read-only one (a wrapper export has 0500 directories): a refused removal makes the directories writable first.
  * `parent`: when given, `p` must be a direct child of it (a refusal is an Error, nothing is removed).
  */
 function rmTree(p, parent) {
   if (parent !== undefined && path.dirname(path.resolve(p)) !== path.resolve(parent)) throw new Error(`refusing to remove ${p}: not a direct child of ${parent}`);
-  try { fs.rmSync(p, { recursive: true, force: true }); } catch (_e) { makeWritable(p); fs.rmSync(p, { recursive: true, force: true }); }
+  if (!rmGuard.lexists(path.resolve(p))) return;   // nothing there, nothing to remove (what `force` did)
+  const opts = parent !== undefined
+    ? { roots: [path.resolve(parent)], force: true }
+    : { roots: [tmpRoot()], prefix: tmpPrefixOf(p), force: true };   // no parent: only the run's own temp dirs, below the temp dir
+  for (let attempt = 0; ; attempt += 1) {   // one guarded call: a refused removal makes the tree writable and tries once more
+    try { rmGuard.rmTree(path.resolve(p), opts); return; } catch (e) {
+      if (e instanceof rmGuard.RmGuardError || attempt > 0) throw e;   // a refusal never reaches makeWritable: it must not chmod a hostile target
+      makeWritable(p);
+    }
+  }
 }
 
 function removeAll() {
@@ -145,7 +170,7 @@ function provideNodeModules(project, dir) {
   const c = spawnSync('cp', args, { shell: false, stdio: 'ignore', timeout: ARCHIVE_TIMEOUT_MS });
   if (c.status === 0) return;
   process.stderr.write(`verify: node_modules copy failed (status ${c.status}, signal ${c.signal}), snapshot uses a symlink\n`);
-  fs.rmSync(target, { recursive: true, force: true });
+  rmGuard.rmTree(target, { roots: [dir], force: true });
   fs.symlinkSync(nm, target);
 }
 
@@ -328,7 +353,7 @@ function extractSnapshot(project, sha, label = 'base') {
 function withSnapshot(project, sha, fn, label = 'base') {
   const dir = extractSnapshot(project, sha, label);
   const release = cleanupOnExit(dir);
-  try { return fn(dir); } finally { fs.rmSync(dir, { recursive: true, force: true }); release(); }
+  try { return fn(dir); } finally { rmGuard.rmTree(dir, { roots: [tmpRoot()], prefix: SNAPSHOT_PREFIX, force: true }); release(); }
 }
 
 // `.a1/` files that decide what a run covers: for report reuse (and the tree_clean of a run) they are code.
@@ -567,6 +592,6 @@ function applySkipIncrease(commands, baseSkipped, cleared, retired = new Map()) 
 
 module.exports = {
   verifyGitEnv,
-  checkOuterSandbox, outerSandboxRecord, VerifyError, rmTree, gitPinned, hostGitPins, hostGit, exportTree, assertSafeOut, VERIFY_DIR_PREFIX, skipFingerprint, applySkipIncrease, RETRYABLE, NEVER_PRE_EXISTING, canon, CACHE_DIR, CONFIG_FILE, CONFIG_RULE, configChange, envDigest, cleanupOnExit, parseVerifyJson, resolveMergeBase, extractSnapshot, withSnapshot, dirtyPaths, isCodeForReuse, CODE_IN_A1, configDigest, commandHash,
+  checkOuterSandbox, outerSandboxRecord, VerifyError, rmTree, gitPinned, hostGitPins, hostGit, exportTree, assertSafeOut, VERIFY_DIR_PREFIX, skipFingerprint, applySkipIncrease, RETRYABLE, NEVER_PRE_EXISTING, canon, CACHE_DIR, CONFIG_FILE, CONFIG_RULE, configChange, envDigest, cleanupOnExit, tmpRoot, parseVerifyJson, resolveMergeBase, extractSnapshot, withSnapshot, dirtyPaths, isCodeForReuse, CODE_IN_A1, configDigest, commandHash,
   readCache, writeCache, failingIds, settle, idSet, flakyBaseGrown, isRetryable,
 };

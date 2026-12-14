@@ -45,6 +45,7 @@ const os = require('os');
 const path = require('path');
 const OH = require('./xprov-owner-home.cjs');
 const CC = require('./owner-consent-class.cjs');
+const rmGuard = require('./rm-guard.cjs');
 
 const ROOT_PREFIX = 'a1-fx-root.';
 const ROOT_MARKER = '.a1-fx-root';
@@ -217,7 +218,8 @@ function writeTemp(dir, name, text) {
   return tmp;
 }
 
-function dropQuietly(p) { try { fs.unlinkSync(p); } catch (_e) { /* already gone */ } }
+/** `root` is the owner store dir the file sits in (spec 046): nothing outside it is ever removed. */
+function dropQuietly(p, root) { try { rmGuard.rmFile(p, { roots: [root] }); } catch (_e) { /* already gone */ } }
 
 /** Whole-file write through a temp file; `exclusive` refuses to replace (link), else rename replaces. */
 function putFile(dir, name, obj, exclusive) {
@@ -241,7 +243,7 @@ function putFile(dir, name, obj, exclusive) {
   } catch (e) {
     return fail(e && e.reason ? e.reason : 'store_unsafe');
   } finally {
-    if (tmp !== undefined) dropQuietly(tmp);   // the exclusive link leaves the temp name behind; any failed write must not leak it
+    if (tmp !== undefined) dropQuietly(tmp, dir);   // the exclusive link leaves the temp name behind; any failed write must not leak it
   }
 }
 
@@ -336,7 +338,7 @@ function claim(dir, qid) {
     try { fs.writeSync(fd, String(process.pid)); } finally { fs.closeSync(fd); }
     return { ok: true, marker };
   } catch (e) {
-    if (created) dropQuietly(marker);
+    if (created) dropQuietly(marker, dir);
     return { ok: false, lost: Boolean(e && e.code === 'EEXIST') };
   }
 }
@@ -402,7 +404,7 @@ function transition(qid, from, to) {
   if (!won.ok) return won.lost ? afterLostClaim(d.dir, qid, from) : fail('store_unsafe');
   let result;
   try { result = writeTransition(d.dir, name, qid, from, to); } catch (_e) { result = fail('store_unsafe'); }
-  if (!result.ok) dropQuietly(won.marker);   // our own marker, and nothing changed
+  if (!result.ok) dropQuietly(won.marker, d.dir);   // our own marker, and nothing changed
   return result;
 }
 

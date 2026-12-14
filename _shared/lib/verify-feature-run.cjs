@@ -13,6 +13,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const vb = require('./verify-base.cjs');
+const rmGuard = require('./rm-guard.cjs');
 const vm = require('vm');
 const { VerifyError, runCommand, statusPaths, resolveBase } = require('./verify-run.cjs');
 const { gitRaw, headSha, diffNames } = require('./verify-check.cjs');
@@ -25,6 +26,7 @@ const CACHE_PREFIX = 'feature-';
 const MAX_STDOUT_BYTES = 1024 * 1024;
 const MAX_FALLBACK_FILES = 20;
 const REGEX_TIMEOUT_MS = 500;
+const FEATURE_TMP_PREFIX = 'a1-fx-feature-';
 const LOAD_STEP_JS = 'for (const f of process.argv.slice(1)) require(require("path").resolve(f))';
 const LOAD_ONLY_FAILED = 'load_only_failed';
 
@@ -142,14 +144,14 @@ function runEntry(entry, project, tmp, env, files) {
  * @returns {object[]} one result per entry: { id, status: pass|flaky|fail|timeout|unrunnable, exit_code, reason, duration_ms, retried }
  */
 function executeEntries(entries, project) {
-  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'a1-fx-feature-')));
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), FEATURE_TMP_PREFIX)));
   const release = vb.cleanupOnExit(tmp);
   try {
     const env = { ...process.env, TMPDIR: tmp };
     const files = entries.some((e) => (e.load_only || []).length > 0) ? listFiles(project) : [];
     return entries.map((e) => runEntry(e, project, tmp, env, files));
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    rmGuard.rmTree(tmp, { roots: [vb.tmpRoot()], prefix: FEATURE_TMP_PREFIX, force: true });
     release();
   }
 }
