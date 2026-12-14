@@ -18,12 +18,13 @@ osbx_rm_pre() {
   OSBX_C=$c
 }
 
-# osbx_wipe DIR: the one recursive removal of this script (DIR passed the guards of its caller). The sandboxed command may have made
-# read-only or mode-000 dirs: restore access first, one chmod per directory before find reads it (never follows symlinks).
+# osbx_wipe DIR ROOT: the one recursive removal of this script (DIR passed the guards of its caller), through the shell twin rm-guard.sh
+# (spec 046) with ROOT as the allowed root: the base dir for a run dir, the registered prefix for a prefix dir. The sandboxed command may have
+# made read-only or mode-000 dirs: restore access first, one chmod per directory before find reads it (never follows symlinks).
 osbx_wipe() {
   local PATH=$OSBX_HOST_PATH
   find "$1" -type d -exec chmod u+rwx {} \; 2>/dev/null || true
-  rm -rf --one-file-system -- "$1" || { osbx_err "removal of '$1' failed"; return 1; }
+  a1_rm_guard_tree --one-file-system "$1" "${2:-}" || { osbx_err "removal of '$1' failed"; return 1; }
   [ ! -e "$1" ] || { osbx_err "'$1' is still there after removal"; return 1; }
   return 0
 }
@@ -46,7 +47,7 @@ osbx_rm_run_dir() {
   [ -d "$c" ] || { osbx_refuse "$p" "not a directory"; return 1; }
   [ -f "$c/$OSBX_META/$OSBX_MARKER" ] || { osbx_refuse "$p" "no marker file ($OSBX_META/$OSBX_MARKER) in it"; return 1; }
   [ "$(stat -c %u -- "$c" 2>/dev/null)" = "$(id -u)" ] || { osbx_refuse "$p" "not owned by this user"; return 1; }
-  osbx_wipe "$c"
+  osbx_wipe "$c" "$OSBX_BASE"
 }
 
 # osbx_rm_prefix_dir DIR: the guarded removal of a per-run prefix dir (spec 043 FR-009): DIR must be one this process created (registered with
@@ -64,7 +65,7 @@ osbx_rm_prefix_dir() {
   [ -d "$c" ] || { osbx_refuse "$d" "not a directory"; return 1; }
   [ "$(stat -c %d:%i -- "$c" 2>/dev/null)" = "$ino" ] || { osbx_refuse "$d" "not the directory this run created (device and inode differ)"; return 1; }
   [ "$(stat -c %u -- "$c" 2>/dev/null)" = "$(id -u)" ] || { osbx_refuse "$d" "not owned by this user"; return 1; }
-  osbx_wipe "$c"
+  osbx_wipe "$c" "$pfx"
 }
 
 

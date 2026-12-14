@@ -49,11 +49,11 @@ OSBX_KILLER=""   # pid of the grace-period killer after a signal
 OSBX_SIG=""      # number of the signal that reached this script
 OSBX_PENDING=""  # number of a signal that arrived while the start was deferred (run dir creation .. sandbox start)
 
-# The run dir and tmp prefix functions live in outer-sandbox-prefix.sh (the 800-line split). It is sourced from NEXT TO THIS FILE: the directory of the
-# realpath of this script plus a fixed name, never a path from the environment or PATH. A symlink, a missing file, a world-writable file or one owned by another user (not root) is a
-# setup failure (97): the helper runs outside the sandbox, so whoever can write it runs code there. Inside the sandbox this directory is read-only
+# The run dir and tmp prefix functions live in outer-sandbox-prefix.sh (the 800-line split); the deletion guard (spec 046, the shell twin of
+# _shared/lib/rm-guard.cjs) lives in rm-guard.sh. Both are sourced from NEXT TO THIS FILE: the directory of the realpath of this script plus a fixed
+# name, never a path from the environment or PATH. A symlink, a missing file, a world-writable file or one owned by another user (not root) is a
+# setup failure (97): the helpers run outside the sandbox, so whoever can write them runs code there. Inside the sandbox this directory is read-only
 # when it lies below the worktree (osbx_main), so a payload cannot change what the next run sources.
-OSBX_HELPER_NAME=outer-sandbox-prefix.sh
 OSBX_SELF_DIR=""   # the canonical directory of this script (set by osbx_load_helper)
 osbx_helper_no() { echo "outer-sandbox: helper '$1' $2; refusing to run" >&2; return 97; }
 # osbx_unsafe_mode PATH: 0 when PATH (file or directory, symlinks followed) is writable by other users, or by a group that is not the caller's own primary group (the private group
@@ -64,11 +64,11 @@ osbx_unsafe_mode() {
   case "${m%?}" in *[2367]) [ "$g" = "$(id -g)" ] || return 0;; esac
   return 1
 }
-osbx_load_helper() {
+osbx_load_helper() {   # osbx_load_helper NAME: sources NAME from this script's directory after the five checks
   local PATH=$OSBX_FIXED_PATH self h m   # runs before osbx_main: the fixed host PATH here too
   self=$(realpath -- "${BASH_SOURCE[0]}" 2>/dev/null) || { echo "outer-sandbox: cannot resolve the path of this script; refusing to run" >&2; return 97; }
   OSBX_SELF_DIR=${self%/*}
-  h="$OSBX_SELF_DIR/$OSBX_HELPER_NAME"
+  h="$OSBX_SELF_DIR/${1:?osbx_load_helper needs a helper name}"
   [ -f "$h" ] && [ ! -L "$h" ] || { osbx_helper_no "$h" "is missing, not a regular file or a symlink"; return; }
   if osbx_unsafe_mode "$h"; then osbx_helper_no "$h" "is writable by other users or by a foreign group"; return; fi
   { ! osbx_unsafe_mode "$OSBX_SELF_DIR"; } || { osbx_helper_no "$h" "lies in a directory that is writable by other users or by a foreign group"; return; }
@@ -78,7 +78,7 @@ osbx_load_helper() {
   [ "$m" = "$(id -u)" ] || [ "$m" = 0 ] || { osbx_helper_no "$h" "lies in a directory that belongs to another user"; return; }
   . "$h"
 }
-osbx_load_helper || { osbx_rc=$?; if [ "${BASH_SOURCE[0]}" = "$0" ]; then exit "$osbx_rc"; fi; return "$osbx_rc"; }
+osbx_load_helper outer-sandbox-prefix.sh && osbx_load_helper rm-guard.sh || { osbx_rc=$?; if [ "${BASH_SOURCE[0]}" = "$0" ]; then exit "$osbx_rc"; fi; return "$osbx_rc"; }
 
 osbx_err() { echo "outer-sandbox: $*" >&2; }
 osbx_canon() { realpath -m -- "$1" 2>/dev/null; }
