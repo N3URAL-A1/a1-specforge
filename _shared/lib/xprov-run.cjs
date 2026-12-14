@@ -85,6 +85,7 @@ const { parseFlags, repoRoot, assertSafeSegment, writeTextAtomic, nowIso } = req
 const { parseRegistryIds } = require('./gate-ids.cjs');
 const X = require('./xprov.cjs');
 const C = require('./xprov-common.cjs');
+const G = require('./rm-guard.cjs');
 // Shared helpers — one definition each, in xprov-common.cjs.
 const { REGISTRY_PATH, LANE_RE, sha256, isDir, isFile, gitOut, writeStdoutSync, parsePositive, parseWave } = C;
 const tail = C.stderrTail;
@@ -115,6 +116,8 @@ const LOG_FILE = 'PLAN-REVIEW-LOG.md';
 const LOG_HEADER = '# PLAN-REVIEW-LOG — cross-provider runner calls\n\nWritten by `a1-tools xprov run` and `a1-tools xprov gate`; one entry per call, newest last.\n';
 const RUN_GATES = Object.freeze(Object.values(X.GATE_IDS));
 const RUN_DIR_PREFIX = 'claudex-';
+const BASELINE_DIR_PREFIX = 'a1-xprov-baseline-';
+const GIT_CLEAN_KIND = 'clean'; // the kind name of rm-guard gitRemovalArgv
 const RUN_HOME_PREFIX = 'run-home-';
 const RUN_HOME_MANIFEST_FILE = 'run-home.manifest.json';
 const { REVIEWED_FILE } = require('./xprov-runrecord.cjs'); // what an inspection reviewed (normalize binds head/base from it)
@@ -321,7 +324,7 @@ function takeBaseline(ctx) {
 }
 
 function writeBaseline(baseline) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'a1-xprov-baseline-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), BASELINE_DIR_PREFIX));
   const file = path.join(dir, 'baseline.json');
   fs.writeFileSync(file, JSON.stringify(baseline, null, 2), { mode: 0o600 });
   return file;
@@ -349,10 +352,17 @@ function baselineDelta(before, after) {
   ];
 }
 
-function revertSnapshot(snapshot) {
+/** Undoes what a run changed in the snapshot. `base` (default: the snapshots root) is the one root `git clean` may act below (spec 046);
+ * a snapshot outside it is refused before git touches anything. */
+function revertSnapshot(snapshot, base) {
   const opts = { stdio: 'ignore', env: C.pinnedGitEnv(null, snapshot) };
+  const roots = [base === undefined ? X.snapshotsDir() : base];
+  const haveRoot = fs.existsSync(roots[0]); // no root, so no snapshot below it: nothing to clean (spec 046 M4)
+  if (haveRoot) G.assertRemovable(snapshot, { roots });
   spawnSync(C.gitBin(), ['-C', snapshot, 'checkout', '--quiet', '--', '.'], opts);
-  spawnSync(C.gitBin(), ['-C', snapshot, 'clean', '-fdq'], opts);
+  if (!haveRoot) return;
+  const cleanArgv = G.gitRemovalArgv(GIT_CLEAN_KIND, snapshot, { roots });
+  spawnSync(C.gitBin(), cleanArgv, opts);
 }
 
 // ---------- runner call ----------
@@ -390,7 +400,7 @@ function runHomeProblem(dir) {
 }
 
 function removeRunHome(dir) {
-  if (dir && path.basename(dir).startsWith(RUN_HOME_PREFIX) && isUnder(dir, X.xprovHome())) fs.rmSync(dir, { recursive: true, force: true });
+  if (dir && path.basename(dir).startsWith(RUN_HOME_PREFIX) && isUnder(dir, X.xprovHome()) && fs.existsSync(X.xprovHome())) G.rmTree(dir, { roots: [X.xprovHome()], prefix: RUN_HOME_PREFIX, force: true });
 }
 
 /** A fresh run home: mkdtemp under ~/.a1-xprov, 0700, verified empty. The
@@ -479,7 +489,7 @@ function resetSystemSkills() {
   if (links.length) return `the dedicated Codex home holds symlinks (${links.slice(0, 5).join(', ')}) — refusing to spawn`;
   const bad = skillsDirsProblem(home);
   if (bad) return `${bad} in the dedicated Codex home — refusing to spawn`;
-  fs.rmSync(path.join(home, SYSTEM_SKILLS_REL), { recursive: true, force: true });
+  if (fs.existsSync(home)) G.rmTree(path.join(home, SYSTEM_SKILLS_REL), { roots: [home], force: true }); // an absent home: nothing to remove (spec 046 M4)
   return null;
 }
 
@@ -570,7 +580,7 @@ function spawnRunner(argv, ctx, artifactsDir, runHome) {
 }
 
 function removeRunDir(dir, artifactsDir) {
-  if (dir && isDir(dir) && path.basename(dir).startsWith(RUN_DIR_PREFIX) && isUnder(dir, artifactsDir)) fs.rmSync(dir, { recursive: true, force: true });
+  if (dir && isDir(dir) && path.basename(dir).startsWith(RUN_DIR_PREFIX) && isUnder(dir, artifactsDir)) G.rmTree(dir, { roots: [artifactsDir], prefix: RUN_DIR_PREFIX, force: true });
 }
 
 function readIfFile(p) {
@@ -874,7 +884,7 @@ function runWithBaseline(ctx, artifactsDir, argv, notes) {
     return judgeRun(ctx, o, run, artifactsDir, baselineDelta(before, after), baselinePath, seen);
   } finally {
     removeRunHome(runHome);
-    fs.rmSync(path.dirname(baselinePath), { recursive: true, force: true });
+    G.rmTree(path.dirname(baselinePath), { roots: [os.tmpdir()], prefix: BASELINE_DIR_PREFIX, force: true });
   }
 }
 

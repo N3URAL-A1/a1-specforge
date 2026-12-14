@@ -27,6 +27,7 @@ const C = require('./xprov-common.cjs');
 const PF = require('./xprov-preflight.cjs');
 const RR = require('./xprov-runrecord.cjs');
 const HM = require('./xprov-homemark.cjs');
+const G = require('./rm-guard.cjs');
 
 const RETRY_DELAYS_MS = Object.freeze([30000, 120000]);
 const FETCH_TIMEOUT_MS = 60000;
@@ -251,7 +252,7 @@ function removePlugins(home) {
   let st = null;
   try { st = fs.lstatSync(dir); } catch (_e) { return false; }
   if (!st.isDirectory()) return false;
-  fs.rmSync(dir, { recursive: true, force: true });
+  G.rmTree(dir, { roots: [home], force: true });
   return true;
 }
 

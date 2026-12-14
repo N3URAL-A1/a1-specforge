@@ -36,6 +36,7 @@ const X = require('./xprov.cjs');
 const C = require('./xprov-common.cjs');
 const AU = require('./xprov-audit.cjs');
 const M = require('./xprov-consent-marker.cjs');
+const G = require('./rm-guard.cjs');
 const R = require('./xprov-consent-record.cjs');
 const CT = require('./xprov-consent-targets.cjs');
 
@@ -157,7 +158,10 @@ function claimAsk(o) {
 
 /** Removes the marker a failed open just wrote (own repo + kind only). */
 function dropFreshMarker(o) {
-  try { fs.rmSync(M.markerFile(o.key, o.kind), { force: true }); } catch (_e) { /* the refusal below still stops this ask */ }
+  try {
+    const dir = M.markerDir();
+    if (fs.existsSync(dir)) G.rmFile(M.markerFile(o.key, o.kind), { roots: [dir], force: true }); // an absent marker dir: nothing to remove (spec 046 M4)
+  } catch (_e) { /* the refusal below still stops this ask */ }
 }
 
 /**

@@ -41,6 +41,7 @@ const C = require('./xprov-common.cjs');
 const AU = require('./xprov-audit.cjs');
 const OH = require('./xprov-owner-home.cjs');
 const RS = require('./xprov-request-store.cjs');
+const G = require('./rm-guard.cjs');
 const RI = require('./xprov-repo-identity.cjs');
 const DS = require('./xprov-design.cjs');
 const Q = require('./xprov-consent-question.cjs');
@@ -204,7 +205,7 @@ function writeRecords(b, marker, ts) {
     writeTextAtomic(b.phaseCtx.indexPath, `${JSON.stringify([...fresh, rowOf(marker, written.file, ts)], null, 2)}\n`);
     return Object.freeze({ ok: true, reason: null, state: 'requested', gate: b.gate, phase: b.phase, marker_path: written.file, audit: marker.audit, index_path: b.phaseCtx.indexPath });
   } catch (e) {
-    if (written !== null) fs.rmSync(written.dir, { recursive: true, force: true });
+    if (written !== null) G.rmTree(written.dir, { roots: [path.dirname(written.dir)], prefix: RS.DIR_PREFIX, force: true });
     return refuse('request_unwritable', `not fully written: ${C.clip(e.message, 160)}; the audit line is in the chain, the yes is spent: answer the question again`);
   }
 }

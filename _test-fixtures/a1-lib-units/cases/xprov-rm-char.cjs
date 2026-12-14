@@ -315,10 +315,11 @@ sec('xprov-delta.cjs cleanup (156) and xprov-recover.cjs removePlugins (254)', (
   const DL = mod('xprov-delta.cjs');
   const RC = mod('xprov-recover.cjs');
   const s = xscene('delta-recover');
-  fs.mkdirSync(s.join('dl', 'sub'), { recursive: true });
-  fs.writeFileSync(s.join('dl', 'PLAN.md'), 'x');
-  DL.cleanup({ dir: s.join('dl') });
-  DL.cleanup({ dir: s.join('dl') });
+  const dl = path.join(s.tmp, 'a1-xprov-delta-char'); // the delta dir is a mkdtemp child of TMPDIR (spec 046 root register)
+  fs.mkdirSync(path.join(dl, 'sub'), { recursive: true });
+  fs.writeFileSync(path.join(dl, 'PLAN.md'), 'x');
+  DL.cleanup({ dir: dl });
+  DL.cleanup({ dir: dl });
   DL.cleanup(null);
   DL.cleanup({});
   L.push(`cleanup: ${JSON.stringify(tree(s.dir))}`);
@@ -366,16 +367,16 @@ sec('xprov-run.cjs: removeRunHome (393), resetSystemSkills (482), removeRunDir (
   P.removeRunDir(s.join('claudex-outside'), art);
   P.removeRunDir(null, art);
   L.push(`removeRunDir: ${JSON.stringify(tree(art))}`);
-  const snap = s.join('snap');
+  const snap = path.join(s.tmp, 'snap'); // revertSnapshot takes its root as the second argument (default: the snapshots root)
   gitRepo(snap, [['t.txt', 'tracked\n'], ['.gitignore', 'ign.log\n']]);
   fs.writeFileSync(path.join(snap, 't.txt'), 'changed\n');
   fs.writeFileSync(path.join(snap, 'new.txt'), 'u');
   fs.writeFileSync(path.join(snap, 'ign.log'), 'i');
   fs.mkdirSync(path.join(snap, 'newdir', 'deep'), { recursive: true });
   fs.writeFileSync(path.join(snap, 'newdir', 'deep', 'f'), 'u');
-  P.revertSnapshot(snap);
+  P.revertSnapshot(snap, s.tmp);
   L.push(`revertSnapshot: t.txt = ${JSON.stringify(fs.readFileSync(path.join(snap, 't.txt'), 'utf8'))} tree ${JSON.stringify(tree(snap).filter((x) => !x.includes('.git/') && x !== 'd .git/'))}`);
-  P.revertSnapshot(s.join('not-a-repo'));
+  P.revertSnapshot(path.join(s.tmp, 'not-a-repo'), s.tmp);
   L.push('revertSnapshot on a missing dir: no throw');
 });
 
@@ -383,11 +384,12 @@ sec('xprov-snapshot.cjs: removeDir (125), stripRepoLocal (567), runnerLikeGit (6
   const SN = mod('xprov-snapshot.cjs');
   const EX = mod('xprov-snapshot-exclude.cjs');
   const s = xscene('snapshot');
-  fs.mkdirSync(s.join('d', 'sub'), { recursive: true });
-  fs.writeFileSync(s.join('d', 'sub', 'f'), 'x');
-  SN.removeDir(s.join('d'));
-  SN.removeDir(s.join('d'));
-  SN.removeDir(s.join('nodir', 'x'));
+  const rd = path.join(s.tmp, 'd'); // removeDir takes its root as the second argument (default: the snapshots root)
+  fs.mkdirSync(path.join(rd, 'sub'), { recursive: true });
+  fs.writeFileSync(path.join(rd, 'sub', 'f'), 'x');
+  SN.removeDir(rd, s.tmp);
+  SN.removeDir(rd, s.tmp);
+  SN.removeDir(path.join(s.tmp, 'nodir', 'x'), s.tmp);
   L.push(`removeDir: ${JSON.stringify(tree(s.dir))}`);
   const P = loadPriv('xprov-snapshot.cjs', ['stripRepoLocal', 'runnerLikeGit', 'gitleaksBlobs']);
   const sn = s.join('sn');
@@ -420,6 +422,8 @@ sec('xprov-snapshot-exclude.cjs excludeFromClone (85, 89, 104): work-tree file, 
   const clone = s.join('clone');
   const c = run(s.dir, 'git', ['clone', '-q', src, clone]);
   L.push(`clone status ${c.status}`);
+  fs.writeFileSync(s.join('unreachable.bin'), 'unreachable loose object\n');
+  run(clone, 'git', ['hash-object', '-w', s.join('unreachable.bin')]); // a loose object no pack holds: purgeObjects removes its dir (xprov-snapshot-exclude.cjs:89)
   const r = EX.excludeFromClone(clone, ['secret.txt'], [head]);
   L.push(`result ${JSON.stringify(r)}`);
   L.push(`work tree: ${JSON.stringify(tree(clone).filter((x) => !x.startsWith('d .git') && !x.startsWith('f .git') && !x.startsWith('l .git')))}`);
@@ -440,6 +444,133 @@ sec('xprov-consent-record.cjs revokeConsent (253): .a1/xprov.json handling', (L)
   const r = capture(() => CR.revokeConsent({ root: repo, now: '2026-01-01T00:00:00.000Z' }));
   L.push(`revoke: ${JSON.stringify(r.value && { ok: r.value.ok, refused: r.value.refused, reason: r.value.reason, changed: r.value.changed, removed: r.value.removed })} ${r.threw || ''} exit ${r.exit}`);
   L.push(`.a1 after: ${JSON.stringify(tree(path.join(repo, '.a1')))} home: ${JSON.stringify(tree(s.xh).map((x) => x.replace(/\d{10,}/, '<ms>')))}`);
+});
+
+// ---- site-level hostile tests (spec 046 Wave 6): every guard call of the xprov group that a real exported (or loaded private) function can
+// reach with an out-of-root or protected target. The REAL function runs; the guard must refuse with one `FAIL rm-guard:` line and the canary
+// must stay. Two hostile shapes: the root is the protected fake owner HOME (a root the caller may never delete in), or the target lies
+// outside the named root. In-root behaviour is the golden transcript above (a wrong root refuses an in-root target there and turns it red).
+// Not reachable by a function call (named in the evidence): xprov-gate.cjs:512 and xprov-run.cjs:877 (inside a full gate / runner call).
+const SITE_ENV = ['TMPDIR', 'HOME', 'CODEX_HOME', 'A1_XPROV_CODEX_HOME', 'PATH'];
+function site(name, fn) {
+  const saved = SITE_ENV.map((k) => process.env[k]);
+  try { fn(); } catch (e) { check(`xprov site ${name}: harness`, false, e && e.message ? e.message : String(e)); }
+  SITE_ENV.forEach((k, i) => { if (saved[i] === undefined) delete process.env[k]; else process.env[k] = saved[i]; });
+}
+// run `fn` (it must throw or log the refusal) and assert the refusal; `kept` says whether the canary is still there
+function refusedWith(name, reason, thrown, fn, kept) {
+  const r = capture(fn);
+  check(`xprov site ${name}: one FAIL rm-guard line, reason ${reason}`, r.stderr.split('\n').filter((l) => l.startsWith('FAIL rm-guard:')).length >= 1 && r.stderr.includes(`reason=${reason}`), `stderr ${JSON.stringify(r.stderr.slice(0, 300))} threw ${r.threw}`);
+  if (thrown) check(`xprov site ${name}: the caller sees E_RM_GUARD`, /^E_RM_GUARD /.test(r.threw || ''), `threw ${r.threw}`);
+  check(`xprov site ${name}: the canary stays`, kept(), 'the canary is gone');
+}
+const plant = (dir, rel) => { const f = path.join(dir, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, 'canary'); return f; };
+
+site('xprov-delta.cjs cleanup (156): a delta dir outside TMPDIR', () => {
+  const DL = mod('xprov-delta.cjs');
+  const s = xscene('site-delta');
+  const c = plant(s.join('victim'), 'f');
+  refusedWith('delta cleanup', 'target-outside-root', true, () => DL.cleanup({ dir: s.join('victim') }), () => fs.existsSync(c));
+});
+
+site('xprov-snapshot.cjs removeDir (125): a dir outside the given base', () => {
+  const SN = mod('xprov-snapshot.cjs');
+  const s = xscene('site-removedir');
+  const c = plant(s.join('victim'), 'f');
+  refusedWith('snapshot removeDir', 'target-outside-root', false, () => SN.removeDir(s.join('victim'), s.tmp), () => fs.existsSync(c));
+});
+
+site('xprov-run.cjs revertSnapshot (355): a repo outside the base keeps its edits and its untracked files', () => {
+  const s = xscene('site-revert');
+  const P = loadPriv('xprov-run.cjs', ['revertSnapshot', 'removeRunDir', 'resetSystemSkills']);
+  const repo = s.join('repo');
+  gitRepo(repo, [['t.txt', 'tracked\n']]);
+  fs.writeFileSync(path.join(repo, 't.txt'), 'changed\n');
+  const u = plant(repo, 'untracked.txt');
+  refusedWith('revertSnapshot', 'target-outside-root', true, () => P.revertSnapshot(repo, s.tmp), () => fs.existsSync(u) && fs.readFileSync(path.join(repo, 't.txt'), 'utf8') === 'changed\n');
+  const defaultRoot = capture(() => P.revertSnapshot(repo));
+  check('xprov site revertSnapshot: the default root (absent snapshots root) cleans nothing', fs.existsSync(u) && defaultRoot.stderr === '', defaultRoot.stderr);
+  const run = plant(s.home, 'claudex-1/f');
+  refusedWith('removeRunDir in the protected home', 'root-protected', true, () => P.removeRunDir(path.join(s.home, 'claudex-1'), s.home), () => fs.existsSync(run));
+  const sk = plant(s.home, 'skills/.system/x/SKILL.md');
+  process.env.A1_XPROV_CODEX_HOME = s.home;
+  refusedWith('resetSystemSkills with the review home = the owner HOME', 'root-protected', true, () => P.resetSystemSkills(), () => fs.existsSync(sk));
+});
+
+site('xprov-recover.cjs removePlugins (254): a review home that is the owner HOME', () => {
+  const RC = mod('xprov-recover.cjs');
+  const s = xscene('site-plugins');
+  const c = plant(s.home, 'plugins/p/f');
+  refusedWith('removePlugins', 'root-protected', true, () => RC.removePlugins(s.home), () => fs.existsSync(c));
+});
+
+site('xprov-artifacts.cjs sweepDirs (174): a sweep over the protected HOME', () => {
+  const { sweepDirs } = loadPriv('xprov-artifacts.cjs', ['sweepDirs']);
+  const s = xscene('site-sweep');
+  const c = plant(s.home, 'claudex-old/f');
+  refusedWith('sweepDirs', 'root-protected', true, () => sweepDirs(s.home, 'claudex-', Date.now() + 1e7), () => fs.existsSync(c));
+});
+
+site('xprov-snapshot.cjs stripRepoLocal (567): a snapshot dir that is the protected HOME', () => {
+  const { stripRepoLocal } = loadPriv('xprov-snapshot.cjs', ['stripRepoLocal']);
+  const s = xscene('site-strip');
+  const c = plant(s.home, '.codex/c/f');
+  refusedWith('stripRepoLocal', 'root-protected', true, () => stripRepoLocal(s.home), () => fs.existsSync(c));
+});
+
+site('audit lock (227 248 250 252 286 293): a lock dir that is the protected owner HOME', () => {
+  const AU = mod('xprov-audit.cjs');
+  const s = xscene('site-audit');
+  refusedWith('withLock in the protected HOME', 'root-protected', true, () => AU.withLock(s.home, () => 'body'), () => fs.readdirSync(s.home).length >= 1);
+  const lock = path.join(s.home, AU.LOCK_FILE);
+  fs.writeFileSync(lock, 'dead');
+  aged(lock, 3600 * 1000);
+  const obs = fs.lstatSync(lock);
+  refusedWith('takeoverStale in the protected HOME', 'root-protected', true, () => AU.takeoverStale(lock, obs), () => fs.readdirSync(s.home).some((n) => n.includes('.stale.')));
+  const other = s.join('other-store'); // a lock dir that is not below the xprov home works (the ux-gate store uses withLock this way)
+  fs.mkdirSync(other);
+  check('xprov site withLock: a lock dir outside the xprov home still locks and releases', AU.withLock(other, () => 'ok') === 'ok' && fs.readdirSync(other).length === 0, JSON.stringify(fs.readdirSync(other)));
+});
+
+site('TMPDIR is the owner HOME: tmp-rooted cleanups refuse and keep their dir (xprov-snapshot-exclude 139, xprov-snapshot 538 648 729)', () => {
+  const EX = mod('xprov-snapshot-exclude.cjs');
+  const SN = mod('xprov-snapshot.cjs');
+  const s = xscene('site-tmp-home');
+  const P = loadPriv('xprov-snapshot.cjs', ['runnerLikeGit', 'gitleaksBlobs']);
+  process.env.TMPDIR = s.home;
+  const leftover = (prefix) => () => fs.readdirSync(s.home).some((n) => n.startsWith(prefix));
+  const ni = EX.noteInputs([], [{ path: 'a.txt' }]);
+  refusedWith('noteInputs cleanup', 'root-protected', true, () => ni.cleanup(), leftover('a1-xprov-excl-'));
+  const repo = s.join('repo');
+  gitRepo(repo, [['a.txt', 'a\n']]);
+  refusedWith('runnerLikeGit', 'root-protected', true, () => P.runnerLikeGit(repo, ['status']), leftover('a1-xprov-githome-'));
+  refusedWith('gitleaksBlobs', 'root-protected', true, () => P.gitleaksBlobs([{ path: 'a.txt', buf: Buffer.from('x') }]), leftover('a1-xprov-base-'));
+  const bin = s.join('bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'gitleaks'), '#!/bin/sh\nexit 0\n', { mode: 0o755 }); // a stub: no real scanner, no network
+  process.env.PATH = `${bin}:${process.env.PATH}`;
+  refusedWith('gitleaksScan', 'root-protected', true, () => SN.gitleaksScan(repo), leftover('a1-xprov-gl-'));
+});
+
+site('xprov-consent-decline.cjs declineLocked (134): a failed marker write removes the half-made run dir below the artifacts base', () => {
+  const R = mod('xprov-consent-record.cjs');
+  const X = mod('xprov.cjs');
+  const A = mod('xprov-artifacts.cjs');
+  const { declineLocked } = loadPriv('xprov-consent-decline.cjs', ['declineLocked']);
+  const s = xscene('site-declinelocked');
+  const root = s.join('repo');
+  fs.mkdirSync(root);
+  const indexPath = s.join('x', 'index.json');
+  fs.mkdirSync(path.dirname(indexPath));
+  fs.writeFileSync(indexPath, '[]\n');
+  const b = { key: 'k', planSha: HEX64, head: SHA40, question: { hash: HEX64 }, phaseCtx: { indexPath, phase: 'p' } };
+  const claim = () => ({ ok: true, marker: { tool_use_id: 't', session_id: 's', answer: { at: 'a' } } });
+  const base = X.artifactsDir(A.repoSlug(root));
+  fs.mkdirSync(base, { recursive: true, mode: 0o700 });
+  const fail = () => { throw Object.assign(new Error('disk full injected'), { code: 'ENOSPC' }); };
+  const r = withPatched(R, 'claimDecision', claim, () => withPatched(fs, 'writeFileSync', fail, () => capture(() => declineLocked({ root }, b))));
+  check('xprov site declineLocked: the failed write is a refusal, not a throw', r.threw === undefined && r.value && r.value.reason === 'decline_unwritable', `value ${JSON.stringify(r.value)} threw ${r.threw} stderr ${r.stderr.slice(0, 200)}`);
+  check('xprov site declineLocked: the half-made run dir is gone, the base stays', fs.existsSync(base) && fs.readdirSync(base).length === 0, JSON.stringify(fs.readdirSync(base)));
 });
 
 finish();
