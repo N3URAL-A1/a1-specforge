@@ -257,8 +257,8 @@ function configChangeCheck(project, baseSha, entriesAtHead, guard, trees) {
   const cleared = !linkedHead && entriesAtHead.some((e) => e.kind === CONFIG_KIND && e.fingerprint === fingerprint && e.review === 'upheld' && !D.isSelfReviewed(e) && !D.isRetired(e));
   if (cleared) return { reasons: [] };
   let change = 'changed';
-  if (unreadable) change = 'unreadable';
-  else if (linkedHead) change = LINKED_FILE;
+  if (linkedHead) change = LINKED_FILE;   // first: the hint below names the link, and an unreadable sibling must not relabel it
+  else if (unreadable) change = 'unreadable';
   else if (special) change = special;
   else if (base.matched.length === 0) change = 'added';
   else if (head.matched.length === 0) change = 'removed';
