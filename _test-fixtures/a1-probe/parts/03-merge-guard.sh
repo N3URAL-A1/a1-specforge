@@ -282,3 +282,24 @@ node -e 'require("fs").unlinkSync(process.argv[1])' "$MG_P/.git/objects/${MG_B34
 if mg_git "$MG_P" cat-file blob "$MG_B34" >/dev/null 2>&1; then MG_C34=0; else MG_C34=1; fi
 expect "G34 control: the blob is really unreadable" "1" "$MG_C34"
 expect "G34 same unreadable blob on both sides: blocks as unreadable (probes guard only)" "unreadable" "$(mg_guard "$MG_T30")"
+
+# --- a guarded FILE that is itself a symlink (backlog 2026-12-15 item 1, found in the 056 review) ------------------------------------
+# The key of a symlink is its link text, so a change of the TARGET looked like "unchanged" while the fidelity loader followed the link.
+mg_sym_fid() { printf '{"rules":{}}\n' > "$1/fid-target.json"; ln -s ../fid-target.json "$1/.a1/fidelity.json"; }
+mg_pr g35 mg_sym_fid; printf '{"rules":{"skipped-test":"off"}}\n' > "$MG_P/fid-target.json"; mg_commit "change the symlink target only"
+expect "G35 guarded file is a symlink, only the target changed: blocks as symlink_file" "symlink_file" "$(mg_guard "$MG_T30")"
+mg_check
+expect "G35 merge-check: exit 1 fidelity_config_changed, change symlink_file" "1|fidelity_config_changed|symlink_file" "$MG_RC|$(mg_reasons)|$(mg_js 'j.reasons[0].change')"
+mg_dis add --kind config_change --fingerprint "$(mg_js 'j.reasons[0].fingerprint')" --reason "fixture: reviewed" --by fx
+mg_dis review "$(mg_js 'j.reasons[0].fingerprint')" --verdict upheld --reason "fixture: ok" --by reviewer; mg_commit "upheld"
+printf '{"rules":{"skipped-test":"off","x":"off"}}\n' > "$MG_P/fid-target.json"; mg_commit "target changes again after the verdict"; mg_check
+expect "G35b an upheld disposition never clears a symlinked guarded file (a later target change still blocks)" "1|fidelity_config_changed|symlink_file" "$MG_RC|$(mg_reasons)|$(mg_js 'j.reasons[0].change')"
+expect "G35b the hint names the way out (a regular file), not the disposition path" "1" "$([[ "$(mg_js 'j.reasons[0].hint')" == *"regular file"* ]] && echo 1 || echo 0)"
+# link only on the head side, absolute target, and the probes guard (same table)
+mg_pr g36 mg_base_both; rm "$MG_P/.a1/fidelity.json"; ln -s /etc/hostname "$MG_P/.a1/fidelity.json"; mg_commit "fidelity.json becomes a link to an absolute path"
+expect "G36 symlink on the head side only (absolute target): blocks as symlink_file" "symlink_file" "$(mg_guard "$MG_T30")"
+mg_pr g37 mg_base_both; rm "$MG_P/.a1/live-probes.yaml"; ln -s ../probes-target.yaml "$MG_P/.a1/live-probes.yaml"; mg_commit "probes file becomes a link"
+expect_has "G37 the probes guard blocks a symlinked live-probes.yaml as symlink_file" "$(mg_guard "$MG_T30")" "symlink_file"
+mg_pr g38 mg_base_both; MG_L38="$(printf '../t.json' | mg_git "$MG_P" hash-object -w --stdin)"
+mg_git "$MG_P" update-index --add --cacheinfo "120000,$MG_L38,.A1/FIDELITY.json"; mg_git "$MG_P" commit -q -m "case variant as a link"
+expect_has "G38 .A1/FIDELITY.json as a link blocks too" "$(mg_guard "$MG_T30")" "symlink_file"

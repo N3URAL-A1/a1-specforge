@@ -121,6 +121,7 @@ function a1TreeEntries(project, rev) {
 }
 
 const SPECIAL_MODES = { [SYMLINK]: 'symlink', [GITLINK]: 'submodule' };
+const LINKED_FILE = 'symlink_file';
 
 /** What one side (base or head) holds for a guarded file: matched paths (case-insensitive) with their blobs, and any special condition of `.a1` itself. */
 function sideOf(project, rev, guard, entries) {
@@ -128,7 +129,11 @@ function sideOf(project, rev, guard, entries) {
   const matched = entries.filter((e) => e.path.toLowerCase() === want).sort((x, y) => (x.path < y.path ? -1 : 1));
   const top = entries.find((e) => SPECIAL_MODES[e.mode] && fold(e.path) === A1_DIR);
   const variants = entries.filter((e) => e.variant).map((e) => e.path).sort();
-  const special = top ? SPECIAL_MODES[top.mode] : (variants.length > 0 ? 'name_variant' : null);
+  // A guarded FILE that is itself a symlink or gitlink compares equal while its target changes (the key holds only the link text) and the
+  // fidelity loader used to follow the link. It blocks like a symlinked `.a1`, whether or not anything differs base..HEAD, and no
+  // disposition can clear it (see LINKED_FILE and configChangeCheck): the fingerprint could only name the link text, never the target.
+  const linkedFile = matched.find((e) => SPECIAL_MODES[e.mode]);
+  const special = top ? SPECIAL_MODES[top.mode] : (variants.length > 0 ? 'name_variant' : (linkedFile ? LINKED_FILE : null));
   const texts = matched.map((e) => ({ path: e.path, mode: e.mode, sha: e.sha, text: gitText(project, ['cat-file', 'blob', e.sha]) }));
   // SEC-5 (spec 020 review): a matched blob git could not read has text null on BOTH sides when base and head name the same missing blob,
   // so the keys would compare equal and the file would pass as unchanged. A symlink or gitlink entry holds no blob git can print as file
@@ -248,7 +253,7 @@ function configChangeCheck(project, baseSha, entriesAtHead, guard, trees) {
   const state = guardState(project, baseSha, guard, trees);
   if (state === null) return { reasons: [] };
   const { fingerprint, unreadable, base, head, special, attrsChanged, attrsUnreadable } = state;
-  const cleared = entriesAtHead.some((e) => e.kind === CONFIG_KIND && e.fingerprint === fingerprint && e.review === 'upheld' && !D.isSelfReviewed(e) && !D.isRetired(e));
+  const cleared = state.special !== LINKED_FILE && entriesAtHead.some((e) => e.kind === CONFIG_KIND && e.fingerprint === fingerprint && e.review === 'upheld' && !D.isSelfReviewed(e) && !D.isRetired(e));
   if (cleared) return { reasons: [] };
   let change = 'changed';
   if (unreadable) change = 'unreadable';
@@ -258,8 +263,9 @@ function configChangeCheck(project, baseSha, entriesAtHead, guard, trees) {
   if (change === 'changed' && attrsUnreadable && base.key === head.key) change = 'attributes_unreadable';
   if (change === 'changed' && attrsChanged && base.key === head.key) change = 'attributes';
   const file = !unreadable && !special && head.matched.length > 0 ? head.matched.map((t) => t.path).join(', ') : (!unreadable && !special && base.matched.length > 0 ? base.matched.map((t) => t.path).join(', ') : guard.rel);
+  const linkedHint = 'make the guarded file a regular file (a link cannot be reviewed: its target lives outside the guarded path); no disposition clears this';
   const retired = D.retiredByFingerprint(entriesAtHead, CONFIG_KIND).get(fingerprint); // spec 045 FR-009: explain a returning retired fingerprint
-  return { reasons: [{ reason: guard.reason, file, change, fingerprint, ...(retired ? { retired_disposition: retired } : {}), hint: `disposition add --kind ${CONFIG_KIND} --fingerprint ${fingerprint} --reason <why> --by <you>; a second reviewer runs disposition review ${fingerprint} --verdict upheld --by <reviewer>; commit and push .a1/dispositions.json; run the merge check again` }] };
+  return { reasons: [{ reason: guard.reason, file, change, fingerprint, ...(retired ? { retired_disposition: retired } : {}), hint: special === LINKED_FILE ? linkedHint : `disposition add --kind ${CONFIG_KIND} --fingerprint ${fingerprint} --reason <why> --by <you>; a second reviewer runs disposition review ${fingerprint} --verdict upheld --by <reviewer>; commit and push .a1/dispositions.json; run the merge check again` }] };
 }
 
 /** All guarded config files in table order (fidelity first, so the existing reason order is unchanged). */
