@@ -578,5 +578,17 @@ t('057: a gate marker of a dead writer answers busy (retryable, fail closed) and
   assert.ok(fs.lstatSync(marker));
   assert.ok(!fs.existsSync(path.join(dir, `q-${q.qid}.json`)));
 });
+t('057: a gate held by a live writer: the record already there answers exists at once, no record answers busy after the bounded wait', () => {
+  const { dir } = scene('p57-live');
+  const q = question(); const marker = path.join(dir, `w-q-${q.qid}.json`);
+  S.ensureStateDir(); fs.writeFileSync(marker, String(process.pid), { mode: 0o600 });   // our own pid: a live owner
+  const t0 = process.hrtime.bigint();
+  assert.deepStrictEqual(S.writeQuestion(q), { ok: false, reason: 'busy' });
+  const ms = Number((process.hrtime.bigint() - t0) / 1000000n);
+  assert.ok(ms >= 1500 && ms < 6000, `waited ${ms} ms for a live owner`);
+  fs.writeFileSync(path.join(dir, `q-${q.qid}.json`), `${JSON.stringify(q)}\n`, { mode: 0o600 });
+  assert.deepStrictEqual(S.writeQuestion(q), { ok: false, reason: 'exists' });
+  assert.ok(fs.lstatSync(marker), 'the live writer\'s gate was removed by a bystander');
+});
 
 done();

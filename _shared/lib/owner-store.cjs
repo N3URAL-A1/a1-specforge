@@ -28,7 +28,7 @@
 // API (all results are plain objects, nothing throws except stateDir()):
 //   stateDir()                       -> absolute path (pure, creates nothing)
 //   newQid()                         -> 32 lowercase hex characters (128 bit)
-//   writeQuestion(rec) / writeAnswer(rec)  -> { ok: true } | { ok: false, reason }   (exclusive: `exists` on a second write)
+//   writeQuestion(rec) / writeAnswer(rec)  -> { ok: true } | { ok: false, reason }   (exclusive: `exists` on a second write, `busy` while another writer holds the gate `w-<name>`)
 //   readQuestion(qid) / readAnswer(qid)    -> { ok: true, record } | { ok: false, reason }
 //   transition(qid, from, to)        -> { ok: true, record } | { ok: false, reason }   atomic compare-and-swap of `state` (claim marker u-<qid>)
 //   readPin() / writePin(rec)        -> as above; writePin replaces
@@ -226,7 +226,8 @@ function dropQuietly(p, root) { try { rmGuard.rmFile(p, { roots: [root] }); } ca
  * Both ways publish by rename, so a reader that sees the name sees one complete file with nlink 1 from the first moment (057: the former
  * link(tmp, final) left the record and its temp name, nlink 2, until the temp name was dropped, and a concurrent reader answered
  * store_unsafe). Exclusivity comes from a gate marker `w-<name>` (O_CREAT|O_EXCL), not from link(): the holder checks that the record is
- * absent and renames onto it. Same policy as the claim marker: the creator alone removes it, no bystander steals it, a crash between gate
+ * absent and renames onto it. The exclusivity is cooperative: the OS no longer enforces it (Node has no RENAME_NOREPLACE), so a writer that skips
+ * the gate (an older link-based version still running during a plugin update) could be overwritten in the gap between the check and the rename. Same policy as the claim marker: the creator alone removes it, no bystander steals it, a crash between gate
  * and rename leaves that one record unwritable (`busy`, fail closed).
  */
 function putFile(dir, name, obj, exclusive) {
