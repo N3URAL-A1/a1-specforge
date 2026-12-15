@@ -581,6 +581,11 @@
         "_shared/lib/pr.cjs"
       ],
       "load_only": [
+        "_shared/lib/pr-findings-evidence.cjs",
+        "_shared/lib/pr-findings-merge.cjs",
+        "_shared/lib/pr-findings-norm.cjs",
+        "_shared/lib/pr-findings-validate.cjs",
+        "_shared/lib/pr-findings.cjs",
         "_shared/lib/pr-review-record.cjs"
       ],
       "reach": [

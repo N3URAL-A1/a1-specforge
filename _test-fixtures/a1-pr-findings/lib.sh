@@ -7,7 +7,7 @@
 #   fx_block <file> <json>      writes a reviewer block file
 #   node_lib <module> <js>      runs js with `m` = require(_shared/lib/<module>); prints its output
 #   jscase <label> <module> <js-body>   passes when the body (a function body, `m` in scope) returns true
-#   pf <args...>                the command under test (Wave 6 switches it to the a1-tools facade)
+#   pf <args...>                the command under test, through the a1-tools facade (`pr findings`, Wave 6)
 #   assert_no_loss <findings.json> <input blocks...>   SC-004: no input BLOCKER is lost or downgraded
 
 # Fixture git calls: no system config, no prompts, no hooks, no signing (as a1-exit2-audit).
@@ -82,7 +82,8 @@ jscase() {
 }
 
 pf() {
-  node -e 'require(process.argv[1]).cmdPrFindings(process.argv.slice(2))' "$REPO_ROOT/_shared/lib/pr-findings.cjs" "$@"
+  # The real facade, run from the tools checkout (its gate-log calls are skipped there: tmp.sh exports A1_GATE_LOG_SKIP_ROOT).
+  ( cd "$REPO_ROOT" && node "$TOOLS" pr findings "$@" )
 }
 
 # assert_no_loss <findings.json> <input block files...>

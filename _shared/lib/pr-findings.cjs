@@ -17,6 +17,7 @@ const { execFileSync } = require('child_process');
 const { emitExit } = require('./emit-exit.cjs');
 const { envWithoutGitRedirects } = require('./git-env.cjs');
 const { writeViaTmp } = require('./fs-safe.cjs');
+const { setRecordExtra } = require('./gate-log.cjs');
 const { ensurePrReviewDir } = require('./worktree-registry.cjs');
 const { validateBlockText } = require('./pr-findings-validate.cjs');
 const { checkBlockers, FindingsGitError } = require('./pr-findings-evidence.cjs');
@@ -264,6 +265,8 @@ function run(flags) {
 function cmdPrFindings(rest) {
   try {
     const res = run(parseArgs(rest));
+    // Check mode only (the registry invoke matches `--check`): the gate-log line carries the counts (FR-013).
+    if (res.payload.mode === 'check') setRecordExtra({ blockers_checked: res.payload.blockers_checked, unverified: res.payload.unverified });
     return emitExit(res.code, `${JSON.stringify(res.payload)}\n`, res.stderr);
   } catch (e) {
     if (!(e instanceof UsageError) && !(e instanceof FindingsGitError)) throw e;
