@@ -20,10 +20,10 @@ const SHA_RE = /^[0-9a-f]{40}$/;
 const GIT_MAX_BUFFER = 16 * 1024 * 1024;
 // Buffers of the tree listing and the attribute output (a test seam lowers them: A1_GUARD_LS_MAX_BUFFER / A1_GUARD_ATTR_MAX_BUFFER; a lower value
 // only makes the guard stricter). An output over the buffer is reported as TOO LARGE, not as unreadable.
-const bufferFromEnv = (name, dflt) => { const n = Number(process.env[name]); return Number.isInteger(n) && n > 0 ? n : dflt; };
+const bufferFromEnv = (name, dflt) => { const n = Number(process.env[name]); return Number.isInteger(n) && n > 0 ? Math.min(n, dflt) : dflt; };
 const ATTR_MAX_BUFFER = bufferFromEnv('A1_GUARD_ATTR_MAX_BUFFER', 256 * 1024 * 1024);   // check-attr prints every attribute of every path
 const LS_MAX_BUFFER = bufferFromEnv('A1_GUARD_LS_MAX_BUFFER', 256 * 1024 * 1024);
-const TOO_LARGE = Object.freeze({ tooLarge: true });   // check-attr prints every attribute of every path: MAX_VARIANT_PATHS long paths x the attribute list
+const TOO_LARGE = Object.freeze({ tooLarge: true });   // sentinel of a listing/attribute output over its buffer (not a git failure): MAX_VARIANT_PATHS long paths x the attribute list
 const FIDELITY_REL = '.a1/fidelity.json';
 const PROBES_REL = '.a1/live-probes.yaml';
 const A1_DIR = '.a1';
@@ -135,14 +135,16 @@ function treeRecords(buf) {
  * and two such names, or an attribute line for them, could not be told apart: `key` is then the hex of the bytes, and `pathBytes` is what
  * reaches `check-attr`.
  */
-function entryOf(parentBytes, rec, variantTop) {
+/** The text of a path when it is valid UTF-8 (so fingerprints of ordinary names do not change), else `bytes:<hex>`. */
+function pathKeyOf(bytes) {
+  const text = bytes.toString('utf8');
+  return Buffer.from(text, 'utf8').equals(bytes) ? text : `bytes:${bytes.toString('hex')}`;
+}
+
+function entryOf(parentBytes, rec) {
   const nameBytes = rec.name;
   const bytes = parentBytes === null ? nameBytes : Buffer.concat([parentBytes, Buffer.from('/'), nameBytes]);
-  const text = bytes.toString('utf8');
-  const lossless = Buffer.from(text, 'utf8').equals(bytes);
-  const own = nameBytes.toString('utf8');
-  return { path: text, key: lossless ? text : `bytes:${bytes.toString('hex')}`, pathBytes: bytes, mode: rec.mode, sha: rec.sha,
-    variant: variantTop || NON_ASCII_RE.test(parentBytes === null ? own : own.split('/')[0]) };
+  return { path: bytes.toString('utf8'), key: pathKeyOf(bytes), pathBytes: bytes, mode: rec.mode, sha: rec.sha };
 }
 
 function a1TreeEntries(project, rev) {
@@ -153,14 +155,14 @@ function a1TreeEntries(project, rev) {
     const name = rec.name.toString('utf8');
     if (fold(name) !== A1_DIR) continue;
     const topVariant = NON_ASCII_RE.test(name);
-    if (rec.mode === SYMLINK || rec.mode === GITLINK) { out.push({ ...entryOf(null, rec, topVariant), variant: topVariant }); continue; }
+    if (rec.mode === SYMLINK || rec.mode === GITLINK) { out.push({ ...entryOf(null, rec), variant: topVariant }); continue; }
     if (rec.type !== 'tree') continue;
-    if (topVariant) out.push({ ...entryOf(null, rec, true), variant: true });
+    if (topVariant) out.push({ ...entryOf(null, rec), variant: true });
     const sub = gitBytes(project, ['ls-tree', '-r', '-z', rec.sha]);
     if (sub === null || sub === TOO_LARGE) return sub;
     for (const r of treeRecords(sub)) {
       const first = r.name.toString('utf8').split('/')[0];
-      out.push({ ...entryOf(rec.name, r, topVariant), variant: topVariant || NON_ASCII_RE.test(first) });
+      out.push({ ...entryOf(rec.name, r), variant: topVariant || NON_ASCII_RE.test(first) });
     }
   }
   return out;
@@ -217,7 +219,7 @@ function attrKeyOf(project, rev, paths) {
       { encoding: 'latin1', input: Buffer.concat(paths.flatMap((b) => [b, Buffer.from([0])])), stdio: ['pipe', 'pipe', 'ignore'], maxBuffer: ATTR_MAX_BUFFER, shell: false, env: { ...process.env, GIT_INDEX_FILE: idx } });
     const f = out.split('\0');
     const set = [];
-    for (let i = 0; i + 2 < f.length; i += 3) if (f[i + 2] !== 'unspecified') set.push(`${f[i]}\0${f[i + 1]}=${f[i + 2]}`);
+    for (let i = 0; i + 2 < f.length; i += 3) if (f[i + 2] !== 'unspecified') set.push(`${pathKeyOf(Buffer.from(f[i], 'latin1'))}\0${f[i + 1]}=${pathKeyOf(Buffer.from(f[i + 2], 'latin1'))}`);
     return set.sort().join('\n');
   } catch (e) { return e && e.code === 'ENOBUFS' ? TOO_LARGE : null; } finally {
     if (dir) { try { rmGuard.rmTree(dir, { roots: [vb.tmpRoot()], prefix: ATTR_TMP_PREFIX, force: true }); } catch (_r) { /* tmp cleanup only */ } }

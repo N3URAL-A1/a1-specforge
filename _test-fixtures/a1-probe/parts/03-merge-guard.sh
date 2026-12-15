@@ -467,7 +467,7 @@ const A=fp(t1A,t2A), B=fp(t1B,Q); console.log(A===B?"same":"differ");' "$SHARED/
 expect "G57 text moved across field borders under whitespace folding gives a different fingerprint" "differ" "$MG_FP57"
 
 # --- backlog 11/12/13 (2026-12-15): byte-exact paths, too-large hint, unreadable attribute set -----------------------------------------------
-# mg_bytes_fp <label> <name-bytes-as-hex> <attr-line-hex|-> : commits (plumbing) .a1/ä/<name bytes> and optionally a top-level .gitattributes line
+# mg_bytes_fp <name-bytes-as-hex> <attr-line-hex|-> : commits (plumbing) .a1/ä/<name bytes> and optionally a top-level .gitattributes line
 # (raw bytes) on top of main, and prints the fidelity fingerprint of base..HEAD.
 mg_bytes_fp() {
   (cd "$MG_P" && node -e '
@@ -487,8 +487,7 @@ const t=g(["mktree","-z"],top);const c=g(["commit-tree",t,"-p","main","-m","x"])
 const x=G.configGuardStates(process.cwd(),base).get("fidelity-config");process.stdout.write(x?x.fingerprint:"none");' "$SHARED/lib/pr-merge-guards.cjs" "$1" "$2" 2>&1 | tail -1)
 }
 # G58 (item 11): a name that is not valid UTF-8 is read byte for byte. Two names that differ only in such a byte have different fingerprints ...
-mg_pr g58 mg_base_both; MG_FP58A="$(mg_bytes_fp 66666e616d65 -)"   # "ffname" is not valid; "ff" below
-MG_FP58A="$(mg_bytes_fp ff6e616d65 -)"; MG_FP58B="$(mg_bytes_fp fe6e616d65 -)"
+mg_pr g58 mg_base_both; MG_FP58A="$(mg_bytes_fp ff6e616d65 -)"; MG_FP58B="$(mg_bytes_fp fe6e616d65 -)"
 expect "G58 two names differing only in an invalid UTF-8 byte have different fingerprints" "differ" "$([[ "$MG_FP58A" != "$MG_FP58B" && "$MG_FP58A" != none && "$MG_FP58A" != "" ]] && echo differ || echo "same:$MG_FP58A:$MG_FP58B")"
 # ... and an attribute line for exactly that name (raw bytes in .gitattributes) changes the fingerprint (it was invisible: the name reached check-attr as U+FFFD).
 MG_AT58="$(printf '.a1/\xc3\xa4/\xffname text eol=crlf\n' | od -An -v -tx1 | tr -d ' \n')"
@@ -507,3 +506,12 @@ mg_pr g60 mg_base_both; printf '// y\n' >> "$MG_P/src/app.js"; printf '{"db_wrap
 MG_T60="$(mg_git "$MG_P" rev-parse "HEAD:src")"; rm -f "$MG_P/.git/objects/${MG_T60:0:2}/${MG_T60:2}"
 MG_R60="$(cd "$MG_P" && node -e 'const G=require(process.argv[1]);const b=require("child_process").execFileSync("git",["rev-parse","main"],{encoding:"utf8"}).trim();const s=G.configGuardStates(process.cwd(),b).get("fidelity-config");const r=G.configChangeChecks(process.cwd(),b,[]).reasons[0];console.log([s.unreadable,s.notClearable,/fetch the objects/.test(r.hint)].join(","))' "$SHARED/lib/pr-merge-guards.cjs")"
 expect "G60 unreadable attribute set: unreadable, not clearable, hint says fetch" "true,true,true" "$MG_R60"
+
+# G59c: a too-large state is not clearable, and an upheld entry does not clear it.
+expect "G59c too large (listing): notClearable" "true,true" "$(cd "$MG_P" && A1_GUARD_LS_MAX_BUFFER=2048 node -e 'const G=require(process.argv[1]);const b=require("child_process").execFileSync("git",["rev-parse","main"],{encoding:"utf8"}).trim();console.log([...G.configGuardStates(process.cwd(),b).values()].map(x=>String(x&&x.notClearable)).join(","))' "$SHARED/lib/pr-merge-guards.cjs")"
+# G61 (Reinhard, golden): a valid UTF-8 name with an attribute change keeps the fingerprint it had before the byte-exact paths (recorded from the previous code).
+mg_pr g61 mg_base_both; MG_AT61="$(printf '.a1/\xc3\xa4/x text eol=crlf\n' | od -An -v -tx1 | tr -d ' \n')"
+expect "G61 golden: valid UTF-8 variant + attribute line: fingerprint of the previous code" "fidelity-config:.a1/fidelity.json:96141b4329cfe8b0" "$(mg_bytes_fp 78 "$MG_AT61")"
+# G62 (item 12): a base full of variants that the PR removes is a repair, not too large: base-only variants are not asked from check-attr.
+mg_pr g62 mg_base_both; mg_files_many; mg_git "$MG_P" branch -f main HEAD; for MG_I in $(seq 1 1000); do rm -f "$MG_P/.a1/"$'\xc5\xbf'"v$MG_I"; done; mg_commit "repair: variants removed"
+expect "G62 repair PR with a variant-heavy base and a small attribute buffer: not too large, clearable" "false,false" "$(cd "$MG_P" && A1_GUARD_ATTR_MAX_BUFFER=2000 node -e 'const G=require(process.argv[1]);const b=require("child_process").execFileSync("git",["rev-parse","main"],{encoding:"utf8"}).trim();console.log([...G.configGuardStates(process.cwd(),b).values()].map(x=>String(x&&x.notClearable)).join(","))' "$SHARED/lib/pr-merge-guards.cjs")"
