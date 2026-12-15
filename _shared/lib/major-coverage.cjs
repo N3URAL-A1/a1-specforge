@@ -39,7 +39,7 @@ class InputError extends Error {}
 
 /** Strip a UTF-8 BOM and normalise CRLF/CR so the rest sees plain LF text. */
 function normalise(text) {
-  return text.replace(/^﻿/, '').replace(/\r\n?/g, '\n');
+  return text.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n');
 }
 
 /**

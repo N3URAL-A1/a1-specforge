@@ -176,7 +176,7 @@ node -e '
 const fs=require("fs");const [fx,out]=process.argv.slice(1);
 for (const n of ["plan-ok.md","audit-2majors.md"]) {
   const t=fs.readFileSync(fx+"/"+n,"utf8").replace(/\n/g,"\r\n");
-  fs.writeFileSync(out+"/crlf-"+n, "﻿"+t);
+  fs.writeFileSync(out+"/crlf-"+n, "\ufeff"+t);
 }' "$FX" "$CWD"
 mc "$CWD/crlf-plan-ok.md" "$CWD/crlf-audit-2majors.md"
 expect "MC17 CRLF + BOM copy of the green case parses the same" 0 pass '[]'
