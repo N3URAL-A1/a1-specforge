@@ -128,7 +128,12 @@ function sideOf(project, rev, guard, entries) {
   const want = guard.rel.toLowerCase();
   const matched = entries.filter((e) => e.path.toLowerCase() === want).sort((x, y) => (x.path < y.path ? -1 : 1));
   const top = entries.find((e) => SPECIAL_MODES[e.mode] && fold(e.path) === A1_DIR);
-  const variants = entries.filter((e) => e.variant).map((e) => e.path).sort();
+  const variantEntries = entries.filter((e) => e.variant);
+  const variants = variantEntries.map((e) => e.path).sort();
+  // BL-1: a variant is named in the fingerprint with its mode and blob id (content-addressed), not by name alone. A variant that is itself a
+  // symlink or gitlink makes the state non-clearable (a link names no target in the fingerprint), see guardState.
+  const variantIds = variantEntries.map((e) => `${e.path}\0${e.mode}\0${e.sha}`).sort();
+  const variantLinked = variantEntries.some((e) => SPECIAL_MODES[e.mode] && !(fold(e.path) === A1_DIR));
   // A guarded FILE that is itself a symlink or gitlink compares equal while its target changes (the key holds only the link text) and the
   // fidelity loader used to follow the link. `linked` is kept per side and apart from `special`: it must not be hidden by another special
   // state (name_variant) and it decides whether a disposition may clear the guard (head side only, see configChangeCheck).
@@ -139,7 +144,7 @@ function sideOf(project, rev, guard, entries) {
   // so the keys would compare equal and the file would pass as unchanged. A symlink or gitlink entry holds no blob git can print as file
   // text here (`linked`), so only a regular entry counts. The caller blocks on `blobUnreadable` (unreadable is not unchanged).
   const blobUnreadable = texts.some((t) => t.text === null && t.mode !== SYMLINK && t.mode !== GITLINK);
-  return { rev, matched: texts, special, linked, variants, blobUnreadable, key: JSON.stringify(texts.map((t) => [t.path, t.mode, t.text])) };
+  return { rev, matched: texts, special, linked, variants, variantIds, variantLinked, blobUnreadable, key: JSON.stringify(texts.map((t) => [t.path, t.mode, t.text])) };
 }
 
 // Attributes that change what a checkout puts in the working tree (SEC-10): a `.gitattributes`-only change can make the loader read
@@ -185,7 +190,7 @@ function headFingerprintText(guard, head) {
   const plain = head.matched.length === 1 && head.matched[0].path === guard.rel && head.matched[0].mode !== SYMLINK && !head.special;
   if (plain) return head.matched[0].text === null ? '' : head.matched[0].text;
   if (head.matched.length === 0 && !head.special) return '';
-  return `${head.special ? `${head.special}:.a1\n${head.variants.join('\n')}\n` : ''}${head.matched.map((t) => `${t.path}\0${t.mode}\0${t.text === null ? '' : t.text}`).join('\n')}`;
+  return `${head.special ? `${head.special}:.a1\n${head.variantIds.join('\n')}\n` : ''}${head.matched.map((t) => `${t.path}\0${t.mode}\0${t.text === null ? '' : t.text}`).join('\n')}`;
 }
 
 /**
@@ -210,7 +215,8 @@ function guardState(project, baseSha, guard, trees) {
   const linkedHead = Boolean(head.linked);
   // `.a1` itself a symlink or submodule in the PR head (BL-2): the fingerprint names no target, so an entry could never say what it approved.
   const linkedA1 = head.special === 'symlink' || head.special === 'submodule';
-  const notClearable = linkedHead || linkedA1;   // only the head side: a PR that repairs a linked base file must be mergeable
+  // Head side only (a PR that repairs a linked base file must be mergeable); a linked name variant counts as well (BL-1, backlog 6).
+  const notClearable = linkedHead || linkedA1 || Boolean(head.variantLinked);
   const attrs = treeUnreadable ? { base: '', head: '' } : attrKeys(project, baseSha, guard, base, head);
   // An attribute change only matters while the guarded file exists on a side (no file, nothing for the loader to read).
   const fileOnASide = base.matched.length > 0 || head.matched.length > 0;

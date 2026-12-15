@@ -340,3 +340,39 @@ expect_has "G42b the hint names the way out (a real directory)" "$(mg_js 'j.reas
 mg_pr g43 mg_base_both; MG_C43="$(mg_git "$MG_P" rev-parse HEAD)"; mg_git "$MG_P" rm -rq --cached .a1; mg_git "$MG_P" update-index --add --cacheinfo "160000,$MG_C43,.a1"; mg_git "$MG_P" commit -q -m ".a1 becomes a submodule entry"
 MG_G43="$(mg_guard "$MG_T30")"
 expect_has "G43 .a1 as a submodule in the head blocks as submodule" "$MG_G43" "submodule"
+
+# --- BL-1 / backlog 6 (2026-12-15): a name variant is bound by its CONTENT and mode, and a linked variant is never clearable --------------------
+# The fingerprint of a name_variant used to list only the variant NAMES. On a folding filesystem (APFS: U+017F -> s) the loader can read the
+# variant, so one upheld entry freed every later content change; a variant that is a symlink named no target at all.
+mg_fp_of() { # <guard rule reason> -> fingerprint of the base..HEAD change (cwd = $MG_P, base = main)
+  (cd "$MG_P" && node -e 'const G=require(process.argv[1]);const b=require("child_process").execFileSync("git",["rev-parse","main"],{encoding:"utf8"}).trim();const r=G.configChangeChecks(process.cwd(),b,[]).reasons.filter(x=>x.reason===process.argv[2]);process.stdout.write(r.length===1?r[0].fingerprint:"none")' "$SHARED/lib/pr-merge-guards.cjs" "$1")
+}
+mg_plumb_blob() { # <path> <content> <mode>: a blob with that content at <path>
+  local bl; bl="$(printf '%s\n' "$2" | mg_git "$MG_P" hash-object -w --stdin)"
+  mg_git "$MG_P" update-index --add --cacheinfo "${3:-100644},$bl,$1"; mg_git "$MG_P" commit -q -m "plumb $1"
+}
+MG_V=".a1/fidelity.j"$'\xc5\xbf'"on"
+mg_pr g45 mg_base_both; mg_plumb_blob "$MG_V" '{"db_wrappers":["a"]}'; MG_FP45A="$(mg_fp_of fidelity_config_changed)"
+mg_plumb_blob "$MG_V" '{"db_wrappers":["evil"]}'; MG_FP45B="$(mg_fp_of fidelity_config_changed)"
+expect "G45 the fingerprint of a name variant follows its content (two contents, two fingerprints)" "differ" "$([[ "$MG_FP45A" != "$MG_FP45B" && "$MG_FP45A" != none && "$MG_FP45B" != none ]] && echo differ || echo "same:$MG_FP45A:$MG_FP45B")"
+mg_plumb_blob "$MG_V" '{"db_wrappers":["evil"]}' 100755; MG_FP45C="$(mg_fp_of fidelity_config_changed)"
+expect "G45b the mode of the variant is part of the fingerprint too" "differ" "$([[ "$MG_FP45B" != "$MG_FP45C" && "$MG_FP45C" != none ]] && echo differ || echo same)"
+# a variant that is a symlink: never clearable, even after upheld entries for both guards
+# (real files in the work tree: mg_commit stages everything, so an index-only entry would be dropped by it)
+mg_pr g46 mg_base_both; ln -s ../out.json "$MG_P/$MG_V"; mg_commit "symlinked variant"; mg_check
+expect_has "G46 a symlinked name variant blocks" "$(mg_reasons)" "fidelity_config_changed"
+for MG_R46 in fidelity_config_changed probes_config_changed; do
+  MG_F46="$(mg_js "j.reasons.find(r=>r.reason==='$MG_R46').fingerprint")"
+  mg_dis add --kind config_change --fingerprint "$MG_F46" --reason "fixture: reviewed" --by fx
+  mg_dis review "$MG_F46" --verdict upheld --reason "fixture: ok" --by reviewer
+done; mg_commit "upheld both"; mg_check
+expect "G46b upheld entries do not clear a symlinked name variant: exit 1, both reasons" "1|fidelity_config_changed,probes_config_changed" "$MG_RC|$(mg_reasons)"
+# control: a plain (regular) name variant IS still clearable by an upheld entry for its exact content
+mg_pr g47 mg_base_both; printf '{"db_wrappers":["a"]}\n' > "$MG_P/$MG_V"; mg_commit "regular variant"; mg_check
+expect "G47 precondition: the regular variant blocks first" "1" "$MG_RC"
+for MG_R47 in fidelity_config_changed probes_config_changed; do
+  MG_F47="$(mg_js "j.reasons.find(r=>r.reason==='$MG_R47').fingerprint")"
+  mg_dis add --kind config_change --fingerprint "$MG_F47" --reason "fixture: reviewed" --by fx
+  mg_dis review "$MG_F47" --verdict upheld --reason "fixture: ok" --by reviewer
+done; mg_commit "upheld both"; mg_check
+expect "G47 control: a regular name variant stays clearable by an upheld entry for its content: exit 0" "0" "$MG_RC"
