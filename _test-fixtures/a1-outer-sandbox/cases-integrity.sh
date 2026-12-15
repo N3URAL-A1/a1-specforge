@@ -23,7 +23,7 @@ vri_case() { # vri_case <name> <payload body>: repo with a committed gitlink `su
   VRA_ENV=(A1_VERIFY_SPAWN_LOG="$CASE/spawns"); : > "$CASE/spawns"
 }
 vri_spawns() { wc -l < "$CASE/spawns" | tr -d ' '; }
-vri_procs() { pgrep -f -- "sleep $VRI_TOKEN" | wc -l | tr -d ' '; }
+vri_procs() { pgrep -f -- "^sleep $VRI_TOKEN" | wc -l | tr -d ' '; }
 VRI_TAMPER='printf "gitdir: /elsewhere\n" > sub/.git'
 
 vri_run1() {

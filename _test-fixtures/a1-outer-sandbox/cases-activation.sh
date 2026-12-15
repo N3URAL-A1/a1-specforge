@@ -69,7 +69,22 @@ sc7_case() { # sc7_case <name>: config repo with the prefix $SC_PFX; sets SC_TOK
   mkdir -p -m 755 "$CASE/pfx" && mkdir -m 700 "$SC_PFX" "$CASE/base" || exit 2
   px_commit "$(px_json "$SC_PFX")"
 }
-sc7_left() { echo "$(find "$SC_PFX" -maxdepth 1 -name 'a1-outer-*' | wc -l | tr -d ' ')/$(ls -A "$CASE/base" | wc -l | tr -d ' ')/$(pgrep -f -- "sleep $SC_TOKEN" | wc -l | tr -d ' ')"; }
+# sc7_payloads <token>: number of processes that ARE the payload `sleep <token>` (the match is anchored at the start of the command line: the hull
+# itself is `bash .../outer-sandbox.sh <wt> -- sleep <token>` and carries the text too, so a plain substring match counted the hull as "the payload has started").
+sc7_payloads() { pgrep -f -- "^sleep $1" | wc -l | tr -d ' '; }
+sc7_left() { echo "$(find "$SC_PFX" -maxdepth 1 -name 'a1-outer-*' | wc -l | tr -d ' ')/$(ls -A "$CASE/base" | wc -l | tr -d ' ')/$(sc7_payloads "$SC_TOKEN")"; }
+
+# The payload count does not take the hull's own command line for the payload (the wait of SC7d was a no-op because of it: the INT then went out at a
+# random point of the hull's start; CI of PR 254 once saw SC7d red with rc=0). Needs no hull: a decoy process carries the hull-like words, a real sleep follows.
+# Red-making change: sc7_payloads back to the substring match ("sleep $1" without ^) -> SC7P1.
+SC7P_TOKEN="6$(( (RANDOM % 90) + 10 )).$(( RANDOM % 1000 ))"
+bash -c 'sleep 8; :' decoy-outer-sandbox.sh /wt -- sleep "$SC7P_TOKEN" >/dev/null 2>&1 & sc7p_decoy=$!
+sleep 0.3
+check "SC7P1 a process that only carries 'sleep <token>' in its arguments (the hull) is not counted as the payload" "$([[ "$(sc7_payloads "$SC7P_TOKEN")" = 0 ]]; echo $?)" "count=$(sc7_payloads "$SC7P_TOKEN")"
+sleep "$SC7P_TOKEN" & sc7p_real=$!
+sleep 0.3
+check "SC7P2 the real payload (argv starts with sleep <token>) is counted exactly once" "$([[ "$(sc7_payloads "$SC7P_TOKEN")" = 1 ]]; echo $?)" "count=$(sc7_payloads "$SC7P_TOKEN")"
+kill "$sc7p_decoy" "$sc7p_real" 2>/dev/null; wait "$sc7p_decoy" "$sc7p_real" 2>/dev/null
 
 sc7_runs() {
   if [[ "$RH_MODE" = none ]]; then rh_skip "SC7 cleanup after four kinds of run"; return 0; fi
@@ -89,9 +104,9 @@ sc7_runs() {
   "${starter[@]}" env -i PATH="$RH_PATH" ${RH_HOSTP:+A1_OUTER_HOST_PATH="$RH_HOSTP"} XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" HOME="$CASE/home" LANG=C.UTF-8 \
     A1_OUTER_BASE="$CASE/base" bash "$SCRIPT" "$CASE/wt" -- sleep "$SC_TOKEN" >"$CASE/out" 2>"$CASE/err" &
   pid=$!
-  while [[ "$(pgrep -f -- "sleep $SC_TOKEN" | wc -l)" -lt 1 && $i -lt 100 ]]; do sleep 0.1; i=$((i + 1)); done
+  while [[ "$(sc7_payloads "$SC_TOKEN")" -lt 1 && $i -lt 100 ]]; do sleep 0.1; i=$((i + 1)); done
   kill -INT "$pid" 2>/dev/null; wait "$pid"; RC=$?; i=0
-  while [[ "$(pgrep -f -- "sleep $SC_TOKEN" | wc -l)" -gt 0 && $i -lt 150 ]]; do sleep 0.1; i=$((i + 1)); done
+  while [[ "$(sc7_payloads "$SC_TOKEN")" -gt 0 && $i -lt 150 ]]; do sleep 0.1; i=$((i + 1)); done
   check "SC7d SIGINT run: the hull ends non-zero; 0 entries, 0 run dirs, 0 payload processes" "$([[ "$RC" -ne 0 && "$(sc7_left)" = 0/0/0 ]]; echo $?)" "rc=$RC left (prefix/base/procs): $(sc7_left) err: $(head -c 300 "$CASE/err")"
 }
 sc7_runs
