@@ -1,9 +1,9 @@
 'use strict';
 
-// product edit: replace a feature's depends_on or a milestone's target (spec 028 FR-026/FR-027).
+// product edit: replace a feature's depends_on or title, or a milestone's target (spec 028 FR-026/FR-027, spec 049).
 
 const path = require('path');
-const { parseFlags, nowIso } = require('./io.cjs');
+const { parseFlags, nowIso, fail, serializeNestedFrontmatter, parseNestedFrontmatter } = require('./io.cjs');
 const { emitExitWithLock, acquireReservationsLock, failWithLock, writeAllOrNothing } = require('./locks.cjs');
 const { usage } = require('./help.cjs');
 const { productMirrorHook } = require('./vault-product-hook.cjs');
@@ -48,9 +48,37 @@ function dependsOnError(features, id, deps) {
   return cyc ? `dependency cycle: '${cyc}' already depends on '${id}' (directly or through others)` : null;
 }
 
+/** Error text when `title` would not survive the write path byte for byte, else null (spec 049 D3). */
+function titleError(title) {
+  if (typeof title !== 'string' || title === '' || title.trim() === '') return '--title must not be empty';
+  if (title !== title.trim()) return '--title must not have leading or trailing whitespace';
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001F\u007F]/.test(title)) return '--title must not contain a line break or other control character';
+  if (title.startsWith('--')) return `--title value ${JSON.stringify(title)} looks like a flag (a value was probably forgotten)`;
+  const serialized = serializeNestedFrontmatter({ title }, ['title']);
+  const back = parseNestedFrontmatter(`---\n${serialized}\n---\n`).fm.title;
+  if (back !== title) return `--title ${JSON.stringify(title)} does not read back as the same text from frontmatter (it would become ${JSON.stringify(back)})`;
+  return null;
+}
+
+/** Plan for `--by <id> --title <text>`; the title was validated by titleError already. */
+function planTitleEdit(roadmapFm, features, flags) {
+  const f = features.find((x) => x.id === flags.by);
+  if (!f) return { error: `feature '${flags.by}' not found` };
+  if (f.title === flags.title) return { unchanged: true, feature: flags.by };
+  const updatedFeatures = features.map((x) => (x.id === flags.by ? { ...x, title: flags.title } : x));
+  return {
+    updatedFm: { ...roadmapFm, features: updatedFeatures },
+    what: `feature '${flags.by}' title set to ${JSON.stringify(flags.title)}`,
+    featureId: flags.by,
+    featureMdPatch: { title: flags.title },
+  };
+}
+
 /** Returns { updatedFm, what, featureMdPatch, featureId } or { unchanged } or { error }. */
 function planEdit(roadmapFm, flags) {
   const features = Array.isArray(roadmapFm.features) ? roadmapFm.features : [];
+  if ('title' in flags) return planTitleEdit(roadmapFm, features, flags);
   if (flags.milestone !== undefined) {
     const milestones = Array.isArray(roadmapFm.milestones) ? roadmapFm.milestones : [];
     const m = milestones.find((x) => x.id === flags.milestone);
@@ -76,13 +104,24 @@ function planEdit(roadmapFm, flags) {
   };
 }
 
+/** --title mode: exclusive with every other mode flag, needs --by, value validated before the lock is taken. */
+function checkTitleMode(flags) {
+  const others = ['depends-on', 'milestone', 'target'].filter((k) => k in flags);
+  if (others.length > 0) fail(`product edit: --title cannot be combined with ${others.map((k) => `--${k}`).join(', ')} (one field per call)`);
+  if (flags.by === undefined) fail('product edit: --title requires --by <feature-id>');
+  const err = titleError(flags.title);
+  if (err) fail(`product edit: ${err}`);
+  if (flags._.length > 0) fail(`product edit: unexpected extra argument(s) ${JSON.stringify(flags._)} (quote a multi-word --title)`);
+}
+
 function cmdProductEdit(args) {
-  const flags = parseFlags(args, { by: 'value', 'depends-on': 'value', milestone: 'value', target: 'value', dir: 'value' });
+  const flags = parseFlags(args, { by: 'value', 'depends-on': 'value', title: 'value', milestone: 'value', target: 'value', dir: 'value' });
+  const usageText = 'product edit requires either --by <feature-id> --depends-on <ids>, --by <feature-id> --title <text> or --milestone <m-slug> --target <YYYY-MM|null>';
+  if ('title' in flags) checkTitleMode(flags);
   const featureMode = flags.by !== undefined || flags['depends-on'] !== undefined;
   const milestoneMode = flags.milestone !== undefined || flags.target !== undefined;
-  const usageText = 'product edit requires either --by <feature-id> --depends-on <ids> or --milestone <m-slug> --target <YYYY-MM|null>';
   if (featureMode === milestoneMode) usage(usageText);
-  if (featureMode && (flags.by === undefined || flags['depends-on'] === undefined)) usage(usageText);
+  if (featureMode && !('title' in flags) && (flags.by === undefined || flags['depends-on'] === undefined)) usage(usageText);
   if (milestoneMode && (flags.milestone === undefined || flags.target === undefined)) usage(usageText);
   if (featureMode) assertSlug(flags.by, 'feature-id');
   if (milestoneMode) assertSlug(flags.milestone, 'milestone');

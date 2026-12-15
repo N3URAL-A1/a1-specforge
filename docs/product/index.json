@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-15T14:00:28.415Z",
+  "generated": "2026-12-15T15:05:35.933Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -542,7 +542,7 @@
     {
       "id": "043-test-sandbox-wrapper",
       "milestone": "continuous",
-      "title": "Merge-check runs verify suites inside the repo's test sandbox wrapper (wrapper key from the base verify.json, fail closed, bootstrap skip) and a fixed outer sandbox",
+      "title": "Merge-check runs verify suites inside the repo's test sandbox wrapper (wrapper key from the base verify.json, fail closed, bootstrap skip)",
       "status": "planned",
       "stage": null,
       "depends_on": [],

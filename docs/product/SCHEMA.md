@@ -107,8 +107,17 @@ regular file). Module-specific rules: §8.
   `ROADMAP.md` and `feature.md`; `product edit --milestone <m-slug> --target <YYYY-MM|null>` replaces the
   milestone `target`. Unknown ids, self-dependency, cycles and a bad target exit 1; identical values return
   `unchanged` (exit 0). Nothing is written in these cases.
-- Both take `.product-stage.lock.json` and write every output file in one all-or-nothing transaction
-  with exactly one changelog line per call.
+- `product edit --by <feature-id> --title <text>` replaces the feature `title` in `ROADMAP.md`, the
+  regenerated `index.json` / `NEXT.md` / module views and, when it exists, the `feature.md` frontmatter
+  (the body is never touched). It refuses (exit 1, nothing written) an empty value, leading or trailing
+  whitespace, a line break or other control character (U+0000-U+001F, U+007F), a value that does not read
+  back as the same string through the frontmatter serializer/parser (`null`, `true`, `false`, `123`) and any
+  mix with `--depends-on`, `--milestone` or `--target`, a value that starts with `--` (it looks like a
+  flag, a value was probably forgotten) and extra arguments after the value (quote a multi-word title).
+  There is no length cap. The changelog line reads
+  `feature '<id>' title set to <JSON-quoted title> — via product edit`.
+- Every edit mode takes `.product-stage.lock.json` and writes every output file in one all-or-nothing
+  transaction with exactly one changelog line per call.
 
 ### Body structure
 

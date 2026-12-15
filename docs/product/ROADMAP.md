@@ -437,7 +437,7 @@ features:
     plan_path: project/a1-specforge/plans/036-plan-major-coverage-wave-plan.md
   - id: 043-test-sandbox-wrapper
     milestone: continuous
-    title: "Merge-check runs verify suites inside the repo's test sandbox wrapper (wrapper key from the base verify.json, fail closed, bootstrap skip) and a fixed outer sandbox"
+    title: "Merge-check runs verify suites inside the repo's test sandbox wrapper (wrapper key from the base verify.json, fail closed, bootstrap skip)"
     status: planned
     stage: null
     depends_on: []
@@ -701,7 +701,6 @@ None.
 
 ## Changelog
 
-- **2026-12-02** — feature.md created for '041-milestone-cancel' — formal spec/plan attached via `product feature-init`
 - **2026-12-02** — 041-milestone-cancel -> started — stage transition via `product stage`
 - **2026-12-02** — 037-verify-skill -> complete — stage transition via `product stage`
 - **2026-12-02** — 037-verify-skill -> review — stage transition via `product stage`
@@ -801,6 +800,7 @@ None.
 - **2026-12-15** — feature.md created for '059-hull-init-process' — formal spec/plan attached via `product feature-init`
 - **2026-12-15** — 059-hull-init-process -> started — stage transition via `product stage`
 - **2026-12-15** — feature.md created for '048-product-edit-title' — formal spec/plan attached via `product feature-init`
+- **2026-12-15** — feature '043-test-sandbox-wrapper' title set to "Merge-check runs verify suites inside the repo's test sandbox wrapper (wrapper key from the base verify.json, fail closed, bootstrap skip)" — via product edit
 
 ## Appendix — migrated details
 
