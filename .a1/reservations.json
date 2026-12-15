@@ -15,6 +15,25 @@
       "by": "059-hull-init-process",
       "at": "2026-12-15T11:33:15.959Z",
       "stage": "started"
+    },
+    {
+      "type": "code_scope",
+      "paths": [
+        "_shared/lib/product-cmd-edit.cjs",
+        "_shared/lib/help.cjs",
+        "docs/product/SCHEMA.md",
+        "_test-fixtures/product-edit-title/cases.sh",
+        "_test-fixtures/product-modules/run.sh",
+        "docs/product/ROADMAP.md",
+        "docs/product/index.json",
+        "docs/product/NEXT.md",
+        "docs/product/CHANGELOG-archive.md",
+        "docs/product/features/043-test-sandbox-wrapper/feature.md",
+        ".a1/phases/049-product-edit-title/"
+      ],
+      "by": "048-product-edit-title",
+      "at": "2026-12-15T14:00:35.879Z",
+      "stage": "started"
     }
   ]
 }

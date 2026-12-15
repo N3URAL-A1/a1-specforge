@@ -497,8 +497,8 @@ features:
       - 043-test-sandbox-wrapper
     started: null
     finished: null
-    spec_path: null
-    plan_path: null
+    spec_path: project/a1-specforge/spec/049-product-edit-title.md
+    plan_path: project/a1-specforge/plans/049-product-edit-title-wave-plan.md
   - id: 049-owner-questions-via-oskar
     milestone: continuous
     title: "Owner questions on the aiserver go to Oskar by SendMessage instead of an AskUserQuestion dialog (scope: aiserver sessions with a running Oskar; fallback to the dialog; Oskar answer counts as owner answer only with provenance check)"
@@ -701,7 +701,6 @@ None.
 
 ## Changelog
 
-- **2026-12-02** — feature '041-milestone-cancel' added — new feature via `product add-feature`
 - **2026-12-02** — feature.md created for '041-milestone-cancel' — formal spec/plan attached via `product feature-init`
 - **2026-12-02** — 041-milestone-cancel -> started — stage transition via `product stage`
 - **2026-12-02** — 037-verify-skill -> complete — stage transition via `product stage`
@@ -801,6 +800,7 @@ None.
 - **2026-12-15** — 058-merge-check-needs-hull-reason -> done — stage transition via `product stage`
 - **2026-12-15** — feature.md created for '059-hull-init-process' — formal spec/plan attached via `product feature-init`
 - **2026-12-15** — 059-hull-init-process -> started — stage transition via `product stage`
+- **2026-12-15** — feature.md created for '048-product-edit-title' — formal spec/plan attached via `product feature-init`
 
 ## Appendix — migrated details
 
