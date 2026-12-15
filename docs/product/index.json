@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-14T22:27:58.476Z",
+  "generated": "2026-12-15T07:16:19.374Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -730,6 +730,30 @@
       "id": "057-store-putfile-link-window",
       "milestone": "continuous",
       "title": "Owner store putFile(exclusive) leaves nlink 2 for a moment: a concurrent reader of q-/a- gets store_unsafe (fail-closed); fix on the writer side, never by relaxing the nlink check (Samuel, PR 228 review)",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [],
+      "started": null,
+      "finished": null,
+      "spec_path": null,
+      "plan_path": null
+    },
+    {
+      "id": "058-merge-check-needs-hull-reason",
+      "milestone": "continuous",
+      "title": "pr merge-check reports a refused sandbox guard (exit 98) as needs-hull instead of base_red_unreported",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [],
+      "started": null,
+      "finished": null,
+      "spec_path": null,
+      "plan_path": null
+    },
+    {
+      "id": "059-hull-init-process",
+      "milestone": "continuous",
+      "title": "outer-sandbox hull gets an init process so a suite is not PID 1 and outer_sandbox required:true becomes usable",
       "status": "planned",
       "stage": null,
       "depends_on": [],
