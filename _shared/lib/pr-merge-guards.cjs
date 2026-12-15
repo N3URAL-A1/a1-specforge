@@ -21,6 +21,9 @@ const GIT_MAX_BUFFER = 16 * 1024 * 1024;
 const FIDELITY_REL = '.a1/fidelity.json';
 const PROBES_REL = '.a1/live-probes.yaml';
 const A1_DIR = '.a1';
+// More name variants than this in the PR head make the state non-clearable: the attribute query takes every variant path as an argument and an
+// overflowing argument list would make the attributes read as unreadable and drop them from the fingerprint (Samuel, BL-1 round 2).
+const MAX_VARIANT_PATHS = 256;
 const CONFIG_KIND = 'config_change';
 const CONFIG_RULE = 'fidelity-config';
 /** Guarded config files: a change base..HEAD blocks the merge until a second reviewer upholds a config_change disposition (rule = fingerprint namespace). */
@@ -179,7 +182,7 @@ function attrKeyOf(project, rev, paths) {
 /** Attribute keys of base and head for the guard's paths. `unreadable` is true when either side could not be read (the caller blocks, fail-closed). */
 function attrKeys(project, baseSha, guard, baseSide, headSide) {
   // The paths of name variants too (Samuel, BL-1 review): a .gitattributes line for a variant changes the bytes a folding checkout reads from it.
-  const paths = [...new Set([guard.rel, ...baseSide.matched.map((t) => t.path), ...headSide.matched.map((t) => t.path), ...baseSide.variants, ...headSide.variants])];
+  const paths = [...new Set([guard.rel, ...baseSide.matched.map((t) => t.path), ...headSide.matched.map((t) => t.path), ...baseSide.variants.slice(0, MAX_VARIANT_PATHS), ...headSide.variants.slice(0, MAX_VARIANT_PATHS)])];
   const b = attrKeyOf(project, baseSha, paths);
   const h = attrKeyOf(project, 'HEAD', paths);
   if (b === null || h === null) return { base: b === null ? 'unreadable' : b, head: h === null ? 'unreadable-head' : h, unreadable: true };
@@ -218,7 +221,7 @@ function guardState(project, baseSha, guard, trees) {
   // `.a1` itself a symlink or submodule in the PR head (BL-2): the fingerprint names no target, so an entry could never say what it approved.
   const linkedA1 = head.special === 'symlink' || head.special === 'submodule';
   // Head side only (a PR that repairs a linked base file must be mergeable); a linked name variant counts as well (BL-1, backlog 6).
-  const notClearable = linkedHead || linkedA1 || Boolean(head.variantLinked);
+  const notClearable = linkedHead || linkedA1 || Boolean(head.variantLinked) || head.variants.length > MAX_VARIANT_PATHS;
   const attrs = treeUnreadable ? { base: '', head: '' } : attrKeys(project, baseSha, guard, base, head);
   // An attribute change only matters while the guarded file exists on a side (no file, nothing for the loader to read).
   const fileOnASide = base.matched.length > 0 || head.matched.length > 0 || base.variants.length > 0 || head.variants.length > 0;
@@ -277,7 +280,7 @@ function configChangeCheck(project, baseSha, entriesAtHead, guard, trees) {
   if (change === 'changed' && attrsChanged && base.key === head.key) change = 'attributes';
   const linkedPaths = linkedHead ? head.matched.filter((t) => SPECIAL_MODES[t.mode]).map((t) => t.path).join(', ') : '';
   const file = linkedPaths !== '' && !unreadable ? linkedPaths : !unreadable && !special && head.matched.length > 0 ? head.matched.map((t) => t.path).join(', ') : (!unreadable && !special && base.matched.length > 0 ? base.matched.map((t) => t.path).join(', ') : guard.rel);
-  const linkedVariantHint = 'a non-ASCII or case-variant name under .a1 is a symlink or gitlink in the PR head: remove it or make it a regular file; no disposition clears this';
+  const linkedVariantHint = 'a non-ASCII name under .a1 is a symlink or gitlink, or there are more than 256 of them, in the PR head: remove them or make them regular files; no disposition clears this';
   const linkedA1Hint = 'the PR head makes .a1 a symlink or a submodule: make it a real directory (its target lives outside the reviewed tree); no disposition clears this';
   const linkedHint = 'the guarded file in the PR head is a symlink or gitlink: make it a regular file (a link cannot be reviewed, its target lives outside the guarded path); no disposition clears this';
   const retired = D.retiredByFingerprint(entriesAtHead, CONFIG_KIND).get(fingerprint); // spec 045 FR-009: explain a returning retired fingerprint
