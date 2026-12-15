@@ -1,3 +1,22 @@
 {
-  "reservations": []
+  "reservations": [
+    {
+      "type": "code_scope",
+      "paths": [
+        "_shared/lib/verify-run.cjs",
+        "_shared/lib/verify-base.cjs",
+        "_shared/lib/pr-merge-check.cjs",
+        "_shared/lib/help-merge-check.cjs",
+        "_shared/lib/help-verify.cjs",
+        "_shared/gates-registry.md",
+        "_test-fixtures/a1-pr-merge-check/cases-needs-hull.sh",
+        "_test-fixtures/a1-pr-merge-check/run-tests.sh",
+        "_test-fixtures/a1-verify/check-runner-contract.cjs",
+        ".a1/phases/047-needs-hull-reason/"
+      ],
+      "by": "058-merge-check-needs-hull-reason",
+      "at": "2026-12-15T09:19:14.287Z",
+      "stage": "started"
+    }
+  ]
 }
