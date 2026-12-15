@@ -361,8 +361,8 @@ features:
     depends_on: []
     started: null
     finished: null
-    spec_path: null
-    plan_path: null
+    spec_path: project/a1-specforge/spec/050-unicode-check-code-files.md
+    plan_path: project/a1-specforge/plans/050-unicode-check-code-files-wave-plan.md
   - id: 036-ci-cost-guard
     milestone: continuous
     title: "CI cost guard (templates, ci audit, enforcement)"
@@ -491,12 +491,12 @@ features:
   - id: 048-product-edit-title
     milestone: continuous
     title: "product edit --title: retitle a roadmap feature through the CLI (keeps ROADMAP.md, index.json and feature.md in sync); then retitle 043 to its wrapper-logic-only scope"
-    status: planned
-    stage: null
+    status: done
+    stage: done
     depends_on:
       - 043-test-sandbox-wrapper
-    started: null
-    finished: null
+    started: 2026-12-15
+    finished: 2026-12-15
     spec_path: project/a1-specforge/spec/049-product-edit-title.md
     plan_path: project/a1-specforge/plans/049-product-edit-title-wave-plan.md
   - id: 049-owner-questions-via-oskar
@@ -701,13 +701,6 @@ None.
 
 ## Changelog
 
-- **2026-12-02** — 041-milestone-cancel -> started — stage transition via `product stage`
-- **2026-12-02** — 037-verify-skill -> complete — stage transition via `product stage`
-- **2026-12-02** — 037-verify-skill -> review — stage transition via `product stage`
-- **2026-12-02** — 037-verify-skill -> verify — stage transition via `product stage`
-- **2026-12-02** — 037-verify-skill -> merge — stage transition via `product stage`
-- **2026-12-02** — 037-verify-skill -> origin-cleanup — stage transition via `product stage`
-- **2026-12-02** — 037-verify-skill -> done — stage transition via `product stage`
 - **2026-12-03** — 041-milestone-cancel -> merge — stage transition via `product stage`
 - **2026-12-03** — 041-milestone-cancel -> origin-cleanup — stage transition via `product stage`
 - **2026-12-03** — 041-milestone-cancel -> done — stage transition via `product stage`
@@ -801,6 +794,13 @@ None.
 - **2026-12-15** — 059-hull-init-process -> started — stage transition via `product stage`
 - **2026-12-15** — feature.md created for '048-product-edit-title' — formal spec/plan attached via `product feature-init`
 - **2026-12-15** — feature '043-test-sandbox-wrapper' title set to "Merge-check runs verify suites inside the repo's test sandbox wrapper (wrapper key from the base verify.json, fail closed, bootstrap skip)" — via product edit
+- **2026-12-15** — 048-product-edit-title -> complete — stage transition via `product stage`
+- **2026-12-15** — 048-product-edit-title -> review — stage transition via `product stage`
+- **2026-12-15** — 048-product-edit-title -> verify — stage transition via `product stage`
+- **2026-12-15** — 048-product-edit-title -> merge — stage transition via `product stage`
+- **2026-12-15** — 048-product-edit-title -> origin-cleanup — stage transition via `product stage`
+- **2026-12-15** — 048-product-edit-title -> done — stage transition via `product stage`
+- **2026-12-15** — feature.md created for '035-unicode-check-code-files' — formal spec/plan attached via `product feature-init`
 
 ## Appendix — migrated details
 
