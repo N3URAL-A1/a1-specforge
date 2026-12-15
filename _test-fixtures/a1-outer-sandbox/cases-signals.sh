@@ -12,16 +12,18 @@
 #   SG9  a look-alike process outside the command tree gets no signal                                     SG10 a nohup hull ignores HUP, still forwards TERM
 #   SG11 no RUST_SIGPIPE leaks into the command (uutils env exports it with a list-less reset; the hull strips it)
 # Unit cases (a fake proc root below the case dir, a recording `kill` function, PIDs above 4194304 = the kernel's PID_MAX_LIMIT, so no
-# call can reach a real process): SGU1..SGU15.
+# call can reach a real process): SGU1..SGU17.
 #
 # Mutant arms (a hull copy with one change; the named label must go red), at the end of this file (sg_arms):
 #   a  signal list back to =INT,QUIT -> SG1, SG2             b  forward removed (SIGTERM to the sandbox pid again) -> SG4, SG5
 #   c  --as-pid-1 added -> SG7, SG3 (self-TERM half)         d  the search takes NSpid last field 1 instead of 2 -> SG4, SGU1
-#   e  re-check removed -> SGU10          f  parent-shape check removed -> SGU3        g  "at least two NSpid fields" removed -> SGU4
+#   e  re-check removed -> SGU10          f  reaper NSpid-ends-in-1 check removed -> SGU3        g  "at least two NSpid fields" removed -> SGU4
 #   h  descendant restriction removed -> SGU5                i  zombie exclusion removed -> SGU9       j  fallback removed -> SGU8
 #   k  "exactly one candidate" removed -> SGU7                l  re-check without the start time -> SGU10     m  re-check without the shape -> SGU10b
-#   n  depth 4 instead of 3 -> SGU6    o  depth 2 instead of 3 -> SGU6b    p  proc root taken from the environment -> SGU14
+#   n  reaper's parent no longer required to be the sandbox pid -> SGU6, SGU6b   o  reaper NSpid needs only one field -> SGU3b
+#   p  proc root taken from the environment -> SGU14
 #   q  a second grace killer per signal -> SGU12              r  the RUST_SIGPIPE strip removed -> SG11
+#   s  the forward before the grace killer again -> SGU16      t  stat comm cut at the first ") " -> SGU17
 # RED proof (git archive of origin/main af8dfe4, hull files equal 17ed694, run inside the known-good hull, 2026-12-15, RH_MODE bwrap): 950 passed, 29 failed, 11 skipped.
 #   FAIL: A11, SG1, SG2, SG4, SG5 (HUP, INT), SG6, SG8 (five phrases), SG9b, SG10 (TERM half), SGU1..SGU12 (SGU6b, SGU10b included), SGU14.
 #   PASS (controls): SG3, SG3b, SG7, SG9 (the look-alike is never signalled), SGU13, SGU15 and every other pre-existing case.
@@ -33,7 +35,7 @@ SG_SUITE_CHECKS=7           # the number of checks payload-sigsuite.sh reports
 SG_DEFAULTS='$SIG{INT}="DEFAULT"; $SIG{QUIT}="DEFAULT"; $SIG{HUP}="DEFAULT"; $SIG{TERM}="DEFAULT"; $SIG{PIPE}="DEFAULT";'
 SG_NOHUP='$SIG{INT}="DEFAULT"; $SIG{QUIT}="DEFAULT"; $SIG{HUP}="IGNORE"; $SIG{TERM}="DEFAULT"; $SIG{PIPE}="DEFAULT";'
 SG_IGNORING='$SIG{INT}="DEFAULT"; $SIG{QUIT}="DEFAULT"; $SIG{HUP}="IGNORE"; $SIG{TERM}="IGNORE"; $SIG{PIPE}="IGNORE";'
-SG_ROOT=""; SG_PID=""; SG_PIDS=()
+SG_ROOT=""; SG_PID=""; SG_PIDS=(); SG_COMM="fake cmd"   # SG_COMM: the comm field of the fake stat files
 
 # ---------- gates and helpers ----------
 # sg_gate <label>: the sandbox-only guard in the skip form of a sourced case file (an exit 2 would end the whole run-tests.sh where suites run bare)
@@ -130,7 +132,7 @@ sg_case_SG5() { # S5: HUP and INT. The INT run needs the default dispositions of
 sg_hull_copy() { # sg_hull_copy <dir>: a copy of the hull whose grace period is 1 s (the repo file stays untouched); SCRIPT is set by the caller
   local d=$1 h=${SCRIPT%/*} f
   mkdir -m 755 "$d" || exit 2
-  for f in outer-sandbox.sh outer-sandbox-prefix.sh rm-guard.sh; do cp "$h/$f" "$d/$f" || exit 2; done
+  for f in outer-sandbox-prefix.sh rm-guard.sh; do cp "$h/$f" "$d/$f" || exit 2; done
   sed 's/^OSBX_KILL_GRACE_SECS=10$/OSBX_KILL_GRACE_SECS=1/' "$h/outer-sandbox.sh" > "$d/outer-sandbox.sh" || exit 2
   grep -qx 'OSBX_KILL_GRACE_SECS=1' "$d/outer-sandbox.sh" || { echo "cases-signals.sh: the grace line of the hull copy was not rewritten" >&2; exit 2; }
 }
@@ -210,7 +212,7 @@ sg_fp() {
   local d="$SG_ROOT/$1" ns=${3// /$'\t'}
   mkdir -p "$d" || exit 2
   printf 'Name:\tfake\nState:\t%s (x)\nTgid:\t%s\nPid:\t%s\nPPid:\t%s\nNSpid:\t%s\nNSsid:\t1\n' "$4" "$1" "$1" "$2" "$ns" > "$d/status" || exit 2
-  printf '%s (fake cmd) %s %s %s %s 0\n' "$1" "$4" "$2" "$SG_ZEROS" "$5" > "$d/stat" || exit 2   # field 2 holds a space: a parser must cut at the last ")"
+  printf '%s (%s) %s %s %s %s 0\n' "$1" "$SG_COMM" "$4" "$2" "$SG_ZEROS" "$5" > "$d/stat" || exit 2   # field 2 holds a space (and in SGU17 a ")"): a parser must cut at the last ") "
   SG_PIDS+=("$1")
 }
 sg_tree_ok() { sg_fp "$SG_CHILD" 4200900 "$SG_CHILD" S 100; sg_fp 4200001 "$SG_CHILD" "4200001 1" S 101; sg_fp 4200002 4200001 "4200002 2" S 102; }
@@ -246,6 +248,8 @@ sgf_reuse_shape() {
 }
 sgf_twice() { OSBX_CHILD=$SG_CHILD; OSBX_KILL_GRACE_SECS=0; osbx_on_signal 15; osbx_on_signal 15; wait "$OSBX_KILLER"; }
 sgf_deferred() { OSBX_CHILD=""; osbx_on_signal 15; }
+sgf_order() { osbx_fwd_signal() { printf 'killer=%s\n' "${OSBX_KILLER:+set}" >> "$CASE/order"; }; OSBX_CHILD=$SG_CHILD; OSBX_KILL_GRACE_SECS=0; osbx_on_signal 15; wait "$OSBX_KILLER"; }
+sgf_find() { osbx_fwd_find "$SG_CHILD"; }
 sgf_probe() { kill -TERM "$SG_CHILD"; }
 
 sg_case_SGU1() { # a valid tree: exactly one signal, to the command, none to the sandbox pid
@@ -262,6 +266,8 @@ sg_case_SGU2() { # the same number goes through
 }
 sg_case_SGU3() { sg_gate SGU3 || return 0; sg_ucase 3; sg_tree_ok; sg_fp 4200001 "$SG_CHILD" "4200001 7" S 101; sg_unit sgf_fwd15
   sg_fallback "SGU3 the parent's NSpid does not end in 1: no target, fallback to the sandbox pid, stderr empty"; }
+sg_case_SGU3b() { sg_gate SGU3b || return 0; sg_ucase 31; sg_tree_ok; sg_fp 4200001 "$SG_CHILD" "1" S 101; sg_unit sgf_fwd15
+  sg_fallback "SGU3b the reaper's NSpid has a single field (1): not bwrap's reaper, no target, fallback, stderr empty"; }
 sg_case_SGU4() { sg_gate SGU4 || return 0; sg_ucase 4; sg_tree_ok; sg_fp 4200002 4200001 "2" S 102; sg_unit sgf_fwd15
   sg_fallback "SGU4 a single-field NSpid 2 is no target: fallback, stderr empty"; }
 sg_case_SGU5() { # a look-alike tree whose parent chain never reaches the sandbox pid
@@ -272,16 +278,20 @@ sg_case_SGU5() { # a look-alike tree whose parent chain never reaches the sandbo
   sg_fallback "SGU5 not a descendant of the sandbox pid: no target, fallback; the foreign pid is never signalled"
   check "SGU5 the foreign pid 4200011 never appears in the recorder" "$(! grep -q 4200011 "$CASE/kills"; echo $?)"
 }
-sg_case_SGU6() { # 4 levels below the sandbox pid are too deep, 3 are the limit
+sg_case_SGU6() { # target -> reaper -> sandbox pid is the measured chain: one more level is no target; a bait under an orphan "reaper" never counts
   sg_gate SGU6 || return 0
   sg_ucase 6; sg_fp "$SG_CHILD" 4200900 "$SG_CHILD" S 100
-  sg_fp 4200001 "$SG_CHILD" 4200001 S 101; sg_fp 4200003 4200001 4200003 S 103; sg_fp 4200004 4200003 "4200004 1" S 104; sg_fp 4200005 4200004 "4200005 2" S 105
-  sg_unit sgf_fwd15
-  sg_fallback "SGU6 the match is 4 levels below the sandbox pid: too deep, fallback"
-  sg_ucase 61; sg_fp "$SG_CHILD" 4200900 "$SG_CHILD" S 100
   sg_fp 4200001 "$SG_CHILD" 4200001 S 101; sg_fp 4200004 4200001 "4200004 1" S 104; sg_fp 4200005 4200004 "4200005 2" S 105
   sg_unit sgf_fwd15
-  sg_expect "SGU6b the match is 3 levels below the sandbox pid (systemd-run level included): found" "-15 4200005"
+  sg_fallback "SGU6 the match is 3 levels below the sandbox pid (one level more than the measured chain): no target, fallback"
+  sg_ucase 61; sg_tree_ok
+  sg_fp 4200020 4200001 "4200020 1" S 120; sg_fp 4200021 4200020 "4200021 2" S 121   # an orphan with NSpid ...1 under the reaper (nested unshare), and a Y with NSpid ...2 under it
+  sg_unit sgf_fwd15
+  sg_expect "SGU6b a bait Y under an orphan X (NSpid ...1) under the reaper does not count: the real command alone gets the signal" "-15 4200002"
+  sg_ucase 62; sg_fp "$SG_CHILD" 4200900 "$SG_CHILD" S 100; sg_fp 4200001 "$SG_CHILD" "4200001 1" S 101
+  sg_fp 4200020 4200001 "4200020 1" S 120; sg_fp 4200021 4200020 "4200021 2" S 121
+  sg_unit sgf_fwd15
+  sg_fallback "SGU6c only the bait under the orphan exists (the command is gone): no target, fallback"
 }
 sg_case_SGU7() { # two candidates: no target
   sg_gate SGU7 || return 0
@@ -313,6 +323,17 @@ sg_case_SGU13() { # the deferred window: no sandbox pid yet: exit 128+N, nothing
   sg_ucase 13; sg_tree_ok; sg_unit sgf_deferred
   check "SGU13 a signal before the sandbox pid exists: exit 143, no signal sent" "$([[ "$SG_URC" -eq 143 && ! -s "$CASE/kills" ]]; echo $?)" "rc=$SG_URC kills: $(sg_kills | tr '\n' ' ')"
 }
+sg_case_SGU16() { # the grace killer is started BEFORE the forward: its 10 s clock starts at the signal, not after the /proc scan
+  sg_gate SGU16 || return 0
+  sg_ucase 16; sg_unit sgf_order
+  check "SGU16 osbx_on_signal starts the grace killer before it calls osbx_fwd_signal" "$([[ "$(cat "$CASE/order" 2>/dev/null)" = killer=set ]]; echo $?)" "order file: $(cat "$CASE/order" 2>/dev/null) stderr: $(head -c 200 "$CASE/u.err")"
+}
+sg_case_SGU17() { # a comm field holding a ")" must not shift the start time (field 22): the parse cuts at the LAST ") "
+  sg_gate SGU17 || return 0
+  sg_ucase 17; sg_tree_ok; SG_COMM="(a) b"; sg_fp 4200002 4200001 "4200002 2" S 102; SG_COMM="fake cmd"
+  sg_unit sgf_find
+  check "SGU17 comm '(a) b' in stat: the start time is still field 22 (find prints '4200002 102')" "$([[ "$(cat "$CASE/u.out")" = '4200002 102' ]]; echo $?)" "out: $(head -c 100 "$CASE/u.out") stderr: $(head -c 200 "$CASE/u.err")"
+}
 sg_case_SGU14() { # no environment variable steers the search
   sg_gate SGU14 || return 0
   sg_ucase 14
@@ -330,7 +351,7 @@ sg_case_SGU15() { # the kit itself: every fake pid out of the kernel's range, th
 
 sg_run_all() {
   local c
-  for c in SG1 SG2 SG3 SG4 SG5 SG6 SG7 SG8 SG9 SG10 SG11 SGU1 SGU2 SGU3 SGU4 SGU5 SGU6 SGU7 SGU8 SGU9 SGU10 SGU11 SGU12 SGU13 SGU14 SGU15; do "sg_case_$c"; done
+  for c in SG1 SG2 SG3 SG4 SG5 SG6 SG7 SG8 SG9 SG10 SG11 SGU1 SGU2 SGU3 SGU3b SGU4 SGU5 SGU6 SGU7 SGU8 SGU9 SGU10 SGU11 SGU12 SGU13 SGU14 SGU15 SGU16 SGU17; do "sg_case_$c"; done
 }
 sg_run_all
 
@@ -346,18 +367,25 @@ sg_arms() {
   gm_mutant "d the search takes NSpid last field 1"      sg_case_SG4   SG4   "$pf 2 2 || return 1" "$pf 2 1 || return 1"
   gm_mutant "d the search takes NSpid last field 1"      sg_case_SGU1  SGU1  "$pf 2 2 || return 1" "$pf 2 1 || return 1"
   gm_mutant "e re-check removed"                         sg_case_SGU10 "SGU10 another start" '&& osbx_fwd_recheck "$pid" "$start" "$child" 2>/dev/null; then' '; then'
-  gm_mutant "f parent-shape check removed"               sg_case_SGU3  SGU3  'osbx_fwd_read "$par" && osbx_fwd_last "$OSBX_F_NSPID" 1 1 || return 1' 'true'
+  gm_mutant "f reaper-NSpid-ends-in-1 check removed"     sg_case_SGU3  SGU3  'osbx_fwd_last "$OSBX_F_NSPID" 2 1 || return 1' ':'
   gm_mutant "g at-least-two-NSpid-fields check removed"  sg_case_SGU4  SGU4  "$pf 2 2 || return 1" "$pf 1 2 || return 1"
-  gm_mutant "h descendant restriction removed"           sg_case_SGU5  SGU5  '[ "$p" = "$2" ] && return 0' 'return 0'
+  gm_mutant "h descendant restriction removed"           sg_case_SGU5  SGU5  '[ "$OSBX_F_PPID" = "$2" ]' 'true'
   gm_mutant "i zombie exclusion removed"                 sg_case_SGU9  SGU9  'Z|X|"") return 1' '"") return 1'
   gm_mutant "j fallback removed"                         sg_case_SGU8  SGU8  'kill -TERM "$child" 2>/dev/null' ':'
   gm_mutant "k exactly-one-candidate check removed"      sg_case_SGU7  SGU7  '[ "$n" = 1 ] || return 1' '[ "$n" -ge 1 ] || return 1'
   gm_mutant "l re-check without the start time"          sg_case_SGU10 "SGU10 another start" 'osbx_fwd_start "$1" && [ "$OSBX_F_START" = "$2" ]' 'osbx_fwd_start "$1"'
   gm_mutant "m re-check without the shape"               sg_case_SGU10 SGU10b 'osbx_fwd_shape "$1" "$3" && osbx_fwd_start "$1"' 'osbx_fwd_start "$1"'
-  gm_mutant "n depth 4 instead of 3"                     sg_case_SGU6  "SGU6 the match is 4" 'OSBX_FWD_DEPTH=3   #' 'OSBX_FWD_DEPTH=4   #'
-  gm_mutant "o depth 2 instead of 3"                     sg_case_SGU6  SGU6b 'OSBX_FWD_DEPTH=3   #' 'OSBX_FWD_DEPTH=2   #'
+  gm_mutant "n reaper's parent not the sandbox pid (chain depth)" sg_case_SGU6 "SGU6 the match is 3" '[ "$OSBX_F_PPID" = "$2" ]' 'true'
+  gm_mutant "n reaper's parent not the sandbox pid (bait)" sg_case_SGU6 SGU6b '[ "$OSBX_F_PPID" = "$2" ]' 'true'
+  gm_mutant "o reaper NSpid needs only one field"        sg_case_SGU3b SGU3b 'osbx_fwd_last "$OSBX_F_NSPID" 2 1 || return 1' 'osbx_fwd_last "$OSBX_F_NSPID" 1 1 || return 1'
   gm_mutant "p proc root taken from the environment"     sg_case_SGU14 SGU14 'OSBX_PROC_ROOT=/proc' 'OSBX_PROC_ROOT=${OSBX_PROC_ROOT:-/proc}'
   gm_mutant "q a second grace killer per signal"         sg_case_SGU12 SGU12 'if [ -z "$OSBX_KILLER" ]; then' 'if true; then'
+  gm_mutant "s the forward before the grace killer again" sg_case_SGU16 SGU16 '    osbx_fwd_signal "$1" "$OSBX_CHILD"
+' '' '  if [ -n "$OSBX_CHILD" ]; then
+    if [ -z "$OSBX_KILLER" ]; then' '  if [ -n "$OSBX_CHILD" ]; then
+    osbx_fwd_signal "$1" "$OSBX_CHILD"
+    if [ -z "$OSBX_KILLER" ]; then'
+  gm_mutant "t stat comm cut at the first \") \""        sg_case_SGU17 SGU17 '${line##*) }' '${line#*) }'
   gm_mutant "r the RUST_SIGPIPE strip removed"           sg_case_SG11  SG11  'env --default-signal -- env -u RUST_SIGPIPE -- "$@")' 'env --default-signal -- "$@")'
 }
 sg_arms

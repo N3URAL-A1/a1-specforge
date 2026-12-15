@@ -433,11 +433,14 @@ has one active writer.
 Before the sandbox starts the script appends the pattern .a1/phases/*/gate-log.jsonl to
 <common .git>/info/exclude if it is missing (gate-log.cjs cannot do it inside; nothing else is touched).
 
-Signals (spec 048): the command starts with every signal at its default, whatever the caller of this script ignored (nohup, trap ''). A HUP, INT or TERM sent
-to this script while the sandbox runs is forwarded as the same signal to the command itself (namespace PID 2), so its own trap runs; after 10 s (OSBX_KILL_GRACE_SECS) the
-whole sandbox gets SIGKILL, and the exit status is 128+N of the signal this script got. bwrap's own reaper is PID 1 and the command is PID 2 (--as-pid-1 is never used, no
-init process is added). If the command cannot be found (it already ended, no /proc), SIGTERM goes to the sandbox as before. A signal that was ignored when this script
-started is ignored by it and not forwarded: under nohup a HUP to this script does nothing (bash cannot trap an inherited ignore); TERM and INT still are forwarded.
+Signals (spec 048): the command starts with every signal at its default, whatever the caller of this script ignored (nohup,
+trap ''). A HUP, INT or TERM sent to this script while the sandbox runs is forwarded as the same signal to the command itself
+(namespace PID 2), so its own trap runs; after 10 s (OSBX_KILL_GRACE_SECS, counted from the signal) the whole sandbox gets
+SIGKILL, and the exit status is 128+N of the signal this script got. bwrap's own reaper is PID 1 and the command is PID 2
+(--as-pid-1 is never used, no init process is added). If the command cannot be found (it already ended, no /proc, the process
+tree is not the measured one), SIGTERM goes to the sandbox as before. A signal that was ignored when this script started is
+ignored by it and not forwarded: under nohup a HUP to this script does nothing (bash cannot trap an inherited ignore); TERM and
+INT still are forwarded.
 
 Exit codes: the command's own status; 97 usage or setup failure (also an invalid cap, a refused
 install command while the network is on, A1_OUTER_GH=1 with the network off, a refused base dir, an invalid outer_sandbox or tmp prefix); 99 no usable sandbox (bwrap or systemd-run --user --scope
@@ -666,11 +669,11 @@ osbx_defer() { OSBX_PENDING=$1; }
 osbx_on_signal() {
   OSBX_SIG=$1
   if [ -n "$OSBX_CHILD" ]; then
-    osbx_fwd_signal "$1" "$OSBX_CHILD"
-    if [ -z "$OSBX_KILLER" ]; then
+    if [ -z "$OSBX_KILLER" ]; then   # first: the grace clock starts at the signal, not after the /proc scan of the forward
       ( sleep "$OSBX_KILL_GRACE_SECS"; kill -KILL "$OSBX_CHILD" 2>/dev/null ) >/dev/null 2>&1 </dev/null &
       OSBX_KILLER=$!
     fi
+    osbx_fwd_signal "$1" "$OSBX_CHILD"
   else
     exit $((128 + $1))
   fi

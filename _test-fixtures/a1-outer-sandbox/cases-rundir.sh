@@ -157,6 +157,7 @@ check "A9 only the run dir's home and tmp are bound writable (not the run dir it
 check "A9a nothing bound anywhere names the run dir's meta dir or the marker (the payload cannot reach them)" "$(! grep -q "$RUN_V/meta" "$A" && ! grep -q 'a1-outer-run' "$A"; echo $?)"
 check "A10 the common .git is bound read-only" "$(argv_seq "$A" --ro-bind "$CASE/wt/.git" "$CASE/wt/.git"; echo $?)"
 check "A11 the command comes after --, behind the list-less signal reset (env --default-signal -- env -u RUST_SIGPIPE --, spec 048)" "$(tail -9 "$A" | head -1 | grep -qx -- '--' && argv_seq "$A" -- env --default-signal -- env -u RUST_SIGPIPE -- true; echo $?)" "tail: $(tail -9 "$A" | tr '\n' ' ')"
+check "A11b the stub bwrap argv has --unshare-pid and never --as-pid-1 (FR-003, spec 048)" "$(argv_seq "$A" --unshare-pid && ! grep -qx -- --as-pid-1 "$A"; echo $?)"
 
 # ---------- concurrent runs: separate run dirs ----------
 case_start concurrent

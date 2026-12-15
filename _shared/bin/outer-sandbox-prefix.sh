@@ -288,8 +288,8 @@ osbx_run_sandbox() {
   [ -z "$OSBX_PENDING" ] || exit $((128 + OSBX_PENDING))   # a signal came during the setup: nothing started, the EXIT trap cleans up
   # the payload is started by a `&` job, which ignores SIGINT and SIGQUIT, and a caller may have ignored more (nohup: HUP): `env --default-signal` (no list) in the
   # bwrap argv resets EVERY signal of the command to its default (spec 048), so nothing the hull's own start inherited reaches the command. uutils env (the env of Ubuntu 26.04)
-# then exports RUST_SIGPIPE=default to what it starts when SIGPIPE is in the reset (measured, env 0.10.0): the second `env -u RUST_SIGPIPE` takes it out again, so the
-# environment inside stays exactly the allowlist (E1). Nothing is reset or set by the second env; GNU env has no such variable and the unset does nothing there.
+  # then exports RUST_SIGPIPE=default to what it starts when SIGPIPE is in the reset (measured, env 0.10.0): the second `env -u RUST_SIGPIPE` takes it out again, so the
+  # environment inside stays exactly the allowlist (E1). Nothing is reset or set by the second env; GNU env has no such variable and the unset does nothing there.
   for w in "${bw[@]}"; do
     if [ "$OSBX_SD_EXPANDS" = 1 ]; then esc+=("${w//\$/\$\$}"); else esc+=("$w"); fi   # every word, the payload's too, reaches bwrap as it was
   done
@@ -361,15 +361,18 @@ osbx_rw_overlap() {
 # the outer bwrap (bwrap does not forward signals: the command would be SIGKILLed through --die-with-parent and its trap would never run). bwrap installs its own
 # reaper as PID 1 of the new PID namespace and runs the command as PID 2; no init process is added and `--as-pid-1` is never used.
 # The target is the ONE process of the host's /proc that
-#   - is reached from the sandbox pid (OSBX_CHILD) by the PPid chain in at most OSBX_FWD_DEPTH steps (systemd-run, bwrap, bwrap's reaper, the command),
-#   - has an NSpid of at least two fields whose last field is 2 (PID 2 of the new namespace), a parent whose NSpid ends in 1 (bwrap's reaper) and is not a zombie or dead,
+#   - sits directly below bwrap's reaper, which sits directly below the sandbox pid (OSBX_CHILD): target -> reaper -> OSBX_CHILD, two levels. That is the MEASURED chain
+#     (systemd-run --scope execs bwrap). A deeper real chain, e.g. one more systemd-run level, is unmeasured: the forward would then only fall back to SIGTERM on the sandbox
+#     pid, never hit a wrong process; the live measurement (plan L1-L3) may justify a deeper search. An orphan with an NSpid ending in 1 that bwrap's reaper adopted
+#     (a nested unshare inside the sandbox) is no reaper: its PPid is not OSBX_CHILD, so a process below it never counts,
+#   - has an NSpid of at least two fields whose last field is 2 (PID 2 of the new namespace), a reaper whose NSpid also has at least two fields and ends in 1, and is not a
+#     zombie or dead,
 #   - is unique (a second candidate means no target), and is checked AGAIN (same shape, same start time, field 22 of stat) right before the kill.
 # Anything else falls back, silently, to what origin/main did: SIGTERM to the sandbox pid. The pid is read from /proc and a recheck narrows, but cannot close, the window
 # in which a pid could be reused (microseconds; accepted, see the security review of spec 048). Only shell builtins are used (the host PATH stays OSBX_HOST_PATH).
 # OSBX_PROC_ROOT is a constant of this script: an environment value of that name is overwritten when the file is sourced; only the unit cases change it, after sourcing.
 # ---------------------------------------------------------------------------------------------------------------------------
 OSBX_PROC_ROOT=/proc
-OSBX_FWD_DEPTH=3   # levels below the sandbox pid the command may sit (systemd-run, bwrap, bwrap's reaper, command: the command is 2 or 3 below)
 
 # osbx_fwd_read PID: reads the status of PID below the proc root into OSBX_F_STATE (first letter), OSBX_F_PPID and OSBX_F_NSPID; fails when it cannot (a pid must be digits only)
 osbx_fwd_read() {
@@ -391,18 +394,14 @@ osbx_fwd_last() { local f; read -r -a f <<< "${1//$'\t'/ }"; [ "${#f[@]}" -ge "$
 
 # osbx_fwd_shape PID CHILD: success when PID has the shape of the command of the sandbox CHILD (see the block above)
 osbx_fwd_shape() {
-  local p=$1 step=0 par
-  osbx_fwd_read "$p" || return 1
+  local par
+  osbx_fwd_read "$1" || return 1
   case $OSBX_F_STATE in Z|X|"") return 1;; esac
   osbx_fwd_last "$OSBX_F_NSPID" 2 2 || return 1
   par=$OSBX_F_PPID
-  osbx_fwd_read "$par" && osbx_fwd_last "$OSBX_F_NSPID" 1 1 || return 1
-  while [ "$step" -lt "$OSBX_FWD_DEPTH" ]; do
-    osbx_fwd_read "$p" || return 1
-    p=$OSBX_F_PPID; step=$((step + 1))
-    [ "$p" = "$2" ] && return 0
-  done
-  return 1
+  osbx_fwd_read "$par" || return 1
+  osbx_fwd_last "$OSBX_F_NSPID" 2 1 || return 1
+  [ "$OSBX_F_PPID" = "$2" ]
 }
 
 # osbx_fwd_start PID: start time of PID (field 22 of stat) into OSBX_F_START; the comm field may hold spaces, so it is cut at the last ") "
