@@ -272,3 +272,13 @@ MG_E33="$(mg_git "$MG_P" hash-object -w --stdin </dev/null)"
 MG_T33="$( { mg_git "$MG_P" ls-tree HEAD; printf '100644 blob %s\t.git\n' "$MG_E33"; } | mg_git "$MG_P" mktree)"
 mg_git "$MG_P" update-ref HEAD "$(mg_git "$MG_P" commit-tree "$MG_T33" -p HEAD -m 'unreadable head tree')"
 expect "G33 one side unreadable for read-tree, files unchanged: blocks as attributes_unreadable (both guards)" "attributes_unreadable,attributes_unreadable" "$(mg_guard "$MG_T30")"
+
+# --- SEC-5 (spec 020 review, 056-config-guard-unreadable-blob): a blob git cannot read is not an unchanged file --------------------------
+# base and head name the SAME blob and that blob is gone from the object store: both sides read as null, so they compared equal and the
+# guard let the file through. A guarded file whose content cannot be read must block (fail closed), like an unreadable tree.
+mg_pr g34 mg_base_both
+MG_B34="$(mg_git "$MG_P" rev-parse main:.a1/live-probes.yaml)"
+node -e 'require("fs").unlinkSync(process.argv[1])' "$MG_P/.git/objects/${MG_B34:0:2}/${MG_B34:2}"
+if mg_git "$MG_P" cat-file blob "$MG_B34" >/dev/null 2>&1; then MG_C34=0; else MG_C34=1; fi
+expect "G34 control: the blob is really unreadable" "1" "$MG_C34"
+expect "G34 same unreadable blob on both sides: blocks as unreadable (probes guard only)" "unreadable" "$(mg_guard "$MG_T30")"
