@@ -608,13 +608,13 @@ features:
   - id: 059-hull-init-process
     milestone: continuous
     title: "outer-sandbox hull gets an init process so a suite is not PID 1 and outer_sandbox required:true becomes usable"
-    status: planned
-    stage: null
+    status: in-flight
+    stage: started
     depends_on: []
-    started: null
+    started: 2026-12-15
     finished: null
-    spec_path: null
-    plan_path: null
+    spec_path: project/a1-specforge/spec/048-hull-init-process.md
+    plan_path: project/a1-specforge/plans/048-hull-init-process-wave-plan.md
 next: 006-specforge-kritis-profile
 ---
 
@@ -701,8 +701,6 @@ None.
 
 ## Changelog
 
-- **2026-12-02** — feature.md created for '037-verify-skill' — formal spec/plan attached via `product feature-init`
-- **2026-12-02** — 037-verify-skill -> started — stage transition via `product stage`
 - **2026-12-02** — feature '041-milestone-cancel' added — new feature via `product add-feature`
 - **2026-12-02** — feature.md created for '041-milestone-cancel' — formal spec/plan attached via `product feature-init`
 - **2026-12-02** — 041-milestone-cancel -> started — stage transition via `product stage`
@@ -801,6 +799,8 @@ None.
 - **2026-12-15** — 058-merge-check-needs-hull-reason -> merge — stage transition via `product stage`
 - **2026-12-15** — 058-merge-check-needs-hull-reason -> origin-cleanup — stage transition via `product stage`
 - **2026-12-15** — 058-merge-check-needs-hull-reason -> done — stage transition via `product stage`
+- **2026-12-15** — feature.md created for '059-hull-init-process' — formal spec/plan attached via `product feature-init`
+- **2026-12-15** — 059-hull-init-process -> started — stage transition via `product stage`
 
 ## Appendix — migrated details
 
