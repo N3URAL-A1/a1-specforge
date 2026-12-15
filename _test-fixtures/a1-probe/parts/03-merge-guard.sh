@@ -431,15 +431,20 @@ mg_pr g54c mg_base_both; MG_BL54="$(printf 'x\n' | mg_git "$MG_P" hash-object -w
 node -e 'let o="";for(let i=0;i<20001;i++)o+="100644 blob "+process.argv[1]+"\t.a1/\u017fw"+i+"\n";process.stdout.write(o)' "$MG_BL54" | mg_git "$MG_P" update-index --index-info; mg_git "$MG_P" commit -q -m "20001 variants"
 expect "G54c more than 20000 name variants: not clearable" "true,true" "$(cd "$MG_P" && node -e 'const G=require(process.argv[1]);const b=require("child_process").execFileSync("git",["rev-parse","main"],{encoding:"utf8"}).trim();console.log([...G.configGuardStates(process.cwd(),b).values()].map(x=>String(x&&x.notClearable)).join(","))' "$SHARED/lib/pr-merge-guards.cjs")"
 # G55 (item 7): an unreadable tree has no content a fingerprint could bind: it is not clearable (an environment error: fetch the objects).
-mg_pr g55 mg_base_both; MG_T55="$(mg_git "$MG_P" rev-parse "main:.a1")"; rm -f "$MG_P/.git/objects/${MG_T55:0:2}/${MG_T55:2}"; mg_check
+mg_pr g55 mg_base_both; MG_T55="$(mg_git "$MG_P" rev-parse "main:.a1")"; MG_O55="$MG_P/.git/objects/${MG_T55:0:2}/${MG_T55:2}"; cp "$MG_O55" "$WORK/g55.obj"; rm -f "$MG_O55"; mg_check
 expect "G55 precondition: an unreadable base tree blocks (exit 1 or 2)" "1" "$([[ "$MG_RC" == 1 || "$MG_RC" == 2 ]] && echo 1 || echo 0)"
-for MG_R55 in fidelity_config_changed probes_config_changed; do
-  MG_F55="$(mg_js "j.reasons.find(r=>r.reason==='$MG_R55').fingerprint")"
+mg_fps55() { (cd "$MG_P" && node -e 'const G=require(process.argv[1]);const b=require("child_process").execFileSync("git",["rev-parse","main"],{encoding:"utf8"}).trim();console.log(G.configChangeChecks(process.cwd(),b,[]).reasons.map(r=>r.fingerprint).join(" "))' "$SHARED/lib/pr-merge-guards.cjs"); }
+MG_FPS55="$(mg_fps55)"   # the merge-check itself prints no JSON when the tree is unreadable: ask the guard directly
+expect "G55 precondition: both guards report a fingerprint for the unreadable tree" "2" "$(wc -w <<<"$MG_FPS55" | tr -d ' ')"
+# `disposition add` and the commit need the tree object (they read it): put it back, record both entries, commit, then break it again
+cp "$WORK/g55.obj" "$MG_O55"; MG_H55="$(mg_git "$MG_P" rev-parse HEAD)"
+for MG_F55 in $MG_FPS55; do
   mg_dis add --kind config_change --fingerprint "$MG_F55" --reason "fixture: reviewed" --by fx
   mg_dis review "$MG_F55" --verdict upheld --reason "fixture: ok" --by reviewer
-done; mg_git "$MG_P" add -A; mg_git "$MG_P" commit -q -m "upheld both"
-rm -f "$MG_P/.git/objects/${MG_T55:0:2}/${MG_T55:2}"   # git add wrote the tree object again: break it once more
-mg_check
+done
+mg_git "$MG_P" add -A; mg_git "$MG_P" commit -q -m "upheld both"
+expect "G55 the entries are committed (HEAD moved)" "moved" "$([[ "$(mg_git "$MG_P" rev-parse HEAD)" != "$MG_H55" ]] && echo moved || echo same)"
+rm -f "$MG_O55"; mg_check
 expect "G55 upheld entries for the unreadable-tree fingerprint do not clear it (exit stays 1 or 2)" "1" "$([[ "$MG_RC" == 1 || "$MG_RC" == 2 ]] && echo 1 || echo 0)"
 expect "G55 the guard marks the unreadable tree as not clearable (an entry could not say what it approved)" "true,true" "$(cd "$MG_P" && node -e 'const G=require(process.argv[1]);const b=require("child_process").execFileSync("git",["rev-parse","main"],{encoding:"utf8"}).trim();console.log([...G.configGuardStates(process.cwd(),b).values()].map(x=>String(x&&x.notClearable)).join(","))' "$SHARED/lib/pr-merge-guards.cjs")"
 # G56 (item 8): the structured fingerprint text is injective: two different trees never share a fingerprint.
