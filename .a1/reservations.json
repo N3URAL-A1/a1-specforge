@@ -1,20 +1,3 @@
 {
-  "reservations": [
-    {
-      "type": "code_scope",
-      "paths": [
-        "_shared/bin/outer-sandbox.sh",
-        "_shared/bin/outer-sandbox-prefix.sh",
-        "_test-fixtures/a1-outer-sandbox/cases-signals.sh",
-        "_test-fixtures/a1-outer-sandbox/payload-sigsuite.sh",
-        "_test-fixtures/a1-outer-sandbox/run-tests.sh",
-        "_test-fixtures/a1-outer-sandbox/cases-rundir.sh",
-        "_test-fixtures/a1-outer-sandbox/cases-guards.sh",
-        ".a1/phases/048-hull-init-process/"
-      ],
-      "by": "059-hull-init-process",
-      "at": "2026-12-15T11:33:15.959Z",
-      "stage": "started"
-    }
-  ]
+  "reservations": []
 }

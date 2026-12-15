@@ -607,12 +607,12 @@ features:
     plan_path: project/a1-specforge/plans/047-needs-hull-reason-wave-plan.md
   - id: 059-hull-init-process
     milestone: continuous
-    title: "outer-sandbox hull gets an init process so a suite is not PID 1 and outer_sandbox required:true becomes usable"
-    status: in-flight
-    stage: started
+    title: "outer-sandbox hull: the command starts with default signal dispositions and gets the hull's TERM/HUP/INT forwarded; the PID-1 premise is refuted (bwrap already runs it as PID 2)"
+    status: done
+    stage: done
     depends_on: []
     started: 2026-12-15
-    finished: null
+    finished: 2026-12-15
     spec_path: project/a1-specforge/spec/048-hull-init-process.md
     plan_path: project/a1-specforge/plans/048-hull-init-process-wave-plan.md
   - id: 060-fidelity-classify-subshell-node-test
@@ -712,10 +712,6 @@ None.
 
 ## Changelog
 
-- **2026-12-07** — feature '044-codex-on-request' added — new feature via `product add-feature`
-- **2026-12-07** — feature.md created for '044-codex-on-request' — formal spec/plan attached via `product feature-init`
-- **2026-12-08** — feature '045-specforge-test-guard' added — new feature via `product add-feature`
-- **2026-12-08** — feature '046-production-rmtree-guard' added — new feature via `product add-feature`
 - **2026-12-08** — feature '047-outer-sandbox-hull' added — new feature via `product add-feature`
 - **2026-12-08** — feature.md created for '045-specforge-test-guard' — formal spec/plan attached via `product feature-init`
 - **2026-12-08** — feature '048-product-edit-title' added — new feature via `product add-feature`
@@ -812,6 +808,10 @@ None.
 - **2026-12-15** — 055-fidelity-unresolved-ci-match -> origin-cleanup — stage transition via `product stage`
 - **2026-12-15** — 055-fidelity-unresolved-ci-match -> done — stage transition via `product stage`
 - **2026-12-15** — feature '060-fidelity-classify-subshell-node-test' added — new feature via `product add-feature`
+- **2026-12-15** — 059-hull-init-process -> merge — stage transition via `product stage`
+- **2026-12-15** — 059-hull-init-process -> origin-cleanup — stage transition via `product stage`
+- **2026-12-15** — 059-hull-init-process -> done — stage transition via `product stage`
+- **2026-12-15** — feature '059-hull-init-process' title set to "outer-sandbox hull: the command starts with default signal dispositions and gets the hull's TERM/HUP/INT forwarded; the PID-1 premise is refuted (bwrap already runs it as PID 2)" — via product edit
 
 ## Appendix — migrated details
 
