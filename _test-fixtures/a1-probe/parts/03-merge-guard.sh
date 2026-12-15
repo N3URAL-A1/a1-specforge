@@ -340,3 +340,80 @@ expect_has "G42b the hint names the way out (a real directory)" "$(mg_js 'j.reas
 mg_pr g43 mg_base_both; MG_C43="$(mg_git "$MG_P" rev-parse HEAD)"; mg_git "$MG_P" rm -rq --cached .a1; mg_git "$MG_P" update-index --add --cacheinfo "160000,$MG_C43,.a1"; mg_git "$MG_P" commit -q -m ".a1 becomes a submodule entry"
 MG_G43="$(mg_guard "$MG_T30")"
 expect_has "G43 .a1 as a submodule in the head blocks as submodule" "$MG_G43" "submodule"
+
+# --- BL-1 / backlog 6 (2026-12-15): a name variant is bound by its CONTENT and mode, and a linked variant is never clearable --------------------
+# The fingerprint of a name_variant used to list only the variant NAMES. On a folding filesystem (APFS: U+017F -> s) the loader can read the
+# variant, so one upheld entry freed every later content change; a variant that is a symlink named no target at all.
+mg_fp_of() { # <guard rule reason> -> fingerprint of the base..HEAD change (cwd = $MG_P, base = main)
+  (cd "$MG_P" && node -e 'const G=require(process.argv[1]);const b=require("child_process").execFileSync("git",["rev-parse","main"],{encoding:"utf8"}).trim();const r=G.configChangeChecks(process.cwd(),b,[]).reasons.filter(x=>x.reason===process.argv[2]);process.stdout.write(r.length===1?r[0].fingerprint:"none")' "$SHARED/lib/pr-merge-guards.cjs" "$1")
+}
+mg_plumb_blob() { # <path> <content> <mode>: a blob with that content at <path>
+  local bl; bl="$(printf '%s\n' "$2" | mg_git "$MG_P" hash-object -w --stdin)"
+  mg_git "$MG_P" update-index --add --cacheinfo "${3:-100644},$bl,$1"; mg_git "$MG_P" commit -q -m "plumb $1"
+}
+MG_V=".a1/fidelity.j"$'\xc5\xbf'"on"
+mg_pr g45 mg_base_both; mg_plumb_blob "$MG_V" '{"db_wrappers":["a"]}'; MG_FP45A="$(mg_fp_of fidelity_config_changed)"
+mg_plumb_blob "$MG_V" '{"db_wrappers":["evil"]}'; MG_FP45B="$(mg_fp_of fidelity_config_changed)"
+expect "G45 the fingerprint of a name variant follows its content (two contents, two fingerprints)" "differ" "$([[ "$MG_FP45A" != "$MG_FP45B" && "$MG_FP45A" != none && "$MG_FP45B" != none ]] && echo differ || echo "same:$MG_FP45A:$MG_FP45B")"
+mg_plumb_blob "$MG_V" '{"db_wrappers":["evil"]}' 100755; MG_FP45C="$(mg_fp_of fidelity_config_changed)"
+expect "G45b the mode of the variant is part of the fingerprint too" "differ" "$([[ "$MG_FP45B" != "$MG_FP45C" && "$MG_FP45C" != none ]] && echo differ || echo same)"
+# a variant that is a symlink: never clearable, even after upheld entries for both guards
+# (real files in the work tree: mg_commit stages everything, so an index-only entry would be dropped by it)
+mg_pr g46 mg_base_both; ln -s ../out.json "$MG_P/$MG_V"; mg_commit "symlinked variant"; mg_check
+expect_has "G46 a symlinked name variant blocks" "$(mg_reasons)" "fidelity_config_changed"
+for MG_R46 in fidelity_config_changed probes_config_changed; do
+  MG_F46="$(mg_js "j.reasons.find(r=>r.reason==='$MG_R46').fingerprint")"
+  mg_dis add --kind config_change --fingerprint "$MG_F46" --reason "fixture: reviewed" --by fx
+  mg_dis review "$MG_F46" --verdict upheld --reason "fixture: ok" --by reviewer
+done; mg_commit "upheld both"; mg_check
+expect "G46b upheld entries do not clear a symlinked name variant: exit 1, both reasons" "1|fidelity_config_changed,probes_config_changed" "$MG_RC|$(mg_reasons)"
+# control: a plain (regular) name variant IS still clearable by an upheld entry for its exact content
+mg_pr g47 mg_base_both; printf '{"db_wrappers":["a"]}\n' > "$MG_P/$MG_V"; mg_commit "regular variant"; mg_check
+expect "G47 precondition: the regular variant blocks first" "1" "$MG_RC"
+for MG_R47 in fidelity_config_changed probes_config_changed; do
+  MG_F47="$(mg_js "j.reasons.find(r=>r.reason==='$MG_R47').fingerprint")"
+  mg_dis add --kind config_change --fingerprint "$MG_F47" --reason "fixture: reviewed" --by fx
+  mg_dis review "$MG_F47" --verdict upheld --reason "fixture: ok" --by reviewer
+done; mg_commit "upheld both"; mg_check
+expect "G47 control: a regular name variant stays clearable by an upheld entry for its content: exit 0" "0" "$MG_RC"
+
+# --- BL-1 review round 1 (Samuel): attributes of a variant path, unreadable matched blob next to a variant, plain/structured collision, hint ---
+# G48: a .gitattributes line for the VARIANT path changes the bytes a folding checkout reads from it; it must change the fingerprint.
+mg_pr g48 mg_base_both; printf '{"db_wrappers":["a"]}\n' > "$MG_P/$MG_V"; mg_commit "variant"; MG_FP48A="$(mg_fp_of fidelity_config_changed)"
+printf '%s text eol=crlf\n' "$MG_V" > "$MG_P/.gitattributes"; mg_commit "attribute for the variant path"; MG_FP48B="$(mg_fp_of fidelity_config_changed)"
+expect "G48 an attribute line for a variant path changes the fingerprint (an old entry no longer clears it)" "differ" "$([[ "$MG_FP48A" != "$MG_FP48B" && "$MG_FP48B" != none ]] && echo differ || echo "same:$MG_FP48A:$MG_FP48B")"
+# G49: the guarded blob is unreadable AND a variant changes content: the fingerprint must still follow the variant.
+mg_pr g49 mg_base_both; MG_B49="$(mg_git "$MG_P" rev-parse main:.a1/fidelity.json)"
+printf '{"db_wrappers":["a"]}\n' > "$MG_P/$MG_V"; mg_commit "variant a"
+node -e 'require("fs").unlinkSync(process.argv[1])' "$MG_P/.git/objects/${MG_B49:0:2}/${MG_B49:2}"
+MG_FP49A="$(mg_fp_of fidelity_config_changed)"; printf '{"db_wrappers":["evil"]}\n' > "$MG_P/$MG_V"; mg_commit "variant evil"
+node -e 'require("fs").unlinkSync(process.argv[1])' "$MG_P/.git/objects/${MG_B49:0:2}/${MG_B49:2}"   # git add re-wrote the blob (racy index): break it again
+MG_FP49B="$(mg_fp_of fidelity_config_changed)"
+expect "G49 control: the guarded blob is unreadable in the second state too" "unreadable" "$(cd "$MG_P" && node -e 'const G=require(process.argv[1]);const b=require("child_process").execFileSync("git",["rev-parse","main"],{encoding:"utf8"}).trim();console.log(G.configChangeChecks(process.cwd(),b,[]).reasons.find(r=>r.reason==="fidelity_config_changed").change)' "$SHARED/lib/pr-merge-guards.cjs")"
+expect "G49 unreadable guarded blob plus a changing variant: the fingerprint follows the variant" "differ" "$([[ "$MG_FP49A" != "$MG_FP49B" && "$MG_FP49A" != none && "$MG_FP49B" != none ]] && echo differ || echo "same:$MG_FP49A:$MG_FP49B")"
+# G50: plain and structured fingerprint text must not collide: a guarded file whose bytes imitate the structured text of 'file + variant' (NUL bytes).
+mg_pr g50 mg_base_both; printf '{"good":1}\n' > "$MG_P/.a1/fidelity.json"; printf '{"evil":1}\n' > "$MG_P/$MG_V"; mg_commit "file plus variant"
+MG_FP50A="$(mg_fp_of fidelity_config_changed)"; MG_V50SHA="$(mg_git "$MG_P" hash-object "$MG_P/$MG_V")"
+mg_pr g50b mg_base_both
+node -e 'const fs=require("fs");const [f,v,sha]=process.argv.slice(1);fs.writeFileSync(f,"name_variant:.a1\n"+v+"\x00100644\x00"+sha+"\n.a1/fidelity.json\x00100644\x00{\"good\":1}\n")' "$MG_P/.a1/fidelity.json" "$MG_V" "$MG_V50SHA"; mg_commit "crafted plain file"
+MG_FP50B="$(mg_fp_of fidelity_config_changed)"
+expect "G50 a plain file imitating the structured text does not share the fingerprint of 'file plus variant'" "differ" "$([[ "$MG_FP50A" != "$MG_FP50B" && "$MG_FP50A" != none && "$MG_FP50B" != none ]] && echo differ || echo same)"
+# G46c: the hint of a linked name variant names the variant, not .a1
+mg_pr g52 mg_base_both; ln -s ../out.json "$MG_P/$MG_V"; mg_commit "symlinked variant"; mg_check
+expect_has "G46c the hint for a linked name variant says no disposition clears it" "$(mg_js 'j.reasons.find(r=>r.reason==="fidelity_config_changed").hint')" "no disposition clears this"
+expect "G46c ... and does not tell to replace .a1 by a real directory" "0" "$([[ "$(mg_js 'j.reasons.find(r=>r.reason==="fidelity_config_changed").hint')" == *"real directory"* ]] && echo 1 || echo 0)"
+# G53: repair PR: the base holds the linked variant, the head removes it: not 'notClearable' (a repair merges).
+mg_pr g53 mg_base_both; ln -s ../out.json "$MG_P/$MG_V"; mg_git "$MG_P" add -A; mg_git "$MG_P" commit -q --amend -m base; mg_git "$MG_P" branch -f main HEAD
+rm "$MG_P/$MG_V"; mg_commit "repair: variant removed"
+MG_N53="$(cd "$MG_P" && node -e 'const G=require(process.argv[1]);const b=require("child_process").execFileSync("git",["rev-parse","main"],{encoding:"utf8"}).trim();const st=G.configGuardStates(process.cwd(),b);console.log([...st.values()].map(x=>x===null?"null":String(x.notClearable)).join(","))' "$SHARED/lib/pr-merge-guards.cjs")"
+expect "G53 repair PR (base has the linked variant, head removed it): not marked non-clearable" "false,false" "$MG_N53"
+
+# G54 (Samuel round 2): more name variants than the cap make the state non-clearable (an overflowing attribute query must not drop the attributes).
+mg_pr g54 mg_base_both; mg_files_many() { local i; for i in $(seq 1 300); do printf 'x\n' > "$MG_P/.a1/"$'\xc5\xbf'"v$i"; done; mg_commit "many variants"; }
+mg_files_many; mg_check
+for MG_R54 in fidelity_config_changed probes_config_changed; do
+  MG_F54="$(mg_js "j.reasons.find(r=>r.reason==='$MG_R54').fingerprint")"
+  mg_dis add --kind config_change --fingerprint "$MG_F54" --reason "fixture: reviewed" --by fx
+  mg_dis review "$MG_F54" --verdict upheld --reason "fixture: ok" --by reviewer
+done; mg_commit "upheld both"; mg_check
+expect "G54 300 name variants: upheld entries do not clear it (exit 1)" "1" "$MG_RC"

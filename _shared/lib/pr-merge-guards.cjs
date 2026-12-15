@@ -21,6 +21,9 @@ const GIT_MAX_BUFFER = 16 * 1024 * 1024;
 const FIDELITY_REL = '.a1/fidelity.json';
 const PROBES_REL = '.a1/live-probes.yaml';
 const A1_DIR = '.a1';
+// More name variants than this in the PR head make the state non-clearable: the attribute query takes every variant path as an argument and an
+// overflowing argument list would make the attributes read as unreadable and drop them from the fingerprint (Samuel, BL-1 round 2).
+const MAX_VARIANT_PATHS = 256;
 const CONFIG_KIND = 'config_change';
 const CONFIG_RULE = 'fidelity-config';
 /** Guarded config files: a change base..HEAD blocks the merge until a second reviewer upholds a config_change disposition (rule = fingerprint namespace). */
@@ -128,7 +131,12 @@ function sideOf(project, rev, guard, entries) {
   const want = guard.rel.toLowerCase();
   const matched = entries.filter((e) => e.path.toLowerCase() === want).sort((x, y) => (x.path < y.path ? -1 : 1));
   const top = entries.find((e) => SPECIAL_MODES[e.mode] && fold(e.path) === A1_DIR);
-  const variants = entries.filter((e) => e.variant).map((e) => e.path).sort();
+  const variantEntries = entries.filter((e) => e.variant);
+  const variants = variantEntries.map((e) => e.path).sort();
+  // BL-1: a variant is named in the fingerprint with its mode and blob id (content-addressed), not by name alone. A variant that is itself a
+  // symlink or gitlink makes the state non-clearable (a link names no target in the fingerprint), see guardState.
+  const variantIds = variantEntries.map((e) => `${e.path}\0${e.mode}\0${e.sha}`).sort();
+  const variantLinked = variantEntries.some((e) => SPECIAL_MODES[e.mode] && !(fold(e.path) === A1_DIR));
   // A guarded FILE that is itself a symlink or gitlink compares equal while its target changes (the key holds only the link text) and the
   // fidelity loader used to follow the link. `linked` is kept per side and apart from `special`: it must not be hidden by another special
   // state (name_variant) and it decides whether a disposition may clear the guard (head side only, see configChangeCheck).
@@ -139,7 +147,7 @@ function sideOf(project, rev, guard, entries) {
   // so the keys would compare equal and the file would pass as unchanged. A symlink or gitlink entry holds no blob git can print as file
   // text here (`linked`), so only a regular entry counts. The caller blocks on `blobUnreadable` (unreadable is not unchanged).
   const blobUnreadable = texts.some((t) => t.text === null && t.mode !== SYMLINK && t.mode !== GITLINK);
-  return { rev, matched: texts, special, linked, variants, blobUnreadable, key: JSON.stringify(texts.map((t) => [t.path, t.mode, t.text])) };
+  return { rev, matched: texts, special, linked, variants, variantIds, variantLinked, blobUnreadable, key: JSON.stringify(texts.map((t) => [t.path, t.mode, t.text])) };
 }
 
 // Attributes that change what a checkout puts in the working tree (SEC-10): a `.gitattributes`-only change can make the loader read
@@ -173,7 +181,8 @@ function attrKeyOf(project, rev, paths) {
 
 /** Attribute keys of base and head for the guard's paths. `unreadable` is true when either side could not be read (the caller blocks, fail-closed). */
 function attrKeys(project, baseSha, guard, baseSide, headSide) {
-  const paths = [...new Set([guard.rel, ...baseSide.matched.map((t) => t.path), ...headSide.matched.map((t) => t.path)])];
+  // The paths of name variants too (Samuel, BL-1 review): a .gitattributes line for a variant changes the bytes a folding checkout reads from it.
+  const paths = [...new Set([guard.rel, ...baseSide.matched.map((t) => t.path), ...headSide.matched.map((t) => t.path), ...baseSide.variants.slice(0, MAX_VARIANT_PATHS), ...headSide.variants.slice(0, MAX_VARIANT_PATHS)])];
   const b = attrKeyOf(project, baseSha, paths);
   const h = attrKeyOf(project, 'HEAD', paths);
   if (b === null || h === null) return { base: b === null ? 'unreadable' : b, head: h === null ? 'unreadable-head' : h, unreadable: true };
@@ -182,10 +191,11 @@ function attrKeys(project, baseSha, guard, baseSide, headSide) {
 
 /** Fingerprint text of the head side: the plain content when the exact path is the only match (unchanged from before), else path+mode+content of every match. */
 function headFingerprintText(guard, head) {
-  const plain = head.matched.length === 1 && head.matched[0].path === guard.rel && head.matched[0].mode !== SYMLINK && !head.special;
+  // A plain text that holds a NUL byte is never plain: the structured form always has NULs, so the two spaces cannot collide (Samuel, BL-1 review).
+  const plain = head.matched.length === 1 && head.matched[0].path === guard.rel && head.matched[0].mode !== SYMLINK && !head.special && !(head.matched[0].text || '').includes('\0');
   if (plain) return head.matched[0].text === null ? '' : head.matched[0].text;
   if (head.matched.length === 0 && !head.special) return '';
-  return `${head.special ? `${head.special}:.a1\n${head.variants.join('\n')}\n` : ''}${head.matched.map((t) => `${t.path}\0${t.mode}\0${t.text === null ? '' : t.text}`).join('\n')}`;
+  return `${head.special ? `${head.special}:.a1\n${head.variantIds.join('\n')}\n` : ''}${head.matched.map((t) => `${t.path}\0${t.mode}\0${t.text === null ? '' : t.text}`).join('\n')}`;
 }
 
 /**
@@ -210,23 +220,24 @@ function guardState(project, baseSha, guard, trees) {
   const linkedHead = Boolean(head.linked);
   // `.a1` itself a symlink or submodule in the PR head (BL-2): the fingerprint names no target, so an entry could never say what it approved.
   const linkedA1 = head.special === 'symlink' || head.special === 'submodule';
-  const notClearable = linkedHead || linkedA1;   // only the head side: a PR that repairs a linked base file must be mergeable
+  // Head side only (a PR that repairs a linked base file must be mergeable); a linked name variant counts as well (BL-1, backlog 6).
+  const notClearable = linkedHead || linkedA1 || Boolean(head.variantLinked) || head.variants.length > MAX_VARIANT_PATHS;
   const attrs = treeUnreadable ? { base: '', head: '' } : attrKeys(project, baseSha, guard, base, head);
   // An attribute change only matters while the guarded file exists on a side (no file, nothing for the loader to read).
-  const fileOnASide = base.matched.length > 0 || head.matched.length > 0;
+  const fileOnASide = base.matched.length > 0 || head.matched.length > 0 || base.variants.length > 0 || head.variants.length > 0;
   const attrsUnreadable = Boolean(attrs.unreadable) && fileOnASide;
   const attrsChanged = !attrsUnreadable && attrs.base !== attrs.head && fileOnASide;
   if (!unreadable && !special && !linkedHead && !attrsChanged && !attrsUnreadable && base.key === head.key) return null;
   // The attribute set is part of the fingerprint only when attributes changed, so the plain case keeps its golden fingerprint.
   const attrPart = attrsChanged ? `\nattributes:\n${attrs.head}` : (attrsUnreadable ? '\nattributes:\nunreadable' : '');
   const fingerprint = D.fingerprintOf(guard.rule, guard.rel, treeUnreadable ? 'unreadable-tree' : (unreadable ? unreadableBlobText(base, head, attrPart) : headFingerprintText(guard, head) + attrPart));
-  return { fingerprint, unreadable, base, head, special, linkedHead, notClearable, attrsChanged, attrsUnreadable };
+  return { fingerprint, unreadable, base, head, special, linkedHead, linkedA1, notClearable, attrsChanged, attrsUnreadable };
 }
 
 /** Fingerprint text when a guarded blob cannot be read: the blob ids of both sides, so an entry covers exactly these objects and never "any unreadable blob". */
 function unreadableBlobText(base, head, attrPart) {
   const side = (x) => x.matched.map((t) => `${t.path}\0${t.mode}\0${t.sha}`).join('\n');
-  return `unreadable-blob\nbase:\n${side(base)}\nhead:\n${side(head)}${attrPart}`;   // attributes too: they change what a checkout reads from the blob
+  return `unreadable-blob\nbase:\n${side(base)}\nhead:\n${side(head)}\nvariants:\n${(head.variantIds || []).join('\n')}${attrPart}`;   // attributes too: they change what a checkout reads from the blob
 }
 
 /** Spec 045 FR-012/FR-014: the fingerprint of the guarded file's change baseSha..HEAD, or null when unchanged. Independent of any entry. */
@@ -256,7 +267,7 @@ function configFingerprints(project, baseSha) {
 function configChangeCheck(project, baseSha, entriesAtHead, guard, trees) {
   const state = guardState(project, baseSha, guard, trees);
   if (state === null) return { reasons: [] };
-  const { fingerprint, unreadable, base, head, special, linkedHead, notClearable, attrsChanged, attrsUnreadable } = state;
+  const { fingerprint, unreadable, base, head, special, linkedHead, linkedA1, notClearable, attrsChanged, attrsUnreadable } = state;
   const cleared = !notClearable && entriesAtHead.some((e) => e.kind === CONFIG_KIND && e.fingerprint === fingerprint && e.review === 'upheld' && !D.isSelfReviewed(e) && !D.isRetired(e));
   if (cleared) return { reasons: [] };
   let change = 'changed';
@@ -269,10 +280,11 @@ function configChangeCheck(project, baseSha, entriesAtHead, guard, trees) {
   if (change === 'changed' && attrsChanged && base.key === head.key) change = 'attributes';
   const linkedPaths = linkedHead ? head.matched.filter((t) => SPECIAL_MODES[t.mode]).map((t) => t.path).join(', ') : '';
   const file = linkedPaths !== '' && !unreadable ? linkedPaths : !unreadable && !special && head.matched.length > 0 ? head.matched.map((t) => t.path).join(', ') : (!unreadable && !special && base.matched.length > 0 ? base.matched.map((t) => t.path).join(', ') : guard.rel);
+  const linkedVariantHint = 'a non-ASCII name under .a1 is a symlink or gitlink, or there are more than 256 of them, in the PR head: remove them or make them regular files; no disposition clears this';
   const linkedA1Hint = 'the PR head makes .a1 a symlink or a submodule: make it a real directory (its target lives outside the reviewed tree); no disposition clears this';
   const linkedHint = 'the guarded file in the PR head is a symlink or gitlink: make it a regular file (a link cannot be reviewed, its target lives outside the guarded path); no disposition clears this';
   const retired = D.retiredByFingerprint(entriesAtHead, CONFIG_KIND).get(fingerprint); // spec 045 FR-009: explain a returning retired fingerprint
-  return { reasons: [{ reason: guard.reason, file, change, fingerprint, ...(retired ? { retired_disposition: retired } : {}), hint: notClearable ? (linkedHead ? linkedHint : linkedA1Hint) : `disposition add --kind ${CONFIG_KIND} --fingerprint ${fingerprint} --reason <why> --by <you>; a second reviewer runs disposition review ${fingerprint} --verdict upheld --by <reviewer>; commit and push .a1/dispositions.json; run the merge check again` }] };
+  return { reasons: [{ reason: guard.reason, file, change, fingerprint, ...(retired ? { retired_disposition: retired } : {}), hint: notClearable ? (linkedHead ? linkedHint : (linkedA1 ? linkedA1Hint : linkedVariantHint)) : `disposition add --kind ${CONFIG_KIND} --fingerprint ${fingerprint} --reason <why> --by <you>; a second reviewer runs disposition review ${fingerprint} --verdict upheld --by <reviewer>; commit and push .a1/dispositions.json; run the merge check again` }] };
 }
 
 /** All guarded config files in table order (fidelity first, so the existing reason order is unchanged). */
