@@ -65,7 +65,7 @@ function normalise(text) {
 
 function textHash(text) {
   // A text with a leading NUL is a structured, length-prefixed fingerprint form (pr-merge-guards encodeFields): hashed exactly, because
-  // folding whitespace after the encoding would let text move across field borders. Plain texts never start with NUL.
+  // folding whitespace after the encoding would let text move across field borders. Plain guard texts never start with NUL (the guards send NUL-holding files down the structured path).
   const raw = text === undefined || text === null ? '' : String(text);
   return crypto.createHash('sha256').update(raw.startsWith('\0') ? raw : normalise(raw), 'utf8').digest('hex').slice(0, HASH_LEN);
 }
