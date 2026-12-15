@@ -229,7 +229,7 @@ unset" ]]; echo $?)" "after: $after"
 # ---------- payload signal dispositions (review fix, Reinhard MAJOR) ----------
 # The script starts systemd-run with `&`; a bash `&` job ignores SIGINT and SIGQUIT and the whole tree
 # inherits that (SigIgn 0000000000000006). The payload gets both reset to default.
-# Red-making change: drop `env --default-signal=INT,QUIT` from the payload argv -> Z1, Z1a.
+# Red-making change: drop the signal reset `env --default-signal --` (list-less since spec 048; it was `=INT,QUIT`) from the payload argv -> Z1, Z1a.
 case_start sigign
 run_osbx "$CASE/wt" -- bash -c 'grep -i "^SigIgn" /proc/$$/status; grep -i "^SigIgn" /proc/self/status'
 mask="$(awk '/^SigIgn/{print $2; exit}' "$CASE/out")"
