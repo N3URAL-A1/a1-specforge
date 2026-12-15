@@ -301,6 +301,7 @@ for f in product-cmd-progress.cjs product-cmd-edit.cjs; do
 done
 
 . "$DIR/../product-milestone-cancel/cases.sh"
+. "$DIR/../product-edit-title/cases.sh"
 
 echo ""
 echo "product-modules run.sh: $pass passed, $fail failed"
