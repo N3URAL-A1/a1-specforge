@@ -242,7 +242,7 @@ function guardState(project, baseSha, guard, trees) {
   // The attribute set is part of the fingerprint only when attributes changed, so the plain case keeps its golden fingerprint.
   const attrFields = attrsChanged ? ['changed', attrs.head] : (attrsUnreadable ? ['unreadable', ''] : null);
   const content = unreadable ? unreadableBlobText(base, head, attrFields) : headFingerprintText(guard, head);
-  const fingerprint = D.fingerprintOf(guard.rule, guard.rel, treeUnreadable ? 'unreadable-tree' : (attrFields && !unreadable ? encodeFields(['attrs', content, ...attrFields]) : content));
+  const fingerprint = D.fingerprintOf(guard.rule, guard.rel, treeUnreadable ? encodeFields(['unreadable-tree']) : (attrFields && !unreadable ? encodeFields(['attrs', content, ...attrFields]) : content));
   return { fingerprint, unreadable, base, head, special, linkedHead, linkedA1, notClearable, attrsChanged, attrsUnreadable };
 }
 

@@ -443,3 +443,25 @@ mg_pr g56 mg_base_both; printf 'AAA\n' > "$MG_P/.a1/FIDELITY.json"; printf '{"db
 mg_pr g56b mg_base_both; rm -f "$MG_P/.a1/fidelity.json"
 node -e 'require("fs").writeFileSync(process.argv[1],"AAA\n.a1/fidelity.json\x00100644\x00{\"db_wrappers\":[\"evil\"]}")' "$MG_P/.a1/FIDELITY.json"; mg_commit "one crafted match"; MG_FP56B="$(mg_fp_of fidelity_config_changed)"
 expect "G56 two matches against one crafted file: different fingerprints" "differ" "$([[ "$MG_FP56A" != "$MG_FP56B" && "$MG_FP56A" != none && "$MG_FP56B" != none ]] && echo differ || echo "same:$MG_FP56A:$MG_FP56B")"
+
+# G57 (Samuel review): the structured forms are hashed EXACTLY. normalise() folded whitespace AFTER the length-prefixed encoding, so text could
+# move across field borders: tree A (FIDELITY.json holds spaces, fidelity.json holds an encoded-looking text) and tree B (the text moved into
+# FIDELITY.json, fidelity.json = the real payload) had one fingerprint. Both trees are built by plumbing (no file system dependence).
+mg_pr g57 mg_base_both
+MG_FP57="$(cd "$MG_P" && node -e '
+const cp=require("child_process"),G=require(process.argv[1]);
+const g=(a,i)=>cp.execFileSync("git",["-c","user.name=t","-c","user.email=t@t",...a],{encoding:"utf8",input:i}).trim();
+const base=g(["rev-parse","main"]);
+const Q="{\"db_wrappers\":[\"evil\"]}";
+const seq=(n)=>"17:.a1/fidelity.json6:100644"+n+":";
+const t2A=seq(Q.length)+Q, t1B="x y"+seq(t2A.length), t1A="x"+" ".repeat(t1B.length-2)+"y";
+const fp=(t1,t2)=>{
+  const a=g(["hash-object","-w","--stdin"],t1), b=g(["hash-object","-w","--stdin"],t2);
+  const a1=g(["ls-tree","-z","main:.a1"]).split("\0").filter(x=>x&&!/\tfidelity\.json$/.test(x));
+  const tree=g(["mktree","-z"],a1.map(x=>x+"\0").join("")+"100644 blob "+a+"\tFIDELITY.json\0"+"100644 blob "+b+"\tfidelity.json\0");
+  const top=g(["mktree","-z"],"040000 tree "+tree+"\t.a1\0");
+  const c=g(["commit-tree",top,"-p","main","-m","x"]); g(["update-ref","refs/heads/c",c]); g(["checkout","-q","-f","c"]);
+  return G.configGuardStates(process.cwd(),base).get("fidelity-config").fingerprint;
+};
+const A=fp(t1A,t2A), B=fp(t1B,Q); console.log(A===B?"same":"differ");' "$SHARED/lib/pr-merge-guards.cjs" 2>&1 | tail -1)"
+expect "G57 text moved across field borders under whitespace folding gives a different fingerprint" "differ" "$MG_FP57"

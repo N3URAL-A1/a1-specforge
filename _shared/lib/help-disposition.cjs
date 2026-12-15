@@ -37,7 +37,7 @@ const DISPOSITION_HELP = `  a1-tools disposition add --kind <fidelity|skip_incre
                   or change is still there (for verify-config: the entry matches the config change fingerprint of merge-base..HEAD);
                   unevaluated = not provable (dirty tracked file, scan limit, scan_failed when a tree or attribute set cannot be read,
                   unresolved base, verify-config with differing trees and another fingerprint: needs_verify_run, class_sweep,
-                  skip_increase, link_not_clearable when the guarded file or .a1 is a symlink, gitlink or submodule in HEAD). Never writes, not even .git/index. It never retires anything: retire is
+                  skip_increase, link_not_clearable when the guarded file or .a1 is a symlink, gitlink or submodule in HEAD, a name variant is linked, or more than 20000 variants exist). Never writes, not even .git/index. It never retires anything: retire is
                   a separate call. Exit 0 report / 2 usage or invalid store.`;
 
 module.exports = { DISPOSITION_HELP };
