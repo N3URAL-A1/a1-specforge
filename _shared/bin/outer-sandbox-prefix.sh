@@ -278,7 +278,7 @@ osbx_bw_build() {
        --clearenv --setenv PATH "$OSBX_CALLER_PATH" --setenv HOME "$OSBX_RUN/home" --setenv TMPDIR "${OSBX_TMPDIR:-$OSBX_SHORT_TMP}"
        --setenv LANG "${LANG:-C.UTF-8}" --setenv A1_VAULT_ROOT "$wt/.a1/learnings" --setenv A1_OUTER_SANDBOX 1
        --setenv A1_GATE_LOG_LOCK_DIR "$OSBX_RUN/tmp/gate-log.lock.d"
-       --chdir "$wt" -- env --default-signal=INT,QUIT -- "$@")
+       --chdir "$wt" -- env --default-signal -- env -u RUST_SIGPIPE -- "$@")
 }
 
 # osbx_run_sandbox: starts the sandbox under the user scope, waits for it, then compares the git state of the work tree with the baseline (exit 95 when it changed). Reads the
@@ -286,7 +286,10 @@ osbx_bw_build() {
 osbx_run_sandbox() {
   local rc esc=() w
   [ -z "$OSBX_PENDING" ] || exit $((128 + OSBX_PENDING))   # a signal came during the setup: nothing started, the EXIT trap cleans up
-  # the payload is started by a `&` job, which ignores SIGINT and SIGQUIT and passes that on: reset both (env first in argv)
+  # the payload is started by a `&` job, which ignores SIGINT and SIGQUIT, and a caller may have ignored more (nohup: HUP): `env --default-signal` (no list) in the
+  # bwrap argv resets EVERY signal of the command to its default (spec 048), so nothing the hull's own start inherited reaches the command. uutils env (the env of Ubuntu 26.04)
+  # then exports RUST_SIGPIPE=default to what it starts when SIGPIPE is in the reset (measured, env 0.10.0): the second `env -u RUST_SIGPIPE` takes it out again, so the
+  # environment inside stays exactly the allowlist (E1). Nothing is reset or set by the second env; GNU env has no such variable and the unset does nothing there.
   for w in "${bw[@]}"; do
     if [ "$OSBX_SD_EXPANDS" = 1 ]; then esc+=("${w//\$/\$\$}"); else esc+=("$w"); fi   # every word, the payload's too, reaches bwrap as it was
   done
@@ -350,5 +353,92 @@ osbx_rw_overlap() {
       osbx_disjoint "$w" "$o" || { osbx_err "--rw-path '$w' overlaps '$o' (the git state, the hull's own files or a read-only path); refusing to run"; return 1; }
     done
   done
+  return 0
+}
+
+# ---------------------------------------------------------------------------------------------------------------------------
+# Signal forwarding (spec 048-hull-init-process). A HUP, INT or TERM that reaches the hull while the sandbox runs goes to the sandbox's own command, not to
+# the outer bwrap (bwrap does not forward signals: the command would be SIGKILLed through --die-with-parent and its trap would never run). bwrap installs its own
+# reaper as PID 1 of the new PID namespace and runs the command as PID 2; no init process is added and `--as-pid-1` is never used.
+# The target is the ONE process of the host's /proc that
+#   - sits directly below bwrap's reaper, which sits directly below the sandbox pid (OSBX_CHILD): target -> reaper -> OSBX_CHILD, two levels. That is the MEASURED chain
+#     (systemd-run --scope execs bwrap). A deeper real chain, e.g. one more systemd-run level, is unmeasured: the forward would then only fall back to SIGTERM on the sandbox
+#     pid, never hit a wrong process; the live measurement (plan L1-L3) may justify a deeper search. An orphan with an NSpid ending in 1 that bwrap's reaper adopted
+#     (a nested unshare inside the sandbox) is no reaper: its PPid is not OSBX_CHILD, so a process below it never counts,
+#   - has an NSpid of at least two fields whose last field is 2 (PID 2 of the new namespace), a reaper whose NSpid also has at least two fields and ends in 1, and is not a
+#     zombie or dead,
+#   - is unique (a second candidate means no target), and is checked AGAIN (same shape, same start time, field 22 of stat) right before the kill.
+# Anything else falls back, silently, to what origin/main did: SIGTERM to the sandbox pid. The pid is read from /proc and a recheck narrows, but cannot close, the window
+# in which a pid could be reused (microseconds; accepted, see the security review of spec 048). Only shell builtins are used (the host PATH stays OSBX_HOST_PATH).
+# OSBX_PROC_ROOT is a constant of this script: an environment value of that name is overwritten when the file is sourced; only the unit cases change it, after sourcing.
+# ---------------------------------------------------------------------------------------------------------------------------
+OSBX_PROC_ROOT=/proc
+
+# osbx_fwd_read PID: reads the status of PID below the proc root into OSBX_F_STATE (first letter), OSBX_F_PPID and OSBX_F_NSPID; fails when it cannot (a pid must be digits only)
+osbx_fwd_read() {
+  local k v seen=0
+  OSBX_F_STATE=""; OSBX_F_PPID=""; OSBX_F_NSPID=""
+  case ${1:-} in ''|*[!0-9]*) return 1;; esac
+  while IFS=$'\t' read -r k v; do
+    case $k in
+      State:) OSBX_F_STATE=${v%% *}; seen=$((seen | 1));;
+      PPid:) OSBX_F_PPID=$v; seen=$((seen | 2));;
+      NSpid:) OSBX_F_NSPID=$v; seen=$((seen | 4)); break;;
+    esac
+  done 2>/dev/null < "$OSBX_PROC_ROOT/$1/status"
+  [ "$seen" = 7 ]
+}
+
+# osbx_fwd_last NSPID MINFIELDS LAST: success when the NSpid value has at least MINFIELDS fields and the last one is exactly LAST
+osbx_fwd_last() { local f; read -r -a f <<< "${1//$'\t'/ }"; [ "${#f[@]}" -ge "$2" ] && [ "${f[${#f[@]}-1]}" = "$3" ]; }
+
+# osbx_fwd_shape PID CHILD: success when PID has the shape of the command of the sandbox CHILD (see the block above)
+osbx_fwd_shape() {
+  local par
+  osbx_fwd_read "$1" || return 1
+  case $OSBX_F_STATE in Z|X|"") return 1;; esac
+  osbx_fwd_last "$OSBX_F_NSPID" 2 2 || return 1
+  par=$OSBX_F_PPID
+  osbx_fwd_read "$par" || return 1
+  osbx_fwd_last "$OSBX_F_NSPID" 2 1 || return 1
+  [ "$OSBX_F_PPID" = "$2" ]
+}
+
+# osbx_fwd_start PID: start time of PID (field 22 of stat) into OSBX_F_START; the comm field may hold spaces, so it is cut at the last ") "
+osbx_fwd_start() {
+  local line f
+  OSBX_F_START=""
+  case ${1:-} in ''|*[!0-9]*) return 1;; esac
+  IFS= read -r line 2>/dev/null < "$OSBX_PROC_ROOT/$1/stat" || return 1
+  read -r -a f <<< "${line##*) }"
+  OSBX_F_START=${f[19]:-}
+  case $OSBX_F_START in ''|*[!0-9]*) OSBX_F_START=""; return 1;; esac
+}
+
+# osbx_fwd_find CHILD: prints "<pid> <start time>" of the one matching process and returns 0; returns 1 with no output when there is none or more than one
+osbx_fwd_find() {
+  local child=${1:-} d pid found="" n=0
+  case $child in ''|*[!0-9]*) return 1;; esac
+  for d in "$OSBX_PROC_ROOT"/[0-9]*; do   # an unmatched pattern stays literal and is refused by osbx_fwd_read
+    pid=${d##*/}
+    osbx_fwd_shape "$pid" "$child" || continue
+    n=$((n + 1)); found=$pid
+  done
+  [ "$n" = 1 ] || return 1
+  osbx_fwd_start "$found" || return 1
+  printf '%s %s\n' "$found" "$OSBX_F_START"
+}
+
+# osbx_fwd_recheck PID START CHILD: 0 only when PID still has the shape and START is still its start time (a reused pid fails one of the two)
+osbx_fwd_recheck() { osbx_fwd_shape "$1" "$3" && osbx_fwd_start "$1" && [ "$OSBX_F_START" = "$2" ]; }
+
+# osbx_fwd_signal SIGNUM CHILD: sends SIGNUM to the command of the sandbox CHILD (found, rechecked, then killed); with no valid target or when the kill fails: SIGTERM to CHILD,
+# as origin/main did. Nothing is written to stderr on any path.
+osbx_fwd_signal() {
+  local num=$1 child=$2 found pid start
+  if found=$(osbx_fwd_find "$child" 2>/dev/null) && read -r pid start <<< "$found" && osbx_fwd_recheck "$pid" "$start" "$child" 2>/dev/null; then
+    kill -"$num" "$pid" 2>/dev/null && return 0
+  fi
+  kill -TERM "$child" 2>/dev/null
   return 0
 }

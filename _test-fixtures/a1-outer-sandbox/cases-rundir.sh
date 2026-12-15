@@ -156,7 +156,8 @@ RUN_V="${home_v%/home}"
 check "A9 only the run dir's home and tmp are bound writable (not the run dir itself), the worktree too" "$(argv_seq "$A" --bind "$RUN_V/home" "$RUN_V/home" && argv_seq "$A" --bind "$RUN_V/tmp" "$RUN_V/tmp" && argv_seq "$A" --bind "$CASE/wt" "$CASE/wt" && ! argv_seq "$A" --bind "$RUN_V" "$RUN_V"; echo $?)" "binds: $(awk '$0=="--bind"{getline s; print s}' "$A" | tr '\n' ' ')"
 check "A9a nothing bound anywhere names the run dir's meta dir or the marker (the payload cannot reach them)" "$(! grep -q "$RUN_V/meta" "$A" && ! grep -q 'a1-outer-run' "$A"; echo $?)"
 check "A10 the common .git is bound read-only" "$(argv_seq "$A" --ro-bind "$CASE/wt/.git" "$CASE/wt/.git"; echo $?)"
-check "A11 the command comes after --, behind the signal reset (env --default-signal=INT,QUIT --)" "$(tail -5 "$A" | head -1 | grep -qx -- '--' && argv_seq "$A" -- env --default-signal=INT,QUIT -- true; echo $?)" "tail: $(tail -5 "$A" | tr '\n' ' ')"
+check "A11 the command comes after --, behind the list-less signal reset (env --default-signal -- env -u RUST_SIGPIPE --, spec 048)" "$(tail -9 "$A" | head -1 | grep -qx -- '--' && argv_seq "$A" -- env --default-signal -- env -u RUST_SIGPIPE -- true; echo $?)" "tail: $(tail -9 "$A" | tr '\n' ' ')"
+check "A11b the stub bwrap argv has --unshare-pid and never --as-pid-1 (FR-003, spec 048)" "$(argv_seq "$A" --unshare-pid && ! grep -qx -- --as-pid-1 "$A"; echo $?)"
 
 # ---------- concurrent runs: separate run dirs ----------
 case_start concurrent
@@ -262,3 +263,18 @@ for sg in TERM:143 INT:130 HUP:129; do
   check "J2 $sn in that window: no run dir left behind, no LEFTOVER report" "$([[ "$(base_runs)" -eq 0 ]] && ! grep -q LEFTOVER "$CASE/err"; echo $?)" "left: $(ls -A "$CASE/base" 2>/dev/null) err: $(head -c 300 "$CASE/err")"
   check "J3 $sn in that window: the command never started" "$([[ ! -e "$CASE/marks/ran" && ! -e "$CASE/log/bwrap.main.argv" && ! -e "$CASE/log/systemd.main.argv" ]]; echo $?)"
 done
+
+# The stub finds the hull by what a process RUNS, not by a substring of its command line. A parent that only carries the
+# name as an argument (a merge-check started with `--known-good-hull .../outer-sandbox.sh`) must not receive the signal:
+# it did, and ended every full local merge-check of a hull PR with exit 143 after ~12 minutes (bug 2026-12-15-merge-check-hull-sigterm-143).
+# Red-making change: back to the substring match in the stub mktemp (harness.sh) -> J4a (deterministic), J4b (timing dependent).
+case_start sigwin-decoy
+printf '%s\n' '#!/usr/bin/env bash' '"$@"; rc=$?; echo "$rc" > "${0%/*}/decoy-rc"; exit "$rc"' > "$CASE/decoy-outer-sandbox.sh"
+OSBX_ENV=("STUB_MKTEMP_SIGNAL=TERM")
+SPAWN_VIA=(bash "$CASE/decoy-outer-sandbox.sh")
+spawn_osbx "$CASE/wt" -- touch "$CASE/marks/ran"
+wait "$SPID"; RC=$?
+SPAWN_VIA=()
+check "J4a the decoy parent (name only as an argument) was not signalled: it reported the hull's exit 143" "$([[ "$(cat "$CASE/decoy-rc" 2>/dev/null)" = 143 ]]; echo $?)" "decoy-rc: $(cat "$CASE/decoy-rc" 2>/dev/null || echo missing) RC=$RC"
+check "J4b the hull itself got the signal: no run dir left behind" "$([[ "$(base_runs)" -eq 0 ]]; echo $?)" "left: $(ls -A "$CASE/base" 2>/dev/null)"
+check "J4c the hull itself got the signal: the command never started" "$([[ ! -e "$CASE/marks/ran" ]]; echo $?)"
