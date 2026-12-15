@@ -88,7 +88,7 @@ State is split across two locations:
 | What | Where |
 |---|---|
 | Worktree status (`handoff` → `in-review` → `reviewed` → `pr-open`) | `~/.a1-worktrees-registry.json` |
-| Review findings (BLOCKER / MAJOR / MINOR arrays) | `<worktree>/.a1-review/findings.json` |
+| Review findings (BLOCKER / MAJOR / MINOR arrays, written by `pr findings --write`) | `<worktree>/.a1-review/findings.json` |
 | PR draft (title + body markdown) | `<worktree>/.a1-review/pr-draft.md` |
 
 Update via CLI only — never write the registry directly:
@@ -104,7 +104,8 @@ node <repo>/_shared/a1-tools.cjs pr mark-pr-open <slug> <pr-url>
 Phase 2 spawns the global `a1-reinhard-reviewer` agent via the `Agent` tool on every PR. Step 2.2b runs `xprov scope` (registered gate `pr-security-surface`); when it reports `security_surface: true` (or by judgement, 02-review 2.2b) it also spawns `a1-specforge:a1-samuel-security` on the same diff. No code goes to a third-party reviewer. Every BLOCKER and MAJOR of both reviewers is fixed before `workflows/05-merge.md` runs, except MAJORs the owner accepted at the round limit (`workflows/02-review.md` 2.6b, PR body "Known Issues"); a BLOCKER is never accepted. Reinhard's
 brief is structured (worktree path, branch, diff range, scope hint from
 the last `phase_history` entry). Reinhard returns findings as inline
-JSON which the workflow then writes to `findings.json` via the CLI.
+JSON; the workflow checks the evidence of every BLOCKER (`pr findings --check`, 02-review 2.3e, one re-prompt of the reporting reviewer) and writes
+`findings.json` with `pr findings --write` (2.4), merging Reinhard's and Samuel's findings by evidence. An unverified BLOCKER stays a BLOCKER.
 
 ## Hard rules
 

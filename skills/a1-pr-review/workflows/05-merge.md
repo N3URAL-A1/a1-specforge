@@ -9,7 +9,7 @@ Preconditions:
 
 - Reinhard reviewed the diff, every BLOCKER and MAJOR is fixed (except MAJORs the owner accepted at the round limit, `02-review.md` 2.6b, listed under "Known Issues"), the last push is done (`_shared/push-cadence.md`).
 - Samuel reviewed the diff when step 2.2b reported `security_surface: true` or spawned him by judgement (`workflows/02-review.md`); every BLOCKER and MAJOR of both reviewers is fixed (same owner-accepted-MAJOR exception)
-  (`reinhard`, `samuel`, `reinhard+samuel` findings alike).
+  (`reinhard`, `samuel`, `reinhard+samuel` findings alike). An unverified BLOCKER is a BLOCKER (`verification: "unverified"` in `findings.json`, 2.3e): it is fixed or withdrawn by its reviewer, never accepted.
 - `A1_VAULT_ROOT` is set: step 2 reads the vault. An unset root exits 2 and ends the run.
 
 ## 5.1 Disposition review state (FR-025)
@@ -110,7 +110,7 @@ with `_shared/push-cadence.md` P3 (never a bare `git pull`) and advance the regi
 
 1. Retros, each with `retro validate --gate-log`, from inside the worktree. When a caller handed over a spec id or phase, a1-pr-review writes no retro of
    its own: `feature close` records the machine retro, and the caller's prose retro is written only on the decision below. a1-pr-review on its own (no
-   caller) writes the retro of `04-submit.md` Retro now, after the merge. With a `caller_spec_id` (the input declared in `workflows/02-review.md`: the spec id
+   caller) writes the retro of `04-submit.md` Retro now, after the merge. A retro of a run whose gate log holds a `pr-blocker-evidence` line names it: `{id: pr-blocker-evidence, verdict: <pass|fail of its last log line>, caught: <true when a re-prompted reviewer corrected, withdrew or lowered a BLOCKER, else false>}`. With a `caller_spec_id` (the input declared in `workflows/02-review.md`: the spec id
    when the caller is a1-new-feature, else `none`) run this block. It reads `<caller_spec_id>` and `<issue_tags>` (the input declared in `workflows/02-review.md`: `none`, or comma-separated tags a-z 0-9 _ -
    that name problems of the run) through quoted heredocs and prints the decision. The orchestrator strips all newlines from both values before it substitutes them
    (a value that holds the heredoc terminator is the known limit of the phase-name block below, pinned by CB4d). The `case` rejects the structure ISSUES_RE rejects (leading, trailing or doubled comma,

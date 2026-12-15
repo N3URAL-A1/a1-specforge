@@ -203,11 +203,13 @@ Name each verdict with fingerprint and one-line reason; an overturned one is a M
 ```json
 {
   "summary": "<one-paragraph English summary>",
-  "blocker": [{"file": "path/to/file.ts", "line": 42, "title": "...", "detail": "..."}],
+  "blocker": [{"file": "path/to/file.ts", "line": 42, "title": "...", "detail": "...", "evidence": "<verbatim lines>", "class": "<field/path class>"}],
   "major":   [{"file": "path/to/file.ts", "line": 88, "title": "...", "detail": "..."}],
   "minor":   [{"file": "path/to/file.ts", "line": 120, "title": "...", "detail": "..."}]
 }
 ```
+
+`evidence` and `class` are optional on every entry (a block without them stays valid; `a1-analyze` ignores them). `evidence`: the cited lines copied verbatim from the file at head, 1-20 lines, starting within 3 lines of `line`. `class`: the field or path class of the finding, at most 80 characters. Every BLOCKER needs `evidence`. When the caller resumes you with an evidence-check message, answer with one full replacement block: per listed BLOCKER corrected, kept, withdrawn or moved to a lower severity.
 
 Empty severity levels are empty arrays. NITs fold into `minor` with a `"NIT: "` title prefix. The caller persists the file (e.g. `.a1-review/findings.json`) — you never write it yourself.
 

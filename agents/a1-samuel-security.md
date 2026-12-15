@@ -101,6 +101,21 @@ D, E) with one row each, and write the file to the path the brief names. Accept 
 name, under `## Accepted risks`; never mark one accepted on your own authority. Work from a blank
 slate: do not read `.claude/agent-memory/`, the learning store or any `_learning.md` file.
 <!-- /a1-profile:kritis -->
+### JSON block (when the brief asks for it)
+
+End the response with one fenced ```json block, no prose after it:
+
+```json
+{
+  "summary": "<one paragraph>",
+  "blocker": [{"file": "lib/tools.cjs", "line": 412, "title": "...", "detail": "...", "evidence": "<verbatim lines>", "class": "injection"}],
+  "major":   [{"file": "package-lock.json", "line": 88, "title": "...", "detail": "..."}],
+  "minor":   []
+}
+```
+
+`evidence` and `class` are optional on every entry. `evidence`: the cited lines copied verbatim from the file at head, 1-20 lines, starting within 3 lines of `line`; for a vulnerable dependency `file` is the lockfile or manifest, `evidence` the pinned-version line, and the CVE id stays in `detail`. `class`: at most 80 characters. Every BLOCKER needs `evidence`. A `[THEORETICAL]` finding is never a BLOCKER. When the caller resumes you with an evidence-check message, answer with one full replacement block: per listed BLOCKER corrected, kept, withdrawn or moved to a lower severity.
+
 ### Threat-model document
 
 For feature/architecture threat modeling: assets, actors, trust boundaries, STRIDE-style threat table (threat → likelihood → impact → mitigation → owner), and explicit **accepted risks** — an unmitigated threat is only closed when the user accepts it by name.

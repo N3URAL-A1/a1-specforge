@@ -362,6 +362,7 @@ if [ -z "$(find "$RRT" -name PWNED)" ] && [ "$rc" = "2" ] && [ "$(wc -l < "$RRT/
 . "$FIXTURE_DIR/cases-review-record.sh"
 . "$FIXTURE_DIR/cases-close-block.sh"
 . "$FIXTURE_DIR/cases-retro-step.sh"
+. "$FIXTURE_DIR/cases-findings-contract.sh"
 
 echo ""
 echo "a1-pr-review: $pass passed, $fail failed"
