@@ -530,4 +530,65 @@ t('flaky 2: a claim marker that is a symlink, unreadable (not as root), a FIFO, 
   }
 });
 
+// ---- 057-store-putfile-link-window: the exclusive writer never shows a record with nlink 2 ----
+// A link()-based exclusive write left the record AND its temp name for a moment (nlink 2): a reader in that window got store_unsafe.
+// The writer now publishes by rename (nlink 1 from the first moment the name exists). The seam observes the record the instant a
+// link or rename call has returned, which is the earliest a reader can see it.
+const observeNlinks = (fn) => {
+  const seen = [];
+  const wrap = (name) => {
+    const real = fs[name];
+    fs[name] = (...a) => {
+      const r = real(...a);
+      const dest = String(a[a.length - 1]);
+      if (/\/[qa]-[0-9a-f]+\.json$/.test(dest)) { try { seen.push(fs.lstatSync(dest).nlink); } catch (_e) { seen.push(-1); } }
+      return r;
+    };
+    return () => { fs[name] = real; };
+  };
+  const undo = [wrap('linkSync'), wrap('renameSync')];
+  try { fn(); } finally { undo.forEach((u) => u()); }
+  return seen;
+};
+t('057: an exclusive record write shows nlink 1 at the first moment the record exists (question and answer)', () => {
+  scene('p57-nlink');
+  const q = question(); const a = answer(q.qid);
+  const seen = observeNlinks(() => { assert.deepStrictEqual(S.writeQuestion(q), { ok: true }); assert.deepStrictEqual(S.writeAnswer(a), { ok: true }); });
+  assert.ok(seen.length >= 2, `the seam saw ${seen.length} publishing calls`);
+  assert.deepStrictEqual(seen.filter((n) => n !== 1), [], `nlink values seen at publish: ${seen.join(',')}`);
+});
+t('057: after an exclusive write the directory holds the record only (no temp name, no gate marker)', () => {
+  const { dir } = scene('p57-clean');
+  const q = question(); S.writeQuestion(q);
+  assert.deepStrictEqual(files(dir), [`q-${q.qid}.json`]);
+});
+t('057: a second exclusive write is refused with exists, the first record stays byte for byte, and nothing is left behind', () => {
+  const { dir } = scene('p57-second');
+  const q = question(); S.writeQuestion(q);
+  const before = fs.readFileSync(path.join(dir, `q-${q.qid}.json`), 'utf8');
+  assert.deepStrictEqual(S.writeQuestion({ ...q, question: 'Other?' }), { ok: false, reason: 'exists' });
+  assert.strictEqual(fs.readFileSync(path.join(dir, `q-${q.qid}.json`), 'utf8'), before);
+  assert.deepStrictEqual(files(dir), [`q-${q.qid}.json`]);
+});
+t('057: a gate marker of a dead writer answers busy (retryable, fail closed) and is never removed by a bystander', () => {
+  const { dir } = scene('p57-dead');
+  const q = question(); const marker = path.join(dir, `w-q-${q.qid}.json`);
+  S.ensureStateDir(); fs.writeFileSync(marker, '4294967297', { mode: 0o600 });
+  assert.deepStrictEqual(S.writeQuestion(q), { ok: false, reason: 'busy' });
+  assert.ok(fs.lstatSync(marker));
+  assert.ok(!fs.existsSync(path.join(dir, `q-${q.qid}.json`)));
+});
+t('057: a gate held by a live writer: the record already there answers exists at once, no record answers busy after the bounded wait', () => {
+  const { dir } = scene('p57-live');
+  const q = question(); const marker = path.join(dir, `w-q-${q.qid}.json`);
+  S.ensureStateDir(); fs.writeFileSync(marker, String(process.pid), { mode: 0o600 });   // our own pid: a live owner
+  const t0 = process.hrtime.bigint();
+  assert.deepStrictEqual(S.writeQuestion(q), { ok: false, reason: 'busy' });
+  const ms = Number((process.hrtime.bigint() - t0) / 1000000n);
+  assert.ok(ms >= 1500 && ms < 6000, `waited ${ms} ms for a live owner`);
+  fs.writeFileSync(path.join(dir, `q-${q.qid}.json`), `${JSON.stringify(q)}\n`, { mode: 0o600 });
+  assert.deepStrictEqual(S.writeQuestion(q), { ok: false, reason: 'exists' });
+  assert.ok(fs.lstatSync(marker), 'the live writer\'s gate was removed by a bystander');
+});
+
 done();
