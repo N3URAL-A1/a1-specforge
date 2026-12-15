@@ -92,10 +92,29 @@
         "_test-fixtures/a1-verify/check-runner-contract.cjs",
         "_test-fixtures/a1-xprov/parts/58-oskar-adversarial.sh",
         "_test-fixtures/unicode-safety/run-tests.sh",
-        "_test-fixtures/a1-verify/cases-outer-sandbox.sh"
+        "_test-fixtures/a1-verify/cases-outer-sandbox.sh",
+        "_shared/lib/help-verify.cjs",
+        "_shared/lib/verify-runner-path.cjs",
+        "_test-fixtures/a1-lib-units/cases/rm-char-intent.cjs",
+        "_test-fixtures/a1-lib-units/cases/rm-char-shell.cjs",
+        "_test-fixtures/a1-lib-units/cases/rm-char-vault.cjs",
+        "_test-fixtures/a1-lib-units/cases/rm-guard-sh.cjs",
+        "_test-fixtures/a1-lib-units/cases/verify-hull-twin.cjs",
+        "_test-fixtures/a1-outer-sandbox/acceptance-in-hull.sh",
+        "_test-fixtures/a1-owner/fixtures/consent-base.json",
+        "_test-fixtures/a1-owner/fixtures/no-network-checks.cjs",
+        "_test-fixtures/a1-pr-merge-check/cases-runner.sh",
+        "_test-fixtures/a1-tmp-hygiene/run-tests.sh",
+        "_test-fixtures/a1-verify/cases-runner-path.sh",
+        "_test-fixtures/a1-verify/check-runner-contract.cjs",
+        "_test-fixtures/a1-xprov/parts/58-oskar-adversarial.sh",
+        "_test-fixtures/lib/lint-allowlist.txt",
+        "_test-fixtures/lib/lint-prod-rm.sh",
+        "_test-fixtures/unicode-safety/run-tests.sh",
+        ".a1/verify/feature-map.json"
       ],
       "by": "046-production-rmtree-guard",
-      "at": "2026-12-14T22:28:19.956Z",
+      "at": "2026-12-14T23:39:06.762Z",
       "stage": "complete"
     }
   ]
