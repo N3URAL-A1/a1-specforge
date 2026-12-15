@@ -131,9 +131,13 @@ cat > "$STUBS/mktemp" <<STUB
 d="\$("$REAL_MKTEMP" "\$@")" || exit \$?
 echo "\$d"
 if [ -n "\${STUB_MKTEMP_SIGNAL:-}" ]; then
+  # A process counts as the hull only when it RUNS the script: argv[0] is outer-sandbox.sh, or argv[0] is a shell and argv[1]
+  # is outer-sandbox.sh. A mere argument (a parent such as \`pr merge-check --known-good-hull .../outer-sandbox.sh\`) does not:
+  # the old substring match took such a parent for the hull and sent it the signal (merge-check exit 143 after ~12 min).
   p=\$\$; top=""
   while [ "\$p" -gt 1 ]; do
-    tr '\0' ' ' < "/proc/\$p/cmdline" 2>/dev/null | grep -q 'outer-sandbox.sh' && top=\$p
+    a0="\$(tr '\0' '\n' < "/proc/\$p/cmdline" 2>/dev/null | sed -n 1p)"; a1="\$(tr '\0' '\n' < "/proc/\$p/cmdline" 2>/dev/null | sed -n 2p)"
+    case "\${a0##*/}:\${a1##*/}" in outer-sandbox.sh:*|bash:outer-sandbox.sh|sh:outer-sandbox.sh) top=\$p;; esac
     p="\$(awk '/^PPid/{print \$2}' "/proc/\$p/status" 2>/dev/null)"; [ -n "\$p" ] || break
   done
   [ -n "\$top" ] && kill -s "\$STUB_MKTEMP_SIGNAL" "\$top"
@@ -175,7 +179,7 @@ spawn_osbx() {
   if command -v perl >/dev/null 2>&1; then starter=(perl -e '$SIG{INT}="DEFAULT"; $SIG{QUIT}="DEFAULT"; $SIG{HUP}="DEFAULT"; exec @ARGV or die "exec: $!"')
   elif command -v python3 >/dev/null 2>&1; then starter=(python3 -I -c 'import os,signal,sys; signal.signal(signal.SIGINT, signal.SIG_DFL); signal.signal(signal.SIGQUIT, signal.SIG_DFL); signal.signal(signal.SIGHUP, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])')
   fi
-  ${starter[@]+"${starter[@]}"} env -i PATH="$OSBX_PATH" A1_OUTER_HOST_PATH="${OSBX_HOST:-$OSBX_PATH}" HOME="$CASE/home" LANG=C.UTF-8 A1_OUTER_BASE="$CASE/base" STUB_LOG="$CASE/log" \
+  ${SPAWN_VIA[@]+"${SPAWN_VIA[@]}"} ${starter[@]+"${starter[@]}"} env -i PATH="$OSBX_PATH" A1_OUTER_HOST_PATH="${OSBX_HOST:-$OSBX_PATH}" HOME="$CASE/home" LANG=C.UTF-8 A1_OUTER_BASE="$CASE/base" STUB_LOG="$CASE/log" \
     ${OSBX_ENV[@]+"${OSBX_ENV[@]}"} bash "$SCRIPT" "$@" >"$CASE/out${SPAWN_TAG:-}" 2>"$CASE/err${SPAWN_TAG:-}" &
   SPID=$!
 }
