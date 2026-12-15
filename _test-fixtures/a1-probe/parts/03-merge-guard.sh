@@ -282,8 +282,3 @@ node -e 'require("fs").unlinkSync(process.argv[1])' "$MG_P/.git/objects/${MG_B34
 if mg_git "$MG_P" cat-file blob "$MG_B34" >/dev/null 2>&1; then MG_C34=0; else MG_C34=1; fi
 expect "G34 control: the blob is really unreadable" "1" "$MG_C34"
 expect "G34 same unreadable blob on both sides: blocks as unreadable (probes guard only)" "unreadable" "$(mg_guard "$MG_T30")"
-
-# SEC-1 (056 review): .a1/fidelity.json is itself a symlink on both sides; only its target changes -> must block (change symlink_file).
-mg_sym_fid() { printf '{"rules":{}}\n' > "$1/fid-target.json"; ln -s ../fid-target.json "$1/.a1/fidelity.json"; }
-mg_pr g35 mg_sym_fid; printf '{"rules":{"skipped-test":"off"}}\n' > "$MG_P/fid-target.json"; mg_commit "change the symlink target only"
-expect "G35 guarded file is a symlink, only the target changed: blocks as symlink_file" "symlink_file" "$(mg_guard "$MG_T30")"

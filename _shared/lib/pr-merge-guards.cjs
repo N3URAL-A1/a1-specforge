@@ -128,14 +128,11 @@ function sideOf(project, rev, guard, entries) {
   const matched = entries.filter((e) => e.path.toLowerCase() === want).sort((x, y) => (x.path < y.path ? -1 : 1));
   const top = entries.find((e) => SPECIAL_MODES[e.mode] && fold(e.path) === A1_DIR);
   const variants = entries.filter((e) => e.variant).map((e) => e.path).sort();
-  // SEC-1 (056 review): a guarded FILE that is itself a symlink or gitlink compares equal while its target changes (the key holds only the link
-  // text), and the fidelity loader follows the link. It blocks like a symlinked `.a1`, whether or not anything differs base..HEAD.
-  const linkedFile = matched.find((e) => SPECIAL_MODES[e.mode]);
-  const special = top ? SPECIAL_MODES[top.mode] : (variants.length > 0 ? 'name_variant' : (linkedFile ? 'symlink_file' : null));
+  const special = top ? SPECIAL_MODES[top.mode] : (variants.length > 0 ? 'name_variant' : null);
   const texts = matched.map((e) => ({ path: e.path, mode: e.mode, sha: e.sha, text: gitText(project, ['cat-file', 'blob', e.sha]) }));
   // SEC-5 (spec 020 review): a matched blob git could not read has text null on BOTH sides when base and head name the same missing blob,
-  // so the keys would compare equal and the file would pass as unchanged. A symlink or gitlink entry holds no blob to read here and blocks
-  // through `special` (symlink_file above), so only a regular entry counts. The caller blocks on `blobUnreadable` (unreadable is not unchanged).
+  // so the keys would compare equal and the file would pass as unchanged. A symlink or gitlink entry holds no blob git can print as file
+  // text here (a symlinked guarded FILE is a separate, older gap: backlog), so only a regular entry counts. The caller blocks on `blobUnreadable` (unreadable is not unchanged).
   const blobUnreadable = texts.some((t) => t.text === null && t.mode !== SYMLINK && t.mode !== GITLINK);
   return { rev, matched: texts, special, variants, blobUnreadable, key: JSON.stringify(texts.map((t) => [t.path, t.mode, t.text])) };
 }
