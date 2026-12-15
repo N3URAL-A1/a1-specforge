@@ -41,7 +41,7 @@ STUB
 hi_proj() { or_proj "$1" '{"required":true}'; stub ok "$2"; g "$P" add -A; g "$P" commit -q -m "command"; hi_tools; HI_MARK="$WORK/hi-mark-$1"; : > "$HI_MARK"; export HI_MARK; }
 hi_msg() { printf '%s' "$OUT" | node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8")); process.stdout.write(String(j.error)+"/"+j.message)' 2>/dev/null; }
 HI_TOKEN="7$(( (RANDOM % 90) + 10 )).$(( RANDOM % 1000 ))"
-hi_procs() { pgrep -f -- "^sleep $HI_TOKEN" | wc -l | tr -d ' '; }
+hi_procs() { pgrep -f -- "sleep $HI_TOKEN" | wc -l | tr -d ' '; }
 
 hi_exits() {
   hi_proj hi1 'exit 0'

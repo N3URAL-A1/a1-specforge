@@ -243,6 +243,9 @@ GM_MUT_N=0
 # gm_mutant <name> <case fn> <label prefix that must go red> <anchor> <replacement> [<anchor> <replacement>]...
 # Copies the hull, replaces each anchor (it must occur exactly once), runs the case against the copy in a subshell and
 # demands a FAIL line starting with the label prefix. The copy lives below the suite's scratch root.
+# gm_has <output> <PASS|FAIL> <id or text>: true when a line carries "<kind>  <want>" followed by a space, a colon or the end of the line (never as the prefix of
+# a longer id: "FAIL  SK1h" or "PASS  SK10" is another case and does not count for want SK1; "PASS  SG3 text: ..." is the case SG3 text).
+gm_has() { local l; while IFS= read -r l; do case "$l" in *"$2  $3"|*"$2  $3 "*|*"$2  $3:"*) return 0 ;; esac; done <<<"$1"; return 1; }
 gm_mutant() {
   local name=$1 fn=$2 want=$3 mdir out hdir=${SCRIPT%/*} sid sid2; shift 3
   GM_MUT_N=$((GM_MUT_N + 1)); mk_workdir mdir "gm-mutant-$GM_MUT_N"
@@ -266,15 +269,15 @@ gm_mutant() {
   # trailing lower-case letter. A FAIL still needs $want as written.
   sid=${want%% *}; sid2=${sid%[a-z]}
   out="$( SCRIPT="$mdir/outer-sandbox.sh"; "$fn" 2>&1 )"
+  if gm_has "$out" FAIL "$want"; then ok "GM mutant $name: $want goes red"; return 0; fi
+  # the target PASSED under the mutant: a partial SKIP of the same id (hull_tmp_skip prints "SKIP  X TMPDIR location") must not hide that
+  if gm_has "$out" PASS "$want"; then bad "GM mutant $name: $want did not go red (it passed under the mutant)" "$(printf '%s\n' "$out" | head -8)"; return 0; fi
   case "$out" in
-    *"FAIL  $want"*) ok "GM mutant $name: $want goes red" ;;
-    # the target PASSED under the mutant (the whole word: "PASS  SK1h ..." is another case and does not count for want SK1): a partial SKIP of the same id (hull_tmp_skip prints "SKIP  X TMPDIR location") must not hide that
-    *"PASS  $want "*) bad "GM mutant $name: $want did not go red (it passed under the mutant)" "$(printf '%s\n' "$out" | head -8)" ;;
     *"SKIP  $sid "*|*"SKIP  $sid:"*|*"SKIP  $sid2 "*|*"SKIP  $sid2:"*)
       # a SKIP of the target only counts when the UNMUTATED run skips it too (else the mutant itself caused the skip and the arm proved nothing)
       base_out="$( "$fn" 2>&1 )"
+      if gm_has "$base_out" FAIL "$want"; then bad "GM mutant $name: $want fails in the unmutated run too" "$(printf '%s\n' "$base_out" | head -4)"; return 0; fi
       case "$base_out" in
-        *"FAIL  $want"*) bad "GM mutant $name: $want fails in the unmutated run too" "$(printf '%s\n' "$base_out" | head -4)" ;;
         *"SKIP  $sid "*|*"SKIP  $sid:"*|*"SKIP  $sid2 "*|*"SKIP  $sid2:"*) skp "GM mutant $name: $want is a named SKIP in this run (see its reason), so there is no case the mutant could turn red here; the arm binds where $want runs" ;;
         *) bad "GM mutant $name: $want is skipped only with the mutant applied (the unmutated run does not skip it)" "$(printf '%s\n' "$out" | head -4)" ;;
       esac ;;

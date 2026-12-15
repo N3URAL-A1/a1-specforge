@@ -146,8 +146,8 @@ sg_case_SG6() { # S6: a stubborn command: its trap runs, the grace SIGKILL ends 
   kill -TERM "$SG_PID"
   sg_marker_wait "$CASE/wt/m" "got TERM" 20; SG_GOT=$?
   sg_reap 30
-  while [[ "$(pgrep -f -- "^sleep $token" | wc -l)" -gt 0 && $i -lt 30 ]]; do sleep 0.1; i=$((i + 1)); done
-  left="$(pgrep -f -- "^sleep $token" | wc -l | tr -d ' ')"
+  while [[ "$(pgrep -f -- "sleep $token" | wc -l)" -gt 0 && $i -lt 30 ]]; do sleep 0.1; i=$((i + 1)); done
+  left="$(pgrep -f -- "sleep $token" | wc -l | tr -d ' ')"
   check "SG6 stubborn command: its TERM trap ran (marker 'got TERM')" "$SG_GOT" "marker: $(cat "$CASE/wt/m" 2>/dev/null)"
   check_rc "SG6 stubborn command: the hull exits 143 after the grace period" 143
   check "SG6 stubborn command: run dir removed, no process of it left" "$([[ "$(base_runs)" -eq 0 && "$left" = 0 ]]; echo $?)" "runs: $(base_runs) left: $left"
@@ -397,6 +397,8 @@ sg_arms
 gms_probe() { echo "SKIP  SGU99: signal case, runs only with A1_OUTER_SANDBOX=1"; }
 gms_probe_partial() { echo "SKIP  SGU99 TMPDIR location: partial skip"; echo "PASS  SGU99b the case ran and passed under the mutant"; }
 gms_probe_sibling() { echo "SKIP  SGU99 TMPDIR location: partial skip"; echo "PASS  SGU99h the fallback case passes under the mutant by design"; }
+gms_probe_colon() { echo "SKIP  SGU99 TMPDIR location: partial skip"; echo "PASS  SGU99 the hull exits: 143 (exit 143)"; }
+gms_probe_failsib() { echo "FAIL  SGU99h the sibling fails, the target does not run"; }
 gms_probe_pass() { echo "PASS  SGU99b the case ran and passed under the mutant"; }
 gms_arm() { # gms_arm <want> [probe fn]: runs gm_mutant on the probe in a subshell and prints its verdict line
   ( pass=0; fail=0; skip=0; GM_MUT_N=0
@@ -413,3 +415,7 @@ gms_out="$(gms_arm 'SGU99b' gms_probe_pass)"
 check "GMS4 an arm whose case only PASSED under the mutant still says 'did not go red'" "$([[ "$gms_out" = *"counts pass=0 fail=1 skip=0"* && "$gms_out" = *"passed under the mutant"* ]]; echo $?)" "$gms_out"
 gms_out="$(gms_arm 'SGU99' gms_probe_sibling)"
 check "GMS5 a sibling case that passes by design (SGU99h next to the partial SKIP of SGU99, the shape of SK1 and SK1h) does not count as the target passing" "$([[ "$gms_out" = *"counts pass=0 fail=0 skip=1"* ]]; echo $?)" "$gms_out"
+gms_out="$(gms_arm 'SGU99 the hull exits' gms_probe_colon)"
+check "GMS6 a PASS line whose id text is followed by a colon (the shape of SG3) still counts as the target passing" "$([[ "$gms_out" = *"counts pass=0 fail=1 skip=0"* && "$gms_out" = *"passed under the mutant"* ]]; echo $?)" "$gms_out"
+gms_out="$(gms_arm 'SGU99' gms_probe_failsib)"
+check "GMS7 a FAIL of a sibling (SGU99h) is not a red arm for SGU99" "$([[ "$gms_out" = *"counts pass=0 fail=1 skip=0"* && "$gms_out" != *"goes red"* ]]; echo $?)" "$gms_out"
