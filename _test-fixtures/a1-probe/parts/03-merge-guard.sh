@@ -321,3 +321,22 @@ expect_has "G40b the fidelity guard still blocks (the variant also blocks probes
 # G41 gitlink as the guarded file.
 mg_pr g41 mg_base_both; mg_git "$MG_P" update-index --add --cacheinfo "160000,$(mg_git "$MG_P" rev-parse HEAD),.a1/fidelity.json"; mg_git "$MG_P" commit -q -m "fidelity.json as a gitlink"
 expect_has "G41 a gitlink as .a1/fidelity.json blocks as linked_file" "$(mg_guard "$MG_T30")" "linked_file"
+
+# --- BL-2 (backlog 2026-12-15): `.a1` itself a symlink in the PR head is never clearable by a disposition --------------------------------
+# Samuel's counterexample: `.A1` is a symlink while `.a1` stays a real directory that holds dispositions.json, so the entry could be read and
+# used to clear a state whose fingerprint names no target. Now the head-side symlink / submodule state blocks for good.
+mg_pr g42 mg_base_both; ln -s .a1 "$MG_P/.A1"; mg_commit "add .A1 as a symlink to .a1"; mg_check
+expect "G42 .A1 symlink next to a real .a1: blocks (exit 1)" "1" "$MG_RC"
+expect_has "G42 the change is the special state" "$(mg_js 'j.reasons.map(r=>r.change).join(",")')" "symlink"
+for MG_R42 in fidelity_config_changed probes_config_changed; do
+  MG_F42="$(mg_js "j.reasons.find(r=>r.reason==='$MG_R42').fingerprint")"
+  mg_dis add --kind config_change --fingerprint "$MG_F42" --reason "fixture: reviewed" --by fx
+  mg_dis review "$MG_F42" --verdict upheld --reason "fixture: ok" --by reviewer
+done; mg_commit "upheld both"; mg_check
+expect "G42b an upheld disposition for BOTH guards does not clear a symlinked .a1 in the head: still exit 1, both reasons" "1|fidelity_config_changed,probes_config_changed" "$MG_RC|$(mg_reasons)"
+expect_has "G42b the hint names the way out (a real directory)" "$(mg_js 'j.reasons.find(r=>r.reason==="fidelity_config_changed").hint')" "real directory"
+
+# G43 submodule `.a1` in the head blocks as submodule (the symlink case with entries is G42b). The repair path (base-only state stays clearable) is covered by G17/G39b.
+mg_pr g43 mg_base_both; MG_C43="$(mg_git "$MG_P" rev-parse HEAD)"; mg_git "$MG_P" rm -rq --cached .a1; mg_git "$MG_P" update-index --add --cacheinfo "160000,$MG_C43,.a1"; mg_git "$MG_P" commit -q -m ".a1 becomes a submodule entry"
+MG_G43="$(mg_guard "$MG_T30")"
+expect_has "G43 .a1 as a submodule in the head blocks as submodule" "$MG_G43" "submodule"

@@ -67,8 +67,8 @@ const MERGE_CHECK_HELP = `  a1-tools pr merge-check --pr <n> [--base <ref>] [--b
                   ${OUTER_SANDBOX_HELP}
                   A special .a1 state (a symlinked .a1, an .a1 that is a submodule, or a non-ASCII or case-variant name under .a1) on either side
                   blocks every merge-check as fidelity_config_changed / probes_config_changed even when it is unchanged between base and head;
-                  only a config_change disposition for the reported fingerprint clears it.
+                  a config_change disposition for the reported fingerprint clears it, except the linked states described below.
                   A guarded file (.a1/fidelity.json, .a1/live-probes.yaml) that is a symlink or gitlink in the PR head blocks as change linked_file even
-                  when unchanged, and NO disposition clears it (the fingerprint names the link, not the target): make it a regular file. A link only on the base side is an ordinary change.`;
+                  when unchanged, and NO disposition clears it (the fingerprint names the link, not the target): make it a regular file. A link only on the base side is an ordinary change. The same holds when the PR head makes .a1 itself a symlink or a submodule: it blocks as symlink / submodule and NO disposition clears it (a base-side state alone stays clearable).`;
 
 module.exports = { MERGE_CHECK_HELP };

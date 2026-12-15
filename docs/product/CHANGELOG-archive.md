@@ -171,3 +171,7 @@ Rotated entries beyond the 100-entry ROADMAP.md Changelog window (append-only, o
 - **2026-12-02** — 037-verify-skill -> merge — stage transition via `product stage`
 - **2026-12-02** — 037-verify-skill -> origin-cleanup — stage transition via `product stage`
 - **2026-12-02** — 037-verify-skill -> done — stage transition via `product stage`
+- **2026-12-03** — 041-milestone-cancel -> merge — stage transition via `product stage`
+- **2026-12-03** — 041-milestone-cancel -> origin-cleanup — stage transition via `product stage`
+- **2026-12-03** — 041-milestone-cancel -> done — stage transition via `product stage`
+- **2026-12-03** — feature.md created for '038-finding-to-gate' — formal spec/plan attached via `product feature-init`
