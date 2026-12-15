@@ -181,3 +181,4 @@ Rotated entries beyond the 100-entry ROADMAP.md Changelog window (append-only, o
 - **2026-12-03** — 038-finding-to-gate -> done — stage transition via `product stage`
 - **2026-12-03** — feature '042-plan-major-coverage' added — new feature via `product add-feature`
 - **2026-12-03** — feature.md created for '042-plan-major-coverage' — formal spec/plan attached via `product feature-init`
+- **2026-12-03** — 042-plan-major-coverage -> complete — stage transition via `product stage`

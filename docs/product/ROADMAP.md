@@ -573,8 +573,8 @@ features:
       - 054-stale-dispositions
     started: null
     finished: null
-    spec_path: null
-    plan_path: null
+    spec_path: project/a1-specforge/spec/053-fidelity-unresolved-ci-match.md
+    plan_path: project/a1-specforge/plans/053-fidelity-unresolved-ci-match-wave-plan.md
   - id: 056-config-guard-unreadable-blob
     milestone: continuous
     title: "SEC-5: an unreadable blob must not count as unchanged in the config guards (found in the spec 020 review, fail closed)"
@@ -701,7 +701,6 @@ None.
 
 ## Changelog
 
-- **2026-12-03** — 042-plan-major-coverage -> complete — stage transition via `product stage`
 - **2026-12-04** — 042-plan-major-coverage -> review — stage transition via `product stage`
 - **2026-12-04** — 042-plan-major-coverage -> verify — stage transition via `product stage`
 - **2026-12-04** — 042-plan-major-coverage -> merge — stage transition via `product stage`
@@ -801,6 +800,7 @@ None.
 - **2026-12-15** — 035-unicode-check-code-files -> merge — stage transition via `product stage`
 - **2026-12-15** — 035-unicode-check-code-files -> origin-cleanup — stage transition via `product stage`
 - **2026-12-15** — 035-unicode-check-code-files -> done — stage transition via `product stage`
+- **2026-12-15** — feature.md created for '055-fidelity-unresolved-ci-match' — formal spec/plan attached via `product feature-init`
 
 ## Appendix — migrated details
 
