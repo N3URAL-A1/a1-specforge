@@ -128,6 +128,9 @@ function resolveBaseRef(opts) {
 
 const BUG_REPORT_TYPE = 'bug-report';
 const BASE_RED_HINT = 're-run with --bug <fix-report-id> on the first run';
+// Spec 047 (FR-003): a command that exited 98 outside the hull refused to run on purpose (a sandbox guard); the fix is a different start, never --bug.
+const NEEDS_HULL_REASON = 'needs_hull';
+const NEEDS_HULL_HINT = 'the suite refused to run outside a sandbox (exit 98): start pr merge-check inside the outer-sandbox hull, e.g. A1_OUTER_GH=1 A1_OUTER_NETWORK=1 bash <a1-specforge>/_shared/bin/outer-sandbox.sh <worktree> --ro-path <a1-specforge> -- node <a1-specforge>/_shared/a1-tools.cjs pr merge-check --pr <n>; own, reviewed code only (A1_OUTER_GH=1 exposes the gh token to the suites)';
 const NONEMPTY = (v) => typeof v === 'string' && v.trim() !== '';
 
 /**
@@ -167,11 +170,21 @@ function flakyBaseReasons(project, baseSha) {
   return flakyBaseGrown(baseText, headText).map((id) => ({ reason: 'flaky_base_grown', id }));
 }
 
+/** Spec 047 FR-003: the refused commands as one blocking reason (sorted unique ids), or null when none refused. */
+function needsHullReason(record) {
+  const ids = [...new Set(record.commands.filter((c) => c.reason === NEEDS_HULL_REASON).map((c) => c.id))].sort();
+  return ids.length === 0 ? null : { reason: NEEDS_HULL_REASON, commands: ids, hint: NEEDS_HULL_HINT };
+}
+
 function suiteReasons(record, bugOk, bug) {
   const out = [];
+  const refused = needsHullReason(record);
+  if (refused !== null) out.push(refused);
   if (record.verdict !== 'pass') {
-    const failed = record.commands.filter((c) => c.reason !== null).map((c) => ({ command: c.id, cause: c.reason, ids: c.failed_ids }));
-    out.push({ reason: 'suite_red_on_head', causes: record.reasons, failed });
+    // FR-004: a refused command is named under needs_hull only; suite_red_on_head stays only when another cause remains
+    const causes = record.reasons.filter((r) => r !== NEEDS_HULL_REASON);
+    const failed = record.commands.filter((c) => c.reason !== null && c.reason !== NEEDS_HULL_REASON).map((c) => ({ command: c.id, cause: c.reason, ids: c.failed_ids }));
+    if (refused === null || failed.length > 0 || causes.length > 0) out.push({ reason: 'suite_red_on_head', causes, failed });
   }
   // spec 028 FR-005: a red-on-base-and-head command listed in env_red for this platform is named under suites.env_red, not here
   const excused = new Set((record.env_red || []).map((e) => e.id));

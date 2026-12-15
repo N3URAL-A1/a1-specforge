@@ -293,6 +293,20 @@ function noteSpawn(label, id) {
   if (typeof file === 'string' && path.isAbsolute(file)) fs.appendFileSync(file, `${label}\t${id}\n`);
 }
 
+// Spec 047: exit 98 is the "refused, needs a sandbox" code of a test guard. An unwrapped, unhulled command that exits 98 while the
+// checker itself has no A1_OUTER_SANDBOX=1 never ran its tests (reason needs_hull). The flag is read from the run's env snapshot and stored
+// with the RAW record; finishCommand drops it from the output. A result-cache hit carries the classification of the run that wrote the entry
+// (merge-check runs with noCache, so it never sees one). CACHE_VERSION is deliberately not bumped: older entries have no bare_run and keep
+// their old classification.
+const NEEDS_HULL_EXIT = 98;
+const OUTER_SANDBOX_ENV = 'A1_OUTER_SANDBOX';
+
+/** True when this command runs outside every sandbox: no wrapper, no per-command hull, and the checker env does not carry A1_OUTER_SANDBOX=1. */
+function isBareRun(cmd, env) {
+  const source = env && typeof env === 'object' ? env : process.env;
+  return !cmd.hull && !cmd.wrapper && source[OUTER_SANDBOX_ENV] !== '1';
+}
+
 /**
  * A wrapped command whose wrapper declares `dir` runs the wrapper from a fresh private export of that directory (taken from the
  * commit in cmd.wrapper.source), created before and removed after every spawn: first run, retry and each following command get
@@ -327,7 +341,7 @@ function runCommand(cmd, cwd, tmp, label, env) {
   const counts = rep.parseReport(cmd.kind, readCapped(reportFile, false), cmd.kind === 'node-test' ? readCapped(stdoutFile, true) : null, cwd);
   return {
     id: cmd.id, argv: cmd.argv, exit_code: typeof r.status === 'number' ? r.status : null, signal: r.signal || null, timed_out: r.timedOut === true,
-    spawn_error: r.spawnError === true,
+    spawn_error: r.spawnError === true, bare_run: isBareRun(cmd, env),
     passed: counts ? counts.passed : null, failed: counts ? counts.failed : null, skipped: counts ? counts.skipped : null,
     failed_ids: counts ? counts.failedIds : [],
     duration_ms: durationMs,
@@ -339,6 +353,7 @@ function runCommand(cmd, cwd, tmp, label, env) {
 function commandReason(r, touchesSource) {
   if (r.timed_out) return 'timeout';
   if (r.spawn_error) return 'spawn_failed';
+  if (r.exit_code === NEEDS_HULL_EXIT && r.signal === null && r.bare_run === true) return 'needs_hull'; // spec 047 decision 7: 98 wins over any reporter count
   if (r.signal !== null || r.exit_code !== 0) {
     if (r.failed === 0 || (r.signal !== null && r.failed === null)) return 'implausible_crash';
     return r.signal !== null ? 'signal' : 'command_failed';
@@ -351,8 +366,8 @@ function commandReason(r, touchesSource) {
 
 function finishCommand(r, touchesSource) {
   const reason = commandReason(r, touchesSource);
-  const ids = reason !== null && (r.failed === null || r.failed_ids.length === 0) ? [r.id] : r.failed_ids;
-  return { ...r, spawn_error: undefined, failed_ids: ids, reason };
+  const ids = reason !== null && (reason === 'needs_hull' || r.failed === null || r.failed_ids.length === 0) ? [r.id] : r.failed_ids;
+  return { ...r, spawn_error: undefined, bare_run: undefined, failed_ids: ids, reason }; // bare_run stays off the output record (golden shape)
 }
 
 function isSourcePath(p) {
@@ -469,6 +484,7 @@ function runnerSides(project, basePlan, headPlan, baseSha, ctx, rp) {
   let waited = 0;
   const timeoutMs = headPlan.commands[0].timeoutMs;
   const deps = { spawnGroup, noteSpawn };
+  const withBare = (rec) => ({ ...rec, bare_run: isBareRun({}, ctx.env) }); // spec 047: runner records carry the run-level flag too (hull and wrapper commands never take this path)
   const call = (side, root, ids, workers) => {
     const left = Math.max(0, lockLib.lockCeilingMs(process.env) - ctx.lockWaitMs - waited);   // 0 = the runner refuses at once only when its lock is held
     const res = runnerLib.runSide({ runnerDir: rp.dir, intact: rp.intact, root, ids, side, workers, env: ctx.env, tmp: ctx.tmp, timeoutMs, lockWaitMs: left, deps });
@@ -477,14 +493,14 @@ function runnerSides(project, basePlan, headPlan, baseSha, ctx, rp) {
   };
   const headIds = headPlan.commands.map((c) => c.id);
   const head = call('head', ctx.cwd, headIds);
-  const finished = headPlan.commands.map((c) => finishCommand(head.records.get(c.id), ctx.touches));
+  const finished = headPlan.commands.map((c) => finishCommand(withBare(head.records.get(c.id)), ctx.touches));
   const red = new Set(headPlan.commands.filter((c, i) => finished[i].reason !== null).map((c) => c.id));
   const need = basePlan.commands.filter((c) => red.has(c.id) || c.kind !== 'none');
   const present = need.filter((c) => vb.gitPinned(project, ['cat-file', '-e', `${baseSha}:${c.id}`]) !== null);
   const tBase = process.hrtime.bigint();
   const baseRes = present.length > 0 ? vb.withSnapshot(project, baseSha, (dir) => call('base', dir, present.map((c) => c.id)), 'base') : null;
   const base = need.length > 0 ? {
-    ids: new Map(need.map((c) => [c.id, baseRes && baseRes.records.has(c.id) ? vb.idSet(finishCommand(baseRes.records.get(c.id), ctx.touches)) : new Set()])),
+    ids: new Map(need.map((c) => [c.id, baseRes && baseRes.records.has(c.id) ? vb.idSet(finishCommand(withBare(baseRes.records.get(c.id)), ctx.touches)) : new Set()])),
     skipped: new Map(need.map((c) => [c.id, null])),
     durations: new Map(need.map((c) => [c.id, baseRes && baseRes.records.has(c.id) ? baseRes.records.get(c.id).duration_ms : null])),
     cache: 'off',
@@ -495,7 +511,7 @@ function runnerSides(project, basePlan, headPlan, baseSha, ctx, rp) {
   const retryRes = retryIds.length > 0 ? call('retry', ctx.cwd, retryIds, 1) : null;
   const settled = headPlan.commands.map((c, i) => {
     let retryRaw = null;
-    const retry = () => { retryRaw = retryRes.records.get(c.id); return finishCommand(retryRaw, ctx.touches); };
+    const retry = () => { retryRaw = withBare(retryRes.records.get(c.id)); return finishCommand(retryRaw, ctx.touches); };
     const done = vb.settle(finished[i], retry, baseOf(c), headPlan.flakyBase);
     const first = head.records.get(c.id);
     return { ...done, duration_ms: first.duration_ms, retry_duration_ms: retryRaw ? retryRaw.duration_ms : null };
