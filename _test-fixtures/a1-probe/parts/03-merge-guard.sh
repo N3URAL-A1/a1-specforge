@@ -465,3 +465,45 @@ const fp=(t1,t2)=>{
 };
 const A=fp(t1A,t2A), B=fp(t1B,Q); console.log(A===B?"same":"differ");' "$SHARED/lib/pr-merge-guards.cjs" 2>&1 | tail -1)"
 expect "G57 text moved across field borders under whitespace folding gives a different fingerprint" "differ" "$MG_FP57"
+
+# --- backlog 11/12/13 (2026-12-15): byte-exact paths, too-large hint, unreadable attribute set -----------------------------------------------
+# mg_bytes_fp <label> <name-bytes-as-hex> <attr-line-hex|-> : commits (plumbing) .a1/ä/<name bytes> and optionally a top-level .gitattributes line
+# (raw bytes) on top of main, and prints the fidelity fingerprint of base..HEAD.
+mg_bytes_fp() {
+  (cd "$MG_P" && node -e '
+const cp=require("child_process"),G=require(process.argv[1]);
+const g=(a,i)=>cp.execFileSync("git",["-c","user.name=t","-c","user.email=t@t",...a],{input:i}).toString("latin1").trim();
+const base=g(["rev-parse","main"]);
+const name=Buffer.from(process.argv[2],"hex"), attr=process.argv[3]==="-"?null:Buffer.from(process.argv[3],"hex");
+const blob=g(["hash-object","-w","--stdin"],"x\n");
+const rec=(mode,type,sha,nm)=>Buffer.concat([Buffer.from(mode+" "+type+" "+sha+"\t","latin1"),nm,Buffer.from([0])]);
+const sub=g(["mktree","-z"],rec("100644","blob",blob,name));
+const a1=Buffer.concat([cp.execFileSync("git",["ls-tree","-z","main:.a1"]),rec("040000","tree",sub,Buffer.from("ä"))]);
+const a1t=g(["mktree","-z"],a1);
+let top=Buffer.concat(cp.execFileSync("git",["ls-tree","-z","main"]).toString("latin1").split("\0").filter(x=>x&&!/\t\.a1$/.test(x)).map(x=>Buffer.concat([Buffer.from(x,"latin1"),Buffer.from([0])])));
+top=Buffer.concat([top,rec("040000","tree",a1t,Buffer.from(".a1"))]);
+if(attr){const ab=g(["hash-object","-w","--stdin"],attr);top=Buffer.concat([top,rec("100644","blob",ab,Buffer.from(".gitattributes"))]);}
+const t=g(["mktree","-z"],top);const c=g(["commit-tree",t,"-p","main","-m","x"]);g(["update-ref","refs/heads/c",c]);g(["checkout","-q","-f","c"]);
+const x=G.configGuardStates(process.cwd(),base).get("fidelity-config");process.stdout.write(x?x.fingerprint:"none");' "$SHARED/lib/pr-merge-guards.cjs" "$1" "$2" 2>&1 | tail -1)
+}
+# G58 (item 11): a name that is not valid UTF-8 is read byte for byte. Two names that differ only in such a byte have different fingerprints ...
+mg_pr g58 mg_base_both; MG_FP58A="$(mg_bytes_fp 66666e616d65 -)"   # "ffname" is not valid; "ff" below
+MG_FP58A="$(mg_bytes_fp ff6e616d65 -)"; MG_FP58B="$(mg_bytes_fp fe6e616d65 -)"
+expect "G58 two names differing only in an invalid UTF-8 byte have different fingerprints" "differ" "$([[ "$MG_FP58A" != "$MG_FP58B" && "$MG_FP58A" != none && "$MG_FP58A" != "" ]] && echo differ || echo "same:$MG_FP58A:$MG_FP58B")"
+# ... and an attribute line for exactly that name (raw bytes in .gitattributes) changes the fingerprint (it was invisible: the name reached check-attr as U+FFFD).
+MG_AT58="$(printf '.a1/\xc3\xa4/\xffname text eol=crlf\n' | od -An -v -tx1 | tr -d ' \n')"
+MG_FP58C="$(mg_bytes_fp ff6e616d65 "$MG_AT58")"
+expect "G58b an attribute line for a name with an invalid UTF-8 byte changes the fingerprint" "differ" "$([[ "$MG_FP58A" != "$MG_FP58C" && "$MG_FP58C" != none && "$MG_FP58C" != "" ]] && echo differ || echo "same:$MG_FP58A:$MG_FP58C")"
+# G59 (item 12): a tree or attribute output larger than the buffer is reported as TOO LARGE (hint names the size), not as 'fetch the objects'.
+# The buffers are lowered with the test seams A1_GUARD_LS_MAX_BUFFER / A1_GUARD_ATTR_MAX_BUFFER (lowering only makes the guard stricter).
+mg_pr g59 mg_base_both; mg_files_many
+MG_H59="$(cd "$MG_P" && A1_GUARD_LS_MAX_BUFFER=2048 node -e 'const G=require(process.argv[1]);const b=require("child_process").execFileSync("git",["rev-parse","main"],{encoding:"utf8"}).trim();const r=G.configChangeChecks(process.cwd(),b,[]).reasons[0];console.log(r.hint)' "$SHARED/lib/pr-merge-guards.cjs")"
+expect_has "G59 a .a1 listing over the buffer: the hint says too large" "$MG_H59" "too large"
+expect "G59 ... and does not tell to fetch objects" "0" "$([[ "$MG_H59" == *"fetch the objects"* ]] && echo 1 || echo 0)"
+MG_H59B="$(cd "$MG_P" && A1_GUARD_ATTR_MAX_BUFFER=512 node -e 'const G=require(process.argv[1]);const b=require("child_process").execFileSync("git",["rev-parse","main"],{encoding:"utf8"}).trim();const r=G.configChangeChecks(process.cwd(),b,[]).reasons[0];console.log(r.hint)' "$SHARED/lib/pr-merge-guards.cjs")"
+expect_has "G59b an attribute output over the buffer: the hint says too large" "$MG_H59B" "too large"
+# G60 (item 13): an unreadable attribute set (a tree outside .a1 is broken: read-tree fails) is not clearable and gets the fetch hint.
+mg_pr g60 mg_base_both; printf '// y\n' >> "$MG_P/src/app.js"; printf '{"db_wrappers":["z"]}\n' > "$MG_P/.a1/fidelity.json"; mg_commit "change"
+MG_T60="$(mg_git "$MG_P" rev-parse "HEAD:src")"; rm -f "$MG_P/.git/objects/${MG_T60:0:2}/${MG_T60:2}"
+MG_R60="$(cd "$MG_P" && node -e 'const G=require(process.argv[1]);const b=require("child_process").execFileSync("git",["rev-parse","main"],{encoding:"utf8"}).trim();const s=G.configGuardStates(process.cwd(),b).get("fidelity-config");const r=G.configChangeChecks(process.cwd(),b,[]).reasons[0];console.log([s.unreadable,s.notClearable,/fetch the objects/.test(r.hint)].join(","))' "$SHARED/lib/pr-merge-guards.cjs")"
+expect "G60 unreadable attribute set: unreadable, not clearable, hint says fetch" "true,true,true" "$MG_R60"
