@@ -130,7 +130,7 @@ const BUG_REPORT_TYPE = 'bug-report';
 const BASE_RED_HINT = 're-run with --bug <fix-report-id> on the first run';
 // Spec 047 (FR-003): a command that exited 98 outside the hull refused to run on purpose (a sandbox guard); the fix is a different start, never --bug.
 const NEEDS_HULL_REASON = 'needs_hull';
-const NEEDS_HULL_HINT = 'the suite refused to run outside a sandbox (exit 98): start pr merge-check inside the outer-sandbox hull, e.g. A1_OUTER_GH=1 A1_OUTER_NETWORK=1 bash <a1-specforge>/_shared/bin/outer-sandbox.sh <worktree> --ro-path <a1-specforge> -- node <a1-specforge>/_shared/a1-tools.cjs pr merge-check --pr <n>';
+const NEEDS_HULL_HINT = 'the suite refused to run outside a sandbox (exit 98): start pr merge-check inside the outer-sandbox hull, e.g. A1_OUTER_GH=1 A1_OUTER_NETWORK=1 bash <a1-specforge>/_shared/bin/outer-sandbox.sh <worktree> --ro-path <a1-specforge> -- node <a1-specforge>/_shared/a1-tools.cjs pr merge-check --pr <n>; own, reviewed code only (A1_OUTER_GH=1 exposes the gh token to the suites)';
 const NONEMPTY = (v) => typeof v === 'string' && v.trim() !== '';
 
 /**

@@ -15,7 +15,7 @@
 #   Shapes seen on that code: NH10 = suite_red_on_head (implausible_crash), NH9 / NH1 = base_red_unreported, NH13 = exit 0 (env_red excuses it),
 #   NH5 with --bug and NH6 with --bug = exit 0 (cleared), NH8 = verdict pass with pre_existing_red [unit].
 #
-# MUTANT ARMS (Wave 5): see the end of the file. Seven arms at the end of the file (five of SC-003 a-e, plus f, g on commandReason); each must report "killed".
+# MUTANT ARMS (Wave 5): see the end of the file. Eight arms at the end of the file (five of SC-003 a-e, plus f, g on commandReason and h on the hull half of isBareRun); each must report "killed".
 
 # nh_env <bare|hull> <fn> [args]: run a suite helper with A1_OUTER_SANDBOX unset (bare) or 1 (hull); the previous state is restored.
 nh_env() {
@@ -37,7 +37,7 @@ nh_verify() { nh_env bare nh_verify_raw "$@"; }
 nhj() { js "$1" 2>/dev/null || true; }   # a missing key reads as empty, so the case goes red instead of aborting
 nh_has() { nhj "j.reasons.some(r=>r.reason==='$1')"; }
 
-NH_HINT='the suite refused to run outside a sandbox (exit 98): start pr merge-check inside the outer-sandbox hull, e.g. A1_OUTER_GH=1 A1_OUTER_NETWORK=1 bash <a1-specforge>/_shared/bin/outer-sandbox.sh <worktree> --ro-path <a1-specforge> -- node <a1-specforge>/_shared/a1-tools.cjs pr merge-check --pr <n>'
+NH_HINT='the suite refused to run outside a sandbox (exit 98): start pr merge-check inside the outer-sandbox hull, e.g. A1_OUTER_GH=1 A1_OUTER_NETWORK=1 bash <a1-specforge>/_shared/bin/outer-sandbox.sh <worktree> --ro-path <a1-specforge> -- node <a1-specforge>/_shared/a1-tools.cjs pr merge-check --pr <n>; own, reviewed code only (A1_OUTER_GH=1 exposes the gh token to the suites)'
 NH_BUG=2026-10-21-unit-red-on-main
 
 # ---------- NH1 = S1: both sides refused, bare ----------
@@ -138,6 +138,7 @@ nh_case_10() {
 nh11_hook() { cihook "$1"; sed -i.bak 's/exit 0"/exit 98"/' "$1/.a1/verify.json"; rm -f "$1/.a1/verify.json.bak"; }
 nh_case_11() {
   BASE_HOOK=nh11_hook new_pr nh11 0 0
+  expect "NH11 premise: the sed put exit 98 into the plan (count 1)" 1 "$(grep -c 'exit 98' "$P/.a1/verify.json" | tr -d ' ')"
   nh_env bare ce "$WORK/ci-green.json"
   expect "NH11 ci_evidence used (all checks green), plan whose suite would exit 98: exit 0, no command ran (marker empty)" "0|no|true" "$RC|$(ran)|$(nhj 'j.ci_evidence.used')"
   expect "NH11 no needs_hull reason (count 0)" "0" "$(nhj "j.reasons.filter(r=>r.reason==='needs_hull').length")"
@@ -180,10 +181,10 @@ nh_case_doc() {
   local mch vh row
   mch="$(nh_doc_text "$REPO_ROOT" help-merge-check.cjs MERGE_CHECK_HELP)"; vh="$(nh_doc_text "$REPO_ROOT" help-verify.cjs VERIFY_HELP)"
   row="$(grep -F '| `pr-merge-check` |' "$REPO_ROOT/_shared/gates-registry.md" | head -1)"
-  has() { grep -qF -- "$2" <<<"$1" && echo yes || echo no; }
-  expect "NH-DOC MERGE_CHECK_HELP names needs_hull, its JSON shape, the hull script and the --bug rule" "yes|yes|yes|yes" "$(has "$mch" 'needs_hull')|$(has "$mch" 'commands[]')|$(has "$mch" 'outer-sandbox.sh')|$(has "$mch" 'never cleared by --bug')"
-  expect "NH-DOC VERIFY_HELP names needs_hull, never pre_existing_red, never retried" "yes|yes|yes" "$(has "$vh" 'needs_hull')|$(has "$vh" 'never pre_existing_red')|$(has "$vh" 'never retried')"
-  expect "NH-DOC the pr-merge-check registry row names needs_hull (row found: count 1)" "yes|1" "$(has "$row" 'needs_hull')|$(printf '%s' "$row" | grep -c .)"
+  nh_doc_has() { grep -qF -- "$2" <<<"$1" && echo yes || echo no; }
+  expect "NH-DOC MERGE_CHECK_HELP names needs_hull, its JSON shape, the hull script, the --bug rule and the gh-token caveat" "yes|yes|yes|yes|yes" "$(nh_doc_has "$mch" 'needs_hull')|$(nh_doc_has "$mch" 'commands[]')|$(nh_doc_has "$mch" 'outer-sandbox.sh')|$(nh_doc_has "$mch" 'never cleared by --bug')|$(nh_doc_has "$mch" 'exposes the gh token')"
+  expect "NH-DOC VERIFY_HELP names needs_hull, never pre_existing_red, never retried" "yes|yes|yes" "$(nh_doc_has "$vh" 'needs_hull')|$(nh_doc_has "$vh" 'never pre_existing_red')|$(nh_doc_has "$vh" 'never retried')"
+  expect "NH-DOC the pr-merge-check registry row names needs_hull (row found: count 1)" "yes|1" "$(nh_doc_has "$row" 'needs_hull')|$(printf '%s' "$row" | grep -c .)"
 }
 
 # ---------- NH16: the order of the guards in the real exported commandReason() ----------
@@ -197,9 +198,21 @@ nh_case_16() {
   expect "NH16 commandReason: bare 98 is needs_hull; with timed_out it is timeout, with a signal implausible_crash, not bare or exit 97 command_failed, 98 beats a zero-failure count" "$want" "$got"
 }
 
+# ---------- NH17: a command inside a per-command hull is never bare (the hull half of isBareRun) ----------
+# The plan requires the hull (a recording stub, as in cases-hull.sh); the stub runs the suite, which exits 98 on both sides. The checker is bare.
+nh_case_17() {
+  local keep_cfg="$MH_CFG"
+  mh_tools "${NH_SRC_DIR:-$REPO_ROOT/_shared}"; MH_BASE_HULL=none
+  MH_CFG='{"outer_sandbox":{"required":true},"commands":[{"id":"unit","argv":["bash","suite.sh"]}]}'
+  export A1_FX_HULL_LOG="$WORK/nh17-hull"; export A1_FX_CLOG="$WORK/nh17-clog"; : > "$A1_FX_HULL_LOG"; : > "$A1_FX_CLOG"
+  BASE_HOOK=mh_hook new_pr nh17 98 98; MH_CFG="$keep_cfg"; nh_bare
+  expect "NH17 hull plan, suite exits 98 inside the hull, checker bare: exit 1, base_red_unreported (never needs_hull)" "1|base_red_unreported|false" "$RC|$(reasons)|$(nh_has needs_hull)"
+  expect "NH17 premise: the command went through the hull (ARGV lines, count at least 1)" "yes" "$([[ "$(grep -c '^ARGV' "$A1_FX_HULL_LOG")" -ge 1 ]] && echo yes || echo no)"
+}
+
 nh_run_all() {
   nh_case_1; nh_case_2; nh_case_3; nh_case_4; nh_case_5; nh_case_6; nh_case_7; nh_case_8; nh_case_9; nh_case_10
-  nh_case_11; nh_case_12; nh_case_13; nh_case_14; nh_case_15; nh_case_16; nh_case_doc
+  nh_case_11; nh_case_12; nh_case_13; nh_case_14; nh_case_15; nh_case_16; nh_case_17; nh_case_doc
 }
 nh_run_all
 
@@ -215,7 +228,7 @@ nh_mutant() {
     const fs = require("fs"); const [f, a, r] = process.argv.slice(1); const s = fs.readFileSync(f, "utf8"); const n = s.split(a).length - 1;
     if (n !== 1) { console.error("needle found " + n + " times (want exactly 1): " + a); process.exit(3); }
     fs.writeFileSync(f, s.replace(a, () => r));' "$mdir/_shared/lib/$file" "$needle" "$repl" 2>&1)" || { bad "NH mutant $name: the needle was not applied: $out"; return 0; }
-  out="$( TOOLS="$mdir/_shared/a1-tools.cjs"; "$fn" 2>&1 )"
+  out="$( TOOLS="$mdir/_shared/a1-tools.cjs"; NH_SRC_DIR="$mdir/_shared"; "$fn" 2>&1 )"
   for label in "$@"; do
     case "$out" in *"FAIL  $label "*) ok "NH mutant $name: $label goes red (killed)" ;; *) bad "NH mutant $name: $label stayed green (survived)" ;; esac
   done
@@ -230,3 +243,4 @@ nh_mutant "d merge-check split removed" pr-merge-check.cjs "return ids.length ==
 nh_mutant "e bare_run not set on runner-path records" verify-run.cjs "const withBare = (rec) => ({ ...rec, bare_run: isBareRun({}, ctx.env) });" "const withBare = (rec) => rec;" nh_case_9 NH9
 nh_mutant "f 98 checked before the timeout" verify-run.cjs "if (r.timed_out) return 'timeout';" "if (r.timed_out && r.exit_code !== NEEDS_HULL_EXIT) return 'timeout';" nh_case_16 NH16
 nh_mutant "g signal guard removed from the 98 branch" verify-run.cjs "r.exit_code === NEEDS_HULL_EXIT && r.signal === null && r.bare_run === true" "r.exit_code === NEEDS_HULL_EXIT && r.bare_run === true" nh_case_16 NH16
+nh_mutant "h hull half removed from isBareRun" verify-run.cjs "return !cmd.hull && !cmd.wrapper && source[OUTER_SANDBOX_ENV] !== '1';" "return !cmd.wrapper && source[OUTER_SANDBOX_ENV] !== '1';" nh_case_17 NH17

@@ -294,8 +294,10 @@ function noteSpawn(label, id) {
 }
 
 // Spec 047: exit 98 is the "refused, needs a sandbox" code of a test guard. An unwrapped, unhulled command that exits 98 while the
-// checker itself has no A1_OUTER_SANDBOX=1 never ran its tests (reason needs_hull). The flag is taken from the run's env snapshot, so
-// one run cannot see two values, and it travels on the RAW record (and into the result cache); finishCommand drops it from the output.
+// checker itself has no A1_OUTER_SANDBOX=1 never ran its tests (reason needs_hull). The flag is read from the run's env snapshot and stored
+// with the RAW record; finishCommand drops it from the output. A result-cache hit carries the classification of the run that wrote the entry
+// (merge-check runs with noCache, so it never sees one). CACHE_VERSION is deliberately not bumped: older entries have no bare_run and keep
+// their old classification.
 const NEEDS_HULL_EXIT = 98;
 const OUTER_SANDBOX_ENV = 'A1_OUTER_SANDBOX';
 
