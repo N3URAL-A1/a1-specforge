@@ -156,8 +156,8 @@ function readSource(file, ctx) {
 
 // ---------- cleanText ----------
 
-const INVISIBLE_RE = /[­​-‍⁠﻿]/g; //            zero width: dropped, so they cannot split a token
-const BIDI_RE = /[‎‏‪-‮⁦-⁩]/g; //          direction marks: become a space
+const INVISIBLE_RE = /[\u00ad\u200b-\u200d\u2060\ufeff]/g; //            zero width: dropped, so they cannot split a token
+const BIDI_RE = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g; //          direction marks: become a space
 const CONTROL_RE = /[\u0000-\u001F\u007F-\u009F\u2028\u2029]+/g;
 
 const countRedacted = (t) => t.split(REDACTED).length - 1;

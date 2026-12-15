@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Fails when a tracked instruction or config text file holds an invisible or bidi control character:
+// Fails when a tracked non-binary file (code, shell, config, docs) holds an invisible or bidi control character:
 // such a character can hide an instruction from the human reader. Idea: affaan-m/ECC check-unicode-safety (MIT).
 // Usage: node bin/check-unicode-safety.cjs [--self-test]    exit 0 clean, 1 hits, 2 usage or read error
 // Scans the files git tracks; without git data it scans every file under the repo root.
@@ -11,9 +11,12 @@ const os = require('os');
 const path = require('path');
 const guard = require('../_shared/lib/rm-guard.cjs');
 
-// Scanned formats: the ones that carry instructions and configuration. Code files are out of scope (three lib
-// files hold such characters as literal regex classes).
-const TEXT_EXT_RE = /\.(md|json|ya?ml|txt)$/i;
+// Scope: every tracked regular file, whatever its extension or lack of one (code, shell, config, docs, vendored).
+// Binary = a NUL byte within the first 8000 bytes (git's rule); such a file is skipped and not counted. The formats
+// scanned before this scope was widened (.md .json .yml .yaml .txt) are always scanned, NUL byte or not: a planted
+// NUL must not hide a character. No allowlist, no ignore comment.
+const BINARY_PROBE_BYTES = 8000;
+const ALWAYS_TEXT_RE = /\.(md|json|ya?ml|txt)$/i;
 // [first, last] code point, inclusive. U+2028/2029 are left out: a fixture corpus holds them on purpose.
 // ZWJ (U+200D) and a leading BOM (U+FEFF) are hits on purpose: strict, and the tree holds none.
 const BAD_RANGES = [
@@ -58,12 +61,15 @@ function scan(root, files) {
   const hits = [];
   const errors = [];
   let scanned = 0;
-  for (const file of files.filter((f) => TEXT_EXT_RE.test(f))) {
+  for (const file of files) {
     const abs = path.join(root, file);
     let text;
     try {
       if (!fs.lstatSync(abs).isFile()) continue;
-      text = fs.readFileSync(abs, 'utf8');
+      const buf = fs.readFileSync(abs);
+      // binary: not scanned, not counted
+      if (!ALWAYS_TEXT_RE.test(file) && buf.subarray(0, BINARY_PROBE_BYTES).includes(0)) continue;
+      text = buf.toString('utf8');
     } catch (e) {
       if (e.code !== 'ENOENT') errors.push(`${file}: ${e.code || e.message}`);
       continue;
@@ -100,13 +106,21 @@ function selfTest() {
     // umlauts, check mark, warning sign with one U+FE0F, heart with U+FE0E: all legitimate
     fs.writeFileSync(path.join(dir, 'clean.md'), `plain\n${cp(0xe4, 0xf6, 0xfc)} ${cp(0x2705)} ${cp(0x26a0, 0xfe0f)} ${cp(0x2764, 0xfe0e)}\r\n`);
     fs.writeFileSync(path.join(dir, 'bad.md'), SELF_TEST_BAD.map((c) => `a${cp(c)}b`).join('\n') + `\nx${cp(0x26a0, 0xfe0f, 0xfe0f)}y\n`);
-    fs.writeFileSync(path.join(dir, 'skip.bin'), `not a text format${cp(0x200b)}\n`);
+    // code, shell and extensionless files are in scope; a file with a NUL byte is binary: silent and not counted
+    fs.writeFileSync(path.join(dir, 'plant.cjs'), `a${cp(0x202e)}b\n`);
+    fs.writeFileSync(path.join(dir, 'plant.sh'), `a${cp(0x200b)}b\n`);
+    fs.writeFileSync(path.join(dir, 'plant'), `a${cp(0x2066)}b\n`);
+    fs.writeFileSync(path.join(dir, 'blob.bin'), `x\x00y${cp(0x200b)}\n`);
+    // a NUL must not hide a character: a .md is always scanned, a code file only counts as binary by a NUL in its first 8000 bytes
+    fs.writeFileSync(path.join(dir, 'nul.md'), `a\x00b\n${cp(0x200b)}\n`);
+    fs.writeFileSync(path.join(dir, 'late.cjs'), `${'a'.repeat(BINARY_PROBE_BYTES + 100)}\nx\x00${cp(0x202a)}\n`);
     fs.symlinkSync(dir, path.join(dir, 'link.md'));
-    const got = scan(dir, ['clean.md', 'bad.md', 'skip.bin', 'link.md', 'deleted.md']);
-    const want = SELF_TEST_BAD.map((c, i) => `bad.md:${i + 1}: ${label(c)}`).concat(`bad.md:${SELF_TEST_BAD.length + 1}: U+FE0F`);
-    const same = JSON.stringify(got.hits) === JSON.stringify(want) && got.errors.length === 0 && got.scanned === 2;
+    const got = scan(dir, ['clean.md', 'bad.md', 'plant.cjs', 'plant.sh', 'plant', 'blob.bin', 'nul.md', 'late.cjs', 'link.md', 'deleted.md']);
+    const want = SELF_TEST_BAD.map((c, i) => `bad.md:${i + 1}: ${label(c)}`).concat(`bad.md:${SELF_TEST_BAD.length + 1}: U+FE0F`,
+      'plant.cjs:1: U+202E', 'plant.sh:1: U+200B', 'plant:1: U+2066', 'nul.md:2: U+200B', 'late.cjs:2: U+202A');
+    const same = JSON.stringify(got.hits) === JSON.stringify(want) && got.errors.length === 0 && got.scanned === 7;
     if (!same) { console.error(`self-test FAILED:\n got  ${JSON.stringify(got)}\n want ${JSON.stringify(want)}`); return 1; }
-    console.log(`self-test ok (${want.length} planted characters found, clean file and skipped files silent)`);
+    console.log(`self-test ok (${want.length} planted characters found in .md, .cjs, .sh and extensionless files, also behind a NUL byte; clean file, binary file and skipped files silent)`);
     return 0;
   } finally { guard.rmTree(dir, { roots: [os.tmpdir()], prefix: 'a1-unicode-', force: true }); }
 }

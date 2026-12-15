@@ -7,12 +7,12 @@ const XQ = lib('xprov-consent-question.cjs'); // only the TEST compares against 
 
 const CORPUS = [
   'plain text', 'line1\nline2', 'cr\r\nlf', 'tab\there', 'nul\u0000byte', 'esc\u001b[31mred', 'del\u007fx', 'c1\u0085\u009fx', 'ls\u2028ps\u2029x',
-  'zwsp​x', 'bidi‮evil‬', 'bom﻿x', 'soft­hyphen', 'tag\u{E0041}x', 'joiner‍x', 'emoji \u{1F600} ok', 'umlaut äöü ß', '؜mark',
+  'zwsp\u200bx', 'bidi\u202eevil\u202c', 'bom\ufeffx', 'soft\u00adhyphen', 'tag\u{E0041}x', 'joiner\u200dx', 'emoji \u{1F600} ok', 'umlaut äöü ß', '\u061cmark',
 ];
 
 t('cleanText replaces control, line-break and format characters with ? exactly like xprov-consent-question clean', () => {
   for (const s of CORPUS) assert.strictEqual(T.cleanText(s), XQ.clean(s), JSON.stringify(s));
-  assert.strictEqual(T.cleanText('a\nb​c'), 'a?b?c');
+  assert.strictEqual(T.cleanText('a\nb\u200bc'), 'a?b?c');
   assert.ok(!/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(T.cleanText(CORPUS.join(''))));
 });
 t('cleanText clips to 300 characters with an ellipsis, like xprov (VALUE_MAX_CHARS)', () => {
@@ -83,7 +83,7 @@ t('refuseSecret accepts clean text, an empty list and non-string members', () =>
   assert.deepStrictEqual(T.refuseSecret('a single string'), { ok: true });
 });
 t('refuseSecret sees a secret split by control or zero-width characters', () => {
-  assert.strictEqual(T.refuseSecret(['AKIA​' + 'ABCDEFGHIJKLMNOP']).ok, false);
+  assert.strictEqual(T.refuseSecret(['AKIA\u200b' + 'ABCDEFGHIJKLMNOP']).ok, false);
   assert.strictEqual(T.refuseSecret(['ghp_\u0000' + 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8']).ok, false);
 });
 t('refuseSecret sees a secret that sits beyond the 300-character display clip', () => {

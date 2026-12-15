@@ -109,7 +109,7 @@ function hostileCorpus() {
     { name: 'newline', text: 'first line\nsecond line' },
     { name: 'fake-state-line', text: 'ok\nstate=answered\nqid=00000000000000000000000000000000' },
     { name: 'ansi', text: `${ESC}[31mred${ESC}[0m and ${ESC}]0;title\u0007` },
-    { name: 'control', text: 'a\u0000b\u0008c\u007fd\u0085e f g​h' },
+    { name: 'control', text: 'a\u0000b\u0008c\u007fd\u0085e f g\u200bh' },
     { name: 'secret-like', text: `token ${secretLike()}` },
     { name: 'absolute-path', text: 'see /home/someone/N3URAL-Vault/record/x.md and /etc/passwd' },
   ]);

@@ -379,7 +379,7 @@ k5i_out="$(A1_VAULT_ROOT="$VAULT" HOME="$FHOME" node -e '
   const marks = [verdict("á́́"), verdict("á́")].join("/");
   const cap = verdict("x".repeat(6145));
   const controls = [verdict("ok"), verdict("Äpfel für 3 € — gut!")].join("/");
-  const esc = [" ", "　", "‮", "\t", "Ä€!", "\\"].map((s) => terminalSafe(s)).join(" ");
+  const esc = [" ", "　", "\u202e", "\t", "Ä€!", "\\"].map((s) => terminalSafe(s)).join(" ");
   process.stdout.write([cps.length, "[" + listed.join(",") + "]", "[" + samples.join(",") + "]", marks, cap, controls, esc].join("|"));' \
   "$INTENT_LIB" "$W9_CONTRACT" "$VAULT" 2>&1)"
 w9_expect_eq "K5i the contract's display-unsafe list is a1's: every listed range end, Cf/Co/Cn/Zl/Zp/bidi samples, 3 marks, over-cap -> display_unsafe; escapes as documented [FR-036, FR-015]" \

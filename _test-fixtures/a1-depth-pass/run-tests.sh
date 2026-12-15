@@ -145,7 +145,7 @@ done
 node -e '
   const fs = require("fs");
   const t = fs.readFileSync(process.argv[1], "utf8").replace(/\n/g, "\r\n");
-  fs.writeFileSync(process.argv[2], "﻿" + t);
+  fs.writeFileSync(process.argv[2], "\ufeff" + t);
 ' "$COMPLETE" "$WORK/crlf-bom.md"
 run_check "$WORK/crlf-bom.md"
 assert_rc "D11 CRLF + BOM" 0 "$RC" "$(cat "$WORK/out.json" "$WORK/err.txt")"

@@ -113,7 +113,7 @@ function clipField(value) {
 
 // Every Unicode space-like code point, including the zero-width ones JS `\s`
 // does not cover (ZWSP, ZWNJ, ZWJ, word joiner). Collapsed to one ASCII space
-// before the marker scan so `run curl`, `git\tpush` or `run​curl`
+// before the marker scan so `run curl`, `git\tpush` or `run<U+200B>curl`
 // cannot slip past a space-terminated marker.
 const SPACE_LIKE_RE = new RegExp('[\\s\\u00a0\\u1680\\u2000-\\u200d\\u2028\\u2029\\u202f\\u205f\\u2060\\u3000\\ufeff]+', 'g');
 
