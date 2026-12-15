@@ -16,6 +16,7 @@ updated: 2026-12-15
 - **006-specforge-kritis-profile** — SpecForge into a1 as an optional --profile kritis lane (milestone: continuous, stage: started) — scope: project/a1-specforge/spec/006-specforge-kritis-profile.md
 - **010-vault-cockpit-contract** — Vault cockpit contract — every a1 status readable in Obsidian on Mac, server and phone (milestone: continuous, stage: started) — scope: project/a1-specforge/spec/010-vault-cockpit-contract.md
 - **011-intent-queue-consumer** — Intent queue consumer — the a1 half of triggering skills from the phone via the vault (milestone: continuous, stage: started) — scope: project/a1-specforge/spec/011-intent-queue-consumer.md
+- **059-hull-init-process** — outer-sandbox hull gets an init process so a suite is not PID 1 and outer_sandbox required:true becomes usable (milestone: continuous, stage: started) — scope: project/a1-specforge/spec/048-hull-init-process.md, project/a1-specforge/plans/048-hull-init-process-wave-plan.md
 
 ## Next cursor
 
