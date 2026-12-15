@@ -10,6 +10,8 @@
 #   (file or line null counts as absent).
 #
 # Wave 3: cases-merge.sh M1-M23, SC-001, SC-004a (seeded sweep) and SC-004b (every recorded merge run replayed through assert_no_loss).
+# Wave 4: cases-cli.sh C1-C16 (check/write command, exits, atomic write, refusals), cases-summary.sh S1-S7 (findings-summary),
+#   cases-perf.sh P1 (SC-005, 200 findings under 2 s).
 #
 # Red proof (Wave 1): on main 4432a6a the modules _shared/lib/pr-findings-norm.cjs and pr-findings-validate.cjs do not
 # exist; the whole suite except the helper self-checks is red there (see .a1/phases/033-review-dedupe-verify/evidence/wave-1.md).
@@ -34,6 +36,17 @@
 #           verified needs every BLOCKER contributor -> M16 red; verification not stripped from MAJOR/MINOR -> M16, M18 red;
 #           no deep copy (input objects shared, also a shallow copy) -> M20 red; merged_count not counted -> 18 cases red;
 #           merged_from order Samuel first -> M11, M12, M15, M17, M19b, M23, SC-001, SC-004a red.
+#   Wave 4, cli:  check exits 0 on an unverified BLOCKER -> C2, C2b red; directory created before validation -> C3, C3c, C4f, C11, C11b,
+#           C11c red; findings.json symlink not refused -> C12, C12b red; .gitignore symlink not refused -> C11b red; .a1-review
+#           symlink not refused -> C11 red; source_counts taken after the merge -> C8 red; head binding dropped -> C14 red; input size
+#           cap x4 -> C4c red; lstat -> stat plus no O_NOFOLLOW -> C4b, C4f red (either alone is covered by the other: not observable);
+#           verification_reasons kept on verified -> C1 red; in-place write instead of tmp+rename -> C15 red; merge fed unannotated
+#           blocks -> C1, C2, C2b, C8 red; summary order swapped -> C10 red; Samuel BLOCKERs not checked -> C2b red; duplicate flag
+#           allowed -> C5, C5k red.
+#   Wave 4, summary: counts include merged_from -> S1, S7 red; legacy file reported as schema 2 -> S5c, S6, S6b red; source label
+#           always appended -> S5a red; unverified line for any verification -> S4 red.
+#   Wave 4, red proof: with pr-findings.cjs absent and pr.cjs at Wave 3, 122 passed, 83 failed (cases-cli, -summary, -perf added).
+#   P1 (SC-005) prints its measured wall time ("P1 measured: N ms").
 
 set -u
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/tmp.sh" || exit 2
