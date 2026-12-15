@@ -130,17 +130,17 @@ function treeRecords(buf) {
   return out;
 }
 
-/**
- * An entry's path as text (for matching and display) and as the bytes git stores. A name that is not valid UTF-8 would turn into U+FFFD
- * and two such names, or an attribute line for them, could not be told apart: `key` is then the hex of the bytes, and `pathBytes` is what
- * reaches `check-attr`.
- */
 /** The text of a path when it is valid UTF-8 (so fingerprints of ordinary names do not change), else `bytes:<hex>`. */
 function pathKeyOf(bytes) {
   const text = bytes.toString('utf8');
   return Buffer.from(text, 'utf8').equals(bytes) ? text : `bytes:${bytes.toString('hex')}`;
 }
 
+/**
+ * An entry's path as text (for matching and display) and as the bytes git stores. A name that is not valid UTF-8 would turn into U+FFFD
+ * and two such names, or an attribute line for them, could not be told apart: `key` is then the hex of the bytes, and `pathBytes` is what
+ * reaches `check-attr`.
+ */
 function entryOf(parentBytes, rec) {
   const nameBytes = rec.name;
   const bytes = parentBytes === null ? nameBytes : Buffer.concat([parentBytes, Buffer.from('/'), nameBytes]);
