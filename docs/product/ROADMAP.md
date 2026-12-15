@@ -567,12 +567,12 @@ features:
   - id: 055-fidelity-unresolved-ci-match
     milestone: continuous
     title: "Disposition or rule fix for four unresolved_ci_match findings of test-fidelity: the fixture files with the dynamic working-directory runner.temp/snap have no disposition and show up in every PR that touches them (side finding of spec 045 / feature 054)"
-    status: planned
-    stage: null
+    status: done
+    stage: done
     depends_on:
       - 054-stale-dispositions
-    started: null
-    finished: null
+    started: 2026-12-15
+    finished: 2026-12-15
     spec_path: project/a1-specforge/spec/053-fidelity-unresolved-ci-match.md
     plan_path: project/a1-specforge/plans/053-fidelity-unresolved-ci-match-wave-plan.md
   - id: 056-config-guard-unreadable-blob
@@ -615,6 +615,17 @@ features:
     finished: null
     spec_path: project/a1-specforge/spec/048-hull-init-process.md
     plan_path: project/a1-specforge/plans/048-hull-init-process-wave-plan.md
+  - id: 060-fidelity-classify-subshell-node-test
+    milestone: continuous
+    title: "test-fidelity classify() recognizes subshell and group forms ((npx vitest run), { ...; }) and node --test as test commands, so a dynamic working-directory or known directory never turns a running test into test-not-in-ci (follow-up of 055, Reinhard MINOR)"
+    status: planned
+    stage: null
+    depends_on:
+      - 055-fidelity-unresolved-ci-match
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
 next: 006-specforge-kritis-profile
 ---
 
@@ -701,13 +712,6 @@ None.
 
 ## Changelog
 
-- **2026-12-04** — 042-plan-major-coverage -> review — stage transition via `product stage`
-- **2026-12-04** — 042-plan-major-coverage -> verify — stage transition via `product stage`
-- **2026-12-04** — 042-plan-major-coverage -> merge — stage transition via `product stage`
-- **2026-12-04** — 042-plan-major-coverage -> origin-cleanup — stage transition via `product stage`
-- **2026-12-04** — 042-plan-major-coverage -> done — stage transition via `product stage`
-- **2026-12-07** — feature '043-test-sandbox-wrapper' added — new feature via `product add-feature`
-- **2026-12-07** — feature.md created for '043-test-sandbox-wrapper' — formal spec/plan attached via `product feature-init`
 - **2026-12-07** — feature '044-codex-on-request' added — new feature via `product add-feature`
 - **2026-12-07** — feature.md created for '044-codex-on-request' — formal spec/plan attached via `product feature-init`
 - **2026-12-08** — feature '045-specforge-test-guard' added — new feature via `product add-feature`
@@ -801,6 +805,13 @@ None.
 - **2026-12-15** — 035-unicode-check-code-files -> origin-cleanup — stage transition via `product stage`
 - **2026-12-15** — 035-unicode-check-code-files -> done — stage transition via `product stage`
 - **2026-12-15** — feature.md created for '055-fidelity-unresolved-ci-match' — formal spec/plan attached via `product feature-init`
+- **2026-12-15** — 055-fidelity-unresolved-ci-match -> complete — stage transition via `product stage`
+- **2026-12-15** — 055-fidelity-unresolved-ci-match -> review — stage transition via `product stage`
+- **2026-12-15** — 055-fidelity-unresolved-ci-match -> verify — stage transition via `product stage`
+- **2026-12-15** — 055-fidelity-unresolved-ci-match -> merge — stage transition via `product stage`
+- **2026-12-15** — 055-fidelity-unresolved-ci-match -> origin-cleanup — stage transition via `product stage`
+- **2026-12-15** — 055-fidelity-unresolved-ci-match -> done — stage transition via `product stage`
+- **2026-12-15** — feature '060-fidelity-classify-subshell-node-test' added — new feature via `product add-feature`
 
 ## Appendix — migrated details
 
