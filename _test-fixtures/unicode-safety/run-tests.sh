@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Suite for bin/check-unicode-safety.cjs: self-test, the real tree, a planted character in a throwaway repo,
 # a read error, and the usage error (U1-U11); code files, shell files, extensionless files, NUL binaries,
-# the finding definition and the missing suppression path (U12-U19, spec 050).
+# the finding definition and the missing suppression path (U12-U19, spec 050), and the 8000-byte NUL rule with the
+# always-scanned old formats (U20-U23).
 set -u
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/tmp.sh" || exit 2
 
@@ -99,6 +100,24 @@ printf '_shared/vendor/v.cjs\n' > "$WORK2/.unicode-safety-ignore"
 printf '_shared/vendor/v.cjs linguist-vendored unicode-safety=ignore\n' > "$WORK2/.gitattributes"
 git -C "$WORK2" add -A
 expect "U19 no suppression: vendored file with ignore markers still found" 1 "_shared/vendor/v.cjs:1: U+202E" node "$C2"
+a1_fx_rm_tree "$WORK2/_shared/vendor/v.cjs"; a1_fx_rm_tree "$WORK2/.unicode-safety-ignore"; a1_fx_rm_tree "$WORK2/.gitattributes"
+# U20: binary = NUL within the first 8000 bytes (git's rule): a NUL after byte 8000 in a code file does not hide a finding.
+{ head -c 8100 /dev/zero | tr '\0' 'a'; printf '\nx\x00\xe2\x80\xaey\n'; } > "$WORK2/lib/late.cjs"; git -C "$WORK2" add -A
+expect "U20 NUL after byte 8000 in a .cjs: finding still reported" 1 "lib/late.cjs:2: U+202E" node "$C2"
+a1_fx_rm_tree "$WORK2/lib/late.cjs"
+# U21: the five formerly scanned formats are always scanned: a NUL in line 3 of a .md does not hide line 4.
+printf 'one\ntwo\nth\x00ree\nfo\xe2\x80\xaeur\n' > "$WORK2/note.md"; git -C "$WORK2" add -A
+expect "U21 NUL in line 3 of a .md: line 4 finding reported" 1 "note.md:4: U+202E" node "$C2"
+a1_fx_rm_tree "$WORK2/note.md"
+# U22 (control): a NUL at byte 4 of a .cjs makes it binary: skipped, not counted. Counterpart of U15 for a code extension.
+printf 'ab\x00\x01\xe2\x80\xaecd\n' > "$WORK2/lib/bin.cjs"; git -C "$WORK2" add -A
+out22="$(node "$C2" 2>&1)"; rc22=$?
+if [[ $rc22 -eq 0 && "$out22" == "$BASE_SUMMARY" ]]; then ok "U22 .cjs with NUL at byte 4 is binary: skipped and not counted"; else ko "U22: rc=$rc22, output: $out22 (want: $BASE_SUMMARY)"; fi
+a1_fx_rm_tree "$WORK2/lib/bin.cjs"
+# U23: the old-format rule is case-insensitive like the old filter: NOTE.MD with a NUL at byte 4 is still scanned.
+printf 'ab\x00\x01\xe2\x80\xaecd\n' > "$WORK2/NOTE.MD"; git -C "$WORK2" add -A
+expect "U23 NUL at byte 4 in NOTE.MD: still scanned, finding reported" 1 "NOTE.MD:1: U+202E" node "$C2"
+a1_fx_rm_tree "$WORK2/NOTE.MD"
 
 echo "unicode-safety fixtures: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]

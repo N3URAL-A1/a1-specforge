@@ -254,7 +254,7 @@ sec('vault-writer.cjs renameIfUnchanged (286): tmp removed when the hub changed,
   L.push(`rename fails: threw ${r2.threw} tree ${JSON.stringify(tree(path.dirname(hub)))}`);
 });
 
-sec('bin/check-unicode-safety.cjs --self-test (110): the scratch dir is removed', (L) => {
+sec('bin/check-unicode-safety.cjs --self-test (125): the scratch dir is removed', (L) => {
   const s = scene('unicode');
   const r = spawnSync(process.execPath, [path.join(ROOT, 'bin', 'check-unicode-safety.cjs'), '--self-test'], { cwd: s.dir, encoding: 'utf8', env: { ...process.env, TMPDIR: s.tmp } });
   L.push(cliLines(r));

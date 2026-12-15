@@ -36,3 +36,19 @@ Counts of the twelve wave 1 baseline suites, identical to wave 1 evidence: a1-da
 ## Lint
 
 `bash _test-fixtures/lib/lint-tests.sh` in the hull: `LINT-RAN files=598 rules=8 class_count=0`, `excepted=0 new=0 stale=0`.
+
+## Review round 1 (Reinhard MAJOR: one NUL hides a listed character)
+
+Rule now (spec 050 FR-002): binary = NUL within the first 8000 bytes; the five formerly scanned formats (.md .json .yml .yaml .txt, case-insensitive, same regex as the old check) are always scanned, NUL or not. Also: the utf8 decode sits in the same try block as the read (a huge file gives exit 2 with the file name). The label `--self-test (110)` in `rm-char-vault.cjs` and the golden is now `(125)`: it named the `guard.rmTree` line, which is line 125 of the check (it was 111 on the base, so the old number was already stale).
+
+Red on the previous check (cases written first): U20 (NUL after byte 8000 in a .cjs), U21 (NUL in line 3 of a .md, listed character in line 4) and U23 (NUL at byte 4 in NOTE.MD) FAIL with rc=0 and `0 hit(s) in 3 text files`; U22 (control, .cjs with NUL at byte 4 stays skipped) green. Result 20 passed, 3 failed.
+Green after the change: unicode-safety 23 passed, 0 failed; `--self-test` prints `self-test ok (36 planted characters ...also behind a NUL byte...)`, 7 files scanned (new plants nul.md and late.cjs).
+
+Hand mutations, hull scratch copies (suite run from the copy), red lists:
+- NUL anywhere in the file = binary: U1, U20 red.
+- no always-scan for the old formats: U1, U21, U23 red.
+- always-scan regex made case-sensitive: U23 red.
+- NUL probe removed (nothing binary): U1, U15, U22 red.
+
+Golden line 39 of vault-tooling.txt edited by hand again (plus the label on line 38); the golden was not regenerated.
+Hull runs: unicode-safety 23 PASS; a1-lib-units PASS; lint-tests.sh rc 0; full `bin/run-suites.sh`: 76 PASS, 0 FAIL, 560 s wall clock.
