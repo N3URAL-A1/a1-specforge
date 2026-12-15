@@ -9,6 +9,8 @@
 # Wave 2: cases-evidence.sh E0-E27 and the SC-003 sweep (evidence check against git objects); V4/V6/V16 follow decision 1
 #   (file or line null counts as absent).
 #
+# Wave 3: cases-merge.sh M1-M23, SC-001, SC-004a (seeded sweep) and SC-004b (every recorded merge run replayed through assert_no_loss).
+#
 # Red proof (Wave 1): on main 4432a6a the modules _shared/lib/pr-findings-norm.cjs and pr-findings-validate.cjs do not
 # exist; the whole suite except the helper self-checks is red there (see .a1/phases/033-review-dedupe-verify/evidence/wave-1.md).
 #
@@ -25,6 +27,13 @@
 #           sha shape check dropped -> E26 red; null file no longer absent -> E1, E6 red; entry mutated in place -> E23 red;
 #           CRLF/whitespace class narrowed to blank and tab in normalizeLine -> SC-003b red (plus N10, N11, N14, N15).
 #           Not observable: GIT_LITERAL_PATHSPECS (ls-tree does not glob; the E5 lookalike paths stay green without it).
+#   Wave 3, merge: class guard dropped -> M4, M6, M22 red; placed at Reinhard's severity -> M13, M13b, SC-004a, SC-004b red;
+#           Reinhard entries may take Reinhard entries (same source) -> M10, M12, M23, SC-004a red; last match instead of first -> M11 red;
+#           invalid paths merge on the raw string -> M8 red; quote compared raw -> M3 red; blank quote counts as evidence -> M7b red;
+#           null line equals null line -> M7b red; used flag not set -> 15 cases red; reason union without de-duplication -> M17 red;
+#           verified needs every BLOCKER contributor -> M16 red; verification not stripped from MAJOR/MINOR -> M16, M18 red;
+#           no deep copy (input objects shared, also a shallow copy) -> M20 red; merged_count not counted -> 18 cases red;
+#           merged_from order Samuel first -> M11, M12, M15, M17, M19b, M23, SC-001, SC-004a red.
 
 set -u
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/tmp.sh" || exit 2
