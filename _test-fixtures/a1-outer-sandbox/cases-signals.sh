@@ -10,10 +10,11 @@
 #   SG5  HUP (129) and INT (130) the same                                                                 SG6  a stubborn command dies by the grace SIGKILL
 #   SG7  PID layout: the command is 2, its parent 1                                                       SG8  --help documents the signal behaviour
 #   SG9  a look-alike process outside the command tree gets no signal                                     SG10 a nohup hull ignores HUP, still forwards TERM
+#   SG11 no RUST_SIGPIPE leaks into the command (uutils env exports it with a list-less reset; the hull strips it)
 # Unit cases (a fake proc root below the case dir, a recording `kill` function, PIDs above 4194304 = the kernel's PID_MAX_LIMIT, so no
 # call can reach a real process): SGU1..SGU15.
 #
-# Mutant arms (a hull copy with one change; the named label must go red): see the end of this file (Wave 4 of the plan).
+# Mutant arms: added in Wave 4 of the plan.
 # RED proof (git archive of origin/main af8dfe4, hull files equal 17ed694, run inside the known-good hull, 2026-12-15, RH_MODE bwrap): 950 passed, 29 failed, 11 skipped.
 #   FAIL: A11, SG1, SG2, SG4, SG5 (HUP, INT), SG6, SG8 (five phrases), SG9b, SG10 (TERM half), SGU1..SGU12 (SGU6b, SGU10b included), SGU14.
 #   PASS (controls): SG3, SG3b, SG7, SG9 (the look-alike is never signalled), SGU13, SGU15 and every other pre-existing case.
@@ -156,6 +157,12 @@ sg_case_SG8() { # SC-005: --help states what happens to HUP, INT and TERM
   for p in 'every signal at its default' 'forwarded as the same signal' 'namespace PID 2' '--as-pid-1' 'nohup'; do
     check "SG8 --help names '$p'" "$(cat "$CASE/out" "$CASE/err" | grep -qF -- "$p"; echo $?)" "help (head): $(head -c 300 "$CASE/out")"
   done
+}
+sg_case_SG11() { # uutils env exports RUST_SIGPIPE=default when SIGPIPE is in the reset: the hull takes it out again (E1 pins the whole allowlist)
+  sg_gate_rh SG11 || return 0
+  rh_case sg11
+  sg_hull "$SG_DEFAULTS" fg "$CASE/wt" -- bash -c 'printf "RUST_SIGPIPE=[%s]\n" "${RUST_SIGPIPE-unset}"'
+  check "SG11 the signal reset leaves no RUST_SIGPIPE in the command's environment" "$([[ "$RC" -eq 0 && "$(cat "$CASE/out")" = 'RUST_SIGPIPE=[unset]' ]]; echo $?)" "rc=$RC out: $(head -c 100 "$CASE/out")"
 }
 sg_decoy() { # hook of SG9: a look-alike (NSpid 2 under 1) that is not below the hull's sandbox: a second bwrap of this test
   if [[ "$1" = after ]]; then kill -KILL "$SG_DECOY" 2>/dev/null; wait "$SG_DECOY" 2>/dev/null; return 0; fi
@@ -316,6 +323,6 @@ sg_case_SGU15() { # the kit itself: every fake pid out of the kernel's range, th
 
 sg_run_all() {
   local c
-  for c in SG1 SG2 SG3 SG4 SG5 SG6 SG7 SG8 SG9 SG10 SGU1 SGU2 SGU3 SGU4 SGU5 SGU6 SGU7 SGU8 SGU9 SGU10 SGU11 SGU12 SGU13 SGU14 SGU15; do "sg_case_$c"; done
+  for c in SG1 SG2 SG3 SG4 SG5 SG6 SG7 SG8 SG9 SG10 SG11 SGU1 SGU2 SGU3 SGU4 SGU5 SGU6 SGU7 SGU8 SGU9 SGU10 SGU11 SGU12 SGU13 SGU14 SGU15; do "sg_case_$c"; done
 }
 sg_run_all
