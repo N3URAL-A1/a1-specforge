@@ -244,7 +244,7 @@ GM_MUT_N=0
 # Copies the hull, replaces each anchor (it must occur exactly once), runs the case against the copy in a subshell and
 # demands a FAIL line starting with the label prefix. The copy lives below the suite's scratch root.
 gm_mutant() {
-  local name=$1 fn=$2 want=$3 mdir out hdir=${SCRIPT%/*}; shift 3
+  local name=$1 fn=$2 want=$3 mdir out hdir=${SCRIPT%/*} sid sid2; shift 3
   GM_MUT_N=$((GM_MUT_N + 1)); mk_workdir mdir "gm-mutant-$GM_MUT_N"
   cp "$SCRIPT" "$mdir/outer-sandbox.sh" || exit 2
   # the hull sources its helper from next to itself (outer-sandbox-prefix.sh): the copy carries it, and an anchor may sit in either file
@@ -261,15 +261,19 @@ gm_mutant() {
       src.set(hits[0], src.get(hits[0]).replace(pairs[i], () => pairs[i + 1]));
     }
     for (const [f, s] of src) fs.writeFileSync(f, s);' "$mdir" "$@" 2>&1)" || { bad "GM mutant $name: the anchor was not applied" "$out"; return 0; }
+  # A case that skips itself names its id ("SKIP  SGU10: ..."), while an arm may name a longer text ("SGU10 another start") or a
+  # sub-case (SGU10b of the case SGU10). The SKIP is therefore looked up by the id: the first word of $want, and that word without a
+  # trailing lower-case letter. A FAIL still needs $want as written.
+  sid=${want%% *}; sid2=${sid%[a-z]}
   out="$( SCRIPT="$mdir/outer-sandbox.sh"; "$fn" 2>&1 )"
   case "$out" in
     *"FAIL  $want"*) ok "GM mutant $name: $want goes red" ;;
-    *"SKIP  $want "*|*"SKIP  $want:"*)
+    *"SKIP  $sid "*|*"SKIP  $sid:"*|*"SKIP  $sid2 "*|*"SKIP  $sid2:"*)
       # a SKIP of the target only counts when the UNMUTATED run skips it too (else the mutant itself caused the skip and the arm proved nothing)
       base_out="$( "$fn" 2>&1 )"
       case "$base_out" in
         *"FAIL  $want"*) bad "GM mutant $name: $want fails in the unmutated run too" "$(printf '%s\n' "$base_out" | head -4)" ;;
-        *"SKIP  $want "*|*"SKIP  $want:"*) skp "GM mutant $name: $want is a named SKIP in this run (see its reason), so there is no case the mutant could turn red here; the arm binds where $want runs" ;;
+        *"SKIP  $sid "*|*"SKIP  $sid:"*|*"SKIP  $sid2 "*|*"SKIP  $sid2:"*) skp "GM mutant $name: $want is a named SKIP in this run (see its reason), so there is no case the mutant could turn red here; the arm binds where $want runs" ;;
         *) bad "GM mutant $name: $want is skipped only with the mutant applied (the unmutated run does not skip it)" "$(printf '%s\n' "$out" | head -4)" ;;
       esac ;;
     *) bad "GM mutant $name: $want did not go red" "$(printf '%s\n' "$out" | head -8)" ;;

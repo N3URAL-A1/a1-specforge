@@ -389,3 +389,18 @@ sg_arms() {
   gm_mutant "r the RUST_SIGPIPE strip removed"           sg_case_SG11  SG11  'env --default-signal -- env -u RUST_SIGPIPE -- "$@")' 'env --default-signal -- "$@")'
 }
 sg_arms
+
+# ---------- gm_mutant and a case that skips itself under its id (CI runs the suite outside the hull: the signal cases SKIP) ----------
+# A case skips as "SKIP  SGU99: ..." while the arm names a sub-case ("SGU99b") or a longer text ("SGU99 a long text"): that is a named SKIP, not a
+# red arm that "did not go red". Red-making change: look the SKIP up by the whole $want again (harness.sh gm_mutant) -> GMS1, GMS2 (six arms of the
+# signal cases went red in the CI of PR 243: SG3, SGU10 x2, SGU10b, SGU6, SGU6b).
+gms_probe() { echo "SKIP  SGU99: signal case, runs only with A1_OUTER_SANDBOX=1"; }
+gms_arm() { # gms_arm <want>: runs gm_mutant on the probe in a subshell and prints its verdict line
+  ( pass=0; fail=0; skip=0; GM_MUT_N=0
+    gm_mutant "probe" gms_probe "$1" 'OSBX_SD_EXPANDS=0   # 1 when' 'OSBX_SD_EXPANDS=0   # 1 when'
+    echo "counts pass=$pass fail=$fail skip=$skip" ) 2>&1
+}
+gms_out="$(gms_arm 'SGU99b')"
+check "GMS1 an arm naming a sub-case (SGU99b) of a case that skips as SGU99 counts as a named SKIP, not as a failure" "$([[ "$gms_out" = *"counts pass=0 fail=0 skip=1"* ]]; echo $?)" "$gms_out"
+gms_out="$(gms_arm 'SGU99 a long text')"
+check "GMS2 an arm naming a long text (SGU99 a long text) counts as a named SKIP, not as a failure" "$([[ "$gms_out" = *"counts pass=0 fail=0 skip=1"* ]]; echo $?)" "$gms_out"
