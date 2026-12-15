@@ -2,7 +2,7 @@
 id: 043-test-sandbox-wrapper
 project: a1-specforge
 milestone: continuous
-title: "Merge-check runs verify suites inside the repo's test sandbox wrapper (wrapper key from the base verify.json, fail closed, bootstrap skip) and a fixed outer sandbox"
+title: "Merge-check runs verify suites inside the repo's test sandbox wrapper (wrapper key from the base verify.json, fail closed, bootstrap skip)"
 status: planned
 stage: null
 depends_on: []
