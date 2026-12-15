@@ -578,22 +578,22 @@ features:
   - id: 056-config-guard-unreadable-blob
     milestone: continuous
     title: "SEC-5: an unreadable blob must not count as unchanged in the config guards (found in the spec 020 review, fail closed)"
-    status: planned
-    stage: null
+    status: done
+    stage: done
     depends_on: []
-    started: null
-    finished: null
-    spec_path: null
+    started: 2026-12-15
+    finished: 2026-12-15
+    spec_path: project/a1-specforge/spec/051-config-guard-unreadable-blob.md
     plan_path: null
   - id: 057-store-putfile-link-window
     milestone: continuous
     title: "Owner store putFile(exclusive) leaves nlink 2 for a moment: a concurrent reader of q-/a- gets store_unsafe (fail-closed); fix on the writer side, never by relaxing the nlink check (Samuel, PR 228 review)"
-    status: planned
-    stage: null
+    status: done
+    stage: done
     depends_on: []
-    started: null
-    finished: null
-    spec_path: null
+    started: 2026-12-15
+    finished: 2026-12-15
+    spec_path: project/a1-specforge/spec/052-store-putfile-link-window.md
     plan_path: null
   - id: 058-merge-check-needs-hull-reason
     milestone: continuous
@@ -701,10 +701,6 @@ None.
 
 ## Changelog
 
-- **2026-12-03** — 041-milestone-cancel -> merge — stage transition via `product stage`
-- **2026-12-03** — 041-milestone-cancel -> origin-cleanup — stage transition via `product stage`
-- **2026-12-03** — 041-milestone-cancel -> done — stage transition via `product stage`
-- **2026-12-03** — feature.md created for '038-finding-to-gate' — formal spec/plan attached via `product feature-init`
 - **2026-12-03** — 038-finding-to-gate -> complete — stage transition via `product stage`
 - **2026-12-03** — 038-finding-to-gate -> merge — stage transition via `product stage`
 - **2026-12-03** — 038-finding-to-gate -> origin-cleanup — stage transition via `product stage`
@@ -801,6 +797,10 @@ None.
 - **2026-12-15** — 048-product-edit-title -> origin-cleanup — stage transition via `product stage`
 - **2026-12-15** — 048-product-edit-title -> done — stage transition via `product stage`
 - **2026-12-15** — feature.md created for '035-unicode-check-code-files' — formal spec/plan attached via `product feature-init`
+- **2026-12-15** — feature.md created for '056-config-guard-unreadable-blob' — formal spec/plan attached via `product feature-init`
+- **2026-12-15** — feature.md created for '057-store-putfile-link-window' — formal spec/plan attached via `product feature-init`
+- **2026-12-15** — 056-config-guard-unreadable-blob -> done — stage transition via `product stage`
+- **2026-12-15** — 057-store-putfile-link-window -> done — stage transition via `product stage`
 
 ## Appendix — migrated details
 
