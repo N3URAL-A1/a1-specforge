@@ -157,3 +157,6 @@ Rotated entries beyond the 100-entry ROADMAP.md Changelog window (append-only, o
 - **2026-12-02** — 036-ci-cost-guard -> done — stage transition via `product stage`
 - **2026-12-02** — feature '037-verify-skill' added — new feature via `product add-feature`
 - **2026-12-02** — feature '038-finding-to-gate' added — new feature via `product add-feature`
+- **2026-12-02** — feature '039-skill-evals-hidden' added — new feature via `product add-feature`
+- **2026-12-02** — feature '040-post-merge-sampling' added — new feature via `product add-feature`
+- **2026-12-02** — 037-040 added from the Lauren Tan masterclass analysis (2026-11-28) — Source and comparison: vault reference/lauren-tan-agent-masterclass.md. First proposed as 036-039 in PR #146; renumbered because 036 went to ci-cost-guard. Order proposed: 037 first (largest gap: no per-project verification skill, no feature map), then 038 and 039; 040 needs 037. Not taken: a verifier swarm per PR (token budget). The signal intake (outer loop) belongs to the ai-harness roadmap. Owner decision on order and scope is open.
