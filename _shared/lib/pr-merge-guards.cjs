@@ -216,7 +216,7 @@ function attrKeyOf(project, rev, paths) {
     execFileSync('git', ['-C', project, 'read-tree', rev], { stdio: ['ignore', 'ignore', 'ignore'], maxBuffer: GIT_MAX_BUFFER, shell: false, env: { ...process.env, GIT_INDEX_FILE: idx } });
     // Paths on stdin (NUL-separated): any number of paths, none can be read as an option or a pathspec.
     const out = execFileSync('git', ['-C', project, 'check-attr', '-z', '--stdin', '--cached', ...CONTENT_ATTRS],
-      { encoding: 'latin1', input: Buffer.concat(paths.flatMap((b) => [b, Buffer.from([0])])), stdio: ['pipe', 'pipe', 'ignore'], maxBuffer: ATTR_MAX_BUFFER, shell: false, env: { ...process.env, GIT_INDEX_FILE: idx } });
+      { encoding: 'latin1', input: Buffer.concat(paths.flatMap((b) => [Buffer.isBuffer(b) ? b : Buffer.from(String(b), 'utf8'), Buffer.from([0])])), stdio: ['pipe', 'pipe', 'ignore'], maxBuffer: ATTR_MAX_BUFFER, shell: false, env: { ...process.env, GIT_INDEX_FILE: idx } });
     const f = out.split('\0');
     const set = [];
     for (let i = 0; i + 2 < f.length; i += 3) if (f[i + 2] !== 'unspecified') set.push(`${pathKeyOf(Buffer.from(f[i], 'latin1'))}\0${f[i + 1]}=${pathKeyOf(Buffer.from(f[i + 2], 'latin1'))}`);
