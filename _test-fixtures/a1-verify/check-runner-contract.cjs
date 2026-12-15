@@ -117,8 +117,8 @@ rec('RC7c signal 137 (SIGKILL, exit_code null): raw keeps both', killed.exit_cod
 
 // ---------- RC8 isRetryable seam ----------
 rec('RC8a isRetryable is exported', typeof vb.isRetryable === 'function');
-rec('RC8b RETRYABLE / NEVER_PRE_EXISTING equal their bc47b07 values', JSON.stringify(vb.RETRYABLE) === JSON.stringify(['command_failed', 'reported_failures', 'signal', 'implausible_crash'])
-  && JSON.stringify(vb.NEVER_PRE_EXISTING) === JSON.stringify(['timeout', 'implausible_crash']));
+rec('RC8b RETRYABLE / NEVER_PRE_EXISTING equal their pinned values (NEVER_PRE_EXISTING gained needs_hull, spec 047)', JSON.stringify(vb.RETRYABLE) === JSON.stringify(['command_failed', 'reported_failures', 'signal', 'implausible_crash'])
+  && JSON.stringify(vb.NEVER_PRE_EXISTING) === JSON.stringify(['timeout', 'implausible_crash', 'needs_hull'])); // spec 047 (Q1, Option A): the constant gained needs_hull on purpose; RETRYABLE is unchanged
 
 // ---------- RC9 ceiling ----------
 rec('RC9a (1000, [2000]) is 63000', rp.runnerCeilingMs(1000, [2000]) === 63000, String(rp.runnerCeilingMs(1000, [2000])));

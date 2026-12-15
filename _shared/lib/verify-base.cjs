@@ -35,9 +35,10 @@ const MAX_CACHE_BYTES = 8 * 1024 * 1024;
 const A1_PREFIX = '.a1/';
 const LOCKFILES = Object.freeze(['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock']);
 // A head failure with one of these reasons is never recorded as pre_existing_red, whatever the base shows:
-// a crash or a timeout tells nothing about which tests were red before. (A command that cannot start is not listed:
-// runCommand throws VerifyError spawn_failed, exit 2, before any record reaches settle().)
-const NEVER_PRE_EXISTING = Object.freeze(['timeout', 'implausible_crash']);
+// a crash or a timeout tells nothing about which tests were red before, and a command that refused to run outside the
+// outer-sandbox hull (needs_hull, spec 047) never ran its tests at all. (A command that cannot start is not listed:
+// runCommand throws VerifyError spawn_failed, exit 2, before any record reaches settle().) needs_hull is not in RETRYABLE.
+const NEVER_PRE_EXISTING = Object.freeze(['timeout', 'implausible_crash', 'needs_hull']);
 const CONFIG_FILE = '.a1/verify.json';
 const CONFIG_RULE = 'verify-config';
 const SHA_RE = /^[0-9a-f]{40}$/;
