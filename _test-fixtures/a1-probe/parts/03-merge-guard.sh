@@ -408,12 +408,38 @@ rm "$MG_P/$MG_V"; mg_commit "repair: variant removed"
 MG_N53="$(cd "$MG_P" && node -e 'const G=require(process.argv[1]);const b=require("child_process").execFileSync("git",["rev-parse","main"],{encoding:"utf8"}).trim();const st=G.configGuardStates(process.cwd(),b);console.log([...st.values()].map(x=>x===null?"null":String(x.notClearable)).join(","))' "$SHARED/lib/pr-merge-guards.cjs")"
 expect "G53 repair PR (base has the linked variant, head removed it): not marked non-clearable" "false,false" "$MG_N53"
 
-# G54 (Samuel round 2): more name variants than the cap make the state non-clearable (an overflowing attribute query must not drop the attributes).
-mg_pr g54 mg_base_both; mg_files_many() { local i; for i in $(seq 1 300); do printf 'x\n' > "$MG_P/.a1/"$'\xc5\xbf'"v$i"; done; mg_commit "many variants"; }
-mg_files_many; mg_check
+# --- backlog 10/7/8 (2026-12-15) ----------------------------------------------------------------------------------------------------------
+# G54 (item 10): the attribute query reads its paths from stdin, so many name variants do not overflow it. 1000 variants are an ordinary,
+# clearable state, and an attribute line for the LAST variant (beyond the old 256 cap) must change the fingerprint.
+mg_files_many() { local i; for i in $(seq 1 1000); do printf 'x\n' > "$MG_P/.a1/"$'\xc5\xbf'"v$i"; done; mg_commit "many variants"; }
+mg_pr g54 mg_base_both; mg_files_many; MG_FP54A="$(mg_fp_of fidelity_config_changed)"
+printf '%s text eol=crlf\n' ".a1/"$'\xc5\xbf'"v999" > "$MG_P/.gitattributes"; mg_commit "attribute for the last variant"; MG_FP54B="$(mg_fp_of fidelity_config_changed)"
+expect "G54 an attribute line for the last variant (v999, sorts after the 256th) changes the fingerprint" "differ" "$([[ "$MG_FP54A" != "$MG_FP54B" && "$MG_FP54A" != none && "$MG_FP54B" != none ]] && echo differ || echo "same:$MG_FP54A:$MG_FP54B")"
+mg_pr g54b mg_base_both; mg_files_many; mg_check
 for MG_R54 in fidelity_config_changed probes_config_changed; do
   MG_F54="$(mg_js "j.reasons.find(r=>r.reason==='$MG_R54').fingerprint")"
   mg_dis add --kind config_change --fingerprint "$MG_F54" --reason "fixture: reviewed" --by fx
   mg_dis review "$MG_F54" --verdict upheld --reason "fixture: ok" --by reviewer
 done; mg_commit "upheld both"; mg_check
-expect "G54 300 name variants: upheld entries do not clear it (exit 1)" "1" "$MG_RC"
+expect "G54b 1000 regular name variants stay clearable by upheld entries: exit 0" "0" "$MG_RC"
+# G54c: above the hard cap (20000) the state is not clearable (plumbing only: 20001 index entries, one commit)
+mg_pr g54c mg_base_both; MG_BL54="$(printf 'x\n' | mg_git "$MG_P" hash-object -w --stdin)"
+node -e 'let o="";for(let i=0;i<20001;i++)o+="100644 blob "+process.argv[1]+"\t.a1/\u017fw"+i+"\n";process.stdout.write(o)' "$MG_BL54" | mg_git "$MG_P" update-index --index-info; mg_git "$MG_P" commit -q -m "20001 variants"
+expect "G54c more than 20000 name variants: not clearable" "true,true" "$(cd "$MG_P" && node -e 'const G=require(process.argv[1]);const b=require("child_process").execFileSync("git",["rev-parse","main"],{encoding:"utf8"}).trim();console.log([...G.configGuardStates(process.cwd(),b).values()].map(x=>String(x&&x.notClearable)).join(","))' "$SHARED/lib/pr-merge-guards.cjs")"
+# G55 (item 7): an unreadable tree has no content a fingerprint could bind: it is not clearable (an environment error: fetch the objects).
+mg_pr g55 mg_base_both; MG_T55="$(mg_git "$MG_P" rev-parse "main:.a1")"; rm -f "$MG_P/.git/objects/${MG_T55:0:2}/${MG_T55:2}"; mg_check
+expect "G55 precondition: an unreadable base tree blocks (exit 1 or 2)" "1" "$([[ "$MG_RC" == 1 || "$MG_RC" == 2 ]] && echo 1 || echo 0)"
+for MG_R55 in fidelity_config_changed probes_config_changed; do
+  MG_F55="$(mg_js "j.reasons.find(r=>r.reason==='$MG_R55').fingerprint")"
+  mg_dis add --kind config_change --fingerprint "$MG_F55" --reason "fixture: reviewed" --by fx
+  mg_dis review "$MG_F55" --verdict upheld --reason "fixture: ok" --by reviewer
+done; mg_git "$MG_P" add -A; mg_git "$MG_P" commit -q -m "upheld both"
+rm -f "$MG_P/.git/objects/${MG_T55:0:2}/${MG_T55:2}"   # git add wrote the tree object again: break it once more
+mg_check
+expect "G55 upheld entries for the unreadable-tree fingerprint do not clear it (exit stays 1 or 2)" "1" "$([[ "$MG_RC" == 1 || "$MG_RC" == 2 ]] && echo 1 || echo 0)"
+expect "G55 the guard marks the unreadable tree as not clearable (an entry could not say what it approved)" "true,true" "$(cd "$MG_P" && node -e 'const G=require(process.argv[1]);const b=require("child_process").execFileSync("git",["rev-parse","main"],{encoding:"utf8"}).trim();console.log([...G.configGuardStates(process.cwd(),b).values()].map(x=>String(x&&x.notClearable)).join(","))' "$SHARED/lib/pr-merge-guards.cjs")"
+# G56 (item 8): the structured fingerprint text is injective: two different trees never share a fingerprint.
+mg_pr g56 mg_base_both; printf 'AAA\n' > "$MG_P/.a1/FIDELITY.json"; printf '{"db_wrappers":["evil"]}\n' > "$MG_P/.a1/fidelity.json"; mg_commit "two matches"; MG_FP56A="$(mg_fp_of fidelity_config_changed)"
+mg_pr g56b mg_base_both; rm -f "$MG_P/.a1/fidelity.json"
+node -e 'require("fs").writeFileSync(process.argv[1],"AAA\n.a1/fidelity.json\x00100644\x00{\"db_wrappers\":[\"evil\"]}")' "$MG_P/.a1/FIDELITY.json"; mg_commit "one crafted match"; MG_FP56B="$(mg_fp_of fidelity_config_changed)"
+expect "G56 two matches against one crafted file: different fingerprints" "differ" "$([[ "$MG_FP56A" != "$MG_FP56B" && "$MG_FP56A" != none && "$MG_FP56B" != none ]] && echo differ || echo "same:$MG_FP56A:$MG_FP56B")"
