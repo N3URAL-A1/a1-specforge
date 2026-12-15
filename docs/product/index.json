@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-15T18:18:15.444Z",
+  "generated": "2026-12-15T19:28:30.692Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -711,8 +711,8 @@
       ],
       "started": null,
       "finished": null,
-      "spec_path": null,
-      "plan_path": null
+      "spec_path": "project/a1-specforge/spec/053-fidelity-unresolved-ci-match.md",
+      "plan_path": "project/a1-specforge/plans/053-fidelity-unresolved-ci-match-wave-plan.md"
     },
     {
       "id": "056-config-guard-unreadable-blob",
