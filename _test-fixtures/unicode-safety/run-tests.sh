@@ -2,7 +2,7 @@
 # Suite for bin/check-unicode-safety.cjs: self-test, the real tree, a planted character in a throwaway repo,
 # a read error, and the usage error (U1-U11); code files, shell files, extensionless files, NUL binaries,
 # the finding definition and the missing suppression path (U12-U19, spec 050), and the 8000-byte NUL rule with the
-# always-scanned old formats (U20-U23).
+# always-scanned old formats (U20-U23), and both sides of the 8000-byte boundary (U24, U25).
 set -u
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/tmp.sh" || exit 2
 
@@ -118,6 +118,15 @@ a1_fx_rm_tree "$WORK2/lib/bin.cjs"
 printf 'ab\x00\x01\xe2\x80\xaecd\n' > "$WORK2/NOTE.MD"; git -C "$WORK2" add -A
 expect "U23 NUL at byte 4 in NOTE.MD: still scanned, finding reported" 1 "NOTE.MD:1: U+202E" node "$C2"
 a1_fx_rm_tree "$WORK2/NOTE.MD"
+# U24: boundary: a NUL at index 8000 (the 8001st byte) is outside the first 8000 bytes: the file is scanned.
+{ head -c 8000 /dev/zero | tr '\0' 'a'; printf '\x00\xe2\x80\xaey\n'; } > "$WORK2/lib/edge-out.cjs"; git -C "$WORK2" add -A
+expect "U24 NUL at index 8000 is not binary: finding reported" 1 "lib/edge-out.cjs:1: U+202E" node "$C2"
+a1_fx_rm_tree "$WORK2/lib/edge-out.cjs"
+# U25 (control): boundary: a NUL at index 7999 (the 8000th byte) is inside the probe: binary, skipped, not counted.
+{ head -c 7999 /dev/zero | tr '\0' 'a'; printf '\x00\xe2\x80\xaey\n'; } > "$WORK2/lib/edge-in.cjs"; git -C "$WORK2" add -A
+out25="$(node "$C2" 2>&1)"; rc25=$?
+if [[ $rc25 -eq 0 && "$out25" == "$BASE_SUMMARY" ]]; then ok "U25 NUL at index 7999 is binary: skipped and not counted"; else ko "U25: rc=$rc25, output: $out25 (want: $BASE_SUMMARY)"; fi
+a1_fx_rm_tree "$WORK2/lib/edge-in.cjs"
 
 echo "unicode-safety fixtures: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]

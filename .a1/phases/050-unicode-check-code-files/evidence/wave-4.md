@@ -52,3 +52,7 @@ Hand mutations, hull scratch copies (suite run from the copy), red lists:
 
 Golden line 39 of vault-tooling.txt edited by hand again (plus the label on line 38); the golden was not regenerated.
 Hull runs: unicode-safety 23 PASS; a1-lib-units PASS; lint-tests.sh rc 0; full `bin/run-suites.sh`: 76 PASS, 0 FAIL, 560 s wall clock.
+
+Note on the "NUL probe removed" mutation: U2 stayed green in the scratch copy because the copy holds no woff2 fonts (the binaries that become findings); on the real tree U2 goes red for this mutation (measured in wave 4, mutation 2).
+
+Boundary cases (review re-check): U24 puts a NUL at index 8000 in a .cjs followed by a listed character (scanned, exit 1 with file:line); U25 puts a NUL at index 7999 (binary, skipped, summary equals the base summary). Hand mutations on hull copies: probe widened to 8001 bytes turns only U24 red; probe shrunk to 7999 bytes turns only U25 red (24 passed, 1 failed each). Unmutated: 25 passed, 0 failed.
