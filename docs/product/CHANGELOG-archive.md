@@ -150,3 +150,6 @@ Rotated entries beyond the 100-entry ROADMAP.md Changelog window (append-only, o
 - **2026-12-01** — feature.md created for '036-ci-cost-guard' — formal spec/plan attached via `product feature-init`
 - **2026-12-01** — 036-ci-cost-guard -> started — stage transition via `product stage`
 - **2026-12-01** — 036-ci-cost-guard -> complete — stage transition via `product stage`
+- **2026-12-01** — 036-ci-cost-guard -> review — stage transition via `product stage`
+- **2026-12-01** — 036-ci-cost-guard -> verify — stage transition via `product stage`
+- **2026-12-02** — 036-ci-cost-guard -> merge — stage transition via `product stage`
