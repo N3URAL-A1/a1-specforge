@@ -92,8 +92,8 @@ function configVerdict(project, mb, guards, entry) {
   if (rule === VERIFY_RULE) return verifyConfigVerdict(project, mb, entry);
   const state = guards.get(rule);
   if (state === undefined || state === null) return verdict(STALE, 'no_config_change');
-  if (state.notClearable) return verdict(UNEVALUATED, 'link_not_clearable'); // the guarded file or `.a1` is a symlink/gitlink/submodule in HEAD: no entry can clear it
   if (state.unreadable) return verdict(UNEVALUATED, 'scan_failed'); // SEC-3: a tree or attribute set that cannot be read proves nothing
+  if (state.notClearable) return verdict(UNEVALUATED, 'link_not_clearable'); // the guarded file or `.a1` is a symlink/gitlink/submodule in HEAD: no entry can clear it
   return state.fingerprint === entry.fingerprint ? verdict(LIVE, 'fingerprint_matches') : verdict(STALE, 'fingerprint_differs');
 }
 
