@@ -173,7 +173,7 @@ t('list of an empty or missing store prints nothing and exits 0 without creating
 });
 t('list cleans the class field through owner-text and skips unreadable records', () => {
   const s = scene('ls-clean');
-  const q = question({ class: 'dec\nision‮\u0000x', created: at(-2) });
+  const q = question({ class: 'dec\nision\u202e\u0000x', created: at(-2) });
   assert.ok(S.writeQuestion(q).ok);
   fs.writeFileSync(path.join(s.dir, `q-${newQid()}.json`), 'not json', { mode: 0o600 });
   fs.writeFileSync(path.join(s.dir, 'notes.txt'), 'x', { mode: 0o600 });
@@ -181,7 +181,7 @@ t('list cleans the class field through owner-text and skips unreadable records',
   assert.strictEqual(r.rc, 0); const lines = r.out.trim().split('\n');
   assert.strictEqual(lines.length, 1);
   assert.strictEqual(lines[0], `${q.qid} class=dec?ision??x age=2m`);
-  assert.ok(!/[\u0000-\u0009\u000b-\u001f‮]/.test(r.out));
+  assert.ok(!/[\u0000-\u0009\u000b-\u001f\u202e]/.test(r.out));
 });
 t('list with an argument exits 2', () => { scene('ls-usage'); assert.strictEqual(owner(['list', 'x'], clock(0)).rc, 2); });
 t('list of an unsafe store exits 1 store_unsafe', () => {

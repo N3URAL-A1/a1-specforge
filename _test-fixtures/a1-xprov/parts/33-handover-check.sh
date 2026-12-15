@@ -233,7 +233,7 @@ const path = require('path');
 const m = require(path.resolve(process.argv[2], '_shared/lib/xprov-permit.cjs'));
 const out = [];
 for (let i = 0; i < 3; i++) {
-  out.push(m.handoverCheck({ repoRoot: process.argv[3], targetRepo: '/tmp/x‮y' }).owner_command);
+  out.push(m.handoverCheck({ repoRoot: process.argv[3], targetRepo: '/tmp/x\u202ey' }).owner_command);
 }
 process.stdout.write(JSON.stringify(out.map((c) => (c === null ? 'null' : 'command'))));
 PROBE

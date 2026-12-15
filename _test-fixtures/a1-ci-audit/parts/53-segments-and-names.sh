@@ -88,7 +88,7 @@ RAWJ="$OUT"
 expect "53.7 the hostile-named reader still makes the path read (exit 1, one reader)" "1|read|1" "$RC|$(st "$OUT" data/target.json)|$(jx "$OUT" 'j.candidates[0].reader_count')"
 expect "53.7b JSON: no ESC, BEL, C1 or bidi byte in the output; the escapes are there" "clean|true" "$(node -e '
 const t = require("fs").readFileSync(0, "utf8");
-const raw = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f‪-‮]/.test(t);
+const raw = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202a-\u202e]/.test(t);
 const esc = ["\\u001b", "\\u0007", "\\u202e", "\\u009b"].every((e) => t.includes(e));
 process.stdout.write((raw ? "dirty" : "clean") + "|" + esc);
 ' <<< "$RAWJ")"
@@ -96,7 +96,7 @@ dp "$N1" data/target.json
 RAWT="$OUT"
 expect "53.8 text: no ESC, BEL, C1 or bidi byte in the output; the escapes are there; the line number stays" "clean|true" "$(node -e '
 const t = require("fs").readFileSync(0, "utf8");
-const raw = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f‪-‮]/.test(t);
+const raw = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202a-\u202e]/.test(t);
 const esc = ["\\u001b", "\\u0007", "\\u202e", "\\u009b", ".js:1"].every((e) => t.includes(e));
 process.stdout.write((raw ? "dirty" : "clean") + "|" + esc);
 ' <<< "$RAWT")"
