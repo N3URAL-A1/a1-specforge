@@ -221,29 +221,61 @@ function writeTemp(dir, name, text) {
 /** `root` is the owner store dir the file sits in (spec 046): nothing outside it is ever removed. */
 function dropQuietly(p, root) { try { rmGuard.rmFile(p, { roots: [root] }); } catch (_e) { /* already gone */ } }
 
-/** Whole-file write through a temp file; `exclusive` refuses to replace (link), else rename replaces. */
+/**
+ * Whole-file write through a temp file; `exclusive` refuses to replace an existing record, else rename replaces.
+ * Both ways publish by rename, so a reader that sees the name sees one complete file with nlink 1 from the first moment (057: the former
+ * link(tmp, final) left the record and its temp name, nlink 2, until the temp name was dropped, and a concurrent reader answered
+ * store_unsafe). Exclusivity comes from a gate marker `w-<name>` (O_CREAT|O_EXCL), not from link(): the holder checks that the record is
+ * absent and renames onto it. Same policy as the claim marker: the creator alone removes it, no bystander steals it, a crash between gate
+ * and rename leaves that one record unwritable (`busy`, fail closed).
+ */
 function putFile(dir, name, obj, exclusive) {
   const text = `${JSON.stringify(obj)}\n`;
   if (Buffer.byteLength(text) > MAX_FILE_BYTES) return fail('bad_record');
   const final = path.join(dir, name);
   let tmp;
+  let gate = null;
   try {
     OH.assertWritable();
     tmp = writeTemp(dir, name, text);
-    if (!exclusive) { fs.renameSync(tmp, final); tmp = undefined; return { ok: true }; }
-    try { fs.linkSync(tmp, final); } catch (e) {
-      if (e && e.code === 'EEXIST') {
-        let st = null;
-        try { st = fs.lstatSync(final); } catch (_e) { st = null; }
-        return st !== null && st.isFile() ? fail('exists') : fail('store_unsafe');
-      }
-      return fail('store_unsafe');
+    if (exclusive) {
+      const g = claimMarker(dir, `w-${name}`);
+      if (!g.ok) return g.lost ? afterLostGate(path.join(dir, `w-${name}`), final) : fail('store_unsafe');
+      gate = g.marker;
+      const present = recordPresence(final);
+      if (present !== 'absent') return fail(present);
     }
+    fs.renameSync(tmp, final);
+    tmp = undefined;
     return { ok: true };
   } catch (e) {
     return fail(e && e.reason ? e.reason : 'store_unsafe');
   } finally {
-    if (tmp !== undefined) dropQuietly(tmp, dir);   // the exclusive link leaves the temp name behind; any failed write must not leak it
+    if (tmp !== undefined) dropQuietly(tmp, dir);   // any failed write must not leak its temp name
+    if (gate !== null) dropQuietly(gate, dir);      // the creator alone removes its gate, after the rename (or on failure)
+  }
+}
+
+/** 'absent' | 'exists' (a plain file is there) | 'store_unsafe' (anything else is there, or it cannot be looked at). */
+function recordPresence(final) {
+  let st;
+  try { st = fs.lstatSync(final); } catch (e) { return e && e.code === 'ENOENT' ? 'absent' : 'store_unsafe'; }
+  return st.isFile() ? 'exists' : 'store_unsafe';
+}
+
+/**
+ * After a lost gate: another writer of this very record is in flight (or died). A live owner is waited for (bounded, like a lost claim):
+ * once the record is there the answer is `exists`; a dead, foreign or unreadable owner, or the end of the wait, is `busy` (retryable).
+ */
+function afterLostGate(gate, final) {
+  const start = process.hrtime.bigint();
+  for (let polls = 0; ; polls++) {
+    const alive = ownerAlive(gate);
+    const present = recordPresence(final);
+    if (present !== 'absent') return fail(present);
+    const waited = Number((process.hrtime.bigint() - start) / 1000000n);
+    if (!alive || waited >= BUSY_WAIT_MS || polls >= MAX_BUSY_POLLS) return fail('busy');
+    sleepMs(BUSY_POLL_MS);
   }
 }
 
@@ -329,8 +361,11 @@ const MAX_BUSY_POLLS = Math.ceil(BUSY_WAIT_MS / BUSY_POLL_MS) + 1;
 const sleepMs = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 /** { ok: true, marker } for the one winner, { ok: false, lost: true } when the marker exists, { ok: false, lost: false } otherwise. */
-function claim(dir, qid) {
-  const marker = path.join(dir, `u-${qid}`);
+function claim(dir, qid) { return claimMarker(dir, `u-${qid}`); }
+
+/** Exclusive marker `markerName` in `dir` holding our pid: the one creator gets { ok: true, marker }. */
+function claimMarker(dir, markerName) {
+  const marker = path.join(dir, markerName);
   let created = false;
   try {
     const fd = fs.openSync(marker, F.O_WRONLY | F.O_CREAT | F.O_EXCL | F.O_NOFOLLOW, FILE_MODE);
