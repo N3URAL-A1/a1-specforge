@@ -17,6 +17,8 @@ const CLASS_MIN_CHARS = 1;
 const CLASS_MAX_CHARS = 80;
 
 const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+// A null value counts as absent for file and line (a whole-PR finding); any other wrong type is invalid.
+const isAbsent = (obj, key) => !has(obj, key) || obj[key] === null;
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 function reason(source, array, index, field, why) {
@@ -28,11 +30,11 @@ function checkTitle(entry) {
 }
 
 function checkFile(entry) {
-  return !has(entry, 'file') || typeof entry.file === 'string' ? null : 'file_not_string';
+  return isAbsent(entry, 'file') || typeof entry.file === 'string' ? null : 'file_not_string';
 }
 
 function checkLine(entry) {
-  if (!has(entry, 'line')) return null;
+  if (isAbsent(entry, 'line')) return null;
   return Number.isSafeInteger(entry.line) && entry.line >= 1 ? null : 'line_not_positive_int';
 }
 

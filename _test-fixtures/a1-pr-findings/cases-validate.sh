@@ -26,17 +26,18 @@ echo "== V3-V7: one broken field gives one named reason"
 jscase "V3 line 0 in blocker[1] gives the AC reason exactly" "$VAL" "$VPRE"'
   const r = V(B({ blocker: [{ title: "a", line: 3 }, { title: "b", line: 0 }] }));
   return only(r, { source: "reinhard", array: "blocker", index: 1, field: "line", reason: "line_not_positive_int" }) && r.block === null;'
-jscase "V4 line must be a positive safe integer (negative, float, string, null, unsafe)" "$VAL" "$VPRE"'
-  const bad = [-1, 1.5, "7", null, Number.MAX_SAFE_INTEGER + 2, true];
-  const good = [1, 41, Number.MAX_SAFE_INTEGER];
+jscase "V4 line must be a positive safe integer when present and not null (negative, float, string, unsafe); null counts as absent" "$VAL" "$VPRE"'
+  const bad = [-1, 1.5, "7", Number.MAX_SAFE_INTEGER + 2, true];
+  const good = [1, 41, Number.MAX_SAFE_INTEGER, null];
   return bad.every((l) => only(V(B({ major: [{ title: "t", line: l }] })), { source: "reinhard", array: "major", index: 0, field: "line", reason: "line_not_positive_int" }))
     && good.every((l) => V(B({ major: [{ title: "t", line: l }] })).ok === true);'
 jscase "V5 title must be a non-empty string (missing, empty, number, null)" "$VAL" "$VPRE"'
   const w = (e) => only(V(B({ minor: [e] }), "samuel"), { source: "samuel", array: "minor", index: 0, field: "title", reason: "title_invalid" });
   return w({}) && w({ title: "" }) && w({ title: 5 }) && w({ title: null }) && V(B({ minor: [{ title: " x " }] })).ok === true;'
-jscase "V6 file must be a string when present" "$VAL" "$VPRE"'
+jscase "V6 file must be a string when present and not null; null counts as absent" "$VAL" "$VPRE"'
   const w = (f) => only(V(B({ blocker: [{ title: "t", file: f }] })), { source: "reinhard", array: "blocker", index: 0, field: "file", reason: "file_not_string" });
-  return w(1) && w(null) && w(["a"]) && V(B({ blocker: [{ title: "t", file: "" }] })).ok === true;'
+  return w(1) && w(false) && w(["a"]) && V(B({ blocker: [{ title: "t", file: null }] })).ok === true
+    && V(B({ blocker: [{ title: "t", file: "" }] })).ok === true;'
 jscase "V7 detail, evidence and class must be strings when present" "$VAL" "$VPRE"'
   const w = (field, reason, val) => only(V(B({ major: [{ title: "t", [field]: val }] })), { source: "reinhard", array: "major", index: 0, field, reason });
   return w("detail", "detail_not_string", 3) && w("evidence", "evidence_not_string", ["x"]) && w("class", "class_not_string", 9)
@@ -98,3 +99,11 @@ jscase "V15 the input object is unchanged and returned by reference when valid" 
   const before = JSON.stringify(o);
   const r = V(o); const bad = V(B({ blocker: [{ title: "" }] }));
   return r.ok && r.block === o && JSON.stringify(o) === before && bad.block === null;'
+
+echo "== V16: a whole-PR finding (file and line null or absent) is valid"
+jscase "V16 file null and line null are absent values, other wrong types stay invalid, the block is returned untouched" "$VAL" "$VPRE"'
+  const o = B({ blocker: [{ title: "t", file: null, line: null, detail: "whole PR" }] });
+  const r = V(o);
+  const bad = V(B({ blocker: [{ title: "t", file: null, line: "3" }] }));
+  return r.ok === true && r.block === o && o.blocker[0].file === null
+    && only(bad, { source: "reinhard", array: "blocker", index: 0, field: "line", reason: "line_not_positive_int" });'

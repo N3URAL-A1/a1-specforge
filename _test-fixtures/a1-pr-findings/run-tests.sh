@@ -6,6 +6,8 @@
 # LC_ALL=C sorted glob order. A later wave adds one cases-*.sh and never edits this file.
 #
 # Wave 1 (this scaffold): cases-lib.sh (helper self-checks), cases-norm.sh (normalisation), cases-validate.sh V1-V14.
+# Wave 2: cases-evidence.sh E0-E27 and the SC-003 sweep (evidence check against git objects); V4/V6/V16 follow decision 1
+#   (file or line null counts as absent).
 #
 # Red proof (Wave 1): on main 4432a6a the modules _shared/lib/pr-findings-norm.cjs and pr-findings-validate.cjs do not
 # exist; the whole suite except the helper self-checks is red there (see .a1/phases/033-review-dedupe-verify/evidence/wave-1.md).
@@ -15,6 +17,14 @@
 #           evidence limit 20 -> 21 -> V12 red.
 #   Wave 1, norm:     ".." segment check removed in normalizePath -> N3 red;
 #           trailing-only trim in normalizeLine (open decision 1, rejected) -> N9, N12, N14, N15 red.
+#   Wave 2, validate: null no longer absent for file/line -> V4, V6, V16 red.
+#   Wave 2, evidence: tolerance 3 -> 4 -> E10, E18 red; mode check dropped -> E19 red; rename treated as delete (status R, or
+#           rename detection off with --no-renames) -> E16 red; base blob read at --base instead of the merge-base -> E15 red;
+#           blank-quote guard dropped -> E9b red; first occurrence only -> E17 red; git redirect env kept -> E27 red;
+#           theoretical mark dropped -> E12, E13 red; line bound +1 -> E7, E15c, E21 red; commit pre-check dropped -> E25 red;
+#           sha shape check dropped -> E26 red; null file no longer absent -> E1, E6 red; entry mutated in place -> E23 red;
+#           CRLF/whitespace class narrowed to blank and tab in normalizeLine -> SC-003b red (plus N10, N11, N14, N15).
+#           Not observable: GIT_LITERAL_PATHSPECS (ls-tree does not glob; the E5 lookalike paths stay green without it).
 
 set -u
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/tmp.sh" || exit 2
