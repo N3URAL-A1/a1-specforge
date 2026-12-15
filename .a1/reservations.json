@@ -15,17 +15,6 @@
       "by": "059-hull-init-process",
       "at": "2026-12-15T11:33:15.959Z",
       "stage": "started"
-    },
-    {
-      "type": "code_scope",
-      "paths": [
-        "_shared/lib/fidelity-ci.cjs",
-        "_test-fixtures/a1-test-fidelity/run-tests.sh",
-        ".a1/phases/055-fidelity-unresolved-ci-match/"
-      ],
-      "by": "055-fidelity-unresolved-ci-match",
-      "at": "2026-12-15T19:28:37.207Z",
-      "stage": "started"
     }
   ]
 }

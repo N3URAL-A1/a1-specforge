@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-15T19:28:30.692Z",
+  "generated": "2026-12-15T20:26:34.155Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -704,13 +704,13 @@
       "id": "055-fidelity-unresolved-ci-match",
       "milestone": "continuous",
       "title": "Disposition or rule fix for four unresolved_ci_match findings of test-fidelity: the fixture files with the dynamic working-directory runner.temp/snap have no disposition and show up in every PR that touches them (side finding of spec 045 / feature 054)",
-      "status": "planned",
-      "stage": null,
+      "status": "done",
+      "stage": "done",
       "depends_on": [
         "054-stale-dispositions"
       ],
-      "started": null,
-      "finished": null,
+      "started": "2026-12-15",
+      "finished": "2026-12-15",
       "spec_path": "project/a1-specforge/spec/053-fidelity-unresolved-ci-match.md",
       "plan_path": "project/a1-specforge/plans/053-fidelity-unresolved-ci-match-wave-plan.md"
     },
@@ -761,6 +761,20 @@
       "finished": null,
       "spec_path": "project/a1-specforge/spec/048-hull-init-process.md",
       "plan_path": "project/a1-specforge/plans/048-hull-init-process-wave-plan.md"
+    },
+    {
+      "id": "060-fidelity-classify-subshell-node-test",
+      "milestone": "continuous",
+      "title": "test-fidelity classify() recognizes subshell and group forms ((npx vitest run), { ...; }) and node --test as test commands, so a dynamic working-directory or known directory never turns a running test into test-not-in-ci (follow-up of 055, Reinhard MINOR)",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [
+        "055-fidelity-unresolved-ci-match"
+      ],
+      "started": null,
+      "finished": null,
+      "spec_path": null,
+      "plan_path": null
     }
   ],
   "next": "006-specforge-kritis-profile",

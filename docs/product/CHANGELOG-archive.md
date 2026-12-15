@@ -182,3 +182,10 @@ Rotated entries beyond the 100-entry ROADMAP.md Changelog window (append-only, o
 - **2026-12-03** — feature '042-plan-major-coverage' added — new feature via `product add-feature`
 - **2026-12-03** — feature.md created for '042-plan-major-coverage' — formal spec/plan attached via `product feature-init`
 - **2026-12-03** — 042-plan-major-coverage -> complete — stage transition via `product stage`
+- **2026-12-04** — 042-plan-major-coverage -> review — stage transition via `product stage`
+- **2026-12-04** — 042-plan-major-coverage -> verify — stage transition via `product stage`
+- **2026-12-04** — 042-plan-major-coverage -> merge — stage transition via `product stage`
+- **2026-12-04** — 042-plan-major-coverage -> origin-cleanup — stage transition via `product stage`
+- **2026-12-04** — 042-plan-major-coverage -> done — stage transition via `product stage`
+- **2026-12-07** — feature '043-test-sandbox-wrapper' added — new feature via `product add-feature`
+- **2026-12-07** — feature.md created for '043-test-sandbox-wrapper' — formal spec/plan attached via `product feature-init`
