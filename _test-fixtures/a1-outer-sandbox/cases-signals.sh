@@ -14,7 +14,14 @@
 # Unit cases (a fake proc root below the case dir, a recording `kill` function, PIDs above 4194304 = the kernel's PID_MAX_LIMIT, so no
 # call can reach a real process): SGU1..SGU15.
 #
-# Mutant arms: added in Wave 4 of the plan.
+# Mutant arms (a hull copy with one change; the named label must go red), at the end of this file (sg_arms):
+#   a  signal list back to =INT,QUIT -> SG1, SG2             b  forward removed (SIGTERM to the sandbox pid again) -> SG4, SG5
+#   c  --as-pid-1 added -> SG7, SG3 (self-TERM half)         d  the search takes NSpid last field 1 instead of 2 -> SG4, SGU1
+#   e  re-check removed -> SGU10          f  parent-shape check removed -> SGU3        g  "at least two NSpid fields" removed -> SGU4
+#   h  descendant restriction removed -> SGU5                i  zombie exclusion removed -> SGU9       j  fallback removed -> SGU8
+#   k  "exactly one candidate" removed -> SGU7                l  re-check without the start time -> SGU10     m  re-check without the shape -> SGU10b
+#   n  depth 4 instead of 3 -> SGU6    o  depth 2 instead of 3 -> SGU6b    p  proc root taken from the environment -> SGU14
+#   q  a second grace killer per signal -> SGU12              r  the RUST_SIGPIPE strip removed -> SG11
 # RED proof (git archive of origin/main af8dfe4, hull files equal 17ed694, run inside the known-good hull, 2026-12-15, RH_MODE bwrap): 950 passed, 29 failed, 11 skipped.
 #   FAIL: A11, SG1, SG2, SG4, SG5 (HUP, INT), SG6, SG8 (five phrases), SG9b, SG10 (TERM half), SGU1..SGU12 (SGU6b, SGU10b included), SGU14.
 #   PASS (controls): SG3, SG3b, SG7, SG9 (the look-alike is never signalled), SGU13, SGU15 and every other pre-existing case.
@@ -326,3 +333,31 @@ sg_run_all() {
   for c in SG1 SG2 SG3 SG4 SG5 SG6 SG7 SG8 SG9 SG10 SG11 SGU1 SGU2 SGU3 SGU4 SGU5 SGU6 SGU7 SGU8 SGU9 SGU10 SGU11 SGU12 SGU13 SGU14 SGU15; do "sg_case_$c"; done
 }
 sg_run_all
+
+# ---------- mutant arms: one change in a copy of the hull, the named case must go red ----------
+sg_arms() {
+  local pf='osbx_fwd_last "$OSBX_F_NSPID"'
+  gm_mutant "a signal reset back to =INT,QUIT"           sg_case_SG1   SG1   'env --default-signal -- env -u RUST_SIGPIPE -- "$@")' 'env --default-signal=INT,QUIT -- "$@")'
+  gm_mutant "a signal reset back to =INT,QUIT"           sg_case_SG2   SG2   'env --default-signal -- env -u RUST_SIGPIPE -- "$@")' 'env --default-signal=INT,QUIT -- "$@")'
+  gm_mutant "b forward removed (SIGTERM to the sandbox pid)" sg_case_SG4 SG4 'osbx_fwd_signal "$1" "$OSBX_CHILD"' 'kill -TERM "$OSBX_CHILD" 2>/dev/null'
+  gm_mutant "b forward removed (SIGTERM to the sandbox pid)" sg_case_SG5 SG5 'osbx_fwd_signal "$1" "$OSBX_CHILD"' 'kill -TERM "$OSBX_CHILD" 2>/dev/null'
+  gm_mutant "c --as-pid-1 added"                         sg_case_SG7   SG7   '--unshare-pid --unshare-ipc' '--unshare-pid --as-pid-1 --unshare-ipc'
+  gm_mutant "c --as-pid-1 added"                         sg_case_SG3   'SG3 the command dies by its own SIGTERM' '--unshare-pid --unshare-ipc' '--unshare-pid --as-pid-1 --unshare-ipc'
+  gm_mutant "d the search takes NSpid last field 1"      sg_case_SG4   SG4   "$pf 2 2 || return 1" "$pf 2 1 || return 1"
+  gm_mutant "d the search takes NSpid last field 1"      sg_case_SGU1  SGU1  "$pf 2 2 || return 1" "$pf 2 1 || return 1"
+  gm_mutant "e re-check removed"                         sg_case_SGU10 "SGU10 another start" '&& osbx_fwd_recheck "$pid" "$start" "$child" 2>/dev/null; then' '; then'
+  gm_mutant "f parent-shape check removed"               sg_case_SGU3  SGU3  'osbx_fwd_read "$par" && osbx_fwd_last "$OSBX_F_NSPID" 1 1 || return 1' 'true'
+  gm_mutant "g at-least-two-NSpid-fields check removed"  sg_case_SGU4  SGU4  "$pf 2 2 || return 1" "$pf 1 2 || return 1"
+  gm_mutant "h descendant restriction removed"           sg_case_SGU5  SGU5  '[ "$p" = "$2" ] && return 0' 'return 0'
+  gm_mutant "i zombie exclusion removed"                 sg_case_SGU9  SGU9  'Z|X|"") return 1' '"") return 1'
+  gm_mutant "j fallback removed"                         sg_case_SGU8  SGU8  'kill -TERM "$child" 2>/dev/null' ':'
+  gm_mutant "k exactly-one-candidate check removed"      sg_case_SGU7  SGU7  '[ "$n" = 1 ] || return 1' '[ "$n" -ge 1 ] || return 1'
+  gm_mutant "l re-check without the start time"          sg_case_SGU10 "SGU10 another start" 'osbx_fwd_start "$1" && [ "$OSBX_F_START" = "$2" ]' 'osbx_fwd_start "$1"'
+  gm_mutant "m re-check without the shape"               sg_case_SGU10 SGU10b 'osbx_fwd_shape "$1" "$3" && osbx_fwd_start "$1"' 'osbx_fwd_start "$1"'
+  gm_mutant "n depth 4 instead of 3"                     sg_case_SGU6  "SGU6 the match is 4" 'OSBX_FWD_DEPTH=3   #' 'OSBX_FWD_DEPTH=4   #'
+  gm_mutant "o depth 2 instead of 3"                     sg_case_SGU6  SGU6b 'OSBX_FWD_DEPTH=3   #' 'OSBX_FWD_DEPTH=2   #'
+  gm_mutant "p proc root taken from the environment"     sg_case_SGU14 SGU14 'OSBX_PROC_ROOT=/proc' 'OSBX_PROC_ROOT=${OSBX_PROC_ROOT:-/proc}'
+  gm_mutant "q a second grace killer per signal"         sg_case_SGU12 SGU12 'if [ -z "$OSBX_KILLER" ]; then' 'if true; then'
+  gm_mutant "r the RUST_SIGPIPE strip removed"           sg_case_SG11  SG11  'env --default-signal -- env -u RUST_SIGPIPE -- "$@")' 'env --default-signal -- "$@")'
+}
+sg_arms
