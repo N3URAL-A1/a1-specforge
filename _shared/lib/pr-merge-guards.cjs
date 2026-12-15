@@ -18,7 +18,12 @@ const rmGuard = require('./rm-guard.cjs');
 
 const SHA_RE = /^[0-9a-f]{40}$/;
 const GIT_MAX_BUFFER = 16 * 1024 * 1024;
-const ATTR_MAX_BUFFER = 256 * 1024 * 1024;   // check-attr prints every attribute of every path: MAX_VARIANT_PATHS long paths x the attribute list
+// Buffers of the tree listing and the attribute output (a test seam lowers them: A1_GUARD_LS_MAX_BUFFER / A1_GUARD_ATTR_MAX_BUFFER; a lower value
+// only makes the guard stricter). An output over the buffer is reported as TOO LARGE, not as unreadable.
+const bufferFromEnv = (name, dflt) => { const n = Number(process.env[name]); return Number.isInteger(n) && n > 0 ? Math.min(n, dflt) : dflt; };
+const ATTR_MAX_BUFFER = bufferFromEnv('A1_GUARD_ATTR_MAX_BUFFER', 256 * 1024 * 1024);   // check-attr prints every attribute of every path
+const LS_MAX_BUFFER = bufferFromEnv('A1_GUARD_LS_MAX_BUFFER', 256 * 1024 * 1024);
+const TOO_LARGE = Object.freeze({ tooLarge: true });   // sentinel of a listing/attribute output over its buffer (not a git failure): MAX_VARIANT_PATHS long paths x the attribute list
 const FIDELITY_REL = '.a1/fidelity.json';
 const PROBES_REL = '.a1/live-probes.yaml';
 const A1_DIR = '.a1';
@@ -103,22 +108,61 @@ const SYMLINK = '120000';
  * non-ASCII name directly under such a directory (the simple rule: no per-letter list, so no letter can be missed).
  * null when git fails (the caller blocks: an unreadable tree is not an unchanged one).
  */
-function a1TreeEntries(project, rev) {
-  const top = gitText(project, ['ls-tree', '-z', rev]);
-  if (top === null) return null;
+function gitBytes(project, args) {
+  try {
+    return execFileSync('git', ['-C', project, ...args], { stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: LS_MAX_BUFFER, shell: false });
+  } catch (e) { return e && e.code === 'ENOBUFS' ? TOO_LARGE : null; }
+}
+
+/** `ls-tree -z` records as bytes: { mode, type, sha, name: Buffer }. Names are never decoded here (a name need not be valid UTF-8). */
+function treeRecords(buf) {
   const out = [];
-  for (const rec of top.split('\0')) {
-    const m = /^(\d+) (\w+) ([0-9a-f]+)\t(.*)$/s.exec(rec);
-    if (!m || fold(m[4]) !== A1_DIR) continue;
-    const topVariant = NON_ASCII_RE.test(m[4]);
-    if (m[1] === SYMLINK || m[1] === GITLINK) { out.push({ path: m[4], mode: m[1], sha: m[3], variant: topVariant }); continue; }
-    if (m[2] !== 'tree') continue;
-    if (topVariant) out.push({ path: m[4], mode: m[1], sha: m[3], variant: true });
-    const sub = gitText(project, ['ls-tree', '-r', '-z', m[3]]);
-    if (sub === null) return null;
-    for (const r of sub.split('\0')) {
-      const s2 = /^(\d+) (\w+) ([0-9a-f]+)\t(.*)$/s.exec(r);
-      if (s2) out.push({ path: `${m[4]}/${s2[4]}`, mode: s2[1], sha: s2[3], variant: topVariant || NON_ASCII_RE.test(s2[4].split('/')[0]) });
+  let start = 0;
+  while (start < buf.length) {
+    let end = buf.indexOf(0, start);
+    if (end < 0) end = buf.length;
+    const rec = buf.subarray(start, end);
+    start = end + 1;
+    const tab = rec.indexOf(9);
+    const m = tab < 0 ? null : /^(\d+) (\w+) ([0-9a-f]+)$/.exec(rec.subarray(0, tab).toString('latin1'));
+    if (m) out.push({ mode: m[1], type: m[2], sha: m[3], name: rec.subarray(tab + 1) });
+  }
+  return out;
+}
+
+/** The text of a path when it is valid UTF-8 (so fingerprints of ordinary names do not change), else `bytes:<hex>`. */
+function pathKeyOf(bytes) {
+  const text = bytes.toString('utf8');
+  return Buffer.from(text, 'utf8').equals(bytes) ? text : `bytes:${bytes.toString('hex')}`;
+}
+
+/**
+ * An entry's path as text (for matching and display) and as the bytes git stores. A name that is not valid UTF-8 would turn into U+FFFD
+ * and two such names, or an attribute line for them, could not be told apart: `key` is then the hex of the bytes, and `pathBytes` is what
+ * reaches `check-attr`.
+ */
+function entryOf(parentBytes, rec) {
+  const nameBytes = rec.name;
+  const bytes = parentBytes === null ? nameBytes : Buffer.concat([parentBytes, Buffer.from('/'), nameBytes]);
+  return { path: bytes.toString('utf8'), key: pathKeyOf(bytes), pathBytes: bytes, mode: rec.mode, sha: rec.sha };
+}
+
+function a1TreeEntries(project, rev) {
+  const top = gitBytes(project, ['ls-tree', '-z', rev]);
+  if (top === null || top === TOO_LARGE) return top;
+  const out = [];
+  for (const rec of treeRecords(top)) {
+    const name = rec.name.toString('utf8');
+    if (fold(name) !== A1_DIR) continue;
+    const topVariant = NON_ASCII_RE.test(name);
+    if (rec.mode === SYMLINK || rec.mode === GITLINK) { out.push({ ...entryOf(null, rec), variant: topVariant }); continue; }
+    if (rec.type !== 'tree') continue;
+    if (topVariant) out.push({ ...entryOf(null, rec), variant: true });
+    const sub = gitBytes(project, ['ls-tree', '-r', '-z', rec.sha]);
+    if (sub === null || sub === TOO_LARGE) return sub;
+    for (const r of treeRecords(sub)) {
+      const first = r.name.toString('utf8').split('/')[0];
+      out.push({ ...entryOf(rec.name, r), variant: topVariant || NON_ASCII_RE.test(first) });
     }
   }
   return out;
@@ -133,10 +177,11 @@ function sideOf(project, rev, guard, entries) {
   const matched = entries.filter((e) => e.path.toLowerCase() === want).sort((x, y) => (x.path < y.path ? -1 : 1));
   const top = entries.find((e) => SPECIAL_MODES[e.mode] && fold(e.path) === A1_DIR);
   const variantEntries = entries.filter((e) => e.variant);
-  const variants = variantEntries.map((e) => e.path).sort();
+  const variants = variantEntries.map((e) => e.key).sort();
+  const variantBytes = variantEntries.map((e) => e.pathBytes);
   // BL-1: a variant is named in the fingerprint with its mode and blob id (content-addressed), not by name alone. A variant that is itself a
   // symlink or gitlink makes the state non-clearable (a link names no target in the fingerprint), see guardState.
-  const variantIds = variantEntries.map((e) => `${e.path}\0${e.mode}\0${e.sha}`).sort();
+  const variantIds = variantEntries.map((e) => `${e.key}\0${e.mode}\0${e.sha}`).sort();
   const variantLinked = variantEntries.some((e) => SPECIAL_MODES[e.mode] && !(fold(e.path) === A1_DIR));
   // A guarded FILE that is itself a symlink or gitlink compares equal while its target changes (the key holds only the link text) and the
   // fidelity loader used to follow the link. `linked` is kept per side and apart from `special`: it must not be hidden by another special
@@ -148,7 +193,7 @@ function sideOf(project, rev, guard, entries) {
   // so the keys would compare equal and the file would pass as unchanged. A symlink or gitlink entry holds no blob git can print as file
   // text here (`linked`), so only a regular entry counts. The caller blocks on `blobUnreadable` (unreadable is not unchanged).
   const blobUnreadable = texts.some((t) => t.text === null && t.mode !== SYMLINK && t.mode !== GITLINK);
-  return { rev, matched: texts, special, linked, variants, variantIds, variantLinked, blobUnreadable, key: JSON.stringify(texts.map((t) => [t.path, t.mode, t.text])) };
+  return { rev, matched: texts, special, linked, variants, variantBytes, variantIds, variantLinked, blobUnreadable, key: JSON.stringify(texts.map((t) => [t.path, t.mode, t.text])) };
 }
 
 // Attributes that change what a checkout puts in the working tree (SEC-10): a `.gitattributes`-only change can make the loader read
@@ -171,22 +216,28 @@ function attrKeyOf(project, rev, paths) {
     execFileSync('git', ['-C', project, 'read-tree', rev], { stdio: ['ignore', 'ignore', 'ignore'], maxBuffer: GIT_MAX_BUFFER, shell: false, env: { ...process.env, GIT_INDEX_FILE: idx } });
     // Paths on stdin (NUL-separated): any number of paths, none can be read as an option or a pathspec.
     const out = execFileSync('git', ['-C', project, 'check-attr', '-z', '--stdin', '--cached', ...CONTENT_ATTRS],
-      { encoding: 'utf8', input: paths.join('\0') + '\0', stdio: ['pipe', 'pipe', 'ignore'], maxBuffer: ATTR_MAX_BUFFER, shell: false, env: { ...process.env, GIT_INDEX_FILE: idx } });
+      { encoding: 'latin1', input: Buffer.concat(paths.flatMap((b) => [Buffer.isBuffer(b) ? b : Buffer.from(String(b), 'utf8'), Buffer.from([0])])), stdio: ['pipe', 'pipe', 'ignore'], maxBuffer: ATTR_MAX_BUFFER, shell: false, env: { ...process.env, GIT_INDEX_FILE: idx } });
     const f = out.split('\0');
     const set = [];
-    for (let i = 0; i + 2 < f.length; i += 3) if (f[i + 2] !== 'unspecified') set.push(`${f[i]}\0${f[i + 1]}=${f[i + 2]}`);
+    for (let i = 0; i + 2 < f.length; i += 3) if (f[i + 2] !== 'unspecified') set.push(`${pathKeyOf(Buffer.from(f[i], 'latin1'))}\0${f[i + 1]}=${pathKeyOf(Buffer.from(f[i + 2], 'latin1'))}`);
     return set.sort().join('\n');
-  } catch (_e) { return null; } finally {
+  } catch (e) { return e && e.code === 'ENOBUFS' ? TOO_LARGE : null; } finally {
     if (dir) { try { rmGuard.rmTree(dir, { roots: [vb.tmpRoot()], prefix: ATTR_TMP_PREFIX, force: true }); } catch (_r) { /* tmp cleanup only */ } }
   }
 }
 
 /** Attribute keys of base and head for the guard's paths. `unreadable` is true when either side could not be read (the caller blocks, fail-closed). */
 function attrKeys(project, baseSha, guard, baseSide, headSide) {
-  // The paths of name variants too (Samuel, BL-1 review): a .gitattributes line for a variant changes the bytes a folding checkout reads from it.
-  const paths = [...new Set([guard.rel, ...baseSide.matched.map((t) => t.path), ...headSide.matched.map((t) => t.path), ...baseSide.variants.slice(0, MAX_VARIANT_PATHS), ...headSide.variants.slice(0, MAX_VARIANT_PATHS)])];
+  // The paths of the head's name variants too (Samuel, BL-1 review): a .gitattributes line for a variant changes the bytes a folding checkout
+  // reads from it. Variants that exist only on the base side are not asked for: nothing of them is checked out at the head, and a base that
+  // holds very many or very long such paths must not lock out the PR that removes them. Paths are bytes (a name need not be valid UTF-8).
+  const byHex = new Map();
+  for (const b of [guard.rel, ...baseSide.matched.map((t) => t.path), ...headSide.matched.map((t) => t.path)].map((t) => Buffer.from(t, 'utf8'))) byHex.set(b.toString('hex'), b);
+  for (const b of headSide.variantBytes.slice(0, MAX_VARIANT_PATHS)) byHex.set(b.toString('hex'), b);
+  const paths = [...byHex.values()];
   const b = attrKeyOf(project, baseSha, paths);
   const h = attrKeyOf(project, 'HEAD', paths);
+  if (b === TOO_LARGE || h === TOO_LARGE) return { base: 'too-large', head: 'too-large', unreadable: true, tooLarge: true };
   if (b === null || h === null) return { base: b === null ? 'unreadable' : b, head: h === null ? 'unreadable-head' : h, unreadable: true };
   return { base: b, head: h, unreadable: false };
 }
@@ -220,7 +271,8 @@ function headFingerprintText(guard, head) {
  */
 function guardState(project, baseSha, guard, trees) {
   const [baseEntries, headEntries] = trees;
-  const treeUnreadable = baseEntries === null || headEntries === null;
+  const treeTooLarge = baseEntries === TOO_LARGE || headEntries === TOO_LARGE;
+  const treeUnreadable = baseEntries === null || headEntries === null || treeTooLarge;
   const base = treeUnreadable ? { key: '', matched: [], special: null, variants: [] } : sideOf(project, baseSha, guard, baseEntries);
   const head = treeUnreadable ? { key: '', matched: [], special: null, variants: [] } : sideOf(project, 'HEAD', guard, headEntries);
   const unreadable = treeUnreadable || Boolean(base.blobUnreadable) || Boolean(head.blobUnreadable);
@@ -233,6 +285,7 @@ function guardState(project, baseSha, guard, trees) {
   // An attribute change only matters while the guarded file exists on a side (no file, nothing for the loader to read).
   const fileOnASide = base.matched.length > 0 || head.matched.length > 0 || base.variants.length > 0 || head.variants.length > 0;
   const attrsUnreadable = Boolean(attrs.unreadable) && fileOnASide;
+  const tooLarge = treeTooLarge || (Boolean(attrs.tooLarge) && fileOnASide);
   // Environment errors prove nothing about the content: an entry can never say what it approved, so none clears them (backlog 7). The
   // fix is to make the objects readable (fetch) and run again.
   const notReadable = treeUnreadable || attrsUnreadable;
@@ -243,7 +296,7 @@ function guardState(project, baseSha, guard, trees) {
   const attrFields = attrsChanged ? ['changed', attrs.head] : (attrsUnreadable ? ['unreadable', ''] : null);
   const content = unreadable ? unreadableBlobText(base, head, attrFields) : headFingerprintText(guard, head);
   const fingerprint = D.fingerprintOf(guard.rule, guard.rel, treeUnreadable ? encodeFields(['unreadable-tree']) : (attrFields && !unreadable ? encodeFields(['attrs', content, ...attrFields]) : content));
-  return { fingerprint, unreadable, base, head, special, linkedHead, linkedA1, notClearable, attrsChanged, attrsUnreadable };
+  return { fingerprint, unreadable, tooLarge, base, head, special, linkedHead, linkedA1, notClearable, attrsChanged, attrsUnreadable };
 }
 
 /** Fingerprint text when a guarded blob cannot be read: the blob ids of both sides, so an entry covers exactly these objects and never "any unreadable blob". */
@@ -279,7 +332,7 @@ function configFingerprints(project, baseSha) {
 function configChangeCheck(project, baseSha, entriesAtHead, guard, trees) {
   const state = guardState(project, baseSha, guard, trees);
   if (state === null) return { reasons: [] };
-  const { fingerprint, unreadable, base, head, special, linkedHead, linkedA1, notClearable, attrsChanged, attrsUnreadable } = state;
+  const { fingerprint, unreadable, tooLarge, base, head, special, linkedHead, linkedA1, notClearable, attrsChanged, attrsUnreadable } = state;
   const cleared = !notClearable && entriesAtHead.some((e) => e.kind === CONFIG_KIND && e.fingerprint === fingerprint && e.review === 'upheld' && !D.isSelfReviewed(e) && !D.isRetired(e));
   if (cleared) return { reasons: [] };
   let change = 'changed';
@@ -293,11 +346,12 @@ function configChangeCheck(project, baseSha, entriesAtHead, guard, trees) {
   const linkedPaths = linkedHead ? head.matched.filter((t) => SPECIAL_MODES[t.mode]).map((t) => t.path).join(', ') : '';
   const file = linkedPaths !== '' && !unreadable ? linkedPaths : !unreadable && !special && head.matched.length > 0 ? head.matched.map((t) => t.path).join(', ') : (!unreadable && !special && base.matched.length > 0 ? base.matched.map((t) => t.path).join(', ') : guard.rel);
   const linkedVariantHint = 'a non-ASCII name under .a1 is a symlink or gitlink, or there are more than 20000 of them, in the PR head: remove them or make them regular files; no disposition clears this';
+  const tooLargeHint = 'the .a1 tree listing or its attribute output is too large for the guard (very many or very long paths under .a1): remove the surplus paths; no disposition clears this';
   const unreadableHint = 'a git tree or the attribute set of a side cannot be read (missing objects, partial clone): fetch the objects and run the check again; no disposition clears this';
   const linkedA1Hint = 'the PR head makes .a1 a symlink or a submodule: make it a real directory (its target lives outside the reviewed tree); no disposition clears this';
   const linkedHint = 'the guarded file in the PR head is a symlink or gitlink: make it a regular file (a link cannot be reviewed, its target lives outside the guarded path); no disposition clears this';
   const retired = D.retiredByFingerprint(entriesAtHead, CONFIG_KIND).get(fingerprint); // spec 045 FR-009: explain a returning retired fingerprint
-  return { reasons: [{ reason: guard.reason, file, change, fingerprint, ...(retired ? { retired_disposition: retired } : {}), hint: notClearable ? (linkedHead ? linkedHint : (linkedA1 ? linkedA1Hint : ((head.variantLinked || head.variants.length > MAX_VARIANT_PATHS) ? linkedVariantHint : unreadableHint))) : `disposition add --kind ${CONFIG_KIND} --fingerprint ${fingerprint} --reason <why> --by <you>; a second reviewer runs disposition review ${fingerprint} --verdict upheld --by <reviewer>; commit and push .a1/dispositions.json; run the merge check again` }] };
+  return { reasons: [{ reason: guard.reason, file, change, fingerprint, ...(retired ? { retired_disposition: retired } : {}), hint: notClearable ? (linkedHead ? linkedHint : (linkedA1 ? linkedA1Hint : (tooLarge ? tooLargeHint : ((head.variantLinked || head.variants.length > MAX_VARIANT_PATHS) ? linkedVariantHint : unreadableHint)))) : `disposition add --kind ${CONFIG_KIND} --fingerprint ${fingerprint} --reason <why> --by <you>; a second reviewer runs disposition review ${fingerprint} --verdict upheld --by <reviewer>; commit and push .a1/dispositions.json; run the merge check again` }] };
 }
 
 /** All guarded config files in table order (fidelity first, so the existing reason order is unchanged). */
