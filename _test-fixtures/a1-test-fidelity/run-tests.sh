@@ -392,6 +392,9 @@ new_repo; mkdir -p "$R/.a1"; printf '{not json' > "$R/.a1/fidelity.json"; head_c
 expect "U2a malformed .a1/fidelity.json: exit 2" 2 "$RC"
 new_repo; mkdir -p "$R/.a1"; printf '{"db_wrappers": "pool"}\n' > "$R/.a1/fidelity.json"; head_commit; run_tf
 expect "U2b db_wrappers not an array: exit 2" 2 "$RC"
+new_repo; mkdir -p "$R/.a1"; printf '{"test_globs":[]}\n' > "$R/fid-target.json"; ln -s ../fid-target.json "$R/.a1/fidelity.json"; head_commit; run_tf
+expect "U2e .a1/fidelity.json is a symlink (the merge guard compares the link text, not the target): exit 2" 2 "$RC"
+expect_has "U2e the refusal names the symlink" "$(cd "$R" && node "$TOOLS" test-fidelity --phase fx-w4 --diff-base base 2>&1 | tr -d '\n')" "not a symlink"
 new_repo; printf '{ "compilerOptions": { "paths": ' > "$R/tsconfig.json"; head_commit; run_tf
 expect "U2c malformed tsconfig.json: exit 2" 2 "$RC"
 new_repo; printf '{ "extends": "./missing.json" }\n' > "$R/tsconfig.json"; head_commit; run_tf
