@@ -383,12 +383,16 @@ mg_pr g48 mg_base_both; printf '{"db_wrappers":["a"]}\n' > "$MG_P/$MG_V"; mg_com
 printf '%s text eol=crlf\n' "$MG_V" > "$MG_P/.gitattributes"; mg_commit "attribute for the variant path"; MG_FP48B="$(mg_fp_of fidelity_config_changed)"
 expect "G48 an attribute line for a variant path changes the fingerprint (an old entry no longer clears it)" "differ" "$([[ "$MG_FP48A" != "$MG_FP48B" && "$MG_FP48B" != none ]] && echo differ || echo "same:$MG_FP48A:$MG_FP48B")"
 # G49: the guarded blob is unreadable AND a variant changes content: the fingerprint must still follow the variant.
+# Both states are committed FIRST (the blob still exists); only then the blob object is removed and HEAD is moved between the two commits with
+# `reset --soft` (no index, no work tree, no write-tree). Deleting the blob before a `git add`/`commit` made the result depend on whether git
+# found the index entry racy (it then rewrote the blob): flaky, red on CI main 2026-12-15 (run 49650874801).
 mg_pr g49 mg_base_both; MG_B49="$(mg_git "$MG_P" rev-parse main:.a1/fidelity.json)"
-printf '{"db_wrappers":["a"]}\n' > "$MG_P/$MG_V"; mg_commit "variant a"
+printf '{"db_wrappers":["a"]}\n' > "$MG_P/$MG_V"; mg_commit "variant a"; MG_C49A="$(mg_git "$MG_P" rev-parse HEAD)"
+printf '{"db_wrappers":["evil"]}\n' > "$MG_P/$MG_V"; mg_commit "variant evil"; MG_C49B="$(mg_git "$MG_P" rev-parse HEAD)"
 node -e 'require("fs").unlinkSync(process.argv[1])' "$MG_P/.git/objects/${MG_B49:0:2}/${MG_B49:2}"
-MG_FP49A="$(mg_fp_of fidelity_config_changed)"; printf '{"db_wrappers":["evil"]}\n' > "$MG_P/$MG_V"; mg_commit "variant evil"
-node -e 'require("fs").unlinkSync(process.argv[1])' "$MG_P/.git/objects/${MG_B49:0:2}/${MG_B49:2}"   # git add re-wrote the blob (racy index): break it again
-MG_FP49B="$(mg_fp_of fidelity_config_changed)"
+mg_git "$MG_P" reset -q --soft "$MG_C49A"; MG_FP49A="$(mg_fp_of fidelity_config_changed)"
+mg_git "$MG_P" reset -q --soft "$MG_C49B"; MG_FP49B="$(mg_fp_of fidelity_config_changed)"
+expect "G49 precondition: the guarded blob object is really gone" "gone" "$([[ ! -e "$MG_P/.git/objects/${MG_B49:0:2}/${MG_B49:2}" ]] && echo gone || echo present)"
 expect "G49 control: the guarded blob is unreadable in the second state too" "unreadable" "$(cd "$MG_P" && node -e 'const G=require(process.argv[1]);const b=require("child_process").execFileSync("git",["rev-parse","main"],{encoding:"utf8"}).trim();console.log(G.configChangeChecks(process.cwd(),b,[]).reasons.find(r=>r.reason==="fidelity_config_changed").change)' "$SHARED/lib/pr-merge-guards.cjs")"
 expect "G49 unreadable guarded blob plus a changing variant: the fingerprint follows the variant" "differ" "$([[ "$MG_FP49A" != "$MG_FP49B" && "$MG_FP49A" != none && "$MG_FP49B" != none ]] && echo differ || echo "same:$MG_FP49A:$MG_FP49B")"
 # G50: plain and structured fingerprint text must not collide: a guarded file whose bytes imitate the structured text of 'file + variant' (NUL bytes).
