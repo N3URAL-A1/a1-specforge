@@ -307,7 +307,8 @@ if [[ -f "$SCRIPT" ]]; then
   gm_mutant "HOME ancestor check removed" px_matrix_places PXR9b 'case "$h/" in "$p/"*) osbx_pfx_no' 'case "$h/" in "$p/NEVER"*) osbx_pfx_no'
   gm_mutant "worktree overlap check removed" px_matrix_places PXR10a 'osbx_disjoint "$p" "${a#*=}" ||' 'true ||'
   gm_mutant "fallback to <run>/tmp after a refusal" px_matrix_lexical PXR6a 'osbx_prefix_make "$wt" "$common" "$gitdir" || return $OSBX_EXIT_SETUP' 'osbx_prefix_make "$wt" "$common" "$gitdir" || OSBX_TMPDIR=""'
-  gm_mutant "config read from the worktree file" px_stub_source PXC3 'osbx_git_in "$1" "$2" cat-file blob "$3:.a1/verify.json" 2>/dev/null' 'cat -- "$1/.a1/verify.json" 2>/dev/null'
+  # inside the outer hull the location assertion of PXC3 is a named SKIP and its other assertion passes under the mutant by design; the case that goes red there is PXC3h
+  gm_mutant "config read from the worktree file" px_stub_source "$(hull_tmp_below "${TMPDIR:-/tmp}" && echo PXC3h || echo PXC3)" 'osbx_git_in "$1" "$2" cat-file blob "$3:.a1/verify.json" 2>/dev/null' 'cat -- "$1/.a1/verify.json" 2>/dev/null'
   gm_mutant "config read from the worktree file (uncommitted edit)" px_stub_source PXC2 'osbx_git_in "$1" "$2" cat-file blob "$3:.a1/verify.json" 2>/dev/null' 'cat -- "$1/.a1/verify.json" 2>/dev/null'
   gm_mutant "TMPDIR hard <run>/tmp (043b)" px_stub_layout PX1 '--setenv TMPDIR "${OSBX_TMPDIR:-$OSBX_SHORT_TMP}"' '--setenv TMPDIR "$OSBX_RUN/tmp"'
   gm_mutant "whole prefix bound instead of the subdir" px_stub_layout PX2c '--bind "$dd" "$dd" --remount-ro' '--bind "$pp" "$pp" --remount-ro'
