@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-15T11:33:41.084Z",
+  "generated": "2026-12-15T14:00:28.415Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -616,8 +616,8 @@
       ],
       "started": null,
       "finished": null,
-      "spec_path": null,
-      "plan_path": null
+      "spec_path": "project/a1-specforge/spec/049-product-edit-title.md",
+      "plan_path": "project/a1-specforge/plans/049-product-edit-title-wave-plan.md"
     },
     {
       "id": "049-owner-questions-via-oskar",
