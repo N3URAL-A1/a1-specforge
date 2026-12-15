@@ -232,3 +232,12 @@ st --base base3
 expect "S14 a fingerprint entry for a symlinked guarded file: exit 0 (a report)" 0 "$RC"
 expect "S14 it is unevaluated link_not_clearable, not live (count 1)" 1 "$(js 'j.entries.filter(e=>e.status==="unevaluated"&&e.reason==="link_not_clearable").length')"
 expect "S14 nothing is live (count 0)" 0 "$(js 'j.summary.live')"
+
+# S14b `.A1` is a symlink next to a real `.a1` in HEAD: the entry for its fingerprint is unevaluated link_not_clearable too.
+new_repo; mkdir -p "$R/.a1"; printf '{"test_globs":[]}\n' > "$R/.a1/fidelity.json"; G add -A; G commit -q -m cfg-base; G tag base4
+ln -s .a1 "$R/.A1"; G add -A; G commit -q -m "A1 symlink"
+FP14B="$(cfg_fp fidelity_config_changed)"
+dis add --kind config_change --fingerprint "$FP14B" --reason "fixture" --by fx >/dev/null; G add -A; G commit -q -m store
+st --base base4
+expect "S14b .A1 symlink in HEAD: the entry is unevaluated link_not_clearable (count 1)" 1 "$(js 'j.entries.filter(e=>e.status==="unevaluated"&&e.reason==="link_not_clearable").length')"
+expect "S14b nothing is live (count 0)" 0 "$(js 'j.summary.live')"
