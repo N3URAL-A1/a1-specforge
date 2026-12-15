@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-15T15:05:35.933Z",
+  "generated": "2026-12-15T15:53:02.237Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -448,8 +448,8 @@
       "depends_on": [],
       "started": null,
       "finished": null,
-      "spec_path": null,
-      "plan_path": null
+      "spec_path": "project/a1-specforge/spec/050-unicode-check-code-files.md",
+      "plan_path": "project/a1-specforge/plans/050-unicode-check-code-files-wave-plan.md"
     },
     {
       "id": "036-ci-cost-guard",
@@ -609,13 +609,13 @@
       "id": "048-product-edit-title",
       "milestone": "continuous",
       "title": "product edit --title: retitle a roadmap feature through the CLI (keeps ROADMAP.md, index.json and feature.md in sync); then retitle 043 to its wrapper-logic-only scope",
-      "status": "planned",
-      "stage": null,
+      "status": "done",
+      "stage": "done",
       "depends_on": [
         "043-test-sandbox-wrapper"
       ],
-      "started": null,
-      "finished": null,
+      "started": "2026-12-15",
+      "finished": "2026-12-15",
       "spec_path": "project/a1-specforge/spec/049-product-edit-title.md",
       "plan_path": "project/a1-specforge/plans/049-product-edit-title-wave-plan.md"
     },

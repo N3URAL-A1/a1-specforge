@@ -164,3 +164,10 @@ Rotated entries beyond the 100-entry ROADMAP.md Changelog window (append-only, o
 - **2026-12-02** — 037-verify-skill -> started — stage transition via `product stage`
 - **2026-12-02** — feature '041-milestone-cancel' added — new feature via `product add-feature`
 - **2026-12-02** — feature.md created for '041-milestone-cancel' — formal spec/plan attached via `product feature-init`
+- **2026-12-02** — 041-milestone-cancel -> started — stage transition via `product stage`
+- **2026-12-02** — 037-verify-skill -> complete — stage transition via `product stage`
+- **2026-12-02** — 037-verify-skill -> review — stage transition via `product stage`
+- **2026-12-02** — 037-verify-skill -> verify — stage transition via `product stage`
+- **2026-12-02** — 037-verify-skill -> merge — stage transition via `product stage`
+- **2026-12-02** — 037-verify-skill -> origin-cleanup — stage transition via `product stage`
+- **2026-12-02** — 037-verify-skill -> done — stage transition via `product stage`
