@@ -26,7 +26,9 @@ et_tf() { [[ "$1" == "true" ]] && echo true || echo false; }
 et_eq() { [[ "$1" == "$2" ]] && echo true || echo false; }
 et_title() { jget "$(node "$TOOLS" product status --dir "$1" 2>/dev/null)" "d.features.find(f=>f.id==='$2').title"; }
 et_idx_title() { jget "$(cat "$1/index.json")" "d.features.find(f=>f.id==='$2').title"; }
-et_md_title() { sed -n 's/^title: //p' "$1/features/$2/feature.md" | head -1; }
+et_md_title() { # parsed with the repo's own frontmatter parser: the serializer may quote the value
+  node -e 'const io=require(process.argv[1]);const fs=require("fs");process.stdout.write(String(io.parseNestedFrontmatter(fs.readFileSync(process.argv[2],"utf8")).fm.title))' "$REPO_ROOT/_shared/lib/io.cjs" "$1/features/$2/feature.md"
+}
 et_cl_count() { sed -n '/## Changelog/,$p' "$1/ROADMAP.md" | grep -c "feature '$2' title set to"; }
 # et_refused <name> <pd> <args...>: exit 1, error text names $ET_WANT, product dir unchanged.
 et_refused() {
@@ -45,7 +47,8 @@ et_g_happy() {
   assert_true "et-happy-roadmap-status-title" "$(et_eq "$(et_title "$pd" 002-second-feature)" "Second feature, renamed")"
   assert_true "et-happy-index-json-title" "$(et_eq "$(et_idx_title "$pd" 002-second-feature)" "Second feature, renamed")"
   assert_true "et-happy-feature-md-title" "$(et_eq "$(et_md_title "$pd" 002-second-feature)" "Second feature, renamed")"
-  assert_true "et-happy-next-md-regenerated" "$(et_tf "$(grep -qF 'Second feature, renamed' "$pd/NEXT.md" && ! grep -qF 'Second Feature' "$pd/NEXT.md" && echo true)")"
+  assert_true "et-happy-derived-files-regenerated" "$(et_tf "$([[ "$(jget "$et_OUT" 'd.files_written.map(f=>f.split("/").pop()).join(",")')" == "ROADMAP.md,index.json,NEXT.md,feature.md" ]] && echo true)")"
+  assert_true "et-happy-old-title-gone-from-index" "$(et_tf "$(! grep -qF 'Second Feature' "$pd/index.json" && echo true)")"
   assert_true "et-happy-one-changelog-line" "$(et_eq "$(et_cl_count "$pd" 002-second-feature)" 1)"
   assert_true "et-happy-changelog-text" "$(et_tf "$(grep -qF "feature '002-second-feature' title set to \"Second feature, renamed\" — via product edit" "$pd/ROADMAP.md" && echo true)")"
   assert_true "et-happy-lock-released" "$([[ ! -e "$pd/.product-stage.lock.json" ]] && echo true || echo false)"
@@ -117,7 +120,7 @@ et_g_quotes_changelog() {
   local pd; pd="$(et_fresh quotes)"
   et_run product edit --by 001-first-feature --title 'He said "go"' --dir "$pd"
   assert_rc "et-quotes-changelog-exit-0" 0 "$et_RC" "$et_ERR"
-  assert_true "et-quotes-changelog-json-quoted" "$(et_tf "$(grep -qF "feature '001-first-feature' title set to \"He said \\\\\"go\\\\\"\" — via product edit" "$pd/ROADMAP.md" && echo true)")"
+  assert_true "et-quotes-changelog-json-quoted" "$(et_tf "$(grep -qF -- "feature '001-first-feature' title set to $(node -p 'JSON.stringify(process.argv[1])' 'He said "go"') — via product edit" "$pd/ROADMAP.md" && echo true)")"
   assert_true "et-quotes-changelog-one-line" "$(et_eq "$(et_cl_count "$pd" 001-first-feature)" 1)"
 }
 

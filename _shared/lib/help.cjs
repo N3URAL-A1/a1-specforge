@@ -372,13 +372,21 @@ ${SPEC_INIT_HELP}
                   Second call: status already_cancelled, exit 0, nothing
                   written. One product lock + all-or-nothing transaction.
   a1-tools product edit --by <feature-id> --depends-on <ids> [--dir docs/product]
+  a1-tools product edit --by <feature-id> --title <text> [--dir docs/product]
   a1-tools product edit --milestone <m-slug> --target <YYYY-MM|null> [--dir docs/product]
                   Replaces a feature's depends_on (comma list; an empty value
-                  clears it) in ROADMAP.md and feature.md, or a milestone's
-                  target in ROADMAP.md and index.json. Unknown ids,
-                  self-dependency, cycles and a bad target: exit 1, nothing
-                  written. Identical values: status unchanged, exit 0,
-                  nothing written. One changelog line per call.
+                  clears it) in ROADMAP.md and feature.md, a feature's title
+                  in ROADMAP.md, index.json and feature.md frontmatter, or a
+                  milestone's target in ROADMAP.md and index.json. Unknown
+                  ids, self-dependency, cycles and a bad target: exit 1,
+                  nothing written. --title refuses (exit 1, nothing written)
+                  an empty value, leading or trailing whitespace, a line
+                  break or other control character, a value that does not
+                  read back as the same text (null, true, false, 123) and any
+                  mix with --depends-on, --milestone or --target; it has no
+                  length cap. Identical values: status unchanged, exit 0,
+                  nothing written. One changelog line per call (a title call
+                  logs the JSON-quoted new title).
   a1-tools product markers [--dir docs/product] [--level project|milestone|feature --id <id>]
                   Read-only report (no --set) of the 3 marker levels:
                   project-level 'next' cursor + 'status', per-milestone
