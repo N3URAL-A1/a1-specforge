@@ -129,8 +129,12 @@ function sideOf(project, rev, guard, entries) {
   const top = entries.find((e) => SPECIAL_MODES[e.mode] && fold(e.path) === A1_DIR);
   const variants = entries.filter((e) => e.variant).map((e) => e.path).sort();
   const special = top ? SPECIAL_MODES[top.mode] : (variants.length > 0 ? 'name_variant' : null);
-  const texts = matched.map((e) => ({ path: e.path, mode: e.mode, text: gitText(project, ['cat-file', 'blob', e.sha]) }));
-  return { rev, matched: texts, special, variants, key: JSON.stringify(texts.map((t) => [t.path, t.mode, t.text])) };
+  const texts = matched.map((e) => ({ path: e.path, mode: e.mode, sha: e.sha, text: gitText(project, ['cat-file', 'blob', e.sha]) }));
+  // SEC-5 (spec 020 review): a matched blob git could not read has text null on BOTH sides when base and head name the same missing blob,
+  // so the keys would compare equal and the file would pass as unchanged. A symlink entry is never read as text by the loader and is
+  // reported through `special`, so only a regular entry counts. The caller blocks on `blobUnreadable` (unreadable is not unchanged).
+  const blobUnreadable = texts.some((t) => t.text === null && t.mode !== SYMLINK && t.mode !== GITLINK);
+  return { rev, matched: texts, special, variants, blobUnreadable, key: JSON.stringify(texts.map((t) => [t.path, t.mode, t.text])) };
 }
 
 // Attributes that change what a checkout puts in the working tree (SEC-10): a `.gitattributes`-only change can make the loader read
@@ -193,11 +197,12 @@ function headFingerprintText(guard, head) {
  */
 function guardState(project, baseSha, guard, trees) {
   const [baseEntries, headEntries] = trees;
-  const unreadable = baseEntries === null || headEntries === null;
-  const base = unreadable ? { key: '', matched: [], special: null, variants: [] } : sideOf(project, baseSha, guard, baseEntries);
-  const head = unreadable ? { key: '', matched: [], special: null, variants: [] } : sideOf(project, 'HEAD', guard, headEntries);
+  const treeUnreadable = baseEntries === null || headEntries === null;
+  const base = treeUnreadable ? { key: '', matched: [], special: null, variants: [] } : sideOf(project, baseSha, guard, baseEntries);
+  const head = treeUnreadable ? { key: '', matched: [], special: null, variants: [] } : sideOf(project, 'HEAD', guard, headEntries);
+  const unreadable = treeUnreadable || Boolean(base.blobUnreadable) || Boolean(head.blobUnreadable);
   const special = head.special || base.special;
-  const attrs = unreadable ? { base: '', head: '' } : attrKeys(project, baseSha, guard, base, head);
+  const attrs = treeUnreadable ? { base: '', head: '' } : attrKeys(project, baseSha, guard, base, head);
   // An attribute change only matters while the guarded file exists on a side (no file, nothing for the loader to read).
   const fileOnASide = base.matched.length > 0 || head.matched.length > 0;
   const attrsUnreadable = Boolean(attrs.unreadable) && fileOnASide;
@@ -205,8 +210,14 @@ function guardState(project, baseSha, guard, trees) {
   if (!unreadable && !special && !attrsChanged && !attrsUnreadable && base.key === head.key) return null;
   // The attribute set is part of the fingerprint only when attributes changed, so the plain case keeps its golden fingerprint.
   const attrPart = attrsChanged ? `\nattributes:\n${attrs.head}` : (attrsUnreadable ? '\nattributes:\nunreadable' : '');
-  const fingerprint = D.fingerprintOf(guard.rule, guard.rel, unreadable ? 'unreadable-tree' : headFingerprintText(guard, head) + attrPart);
+  const fingerprint = D.fingerprintOf(guard.rule, guard.rel, treeUnreadable ? 'unreadable-tree' : (unreadable ? unreadableBlobText(base, head) : headFingerprintText(guard, head) + attrPart));
   return { fingerprint, unreadable, base, head, special, attrsChanged, attrsUnreadable };
+}
+
+/** Fingerprint text when a guarded blob cannot be read: the blob ids of both sides, so an entry covers exactly these objects and never "any unreadable blob". */
+function unreadableBlobText(base, head) {
+  const side = (x) => x.matched.map((t) => `${t.path}\0${t.mode}\0${t.sha}`).join('\n');
+  return `unreadable-blob\nbase:\n${side(base)}\nhead:\n${side(head)}`;
 }
 
 /** Spec 045 FR-012/FR-014: the fingerprint of the guarded file's change baseSha..HEAD, or null when unchanged. Independent of any entry. */
