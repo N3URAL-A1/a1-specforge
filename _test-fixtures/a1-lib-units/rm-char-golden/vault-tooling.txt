@@ -36,7 +36,7 @@ hub is a link: false threw - tree ["l proj.md -> <W>/s6-writer/t"]
 rename fails: threw rename boom tree ["f proj.md"]
 
 == bin/check-unicode-safety.cjs --self-test (110): the scratch dir is removed
-exit 0 stdout "self-test ok (31 planted characters found, clean file and skipped files silent)" stderr ""
+exit 0 stdout "self-test ok (34 planted characters found in .md, .cjs, .sh and extensionless files; clean file, NUL file and skipped files silent)" stderr ""
 tmp after: []
 
 == ux-gate.cjs run (227): the detector scratch dir is removed whatever the detector says
