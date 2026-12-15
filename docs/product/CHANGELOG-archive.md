@@ -153,3 +153,7 @@ Rotated entries beyond the 100-entry ROADMAP.md Changelog window (append-only, o
 - **2026-12-01** — 036-ci-cost-guard -> review — stage transition via `product stage`
 - **2026-12-01** — 036-ci-cost-guard -> verify — stage transition via `product stage`
 - **2026-12-02** — 036-ci-cost-guard -> merge — stage transition via `product stage`
+- **2026-12-02** — 036-ci-cost-guard -> origin-cleanup — stage transition via `product stage`
+- **2026-12-02** — 036-ci-cost-guard -> done — stage transition via `product stage`
+- **2026-12-02** — feature '037-verify-skill' added — new feature via `product add-feature`
+- **2026-12-02** — feature '038-finding-to-gate' added — new feature via `product add-feature`

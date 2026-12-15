@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-15T08:44:51.865Z",
+  "generated": "2026-12-15T09:19:17.850Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -742,13 +742,13 @@
       "id": "058-merge-check-needs-hull-reason",
       "milestone": "continuous",
       "title": "pr merge-check reports a refused sandbox guard (exit 98) as needs-hull instead of base_red_unreported",
-      "status": "planned",
-      "stage": null,
+      "status": "in-flight",
+      "stage": "started",
       "depends_on": [],
-      "started": null,
+      "started": "2026-12-15",
       "finished": null,
-      "spec_path": null,
-      "plan_path": null
+      "spec_path": "project/a1-specforge/spec/047-needs-hull-reason.md",
+      "plan_path": "project/a1-specforge/plans/047-needs-hull-reason-wave-plan.md"
     },
     {
       "id": "059-hull-init-process",
