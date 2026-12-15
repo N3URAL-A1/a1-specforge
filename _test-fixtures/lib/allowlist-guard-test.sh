@@ -66,6 +66,11 @@ all_survive() { # echoes yes when every canary of the scene (and the real home) 
   echo "$r"
 }
 
+# The extracted functions call the shell twin of the deletion guard (spec 046, _shared/bin/rm-guard.sh); the scripts load it themselves, but
+# a function cut out as text does not, so every child bash that runs extracted text sources the real twin first.
+TWIN="$REPO/_shared/bin/rm-guard.sh"
+[ -f "$TWIN" ] || a1_fx_die "the shell twin $TWIN is missing"
+
 # extract <file> <function name>: the function text as it stands in the script
 extract() { awk -v name="$2" '$0 ~ "^" name "\\(\\) \\{" { p = 1 } p { print } p && /^}/ { exit }' "$1"; }
 
@@ -77,7 +82,7 @@ for spec in "rs_rm_below|bin/run-suites-proc.sh" "at_rm_below|bin/affected-trace
   [ -n "$FN_TEXT" ] || a1_fx_die "$fn not found in $file"
   rm_below() { # <root> <target>
     scene_only "$1" "$2"
-    env -i PATH="$SHIM:$PATH" FAKE_PW_HOME="$REAL_HOME" HOME="$S/home" TMPDIR="${TMPDIR:-/tmp}" bash -c "$FN_TEXT"$'\n''"'"$fn"'" "$1" "$2" "${3:-a1-x*}"; echo "rc=$?"' _ "$1" "$2" "${3:-}" 2>&1
+    env -i PATH="$SHIM:$PATH" FAKE_PW_HOME="$REAL_HOME" HOME="$S/home" TMPDIR="${TMPDIR:-/tmp}" TWIN_PATH="$TWIN" bash -c '. "$TWIN_PATH"'$'\n'"$FN_TEXT"$'\n''"'"$fn"'" "$1" "$2" "${3:-a1-x*}"; echo "rc=$?"' _ "$1" "$2" "${3:-}" 2>&1
   }
   mkdir -p "$S/own"; ln -sfn "$S/outside" "$S/own/link"
   for pair in "|$S/own" "/|$S/own" "$S|$S" "$S/own|$S/own" "$S/own|" "$S/own|/" "$S/own|$S/home" "$S/own|$REAL_HOME" "$S/own|$S/top" "$S/own|$S/outside" \
@@ -146,9 +151,16 @@ for t in "" "/" "$S/home" "$REAL_HOME" "$S/top" "$S/outside" "$S/outside/../top"
   replant; out="$(drop_dir "$t")"
   chk "rs_lock_drop_dir [$t]: refused, decoy pid/runner files and canaries kept" "$(all_survive)" "yes"
 done
-mkdir -p "$S/lk"; : > "$S/lk/pid"; : > "$S/lk/runner"; : > "$S/lk/run_id"
+# the lock dir sits below $S/own: the parent of the dir is the root of the twin and must not lie above the (fake) account home, which is $S/realhome
+mkdir -p "$S/own/lk"; : > "$S/own/lk/pid"; : > "$S/own/lk/runner"; : > "$S/own/lk/run_id"
+out="$(drop_dir "$S/own/lk")"
+chk "rs_lock_drop_dir removes a real lock dir (only lock files, control)" "$out|$([ -e "$S/own/lk" ] && echo left || echo gone)" "rc=0|gone"
+# a lock dir whose parent lies above the account home: the twin refuses the removal of the dir (root-protected), the dir stays
+mkdir -p "$S/lk"; : > "$S/lk/pid"
 out="$(drop_dir "$S/lk")"
-chk "rs_lock_drop_dir removes a real lock dir (only lock files, control)" "$out|$([ -e "$S/lk" ] && echo left || echo gone)" "rc=0|gone"
+case "$out" in *"reason=root-protected"*) reached=refused ;; *) reached=NOT-REFUSED ;; esac
+chk "rs_lock_drop_dir with a parent above the account home: the twin refuses the dir (root-protected), the dir stays" "$reached|$([ -e "$S/lk" ] && echo left || echo gone)" "refused|left"
+a1_fx_rm_tree "$S/lk"
 
 # ---- the mktemp -d CREATION sites (allowlist entries): a hostile mktemp hands back a directory OUTSIDE the temp dir (the
 # 2026-12-06 incident class); the only remover of what each site creates is the guarded helper, so it must refuse and the
@@ -201,7 +213,7 @@ if [ "$(uname -s)" = "Linux" ] && command -v strace >/dev/null 2>&1; then
   TRACE_FN="$(extract "$REPO/bin/affected-trace.sh" at_rm_below)"$'\n'"$(extract "$REPO/bin/affected-trace.sh" trace_one)"
   [ -n "$TRACE_FN" ] || a1_fx_die "trace_one not found in bin/affected-trace.sh"
   trace_site() { # <mktemp value>
-    site_env "a1-affected-home.XXXXXX" "$1" bash -c '. "$1/bin/affected-trace.sh"; '"$TRACE_FN"$'\n''ROOT="$2"; OUT="$3"; WORKDIR="$4"; LIMIT=20; PARSER=/bin/true; trace_one t true; echo "rc=$?"' _ "$REPO" "$S/proj" "$S/out" "$S/wd"
+    site_env "a1-affected-home.XXXXXX" "$1" bash -c '. "$1/bin/affected-trace.sh"; . "$5"; '"$TRACE_FN"$'\n''ROOT="$2"; OUT="$3"; WORKDIR="$4"; LIMIT=20; PARSER=/bin/true; trace_one t true; echo "rc=$?"' _ "$REPO" "$S/proj" "$S/out" "$S/wd" "$TWIN"
   }
   replant; out="$(trace_site "$S/top")"
   case "$out" in *"refusing to remove"*) reached=refused ;; *) reached=NOT-REACHED ;; esac

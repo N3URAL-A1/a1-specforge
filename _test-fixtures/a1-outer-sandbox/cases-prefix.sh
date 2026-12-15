@@ -312,7 +312,7 @@ if [[ -f "$SCRIPT" ]]; then
   gm_mutant "TMPDIR hard <run>/tmp (043b)" px_stub_layout PX1 '--setenv TMPDIR "${OSBX_TMPDIR:-$OSBX_SHORT_TMP}"' '--setenv TMPDIR "$OSBX_RUN/tmp"'
   gm_mutant "whole prefix bound instead of the subdir" px_stub_layout PX2c '--bind "$dd" "$dd" --remount-ro' '--bind "$pp" "$pp" --remount-ro'
   gm_mutant "removal guard: symlink and canonical checks bypassed" px_stub_guard PXG1 'osbx_rm_pre "$d" || return 1' 'OSBX_C=$d'
-  gm_mutant "removal guard: registry, prefix-parent and inode check dropped" px_stub_guard PXG4 '[ -n "$rec" ] || { osbx_refuse "$d" "not a per-run dir this process created"; return 1; }' ':' "[ \"\$($PX_SC %d:%i -- \"\$c\" 2>/dev/null)\" = \"\$ino\" ] ||" 'true ||' '[ "${c%/*}" = "$pfx" ] ||' 'true ||'
+  gm_mutant "removal guard: registry, prefix-parent and inode check dropped" px_stub_guard PXG4 '[ -n "$rec" ] || { osbx_refuse "$d" "not a per-run dir this process created"; return 1; }' ':' "[ \"\$($PX_SC %d:%i -- \"\$c\" 2>/dev/null)\" = \"\$ino\" ] ||" 'true ||' '[ "${c%/*}" = "$pfx" ] ||' 'true ||' 'osbx_wipe "$c" "$pfx"' 'osbx_wipe "$c" "${c%/*}"'   # the registry gave the twin its root: without it the root is the parent of the dir (else the twin refuses on its own, an equivalent mutant)
   gm_mutant "removal guard: inode check dropped" px_stub_guard PXG3 "[ \"\$($PX_SC %d:%i -- \"\$c\" 2>/dev/null)\" = \"\$ino\" ] ||" 'true ||' '[ "${c%/*}" = "$pfx" ] ||' 'true ||'
   gm_mutant "unknown key accepted" px_stub_shape PXS2 'if(!["required","tmp_prefixes","network"].includes(k))' 'if(false)'
 fi

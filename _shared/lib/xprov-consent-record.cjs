@@ -25,6 +25,7 @@
 // ---------------------------------------------------------------------------
 
 const fs = require('fs');
+const path = require('path');
 const io = require('./io.cjs');
 const C = require('./xprov-common.cjs');
 const OH = require('./xprov-owner-home.cjs');
@@ -37,6 +38,7 @@ const Q = require('./xprov-consent-question.cjs');
 const M = require('./xprov-consent-marker.cjs');
 const CS = require('./xprov-consent-store.cjs');
 const L = require('./xprov-consent-ludwig.cjs');
+const G = require('./rm-guard.cjs');
 
 const BY = C.RESERVED_BY;
 // The authority of a chat consent (owner record of 2026-10-14); a customer repository passes its legal record instead.
@@ -250,7 +252,7 @@ function revokeConsent(o) {
       || (has('denials', p.stores.denials.denials) ? step('remove the denial', 'the revocation is partly done', () => D.writeDenials(D.withDenial(p.stores.denials.denials, p.key, null))) : null)
       || (has('evidence', consents) || has('evidence', classifications)
         ? step('remove the evidence', 'the revocation is partly done', () => CS.writeStore(CS.withEntry(consents, p.key, null), CS.withEntry(classifications, p.key, null))) : null)
-      || (dropFile ? step('remove .a1/xprov.json', 'the permit is removed; the file is a leftover without effect', () => fs.rmSync(file, { force: true })) : null);
+      || (dropFile ? step('remove .a1/xprov.json', 'the permit is removed; the file is a leftover without effect', () => G.rmFile(path.resolve(file), { roots: [path.join(path.resolve(o.root), '.a1')], force: true })) : null);
     if (failed) return failed;
     return unusable.length ? partial('revoked what could be revoked') : Object.freeze({ ok: true, repo: p.key, removed, markers, changed: true, audit: AU.lineSha(line) });
   });

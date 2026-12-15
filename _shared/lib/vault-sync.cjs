@@ -28,6 +28,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const { codeRoots, parseFlags, parseFrontmatter, assertSafeSegment } = require('./io.cjs');
 const { planMirror, applyMirror } = require('./vault-mirror.cjs');
+const guard = require('./rm-guard.cjs');
 const {
   MAX_SLUG_LENGTH, isConflictCopy, isInside, childDirs, externalVaultRoot, rootProblem, warnSkipped,
 } = require('./vault-common.cjs');
@@ -225,11 +226,11 @@ function guardedUnlink(vaultRoot, slug) {
   const roots = SETS.map((s) => path.join(projectReal, s));
   return (p) => {
     const parent = realOrSelf(path.dirname(p));
-    const inside = roots.some((r) => isInside(parent, r));
-    if (!inside || isConflictCopy(path.basename(p)) || !fs.lstatSync(p).isFile()) {
+    const own = roots.filter((r) => isInside(parent, r));   // the set folder of this entry: it exists (the parent is inside it); a set folder that does not exist must not be a guard root (root-missing)
+    if (own.length === 0 || isConflictCopy(path.basename(p)) || !fs.lstatSync(p).isFile()) {
       throw new Error(`vault sync: refusing to delete ${p} (outside the mirror folders, a conflict copy or not a regular file)`);
     }
-    fs.unlinkSync(p);
+    guard.rmFile(p, { roots: own });
   };
 }
 
@@ -309,7 +310,7 @@ function runSync(args) {
 
 function applyWithGuard(plan, ctx, prune) {
   try {
-    return applyMirror(plan, { prune, fsOps: { unlinkSync: guardedUnlink(ctx.vaultRoot, ctx.slug) } });
+    return applyMirror(plan, { prune, fsOps: { removeFile: guardedUnlink(ctx.vaultRoot, ctx.slug) } });
   } catch (e) {
     throw vaultError('cannot_run', e.message);
   }

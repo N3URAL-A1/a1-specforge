@@ -14,6 +14,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
+const rmGuard = require('./rm-guard.cjs');
 
 const DEFAULT_WAIT_MS = 900000;
 const POLL_MS = 250;
@@ -107,17 +108,25 @@ function tryMkdir(dir, token, psCommand) {
   }
   try { writeOwner(dir, token, psCommand); } catch (e) {
     const o = readOwner(dir);   // never leave an owner-less dir behind, but never remove a dir another run has since claimed
-    if (o === null || o.token === token) fs.rmSync(dir, { recursive: true, force: true });
+    if (o === null || o.token === token) rmLockTree(dir);
     throw new LockError('lock_unusable', `cannot write the owner record in ${dir}: ${e.code || e.message}`);
   }
   return true;
+}
+
+/** Removes a lock dir (or its guard / stale copy) below its own parent only (spec 046); a missing parent or target is a no-op, as `force` was. */
+function rmLockTree(p) {
+  const abs = path.resolve(p);
+  const root = path.dirname(abs);
+  if (!fs.existsSync(root)) return;
+  rmGuard.rmTree(abs, { roots: [root], force: true });
 }
 
 function takeGuard(guard) {
   for (let i = 0; i < 2; i++) {
     try { fs.mkdirSync(guard, { mode: 0o700 }); return true; } catch (_e) { /* held or stale */ }
     const st = lstatOrNull(guard);
-    if (st !== null && Date.now() - st.mtimeMs > GUARD_STALE_MS) fs.rmSync(guard, { recursive: true, force: true });
+    if (st !== null && Date.now() - st.mtimeMs > GUARD_STALE_MS) rmLockTree(guard);
     else return false;
   }
   return false;
@@ -136,12 +145,12 @@ function takeover(dir, psCommand) {
     }
     const stale = `${dir}.stale-${crypto.randomBytes(4).toString('hex')}`;
     fs.renameSync(dir, stale);
-    fs.rmSync(stale, { recursive: true, force: true });
+    rmLockTree(stale);
     return true;
   } catch (_e) {
     return false;
   } finally {
-    fs.rmSync(guard, { recursive: true, force: true });
+    rmLockTree(guard);
   }
 }
 
@@ -152,7 +161,7 @@ function makeRelease(dir, token) {
     done = true;
     const o = readOwner(dir);
     process.removeListener('exit', release);
-    if (o !== null && o.token === token) fs.rmSync(dir, { recursive: true, force: true });
+    if (o !== null && o.token === token) rmLockTree(dir);
   };
   process.on('exit', release);
   return release;

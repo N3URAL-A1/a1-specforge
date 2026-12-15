@@ -28,6 +28,7 @@ const os = require('os');
 const path = require('path');
 const { assertSafeSegment, parseFlags } = require('./io.cjs');
 const { tmpPathFor, assertVaultWriteContained } = require('./fs-safe.cjs');
+const guard = require('./rm-guard.cjs');
 const {
   isConflictCopy, externalVaultRoot, rootProblem, warnSkipped, normalizeHostId, hostIdentity,
 } = require('./vault-common.cjs');
@@ -283,7 +284,7 @@ function renameIfUnchanged(hub, next, expected, ops) {
     renamed = true;
     return true;
   } finally {
-    if (!renamed) { try { ops.unlinkSync(tmp); } catch (_e) { /* never created */ } }
+    if (!renamed) { try { guard.rmFile(tmp, { roots: [path.dirname(hub)] }); } catch (_e) { /* never created */ } }
   }
 }
 

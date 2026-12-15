@@ -59,7 +59,7 @@ BASELINE="$HERE/lint-baseline.txt"
 # The number of entries is FIXED here: the allowlist cannot grow (or shrink) without a change to this line, which needs review.
 # --allowlist is accepted only together with --root (the self-test); the gate call is plain, like for --baseline.
 ALLOWLIST="$HERE/lint-allowlist.txt"
-ALLOWLIST_COUNT=8
+ALLOWLIST_COUNT=5
 # The baseline can only shrink: more than BASELINE_MAX entries is red, and the maximum is a fixed number here (lower it, with review,
 # when --shrink-baseline has removed entries; raising it needs review too). Spec 045 Wave 4 migrated the last suites (a1-xprov): the baseline is empty and every finding is red.
 BASELINE_MAX=0

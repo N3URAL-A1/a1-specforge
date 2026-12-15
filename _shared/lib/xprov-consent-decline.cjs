@@ -30,6 +30,7 @@ const OH = require('./xprov-owner-home.cjs');
 const RI = require('./xprov-repo-identity.cjs');
 const RR = require('./xprov-runrecord.cjs');
 const A = require('./xprov-artifacts.cjs');
+const G = require('./rm-guard.cjs');
 const Q = require('./xprov-consent-question.cjs');
 const R = require('./xprov-consent-record.cjs');
 const T = require('./xprov-consent-targets.cjs');
@@ -119,7 +120,8 @@ function declineLocked(o, b) {
     version: 1, kind: ACCEPTED, gate: GATE, wave: null, lane: null, plan_sha256: b.planSha, head: b.head, base: null,
     question_hash: b.question.hash, tool_use_id: m.tool_use_id, session_id: m.session_id, answered_at: m.answer.at, ts,
   });
-  const dir = path.join(X.artifactsDir(A.repoSlug(o.root)), `${DIR_PREFIX}${Date.now()}-${crypto.randomBytes(6).toString('hex')}`);
+  const base = X.artifactsDir(A.repoSlug(o.root));
+  const dir = path.join(base, `${DIR_PREFIX}${Date.now()}-${crypto.randomBytes(6).toString('hex')}`);
   const file = path.join(dir, MARKER_FILE);
   try {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -131,7 +133,7 @@ function declineLocked(o, b) {
     writeTextAtomic(b.phaseCtx.indexPath, `${JSON.stringify([...fresh, entry], null, 2)}\n`);
     return Object.freeze({ ok: true, gate: GATE, phase: b.phaseCtx.phase, accepted: ACCEPTED, plan_sha256: b.planSha, head: b.head, marker_path: file, index_path: b.phaseCtx.indexPath, state: 'declined' });
   } catch (e) {
-    fs.rmSync(dir, { recursive: true, force: true });
+    if (fs.existsSync(base)) G.rmTree(dir, { roots: [base], prefix: DIR_PREFIX, force: true }); // an absent base: nothing was made (spec 046 M4)
     return refuse('decline_unwritable', `not written: ${C.clip(e.message, 160)} (the marker is used: answer the question again)`);
   }
 }

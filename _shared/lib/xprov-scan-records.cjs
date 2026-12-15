@@ -19,6 +19,7 @@ const path = require('path');
 const crypto = require('crypto');
 const X = require('./xprov.cjs');
 const C = require('./xprov-common.cjs');
+const G = require('./rm-guard.cjs');
 // Lazy: the allowlist module pulls in xprov-permit, which must not be able to close an import cycle through gc.
 const AL = new Proxy({}, { get: (_t, k) => require('./xprov-allowlist.cjs')[k] });
 
@@ -87,7 +88,7 @@ function writeScanRecord(basename, doc) {
   try {
     fs.renameSync(tmp, target);
   } catch (e) {
-    fs.rmSync(tmp, { force: true });
+    G.rmFile(tmp, { roots: [scanRecordsDir()], force: true });
     throw e;
   }
   return target;
@@ -132,7 +133,7 @@ function removeScanRecord(basename) {
     st = fs.lstatSync(file);
   } catch (_e) { return false; }
   if (st.isDirectory()) return false;
-  fs.rmSync(file, { force: true });
+  G.rmFile(file, { roots: [scanRecordsDir()], force: true });
   return true;
 }
 
@@ -155,7 +156,7 @@ function sweepScanRecords(maxAgeDays, snapshotExists, nowMs) {
     let st;
     try { st = fs.lstatSync(full); } catch (_e) { continue; }
     if (st.isDirectory()) continue;
-    if (st.mtimeMs < cutoff || !snapshotExists(base)) { fs.rmSync(full, { force: true }); out.removed.push(full); } else out.kept.push(full);
+    if (st.mtimeMs < cutoff || !snapshotExists(base)) { G.rmFile(full, { roots: [root], force: true }); out.removed.push(full); } else out.kept.push(full);
   }
   return out;
 }

@@ -23,6 +23,9 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const C = require('./xprov-common.cjs');
 const H = require('./xprov-consent-hits.cjs');
+const G = require('./rm-guard.cjs');
+
+const EXCL_DIR_PREFIX = 'a1-xprov-excl-';
 
 const MAX_EXCLUDED = 50;
 const GIT_TIMEOUT_MS = 120000;
@@ -82,11 +85,11 @@ function purgeObjects(dir, roots, drop) {
   if (pk.status !== 0) return `pack-objects: ${C.clip(String(pk.stderr), 200)}`;
   const fresh = `pack-${String(pk.stdout).trim()}`;
   for (const name of fs.readdirSync(packDir)) {
-    if (!name.startsWith(fresh)) fs.rmSync(path.join(packDir, name), { force: true });
+    if (!name.startsWith(fresh)) G.rmFile(path.join(packDir, name), { roots: [packDir], force: true });
   }
   const objects = path.join(dir, '.git', 'objects');
   for (const name of fs.readdirSync(objects)) {
-    if (/^[0-9a-f]{2}$/.test(name)) fs.rmSync(path.join(objects, name), { recursive: true, force: true });
+    if (/^[0-9a-f]{2}$/.test(name)) G.rmTree(path.join(objects, name), { roots: [objects], force: true });
   }
   return null;
 }
@@ -101,7 +104,7 @@ function excludeFromClone(dir, paths, roots) {
   if (ids === null) return { ok: false, detail: 'exclude: a path has no blob at HEAD' };
   const flag = gitRun(dir, ['--literal-pathspecs', 'update-index', '--skip-worktree', '--', ...paths]);
   if (flag.status !== 0) return { ok: false, detail: `exclude: update-index: ${C.clip(String(flag.stderr), 200)}` };
-  for (const p of paths) fs.rmSync(path.join(dir, p), { force: true });
+  for (const p of paths) G.rmFile(path.join(dir, p), { roots: [dir], force: true });
   const problem = purgeObjects(dir, roots, new Set(ids));
   if (problem) return { ok: false, detail: `exclude: ${problem}` };
   for (const id of ids) {
@@ -129,14 +132,14 @@ const noteLine = (p) => `excluded (unchanged, secret hit): ${p}`;
  * see. An existing feedback input keeps its text and gets the lines appended. → { inputs, cleanup }.
  */
 function noteInputs(inputs, excluded) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'a1-xprov-excl-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), EXCL_DIR_PREFIX));
   fs.chmodSync(dir, 0o700);
   const lines = [...new Set(excluded.map((x) => x.path))].map(noteLine).join('\n');
   const old = (inputs || []).find((i) => i.key === 'feedback');
   const file = path.join(dir, 'feedback.md');
   fs.writeFileSync(file, `${old ? `${fs.readFileSync(old.source, 'utf8')}\n\n` : ''}${lines}\n`, { mode: 0o600 });
   const note = { key: 'feedback', source: file, label: old ? old.label : 'excluded files' };
-  return { inputs: [...(inputs || []).filter((i) => i.key !== 'feedback'), note], cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
+  return { inputs: [...(inputs || []).filter((i) => i.key !== 'feedback'), note], cleanup: () => G.rmTree(dir, { roots: [os.tmpdir()], prefix: EXCL_DIR_PREFIX, force: true }) };
 }
 
 module.exports = { noteLine, noteInputs, classify, excludeFromClone, hitsRecordFor, MAX_EXCLUDED };

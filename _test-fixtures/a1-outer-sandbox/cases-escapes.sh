@@ -169,7 +169,7 @@ es_hull_pins() {
   gd="$(git -C "$CASE/wt" rev-parse --absolute-git-dir)"
   # the host-side git is looked up on the hull's fixed PATH (spec 043 SEC-6), not on the caller's: the recording git goes first on the fixed PATH of a COPY of the hull
   local hd="$CASE/hull" save=$SCRIPT
-  mkdir -m 755 "$hd" && cp "$SCRIPT" "$hd/outer-sandbox.sh" && cp "${SCRIPT%/*}/outer-sandbox-prefix.sh" "$hd/" && chmod 755 "$hd"/*.sh || exit 2
+  mkdir -m 755 "$hd" && cp "$SCRIPT" "$hd/outer-sandbox.sh" && cp "${SCRIPT%/*}/outer-sandbox-prefix.sh" "${SCRIPT%/*}/rm-guard.sh" "$hd/" && chmod 755 "$hd"/*.sh || exit 2
   sed "s|^OSBX_HOST_PATH=.*|OSBX_HOST_PATH=$GITSPY:$STUBS:$TOOLS|" "$hd/outer-sandbox.sh" > "$hd/outer-sandbox.new" && mv "$hd/outer-sandbox.new" "$hd/outer-sandbox.sh" && chmod 755 "$hd/outer-sandbox.sh" || exit 2
   OSBX_ENV=(SPY_LOG="$CASE/log/git.spy"); SCRIPT="$hd/outer-sandbox.sh"
   run_osbx "$CASE/wt" -- true; SCRIPT=$save

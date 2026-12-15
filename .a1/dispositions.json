@@ -1879,5 +1879,16 @@
     "review_reason": "Reinhard on main b3506fc: the fingerprint is line 144 (fileUnsafe, st.nlink !== 1). readFileOnce handles regular file nlink 0 at line 189 before it, re-open bounded by REPLACED_READS=5, then store_unsafe. Tests store-checks.cjs:411 (rename replace re-read), :419 (persistent nlink 0 refused after 2..8 fstats), :433 (real hard link refused with one fstat) exist and check the right thing. Relaxing nlink !== 1 would allow hard-link attacks.",
     "reviewed_at": "2026-12-12T15:54:18.941Z",
     "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "config_change",
+    "fingerprint": "verify-config:.a1/verify.json:1e3ec1282fe70ed3",
+    "reason": "046: .a1/verify.json adds two suites (lint-prod-rm.sh, prod-rm-counter-test.sh; the latter hull-only like sandbox-counter-test.sh); nothing removed or weakened",
+    "date": "2026-12-15",
+    "by": "walter-046-author",
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-15: verify.json diff is purely additive (+17/-0): two suites added, lint-prod-rm.sh plain and prod-rm-counter-test.sh guarded by A1_OUTER_SANDBOX=1 exactly like sandbox-counter-test.sh. No suite removed; timeout_ms, wrappers, outer_sandbox and env_red untouched. Both files are committed in HEAD.",
+    "reviewed_at": "2026-12-15T07:30:15.470Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   }
 ]

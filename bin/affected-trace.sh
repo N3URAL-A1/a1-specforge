@@ -28,6 +28,13 @@ abort_trace() { local x; for x in $(tracees_of "$1"); do kill_tracee "$x"; done;
 # Sourced (the fixture tests start_of/tracees_of/kill_tracee): define the helpers, run nothing.
 if [ "${BASH_SOURCE[0]}" != "$0" ]; then return 0 2>/dev/null; fi
 
+# The deletion guard (spec 046): every removal below goes through the shell twin, found by the real location of this script.
+# A missing twin ends the run with exit 2 before anything is created.
+AT_RMG="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd -P)/_shared/bin/rm-guard.sh"
+[ -f "$AT_RMG" ] || { echo "affected-trace: the deletion guard $AT_RMG is missing; refusing to run" >&2; exit 2; }
+# shellcheck disable=SC1090
+. "$AT_RMG" || exit 2
+
 OUT=""; JOBS=6; ROOT=""; LIMIT="${A1_AFFECTED_TRACE_TIMEOUT:-1800}"; ONLY=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -73,7 +80,7 @@ at_rm_below() {
     h="$(cd "$h" 2>/dev/null && pwd -P)" || continue
     case "$h/" in "$t"/*|"$r"/*) echo "affected-trace: refusing to remove $p (home or above, or under a protected root)" >&2; return 0 ;; esac
   done
-  rm -rf "$t"
+  a1_rm_guard_tree "$t" "$r"
 }
 PIDS=()
 
@@ -102,7 +109,7 @@ trace_one() {
   name="${id//\//__}"
   IFS=$'\037' read -r -a argv <<< "$2"
   home="$(mktemp -d "${TMPDIR:-/tmp}/a1-affected-home.XXXXXX")" || return 1
-  rcf="$WORKDIR/rc.$name"; rm -f "$rcf"
+  rcf="$WORKDIR/rc.$name"; a1_rm_guard_file "$rcf" "$WORKDIR"
   sink="$(printf '|node %q --parse-trace %q > %q' "$PARSER" "$ROOT" "$OUT/$name.paths")"
   cd "$ROOT" || return 1
   env -u A1_VAULT_ROOT -u A1_VAULT_WRITER_HOST A1_HOST_ID=leak HOME="$home" LC_ALL=C RCF_PATH="$rcf" \

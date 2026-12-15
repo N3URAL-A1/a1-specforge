@@ -35,6 +35,7 @@ const {
   INTENT_CANCEL_POLL_MS,
 } = require('./intent-constants.cjs');
 const ARGV = require('./intent-argv.cjs');
+const guard = require('./rm-guard.cjs');
 const { createBudget, withinBudget, spawnChild, exitCodeOf, onStopSignals, killGroupSync } = require('./intent-spawn.cjs');
 const { runPostSteps } = require('./intent-steps.cjs');
 
@@ -167,9 +168,11 @@ function openRunOutput(file, id, deps = {}) {
 function removeRunDir(id, deps = {}) {
   const d = { ...defaultDeps(), ...deps };
   if (!INTENT_ID_RE.test(String(id))) throw inputError('intent id');
-  const dir = path.join(runsRoot(d), id);
-  for (const name of [...RUN_OUTPUTS, RUN_SNAPSHOT, ...RUN_MARKERS]) fs.rmSync(path.join(dir, name), { force: true });
-  fs.rmdirSync(dir);
+  const root = runsRoot(d);
+  if (!fs.existsSync(root)) return;   // rule M4: a runs root that was never created holds nothing to delete (the guard refuses a missing root)
+  const dir = path.join(root, id);
+  for (const name of [...RUN_OUTPUTS, RUN_SNAPSHOT, ...RUN_MARKERS]) guard.rmFile(path.join(dir, name), { roots: [root], force: true });
+  guard.rmDir(dir, { roots: [root] });
 }
 
 // ---------- spawn-env secrets (FR-049 -> FR-031) ----------
@@ -298,7 +301,12 @@ function readCancel(id, d) {
     return null;
   }
 }
-const dropCancel = (id, d) => fs.rmSync(cancelPath(id, d), { force: true });
+// Root: ~/.a1-intents, so a runs dir that is a link to somewhere else is refused (spec 046 FR-009). A missing intents dir: nothing to drop.
+const dropCancel = (id, d) => {
+  const root = path.join(d.homedir(), '.a1-intents');
+  if (!fs.existsSync(root)) return;
+  guard.rmFile(cancelPath(id, d), { roots: [root], force: true });
+};
 
 // null when the bytes are the ones recorded at claim time (FR-020).
 function tamperDetail(content, row) {

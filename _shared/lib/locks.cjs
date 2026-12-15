@@ -6,6 +6,7 @@ const path = require('path');
 const { nowIso, fail } = require('./io.cjs');
 const { emitExit } = require('./emit-exit.cjs');
 const { hostIdentity } = require('./vault-common.cjs');
+const rmGuard = require('./rm-guard.cjs');
 
 // ---------------------------------------------------------------------------
 // check reservations — P7 cross-run coordination registry.
@@ -193,7 +194,7 @@ function acquireReservationsLock(file) {
           fs.writeFileSync(tmpLock, lockPayload());
           fs.renameSync(tmpLock, lockPath);
         } catch (_e2) {
-          try { fs.unlinkSync(tmpLock); } catch (_e3) { /* best effort */ }
+          try { rmGuard.rmFile(path.resolve(tmpLock), { roots: [path.dirname(path.resolve(lockPath))] }); } catch (_e3) { /* best effort */ }
           continue;
         }
         let winner = null;
@@ -216,7 +217,9 @@ function acquireReservationsLock(file) {
  * the lock file is already gone. */
 function releaseReservationsLock(lockPath) {
   try {
-    fs.unlinkSync(lockPath);
+    const root = path.dirname(path.resolve(lockPath));
+    if (!fs.existsSync(root)) return;   // no dir, no lock
+    rmGuard.rmFile(path.resolve(lockPath), { roots: [root] });
   } catch (_e) {
     // already removed — nothing to do
   }
@@ -311,6 +314,11 @@ function guardTarget(w) {
   return st;
 }
 
+/** The one root the guard allows a deletion of this op below: the op's `within` when set, else the target's parent (spec 046). */
+function opRoot(w) {
+  return w.within !== undefined ? path.resolve(w.within) : path.dirname(path.resolve(w.target));
+}
+
 /** Write the .tmp files and record, per write entry, the original content
  * (as a Buffer, binary-safe) and mode (from lstat) needed to revert it.
  * Every target is checked first (guardTarget). Delete entries back up the
@@ -323,11 +331,11 @@ function prepareOps(writes, staged, createdDirs) {
   for (const w of writes) {
     const st = guardTarget(w);
     if (w.delete) {
-      staged.push({ kind: 'delete', target: w.target, original: fs.readFileSync(w.target), mode: st.mode & 0o7777 });
+      staged.push({ kind: 'delete', target: w.target, root: opRoot(w), original: fs.readFileSync(w.target), mode: st.mode & 0o7777 });
       continue;
     }
     if (w.rmdir) {
-      staged.push({ kind: 'rmdir', target: w.target, mode: st ? st.mode & 0o7777 : null });
+      staged.push({ kind: 'rmdir', target: w.target, root: opRoot(w), mode: st ? st.mode & 0o7777 : null });
       continue;
     }
     const tmp = `${w.target}.tmp.${process.pid}`;
@@ -337,7 +345,7 @@ function prepareOps(writes, staged, createdDirs) {
     const existed = st !== null;
     const original = existed ? fs.readFileSync(w.target) : null;
     fs.writeFileSync(tmp, w.content, 'utf8');
-    staged.push({ kind: 'write', tmp, target: w.target, existed, original, mode: existed ? st.mode & 0o7777 : null });
+    staged.push({ kind: 'write', tmp, target: w.target, root: opRoot(w), existed, original, mode: existed ? st.mode & 0o7777 : null });
   }
 }
 
@@ -362,8 +370,8 @@ function executeOps(ops, done) {
   for (let idx = 0; idx < ops.length; idx++) {
     const s = ops[idx];
     if (s.kind === 'write') fs.renameSync(s.tmp, s.target);
-    else if (s.kind === 'delete') fs.unlinkSync(s.target);
-    else fs.rmdirSync(s.target);
+    else if (s.kind === 'delete') rmGuard.rmFile(path.resolve(s.target), { roots: [s.root] });
+    else rmGuard.rmDir(path.resolve(s.target), { roots: [s.root] });
     done.push(s);
     if (idx === failAtIdxNum) {
       throw new Error(`A1_TEST_FAIL_RENAME_AT_INDEX injected failure at index ${idx}`);
@@ -400,17 +408,17 @@ function rollbackOps(done, staged, createdDirs) {
       if (s.kind === 'rmdir') restoreDir(s.target, s.mode);
       else if (s.kind === 'delete') restoreFile(s.target, s.original, s.mode);
       else if (s.existed) restoreFile(s.target, s.original, s.mode);
-      else fs.unlinkSync(s.target);
+      else rmGuard.rmFile(path.resolve(s.target), { roots: [s.root] });
     } catch (e2) {
       revertFailures.push({ file: s.target, error: e2.message });
     }
   }
   for (const s of staged) {
     if (s.kind !== 'write') continue;
-    try { fs.unlinkSync(s.tmp); } catch (_e2) { /* tmp never renamed or consumed by a failed rename */ }
+    try { rmGuard.rmFile(path.resolve(s.tmp), { roots: [path.dirname(path.resolve(s.tmp))] }); } catch (_e2) { /* tmp never renamed or consumed by a failed rename */ }
   }
   for (const d of createdDirs.sort((x, y) => y.length - x.length)) {
-    try { fs.rmdirSync(d); } catch (_e3) { /* not empty or already gone */ }
+    try { rmGuard.rmDir(path.resolve(d), { roots: [path.dirname(path.resolve(d))] }); } catch (_e3) { /* not empty or already gone */ }
   }
   return revertFailures;
 }

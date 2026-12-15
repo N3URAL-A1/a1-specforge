@@ -23,6 +23,9 @@ const path = require('path');
 const X = require('./xprov.cjs');
 const C = require('./xprov-common.cjs');
 const RR = require('./xprov-runrecord.cjs');
+const G = require('./rm-guard.cjs');
+
+const DELTA_DIR_PREFIX = 'a1-xprov-delta-';
 
 const { PLAN_COPY_FILE, DELTA_MARKER_FILE } = RR;
 const CONTEXT_HEADINGS = Object.freeze([/^goal\b/i, /^success criteria\b/i]);
@@ -146,14 +149,14 @@ function prepare(ctx) {
   if (carry) return Object.freeze({ kind: 'cosmetic', entry: carry, planSha });
   const d = deltaBase(index, X.GATE_IDS.PLAN_REVIEW, text, planSha, ctx.root);
   if (!d) return null;
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'a1-xprov-delta-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), DELTA_DIR_PREFIX));
   fs.chmodSync(dir, 0o700);
   const file = path.join(dir, 'PLAN.md');
   fs.writeFileSync(file, d.text, { mode: 0o600 });
   return Object.freeze({ kind: 'delta', file, dir, planSha, ...d });
 }
 
-const cleanup = (dl) => { if (dl && dl.dir) fs.rmSync(dl.dir, { recursive: true, force: true }); };
+const cleanup = (dl) => { if (dl && dl.dir) G.rmTree(dl.dir, { roots: [os.tmpdir()], prefix: DELTA_DIR_PREFIX, force: true }); };
 
 /** a1's marker in the run dir: the runner hashed the delta, the pass stands for the full PLAN.md. */
 const stamp = (resultPath, dl, root) => RR.writeDeltaMarker(resultPath, { plan_sha256: dl.planSha, sent_plan_sha256: dl.sha256, base_plan_sha256: dl.baseSha, changed: dl.changed, removed: dl.removed }, root);

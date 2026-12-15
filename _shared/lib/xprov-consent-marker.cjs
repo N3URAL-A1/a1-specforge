@@ -31,6 +31,7 @@ const C = require('./xprov-common.cjs');
 const OH = require('./xprov-owner-home.cjs');
 const AU = require('./xprov-audit.cjs');
 const Q = require('./xprov-consent-question.cjs');
+const G = require('./rm-guard.cjs');
 
 const MARKER_DIR = 'consent-markers';
 const TTL_MS = 10 * 60 * 1000;
@@ -210,7 +211,7 @@ function dropMarkers(repo) {
     let n = 0;
     for (const kind of Q.kindNames()) {
       const file = markerFile(repo, kind);
-      if (fs.existsSync(file)) { fs.rmSync(file, { force: true }); n += 1; }
+      if (fs.existsSync(file)) { G.rmFile(file, { roots: [markerDir()], force: true }); n += 1; }
     }
     return n;
   });

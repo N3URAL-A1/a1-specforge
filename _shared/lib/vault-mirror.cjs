@@ -23,6 +23,7 @@
 const realFs = require('fs');
 const path = require('path');
 const { assertSafeSegment, tmpPathFor, assertAncestorInside } = require('./io.cjs');
+const guard = require('./rm-guard.cjs');
 const { isConflictCopy, isInside } = require('./vault-common.cjs');
 const { PRODUCT_MIRROR_SET, PHASES_MIRROR_SET, MIRROR_EXCLUDES } = require('./vault-contract.cjs');
 
@@ -246,7 +247,8 @@ const DEFAULT_OPS = Object.freeze({
   mkdirSync: (p, o) => realFs.mkdirSync(p, o),
   writeFileSync: (p, d, o) => realFs.writeFileSync(p, d, o),
   renameSync: (a, b) => realFs.renameSync(a, b),
-  unlinkSync: (p) => realFs.unlinkSync(p),
+  // M5 (spec 046): deletion goes through the guard with the real set root of the call site
+  removeFile: (p, roots) => guard.rmFile(p, { roots }),
 });
 
 /** Lexical containment for EVERY entry before any write (defence in depth). */
@@ -302,7 +304,7 @@ function writeAtomic(ops, entry, realRoot) {
     ops.writeFileSync(tmp, bytes, { flag: 'wx' });
     ops.renameSync(tmp, entry.dst);
   } catch (e) {
-    try { ops.unlinkSync(tmp); } catch (_e) { /* tmp may not exist */ }
+    try { ops.removeFile(tmp, [realRoot]); } catch (_e) { /* tmp may not exist */ }
     throw e;
   }
 }
@@ -335,7 +337,7 @@ function applyMirror(plan, opts) {
       counts[e.action === 'add' ? 'added' : 'updated'] += 1;
     } else if (e.action === 'extra') {
       counts.extra += 1;
-      if (prune && !isConflictCopy(path.basename(e.dst))) { ops.unlinkSync(e.dst); counts.pruned += 1; }
+      if (prune && !isConflictCopy(path.basename(e.dst))) { ops.removeFile(e.dst, [realSetRoot(plan.vaultRoot, plan.slug, e.set)]); counts.pruned += 1; }
     } else {
       counts.unchanged += 1;
     }

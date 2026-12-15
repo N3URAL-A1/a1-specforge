@@ -47,12 +47,14 @@
 // ---------------------------------------------------------------------------
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { parseFlags, repoRoot, assertSafeSegment, writeTextAtomic, nowIso } = require('./io.cjs');
 const { parseRegistryRow } = require('./gate-ids.cjs');
 const X = require('./xprov.cjs');
 const C = require('./xprov-common.cjs');
+const G = require('./rm-guard.cjs');
 // Shared helpers — one definition each, in xprov-common.cjs.
 const { REGISTRY_PATH, LANE_RE, DETAIL_MAX_CHARS, inputError, clip, parsePositive, sha256, isPlainObject, readIndex, sameWave, sameLane, writeStdoutSync, gitOut } = C;
 const { permitCheck, permitHint, STATES: PERMIT_STATES } = require('./xprov-permit.cjs');
@@ -80,6 +82,7 @@ const { LOG_HEADER, NO_LOG_FLAG } = require('./xprov-run.cjs');
 
 const A1_TOOLS = path.join(__dirname, '..', 'a1-tools.cjs');
 const LOG_FILE = 'PLAN-REVIEW-LOG.md';
+const FEEDBACK_DIR_PREFIX = 'a1-xprov-feedback-'; // the mkdtemp prefix of xprov-feedback.cjs writeFeedback
 const ENFORCEMENTS = Object.freeze(['warning', 'blocking']);
 const RETRO_ISSUE_WAIVED = 'xprov_waived';
 const RETRO_ISSUE_NOT_APPLICABLE = 'xprov_not_applicable';
@@ -509,7 +512,7 @@ function driveGate(ctx, state) {
     // MINOR (a): a failed cleanup is logged by path, never disguised as 'none'.
     let snapState = 'none';
     if (snap) { try { cleanupSnapshot(snap); snapState = 'removed'; } catch (_e) { snapState = `cleanup failed: ${snap}`; } }
-    if (feedback) fs.rmSync(path.dirname(feedback), { recursive: true, force: true });
+    if (feedback) G.rmTree(path.dirname(feedback), { roots: [os.tmpdir()], prefix: FEEDBACK_DIR_PREFIX, force: true });
     DL.cleanup(dl);
     // Only a step OUTCOME is logged. A throw (usage error from preflight's
     // codexHome(), an unexpected exception) leaves `result` unset: exit 2 must

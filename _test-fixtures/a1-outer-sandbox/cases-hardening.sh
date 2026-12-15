@@ -66,7 +66,7 @@ rw_runs() {
   local g
   case_start rw1; mkdir -p "$CASE/scratch" "$CASE/ro" "$CASE/ro/inner" "$CASE/hull"; chmod 755 "$CASE/scratch" "$CASE/ro" "$CASE/ro/inner" "$CASE/hull"
   git -C "$CASE/wt" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
-  cp "$SCRIPT" "$CASE/hull/outer-sandbox.sh"; cp "${SCRIPT%/*}/outer-sandbox-prefix.sh" "$CASE/hull/" 2>/dev/null; chmod 755 "$CASE/hull"/*.sh
+  cp "$SCRIPT" "$CASE/hull/outer-sandbox.sh"; cp "${SCRIPT%/*}/outer-sandbox-prefix.sh" "${SCRIPT%/*}/rm-guard.sh" "$CASE/hull/" 2>/dev/null; chmod 755 "$CASE/hull"/*.sh
   run_osbx "$CASE/wt" --rw-path "$CASE/scratch" -- true
   check_rc "RW0 control: a disjoint scratch directory is accepted" 0
   mkdir -p "$CASE/wt/.git/rwsub"; chmod 755 "$CASE/wt/.git" "$CASE/wt/.git/rwsub"   # not group-writable: the overlap rule is what must refuse

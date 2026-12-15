@@ -81,6 +81,7 @@ const RUN_FEEDBACK = require('./xprov-run-feedback.cjs'); // spec 038 SEC-6: whi
 const CH = require('./xprov-consent-hits.cjs');
 const HC = require('./xprov-hit-cover.cjs');
 const { resolveTool } = require('./xprov-preflight.cjs');
+const G = require('./rm-guard.cjs');
 // Shared helpers — one definition each, in xprov-common.cjs.
 const { DIR_MODE, mkdir0700, writeStdoutSync, gitSpawn: git } = C;
 const tail = C.stderrTail;
@@ -88,6 +89,9 @@ const tail = C.stderrTail;
 const snapGit = (args, dir, opts) => git(args, { env: C.pinnedGitEnv(null, dir), ...(opts || {}) });
 
 const SNAP_PREFIX = 'snap-';
+const GITLEAKS_TMP_PREFIX = 'a1-xprov-gl-';
+const GITHOME_TMP_PREFIX = 'a1-xprov-githome-';
+const BASE_TMP_PREFIX = 'a1-xprov-base-';
 const SCAN_WINDOW = X.MAX_RESULT_BYTES; // 5 MB windows …
 const SCAN_OVERLAP = 512; // … with overlap so a token on a window edge is still seen
 const UTF16_SNIFF_BYTES = 8000;
@@ -121,8 +125,12 @@ function ensureSnapshotsRoot() {
   return root;
 }
 
-function removeDir(dir) {
-  try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_e) { /* best effort; reported by the caller's state */ }
+/** Removes `dir` below `base` (default: the snapshots root); a target outside it is refused by the guard (one FAIL line) and kept. */
+function removeDir(dir, base) {
+  try {
+    const root = base === undefined ? X.snapshotsDir() : base;
+    if (fs.existsSync(root)) G.rmTree(dir, { roots: [root], force: true }); // an absent root: nothing to remove (spec 046 M4)
+  } catch (_e) { /* best effort; reported by the caller's state */ }
 }
 
 // ---------- complete, counting secret scan (FR-017, FR-030 c) ----------
@@ -527,7 +535,7 @@ function scanTrackedFiles(dir, opts) {
 function gitleaksScan(dir) {
   const bin = resolveTool('gitleaks'); // absolute path once, like python3 and codex (FR-016)
   if (bin === null) return { available: false, hit: false, findings: [] };
-  const rdir = fs.mkdtempSync(path.join(os.tmpdir(), 'a1-xprov-gl-'));
+  const rdir = fs.mkdtempSync(path.join(os.tmpdir(), GITLEAKS_TMP_PREFIX));
   try {
     const report = path.join(rdir, 'report.json');
     const r = spawnSync(bin, ['detect', '--no-git', '--source', dir, '--no-banner', '--redact', '--config', GITLEAKS_CONFIG, '--report-format', 'json', '--report-path', report],
@@ -535,7 +543,7 @@ function gitleaksScan(dir) {
     if (r.error && r.error.code === 'ENOENT') return { available: false, hit: false, findings: [] };
     return { available: true, hit: r.status !== 0, findings: r.status !== 0 ? gitleaksFindings(report, dir) : [] };
   } finally {
-    fs.rmSync(rdir, { recursive: true, force: true });
+    G.rmTree(rdir, { roots: [os.tmpdir()], prefix: GITLEAKS_TMP_PREFIX, force: true });
   }
 }
 
@@ -564,7 +572,7 @@ function stripRepoLocal(dir) {
   const removed = [];
   for (const name of REPO_LOCAL_STRIP) {
     const p = path.join(dir, name);
-    if (fs.existsSync(p)) { fs.rmSync(p, { recursive: true, force: true }); removed.push(name); }
+    if (fs.existsSync(p)) { G.rmTree(p, { roots: [dir], force: true }); removed.push(name); }
   }
   return removed;
 }
@@ -582,7 +590,7 @@ function cloneSnapshot(sourceRepo, commit, base) {
   const root = ensureSnapshotsRoot();
   const dir = fs.mkdtempSync(path.join(root, SNAP_PREFIX));
   fs.chmodSync(dir, DIR_MODE);
-  const failed = (detail) => { removeDir(dir); return { ok: false, reason: X.REASONS.snapshot_failed, dir: null, detail }; };
+  const failed = (detail) => { removeDir(dir, root); return { ok: false, reason: X.REASONS.snapshot_failed, dir: null, detail }; };
   let baseSha = null;
   if (base) {
     const rb = git(['--no-replace-objects', '-C', sourceRepo, 'rev-parse', '--verify', '--quiet', `${base}^{commit}`]);
@@ -615,7 +623,7 @@ function cloneOnly(only) {
   const root = ensureSnapshotsRoot();
   const dir = fs.mkdtempSync(path.join(root, SNAP_PREFIX));
   fs.chmodSync(dir, DIR_MODE);
-  const failed = (detail) => { removeDir(dir); return { ok: false, reason: X.REASONS.snapshot_failed, dir: null, detail }; };
+  const failed = (detail) => { removeDir(dir, root); return { ok: false, reason: X.REASONS.snapshot_failed, dir: null, detail }; };
   const buf = Buffer.isBuffer(only.bytes) ? only.bytes : C.readNoFollow(only.source, X.MAX_RESULT_BYTES * 4); // SEC-2: the bytes the gate already hashed
   if (buf === null) return failed(`design file ${only.rel} is not a readable regular file`);
   const init = git(['init', '--quiet', '--template=', dir], { env: C.pinnedGitEnv(null) });
@@ -639,13 +647,13 @@ function cloneOnly(only) {
 /** git with the environment the runner's own git runs under: an empty HOME (no
  * global config), GIT_CONFIG_NOSYSTEM=1, the caller's PATH and locale. Buffer stdout. */
 function runnerLikeGit(dir, args) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'a1-xprov-githome-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), GITHOME_TMP_PREFIX));
   try {
     const env = { ...C.pinnedGitEnv({}, dir), PATH: process.env.PATH, HOME: home, GIT_CONFIG_NOSYSTEM: '1' };
     for (const [k, v] of Object.entries(process.env)) if (k === 'LANG' || k.startsWith('LC_')) env[k] = v;
     return spawnSync(C.gitBin(), ['-C', dir, ...args], { env, maxBuffer: C.GIT_MAX_BUFFER, stdio: ['ignore', 'pipe', 'pipe'] });
   } finally {
-    fs.rmSync(home, { recursive: true, force: true });
+    G.rmTree(home, { roots: [os.tmpdir()], prefix: GITHOME_TMP_PREFIX, force: true });
   }
 }
 
@@ -717,7 +725,7 @@ function copyInputs(dir, inputs) {
 /** gitleaks over in-memory blobs, written to a 0700 temp dir that is removed. */
 function gitleaksBlobs(blobs) {
   if (blobs.length === 0) return { available: true, hit: false, findings: [] };
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'a1-xprov-base-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), BASE_TMP_PREFIX));
   try {
     blobs.forEach((b, n) => {
       const dest = path.join(tmp, String(n), b.path);
@@ -726,7 +734,7 @@ function gitleaksBlobs(blobs) {
     });
     return gitleaksScan(tmp);
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    G.rmTree(tmp, { roots: [os.tmpdir()], prefix: BASE_TMP_PREFIX, force: true });
   }
 }
 

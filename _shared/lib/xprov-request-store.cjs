@@ -29,6 +29,7 @@ const C = require('./xprov-common.cjs');
 const A = require('./xprov-artifacts.cjs');
 const RR = require('./xprov-runrecord.cjs');
 const AU = require('./xprov-audit.cjs');
+const G = require('./rm-guard.cjs');
 
 const DIR_PREFIX = 'requested-';
 const MARKER_FILE = 'a1-requested.json';
@@ -69,7 +70,7 @@ function write(root, marker) {
     fs.mkdirSync(dir, { mode: 0o700 });
     fs.writeFileSync(file, `${JSON.stringify(marker, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
   } catch (e) {
-    fs.rmSync(dir, { recursive: true, force: true });
+    G.rmTree(dir, { roots: [base], prefix: DIR_PREFIX, force: true });
     throw e;
   }
   return Object.freeze({ dir, file });

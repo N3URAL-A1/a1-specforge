@@ -1,0 +1,2 @@
+# lint-prod-rm-baseline.txt: accepted raw deletions in shipped code, `<count><TAB><path>` per file (spec 046).
+# The counts may only fall (lint-prod-rm.sh --shrink-baseline after each migration wave). Empty at feature close.

@@ -26,6 +26,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 const { sleepSyncMs } = require('./locks.cjs');
+const rmGuard = require('./rm-guard.cjs');
 const { invokeMap } = require('./gate-ids.cjs');
 const { envWithoutGitRedirects } = require('./git-env.cjs');
 
@@ -193,7 +194,7 @@ function stealStaleLock(lockDir, observed) {
   const aside = `${lockDir}.stale.${process.pid}.${crypto.randomBytes(4).toString('hex')}`;
   try { fs.renameSync(lockDir, aside); } catch (_e) { return false; } // lost the race, or already gone
   if (readOwner(aside) === observed && isStaleLock(aside)) {
-    fs.rmSync(aside, { recursive: true, force: true });
+    rmGuard.rmTree(aside, { roots: [path.dirname(lockDir)], force: true });
     return true;
   }
   try { fs.renameSync(aside, lockDir); } catch (_e) { /* a newer lock took the place: leave the moved one aside */ }
@@ -220,7 +221,7 @@ function acquireLock(lockDir) {
 /** Releases only a lock this acquisition still owns (a stolen one is somebody else's now). */
 function releaseLock(lock) {
   if (readOwner(lock.dir) !== lock.token) return;
-  try { fs.rmSync(path.join(lock.dir, OWNER_FILE), { force: true }); fs.rmdirSync(lock.dir); } catch (_e) { /* already gone */ }
+  try { rmGuard.rmFile(path.join(lock.dir, OWNER_FILE), { roots: [lock.dir], force: true }); rmGuard.rmDir(lock.dir, { roots: [path.dirname(lock.dir)] }); } catch (_e) { /* already gone */ }
 }
 
 function refuse(file, why) {

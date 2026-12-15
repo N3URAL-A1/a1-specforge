@@ -28,6 +28,8 @@ if LC_ALL=C grep -q '[^ -~]' "$CHECK" || grep -q "$(printf '\t')" "$CHECK"; then
 mk_workdir WORK unicode_safety
 mkdir -p "$WORK/bin" "$WORK/skills/my skill"
 cp "$CHECK" "$WORK/bin/"
+# the check loads the deletion guard from a relative path (spec 046)
+mkdir -p "$WORK/_shared/lib"; cp "$REPO_ROOT/_shared/lib/rm-guard.cjs" "$WORK/_shared/lib/"
 git -C "$WORK" init -q
 printf 'clean line\n' > "$WORK/skills/my skill/SKILL.md"
 git -C "$WORK" add -A

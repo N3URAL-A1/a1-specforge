@@ -1,0 +1,44 @@
+== dashboard.cjs writeAtomic (152): success; a failing write or rename removes the tmp file
+success: ["f DASH.md"] content one
+rename fails: threw could not write dashboard.md (EXDEV) tree ["f DASH.md"] content one
+write fails after creating the file: threw could not write dashboard.md (ENOSPC) tree ["f DASH.md"]
+
+== fs-safe.cjs writeViaTmp (75): a failed rename removes the tmp file, the old file stays
+target is a directory: threw EISDIR EISDIR: illegal operation on a directory, rename <path> -> <path> tree ["d target/"]
+success: ["f ok.md","d target/"]
+write fails after creating the tmp: threw ENOSPC x tree ["f ok.md","d target/"]
+
+== pack.cjs cmdPackImport (249): a staged older version is replaced, the same version is left alone
+first import: exit 0 stdout "pack valid-pack@1.0.0 staged at <path> (staged), apply via a1-evolve" stderr "" tree d valid-pack/,f valid-pack/pack.yaml
+same version again: exit 0 stdout "pack valid-pack@1.0.0 already staged at <path> — idempotent, apply via a1-evolve" stderr "" tree d valid-pack/,f valid-pack/pack.yaml
+newer version: exit 0 stdout "pack valid-pack@2.0.0 staged at <path> (replaced 1.0.0 → 2.0.0), apply via a1-evolve" stderr "" tree d valid-pack/,f valid-pack/pack.yaml
+stale file gone: true version version: 2.0.0
+
+== vault-mirror.cjs applyMirror: write, prune (338), failed write removes the tmp (305), conflict copies kept
+first apply: {"added":2,"updated":0,"unchanged":0,"extra":0,"pruned":0,"skipped":0} tree ["d project/","d project/proj/","d project/proj/phases/","d project/proj/phases/p1/","f project/proj/phases/p1/PLAN.md","d project/proj/product/","f project/proj/product/ROADMAP.md"]
+apply without prune: {"added":0,"updated":0,"unchanged":2,"extra":2,"pruned":0,"skipped":0} tree ["f ROADMAP.md","f ROADMAP.md.sync-conflict-1.md","f extra.md"]
+apply with prune: {"added":0,"updated":0,"unchanged":2,"extra":2,"pruned":1,"skipped":0} tree ["f ROADMAP.md","f ROADMAP.md.sync-conflict-1.md"]
+failing rename: threw EIO rename boom tree ["f ROADMAP.md","f ROADMAP.md.sync-conflict-1.md"] content road
+failing unlink with prune: threw unlink boom
+
+== vault-sync.cjs guardedUnlink (232) and the injected unlinkSync (312): prune inside the mirror folders only
+regular file in the set: removed exists false
+conflict copy: vault sync: refusing to delete <path> (outside the mirror folders, a conflict copy or not a regular file) exists true
+directory: vault sync: refusing to delete <path> (outside the mirror folders, a conflict copy or not a regular file) exists true
+file outside the set folders: vault sync: refusing to delete <path> (outside the mirror folders, a conflict copy or not a regular file) exists true
+missing file: ENOENT ENOENT: no such file or directory, lstat <path> exists false
+applyMirror prune with the guard: {"added":0,"updated":0,"unchanged":1,"extra":2,"pruned":1,"skipped":0} tree ["f ROADMAP.md","d adir/","f x.sync-conflict-2.md"]
+
+== vault-writer.cjs renameIfUnchanged (286): tmp removed when the hub changed, kept when renamed
+unchanged hub: true content new tree ["f proj.md"]
+hub changed meanwhile: false content new tree ["f proj.md"]
+hub is a link: false threw - tree ["l proj.md -> <W>/s6-writer/t"]
+rename fails: threw rename boom tree ["f proj.md"]
+
+== bin/check-unicode-safety.cjs --self-test (110): the scratch dir is removed
+exit 0 stdout "self-test ok (31 planted characters found, clean file and skipped files silent)" stderr ""
+tmp after: []
+
+== ux-gate.cjs run (227): the detector scratch dir is removed whatever the detector says
+ux-gate run: exit 0 stdout "ux-studio-gate: pass" stderr ""
+run dir after: ["f gate-record.json","f run.md"] store written below the scene account home: true

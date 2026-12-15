@@ -29,6 +29,7 @@ const { emitExit } = require('./emit-exit.cjs');
 const crypto = require('crypto');
 const { gitRaw, headSha, diffNames, SHA_RE } = require('./verify-check.cjs');
 const { statusPaths } = require('./verify-run.cjs');
+const rmGuard = require('./rm-guard.cjs');
 const { isCodeForReuse, configDigest } = require('./verify-base.cjs');
 
 const REPORTS_DIR = 'a1-verify-reports';
@@ -76,6 +77,12 @@ function ownedByMe(st) {
   return typeof process.getuid !== 'function' || st.uid === process.getuid();
 }
 
+/** Removes one file of the reports dir; nothing outside `dir` is removed (spec 046). A missing dir has nothing to remove. */
+function dropReportFile(dir, file) {
+  if (!fs.existsSync(dir)) return;
+  rmGuard.rmFile(file, { roots: [dir] });
+}
+
 /** Keeps the newest KEEP files that match NAME_RE; nothing else is deleted. */
 function prune(dir) {
   const rows = [];
@@ -86,7 +93,7 @@ function prune(dir) {
   }
   rows.sort((a, b) => b.mtime - a.mtime || (a.name < b.name ? 1 : -1));
   for (const r of rows.slice(KEEP)) {
-    try { fs.unlinkSync(path.join(dir, r.name)); } catch (_e) { /* best effort */ }
+    try { dropReportFile(dir, path.join(dir, r.name)); } catch (_e) { /* best effort */ }
   }
 }
 
@@ -119,8 +126,8 @@ function writeReportCopy(project, record) {
     prune(dir);
     return { path: target };
   } catch (e) {
-    if (tmp) { try { fs.unlinkSync(tmp); } catch (_e) { /* best effort */ } }
-    try { fs.unlinkSync(target); } catch (_e) { /* a planted pass file must not outlive a failed write */ }
+    if (tmp) { try { dropReportFile(dir, tmp); } catch (_e) { /* best effort */ } }
+    try { dropReportFile(dir, target); } catch (_e) { /* a planted pass file must not outlive a failed write */ }
     return { path: null, error: e.message };
   }
 }

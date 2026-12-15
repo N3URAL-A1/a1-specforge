@@ -119,6 +119,14 @@ jobs:
         # (CI has no sandbox; the flag would be a false proof). The lint self-test runs from a1-tmp-hygiene.
         run: bash _test-fixtures/lib/lint-tests.sh
 
+      - name: Production deletion guard lint
+        # Spec 046 (production-rmtree-guard). Every deletion in shipped code (*.cjs *.js *.mjs *.sh outside _test-fixtures,
+        # .a1, docs) goes through _shared/lib/rm-guard.cjs or _shared/bin/rm-guard.sh; the lint is the gate (exit 1 = a new raw
+        # site above the per-file baseline, or a stale baseline count). The baseline only shrinks (BASELINE_MAX in the lint).
+        # Plain call on purpose: never --no-baseline, --baseline, --write-baseline or --shrink-baseline here, and no
+        # A1_OUTER_SANDBOX=1 (CI has no sandbox). The lint self-test runs from a1-tmp-hygiene.
+        run: bash _test-fixtures/lib/lint-prod-rm.sh
+
       - name: CI cost guard audit
         # Spec 036 (032-ci-cost-guard). Audits .github/workflows/*.yml of this repo against the 14 cost
         # rules (timeouts, concurrency, docs skip, draft gate). Exit 1 = an unwaived error; waivers live

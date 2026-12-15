@@ -53,7 +53,7 @@ or_valid
 # ---------- DC: the repo's own declaration (spec 044 FR-001) ----------
 # .a1/verify.json carries `outer_sandbox` = {required:false, network:"off", tmp_prefixes:[]} and nothing else changed: with the declaration's line removed the file is the base file byte for
 # byte (sha256 pinned), the `commands` hash is the base hash, and the declaration plans no hull (hullSpec of the repo's own record is null). DC_FILE names another file (the mutant arms).
-DC_BYTES=ac07150464c23e7d76a29b5dbdf0b136ec6650d4f8469b24cf172930e3bceaa9
+DC_BYTES=6a1aaa203d4b9e3e65577197a45582783e2cd722f4dd9b86abfbbc66d1a16b23
 DC_CMDS=1d92dab79bb0011c0a0304a6bed49763a1c242966d863909258da56b440cef8a
 dc_runs() {
   local f="${DC_FILE:-$REPO_ROOT/.a1/verify.json}" got
@@ -63,7 +63,8 @@ dc_runs() {
   [[ "$got" = '{"required":false,"network":"off","tmp_prefixes":[]}' ]] && ok "DC1 .a1/verify.json declares outer_sandbox {required:false, network:off, tmp_prefixes:[]}" || bad "DC1 outer_sandbox in $f: $got"
   got="$(grep -v '^[[:space:]]*"outer_sandbox":' "$f" | node -e 'console.log(require("crypto").createHash("sha256").update(require("fs").readFileSync(0)).digest("hex"))')"
   [[ "$got" = "$DC_BYTES" ]] && ok "DC2 with the declaration's line removed the file is byte-identical to the base file" || bad "DC2 sha256 without the declaration: $got" "the repo .a1/verify.json changed outside the declaration; if that is intended, update DC_BYTES here to the new hash AND get a config_change disposition for .a1/verify.json written by a second reviewer (never the author)"
-  got="$(node -e 'console.log(require("crypto").createHash("sha256").update(JSON.stringify(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).commands)).digest("hex"))' "$f")"
+  # The hash covers the commands that existed when the pin was made; the production deletion lint entries (spec 046) are not part of it.
+  got="$(node -e 'console.log(require("crypto").createHash("sha256").update(JSON.stringify(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).commands.filter((c) => !/lint-prod-rm|prod-rm-counter-test/.test(c.id)))).digest("hex"))' "$f")"
   [[ "$got" = "$DC_CMDS" ]] && ok "DC3 the three existing commands are unchanged (sha256 of their JSON)" || bad "DC3 commands hash: $got"
   got="$(node -e '
     const W = require(process.argv[1]); const j = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"));

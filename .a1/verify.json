@@ -21,11 +21,28 @@
       "reporter": "none"
     },
     {
+      "id": "_test-fixtures/lib/lint-prod-rm.sh",
+      "argv": [
+        "bash",
+        "_test-fixtures/lib/lint-prod-rm.sh"
+      ],
+      "reporter": "none"
+    },
+    {
       "id": "_test-fixtures/lib/sandbox-counter-test.sh",
       "argv": [
         "bash",
         "-c",
         "if [ \"${A1_OUTER_SANDBOX:-}\" = \"1\" ]; then exec bash _test-fixtures/lib/sandbox-counter-test.sh; fi; echo \"SKIPPED _test-fixtures/lib/sandbox-counter-test.sh: no outer sandbox (this test breaks mktemp on purpose); run it through the sandbox\"; exit 0"
+      ],
+      "reporter": "none"
+    },
+    {
+      "id": "_test-fixtures/lib/prod-rm-counter-test.sh",
+      "argv": [
+        "bash",
+        "-c",
+        "if [ \"${A1_OUTER_SANDBOX:-}\" = \"1\" ]; then exec bash _test-fixtures/lib/prod-rm-counter-test.sh; fi; echo \"SKIPPED _test-fixtures/lib/prod-rm-counter-test.sh: no outer sandbox (it hands hostile targets to deletion code); run it through the sandbox\"; exit 0"
       ],
       "reporter": "none"
     }

@@ -14,6 +14,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const D = require('./disposition-store.cjs');
 const vb = require('./verify-base.cjs');
+const rmGuard = require('./rm-guard.cjs');
 
 const SHA_RE = /^[0-9a-f]{40}$/;
 const GIT_MAX_BUFFER = 16 * 1024 * 1024;
@@ -141,10 +142,11 @@ const CONTENT_ATTRS = ['text', 'eol', 'crlf', 'working-tree-encoding', 'filter',
  * into a temporary index and `check-attr --cached` resolves the attributes from it (`--source` only exists since git 2.40). The worktree and
  * the real index are never consulted. null when git fails (the caller blocks: unreadable is not unchanged).
  */
+const ATTR_TMP_PREFIX = 'a1-attr-';
 function attrKeyOf(project, rev, paths) {
   let dir = null;
   try {
-    dir = fs.mkdtempSync(path.join(path.resolve(os.tmpdir()), 'a1-attr-')); // absolute: git resolves GIT_INDEX_FILE after -C
+    dir = fs.mkdtempSync(path.join(path.resolve(os.tmpdir()), ATTR_TMP_PREFIX)); // absolute: git resolves GIT_INDEX_FILE after -C
     const idx = path.join(dir, 'index');
     // GIT_INDEX_FILE (not --index-output): git then locks `<idx>.lock` beside the temporary index; --index-output renames the repo-side lock
     // onto it and fails with EXDEV when TMPDIR is on another filesystem than the repository.
@@ -156,7 +158,7 @@ function attrKeyOf(project, rev, paths) {
     for (let i = 0; i + 2 < f.length; i += 3) if (f[i + 2] !== 'unspecified') set.push(`${f[i]}\0${f[i + 1]}=${f[i + 2]}`);
     return set.sort().join('\n');
   } catch (_e) { return null; } finally {
-    if (dir) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_r) { /* tmp cleanup only */ } }
+    if (dir) { try { rmGuard.rmTree(dir, { roots: [vb.tmpRoot()], prefix: ATTR_TMP_PREFIX, force: true }); } catch (_r) { /* tmp cleanup only */ } }
   }
 }
 

@@ -245,6 +245,7 @@ gm_mutant() {
   cp "$SCRIPT" "$mdir/outer-sandbox.sh" || exit 2
   # the hull sources its helper from next to itself (outer-sandbox-prefix.sh): the copy carries it, and an anchor may sit in either file
   if [[ -f "$hdir/outer-sandbox-prefix.sh" ]]; then cp "$hdir/outer-sandbox-prefix.sh" "$mdir/outer-sandbox-prefix.sh" || exit 2; fi
+  if [[ -f "$hdir/rm-guard.sh" ]]; then cp "$hdir/rm-guard.sh" "$mdir/rm-guard.sh" || exit 2; fi   # the second helper of the hull loader (spec 046)
   out="$(node -e '
     const fs = require("fs"); const [dir, ...pairs] = process.argv.slice(1);
     const files = ["outer-sandbox.sh", "outer-sandbox-prefix.sh"].map((n) => dir + "/" + n).filter((f) => fs.existsSync(f));

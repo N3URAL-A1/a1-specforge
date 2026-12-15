@@ -23,6 +23,7 @@ const X = require('./xprov.cjs');
 const C = require('./xprov-common.cjs');
 const OH = require('./xprov-owner-home.cjs');
 const AL = require('./xprov-allowlist.cjs');
+const G = require('./rm-guard.cjs');
 
 const RECORDS_DIR = 'scan-records';
 const SUFFIX = '.hits.json';
@@ -91,7 +92,7 @@ function writeHits(basename, doc) {
   const tmp = path.join(hitsDir(), `.${basename}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`);
   const fd = fs.openSync(tmp, 'wx', AL.STORE_MODE);
   try { fs.fchmodSync(fd, AL.STORE_MODE); fs.writeSync(fd, `${JSON.stringify(doc, null, 2)}\n`); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-  try { fs.renameSync(tmp, target); } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }
+  try { fs.renameSync(tmp, target); } catch (e) { G.rmFile(tmp, { roots: [hitsDir()], force: true }); throw e; }
   return target;
 }
 

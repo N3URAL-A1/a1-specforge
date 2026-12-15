@@ -33,6 +33,7 @@ const { repoRoot, assertSafeSegment, parseFlags } = require('./io.cjs');
 const X = require('./xprov.cjs');
 const C = require('./xprov-common.cjs');
 const RR = require('./xprov-runrecord.cjs');
+const G = require('./rm-guard.cjs');
 // Shared helpers — one definition each, in xprov-common.cjs (mkdir0700's typed
 // errors are the generic path_is_file / path_too_long reasons).
 const { mkdir0700 } = C;
@@ -171,7 +172,7 @@ function sweepDirs(dir, prefix, cutoff, opts) {
     if (!st.isDirectory()) continue;
     if (opts && opts.sameOwner && typeof process.getuid === 'function' && st.uid !== process.getuid()) continue;
     const limit = opts && typeof opts.cutoffFor === 'function' ? opts.cutoffFor(full) : cutoff;
-    if (st.mtimeMs < limit) { fs.rmSync(full, { recursive: true, force: true }); out.removed.push(full); } else out.kept.push(full);
+    if (st.mtimeMs < limit) { G.rmTree(full, { roots: [dir], prefix, force: true }); out.removed.push(full); } else out.kept.push(full);
   }
   return out;
 }

@@ -46,6 +46,7 @@ const path = require('path');
 const { isConflictCopy } = require('./vault-common.cjs');
 const { INTENT_ID_RE, ACTION_TABLE } = require('./intent-constants.cjs');
 const { INTENT_REJECT_REASONS } = require('./status-constants.cjs');
+const guard = require('./rm-guard.cjs');
 
 const FOLDERS = Object.freeze(['queued', 'claimed', 'done', 'rejected']);
 const INTENTS_DIR = path.join('inbox', 'intents');
@@ -207,16 +208,22 @@ function finishLocked(loc, d) {
 //      (ledger_busy) -> retried next tick, effect not repeated.
 
 const markerPath = (stem, kind, d) => path.join(d.homedir(), '.a1-intents', 'runs', `${stem}.${kind}`);
-const dropMarker = (stem, kind, d) => fs.rmSync(markerPath(stem, kind, d), { force: true });
+// Root: ~/.a1-intents (not runs/): a runs dir that is a link to somewhere else is refused (spec 046 FR-009). A missing intents dir: nothing to drop.
+const dropMarkerFile = (file, d) => {
+  const root = path.join(d.homedir(), '.a1-intents');
+  if (!fs.existsSync(root)) return;
+  guard.rmFile(file, { roots: [root], force: true });
+};
+const dropMarker = (stem, kind, d) => dropMarkerFile(markerPath(stem, kind, d), d);
 
 // The marker holds the sha256 of the verified note bytes (Samuel W8 m1): an
 // .applied counts only as a regular file (never a link) with exactly that
 // content; anything else is planted or stale and is removed.
-function markerHolds(file, noteSha) {
+function markerHolds(file, noteSha, d) {
   const st = fs.lstatSync(file, { throwIfNoEntry: false });
   if (!st) return false;
   const ok = st.isFile() && st.size === noteSha.length && fs.readFileSync(file, 'utf8') === noteSha;
-  if (!ok) fs.rmSync(file, { force: true });
+  if (!ok) dropMarkerFile(file, d);
   return ok;
 }
 
@@ -224,11 +231,11 @@ function markerHolds(file, noteSha) {
 // finish is left), 'busy' (a fresh .applying of another process) or 'mine'
 // (this process now holds .applying; takeover when it replaced a stale one).
 function claimApply(stem, noteSha, d) {
-  if (markerHolds(markerPath(stem, 'applied', d), noteSha)) return { state: 'applied' };
+  if (markerHolds(markerPath(stem, 'applied', d), noteSha, d)) return { state: 'applied' };
   const applying = markerPath(stem, 'applying', d);
   const st = fs.lstatSync(applying, { throwIfNoEntry: false });
   if (st && d.now() - st.mtimeMs < APPLY_LEASE_MS) return { state: 'busy' };
-  if (st) fs.rmSync(applying, { force: true }); // a crashed apply: taken over
+  if (st) dropMarkerFile(applying, d); // a crashed apply: taken over
   fs.mkdirSync(path.dirname(applying), { recursive: true, mode: 0o700 });
   let fd;
   try {

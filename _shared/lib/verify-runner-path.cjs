@@ -10,10 +10,13 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const vb = require('./verify-base.cjs');
+const rmGuard = require('./rm-guard.cjs');
+
+const RUNNER_TMP_PREFIX = 'a1-verify-runner-';
 
 const { VerifyError } = vb;
 
-const RUNNER_FILES = Object.freeze(['bin/run-suites.sh', 'bin/run-suites-proc.sh', 'bin/run-suites-report.sh', '_test-fixtures/suite-groups.json']);
+const RUNNER_FILES = Object.freeze(['bin/run-suites.sh', 'bin/run-suites-proc.sh', 'bin/run-suites-report.sh', '_test-fixtures/suite-groups.json', '_shared/bin/rm-guard.sh']);
 const CONTRACT_LINE = 'a1-suite-runner-contract 1';
 const MAX_RESULT_BYTES = 1024 * 1024;
 const FIXTURE_PREFIX = '_test-fixtures/';
@@ -128,9 +131,9 @@ function copyIntact(project, dir, expected) {
  * @returns {{ok: true, dir: string, release: () => void, intact: () => boolean} | {ok: false, why: 'base_copy_missing'|'no_contract'}} dir = extracted copy, release removes it, intact = SEC-1 re-check against the base blobs
  */
 function prepareRunner(project, baseSha, env) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'a1-verify-runner-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), RUNNER_TMP_PREFIX));
   const unregister = vb.cleanupOnExit(dir);
-  const release = () => { fs.rmSync(dir, { recursive: true, force: true }); unregister(); };
+  const release = () => { rmGuard.rmTree(dir, { roots: [vb.tmpRoot()], prefix: RUNNER_TMP_PREFIX, force: true }); unregister(); };
   const fail = (why) => { release(); return { ok: false, why }; };
   const expected = baseBlobIds(project, baseSha);
   if (expected === null || !extractRunnerFiles(project, baseSha, dir)) return fail('base_copy_missing');

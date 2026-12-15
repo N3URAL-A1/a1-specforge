@@ -49,6 +49,7 @@ const { spawnSync } = require('child_process');
 const { INTENT_MAX_OPEN_WORKTREES, INTENT_ID_RE, SAFE_PATH_RE } = require('./intent-constants.cjs');
 const { GIT_BIN, GIT_LEADING, runnerEnv, repoConfigProblemAt } = require('./intent-git.cjs');
 const { childDeps } = require('./intent-child.cjs');
+const guard = require('./rm-guard.cjs');
 
 const REGISTRY_FILE = '.a1-worktrees-registry.json';
 const PROJECTS_DIR = 'claude-projects';
@@ -236,12 +237,25 @@ function placedAsExpected(folder, projectReal, slug, env, d) {
   }
 }
 
+// The argv of `git worktree remove --force <folder>` after the guard check; null when the guard refused (its FAIL line is on stderr).
+// The worktrees dir is the sibling of the project, as in expectedFolder (projects dir = the parent of projectReal).
+function worktreeRemoveArgv(projectReal, folder) {
+  try {
+    return guard.gitRemovalArgv('worktree-remove', folder, { roots: [path.join(path.dirname(projectReal), WORKTREES_DIR)], flags: ['--force'] });
+  } catch (e) {
+    if (e instanceof guard.RmGuardError) return null;
+    throw e;
+  }
+}
+
 // `git worktree remove --force <folder>` and `git branch -D intent/<id>`;
 // best effort, each step independent. -> the steps that failed.
 function removeWorktreeAndBranch(projectReal, folder, id, env, d) {
   const failed = [];
   if (fs.lstatSync(folder, { throwIfNoEntry: false })) {
-    if (gitRun(['worktree', 'remove', '--force', folder], projectReal, env, d).status !== 0) failed.push('worktree_remove');
+    // spec 046 FR-009: git only runs for a folder strictly below <projects>/a1-worktrees; a refusal prints the FAIL line and counts as a failed step
+    const argv = worktreeRemoveArgv(projectReal, folder);
+    if (argv === null || gitRun(argv, projectReal, env, d).status !== 0) failed.push('worktree_remove');
   }
   if (commitOf(`refs/heads/${branchOf(id)}`, projectReal, env, d) !== null) {
     if (gitRun(['branch', '-D', branchOf(id)], projectReal, env, d).status !== 0) failed.push('branch_delete');

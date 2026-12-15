@@ -1,0 +1,9 @@
+// FROZEN (spec 046 Wave 2): the unguarded stand-in of a production deletion site. It is the red witness of prod-rm-counter-test.sh and
+// must never change: the counter-test proves that the guard blocks what THIS code does. Data file, never required by production code.
+// Use:  node prod-rm-standin.cjs.frozen '<JSON string: the target>'
+// The target is JSON so that a NUL byte can be passed (an argv cannot hold one). Like a call site that builds its path from a variable,
+// the target is resolved against the cwd: an empty value means the cwd.
+const fs = require('fs');
+const path = require('path');
+const target = JSON.parse(process.argv[2]);
+fs.rmSync(path.resolve(target), { recursive: true, force: true });

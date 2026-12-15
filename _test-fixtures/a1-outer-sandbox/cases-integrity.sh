@@ -12,7 +12,7 @@
 # first, forwards it, runs its post-check and says 95; a plain timeout without tampering stays an ordinary timeout verdict. Nothing is left in the base dir either way.
 VRI_TOKEN="8$(( (RANDOM % 90) + 10 )).$(( RANDOM % 1000 ))"
 vri_case() { # vri_case <name> <payload body>: repo with a committed gitlink `sub` (own .git pointer file) and one required-hull command bin/t.sh; run in the work tree
-  rh_case "$1"; mkdir -m 700 "$CASE/base" "$CASE/vlock" "$CASE/tmp" || exit 2
+  rh_case "$1"; mkdir -m 700 "$CASE/base" "$CASE/tmp" "$CASE/tmp/vlock" || exit 2
   local g=(git -C "$CASE/wt" -c commit.gpgsign=false -c user.name=t -c user.email=t@t)
   mkdir -p "$CASE/wt/bin" "$CASE/wt/src" "$CASE/wt/sub" && printf 'module.exports = 1;\n' > "$CASE/wt/src/app.js" || exit 2
   printf '#!/usr/bin/env bash\n%s\n' "$2" > "$CASE/wt/bin/t.sh" || exit 2

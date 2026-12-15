@@ -27,6 +27,7 @@ const crypto = require('crypto');
 const X = require('./xprov.cjs');
 const C = require('./xprov-common.cjs');
 const OH = require('./xprov-owner-home.cjs');
+const G = require('./rm-guard.cjs');
 
 const AUDIT_FILE = 'consent-audit.jsonl';
 const LOCK_FILE = '.consent-audit.lock';
@@ -216,6 +217,10 @@ function ensureHome(what) {
 
 const sameFile = (a, b) => a.ino === b.ino && a.dev === b.dev;
 
+/** Every deletion in this file removes a lock file or lock directory inside the directory the lock lives in (withLock is also used by other
+ * stores, e.g. the ux-gate store, so the root is the lock's own directory, never a fixed home; spec 046). */
+const lockRoots = (lock) => [path.dirname(lock)];
+
 /** A leftover `.takeover` slot (re-review MINOR-3). A non-directory is refused (`audit_lock_blocked`, naming the path) and never touched.
  * A directory older than the stale threshold is removed when empty, else renamed aside to a unique name (never a recursive delete of
  * something this module did not create); a fresh one is left for its owner. */
@@ -224,7 +229,7 @@ function clearStaleGuard(guard) {
   try { st = fs.lstatSync(guard); } catch (_e) { return; } // raced away
   if (!st.isDirectory()) throw C.inputError(`${guard} exists and is not a directory; remove it yourself so the audit log can be written; nothing written`, 'audit_lock_blocked');
   if (!isStale(st, Date.now())) return;
-  try { fs.rmdirSync(guard); return; } catch (_e) { /* not empty (or raced): move it aside below */ }
+  try { G.rmDir(guard, { roots: lockRoots(guard) }); return; } catch (_e) { /* not empty (or raced): move it aside below */ }
   try { fs.renameSync(guard, `${guard}.stale.${crypto.randomBytes(8).toString('hex')}`); } catch (_e) { /* raced away */ }
 }
 
@@ -245,11 +250,11 @@ function takeoverStale(lock, observed) {
     try { fs.renameSync(lock, moved); } catch (_e) { return false; }
     let st = null;
     try { st = fs.lstatSync(moved); } catch (_e) { return false; }
-    if (sameFile(st, observed)) { fs.rmSync(moved, { force: true }); return true; }
+    if (sameFile(st, observed)) { G.rmFile(moved, { roots: lockRoots(lock), force: true }); return true; }
     try { fs.linkSync(moved, lock); } catch (_e) { /* the slot is taken again; its holder checks ownership on release */ }
-    fs.rmSync(moved, { force: true });
+    G.rmFile(moved, { roots: lockRoots(lock), force: true });
     return false;
-  } finally { try { fs.rmdirSync(guard); } catch (_e) { /* gone */ } }
+  } finally { try { G.rmDir(guard, { roots: lockRoots(lock) }); } catch (_e) { /* gone */ } }
 }
 
 /** A lock is stale when its mtime is older than the threshold, or lies in the FUTURE beyond the clock-skew tolerance (R-1: an mtime
@@ -283,14 +288,14 @@ function acquire(home, lockFile) {
       if (Date.now() > deadline) throw lockedError(lockFile, lock, observed);
       sleepMs(LOCK_POLL_MS);
     }
-  } finally { fs.rmSync(mine, { force: true }); }
+  } finally { G.rmFile(mine, { roots: lockRoots(lock), force: true }); }
 }
 
 /** Removes the lock only when it is still the one this process created (inode and nonce). */
 function release(h) {
   try {
     const st = fs.lstatSync(h.lock);
-    if (sameFile(st, h) && fs.readFileSync(h.lock, 'utf8') === h.nonce) fs.rmSync(h.lock, { force: true });
+    if (sameFile(st, h) && fs.readFileSync(h.lock, 'utf8') === h.nonce) G.rmFile(h.lock, { roots: lockRoots(h.lock), force: true });
   } catch (_e) { /* gone or replaced: not ours to remove */ }
 }
 

@@ -18,6 +18,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const { sleepSyncMs } = require('./locks.cjs');
+const rmGuard = require('./rm-guard.cjs');
 
 const FILE_REL = path.join('.a1', 'dispositions.json');
 const FILE_GIT = '.a1/dispositions.json';
@@ -203,7 +204,7 @@ function stealStale(lockDir, observedOwner, token) {
   if (live) {
     try { fs.renameSync(grave, lockDir); return; } catch (_e) { /* a new lock exists: the victim's ownership check fails safe */ }
   }
-  try { fs.rmSync(grave, { recursive: true, force: true }); } catch (_e) { /* leftover grave is harmless */ }
+  try { rmGuard.rmTree(grave, { roots: [path.dirname(lockDir)], force: true }); } catch (_e) { /* leftover grave is harmless */ }
 }
 
 /** Takes the mkdir lock; returns the owner token written inside it. opts: { retries, retryMs, staleMs } (fixtures). */
@@ -233,7 +234,7 @@ function ownsLock(lockDir, token) { return readOwner(lockDir) === token; }
 /** Removes the lock only when it is still ours. */
 function releaseLock(lockDir, token) {
   if (!ownsLock(lockDir, token)) return;
-  try { fs.rmSync(lockDir, { recursive: true, force: true }); } catch (_e) { /* already gone */ }
+  try { rmGuard.rmTree(lockDir, { roots: [path.dirname(lockDir)], force: true }); } catch (_e) { /* already gone */ }
 }
 
 /** Runs fn(entries) under the mkdir lock; fn returns the new list (or null for "no write"). Returns fn's second slot. */

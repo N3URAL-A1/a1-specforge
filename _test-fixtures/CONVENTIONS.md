@@ -159,6 +159,114 @@ time-of-use window between the realpath check and the delete (a path swapped for
 marker and the opt-in variables from the environment of the same user; the node and bash guards are separate implementations
 that must be kept in step by their counter tests.
 
+## Deleting in production code: the guard (spec 046)
+
+Shipped code (`_shared`, `bin`, `skills`, `hooks`) deletes only through one choke point. The test side is the section above;
+this one is the production side. Both share the protected-path rule (account-database home, never only `$HOME`).
+
+**Rule: no raw removal primitive in shipped code.** Every deletion names the allowed root of its call site. The two guard
+files are the only places that call the primitive: `_shared/lib/rm-guard.cjs` (node) and `_shared/bin/rm-guard.sh` (shell
+twin, sourced, defines functions only). The lint `lib/lint-prod-rm.sh` has an EMPTY baseline and `BASELINE_MAX=0`; every
+finding fails.
+
+API (node, `require('<rel>/_shared/lib/rm-guard.cjs')`):
+
+| Call | Meaning |
+|---|---|
+| `rmTree(target, {roots, prefix?, force?, ...rest})` | recursive removal (`fs.rmSync` with `recursive`); `force` only swallows ENOENT |
+| `rmFile(target, {roots, prefix?, force?})` | one file or link; refuses a directory (`is-directory`); `force` swallows ENOENT only |
+| `rmDir(target, {roots, prefix?})` | empty directory; errors as the raw call |
+| `assertRemovable(target, {roots, prefix?})` | checks only, returns the normalized target, deletes nothing |
+| `gitRemovalArgv('worktree-remove' or 'clean', target, {roots, flags?, prefix?})` | argv (without the git binary) after the same checks; the caller runs git. `clean` defaults to `-fdq` and runs as `-C <target> clean` |
+| `RmGuardError` | `code` `E_RM_GUARD`, fields `reason`, `target`, `roots` |
+
+Shell twin: `a1_rm_guard_tree [--one-file-system] TARGET ROOT...`, `a1_rm_guard_file TARGET ROOT...`,
+`a1_rm_guard_dir TARGET ROOT...`, and `a1_rm_guard_check TARGET ROOT...` (the checks of a tree removal only, deletes nothing; the twin of
+`assertRemovable`; call it BEFORE a `chmod` that opens a tree, so a refused target never gets its modes changed). A refusal returns 1 and deletes nothing. The twin has no `prefix` option (a shell site names
+a narrower root instead). Its removal runs `rm -rf --`, `rm -f --` or `rmdir --` on the normalized absolute path.
+
+Checks, in this order: roots (array, not empty, string, no NUL, absolute, not `/`, `/home`, `/Users`, `/root`, existing
+directory, not protected), the shape of the optional prefix (`bad-prefix`: a non-empty string without `/` or NUL; checked BEFORE the
+target, node only), target (string, not empty, no NUL, absolute, no `..` element), protected target (tree only), realpath
+of the nearest existing ancestor of the parent, strictly below one root, optional prefix match on the first path element below the
+root (`prefix-mismatch`). Protected: `/`, `/home`, `/Users`, `/root`, the account-database home, every ancestor of it and `$HOME` itself. A fake
+`HOME` strictly below `realpath(os.tmpdir())` does not protect its own ancestors for a root at or below that tmp dir (the
+rule of `lib/tmp.sh`; the suite runner puts a fake HOME below `TMPDIR`). The protected set is read at call time, never cached.
+
+A refusal writes ONE line to stderr, `FAIL rm-guard: target=<t> reason=<id> roots=<r,..>` (control characters as `\xNN`),
+and the node guard then throws `RmGuardError`, so a caller that swallows the error still leaves the line (rule M6).
+Reason ids (node): `roots-empty`, `roots-not-array`, `root-not-string`, `root-empty`, `root-nul`, `root-not-absolute`,
+`root-protected`, `root-missing`, `root-not-dir`, `target-not-string`, `target-empty`, `target-nul`, `target-relative`,
+`target-dotdot`, `target-protected`, `ancestor-unresolvable`, `target-is-root`, `target-ancestor-of-root`,
+`target-outside-root`, `bad-prefix`, `prefix-mismatch`, `is-directory`, `bad-kind`, `bad-flags`, `target-is-symlink` (the git
+kinds only: git follows a symlink in the final name, the tree removal does not). The twin uses the same ids
+except those that need a type, a NUL, a prefix, a kind or flags; it has no git kind, so no `target-is-symlink`.
+
+**Symlinks.** A symlink as target is removed as a link; its target is never followed or touched (the final name is not
+resolved, only the parent chain). A symlink in the PARENT chain is resolved: a target below a link that leaves the root is
+refused (`target-outside-root`).
+
+Roots per group (the register of the plan; the final expression per site is in `evidence/wave-<n>.md`):
+
+| Group | Allowed root |
+|---|---|
+| state (locks, stores, verify-*) | the parent of the lock or tmp dir the site owns (`path.dirname(lockDir)`), the store dir, or `realpath(os.tmpdir())` with the site's prefix (`a1-attr-`, `a1-fx-verify-`, `a1-verify-` (also the prefix of `a1-verify-runner-`), `a1-fx-feature-`) |
+| xprov (`xprov-*.cjs`) | the xprov home, the artifacts, snapshots, scan-records, hits or marker dir the site writes to, or `realpath(os.tmpdir())` with the site's prefix (`a1-xprov-*`) |
+| intent (`intent-*.cjs`, `worktree.cjs`) | `<homedir>/.a1-intents/...` (runs, ledger), `<homedir>/Library/LaunchAgents`, the seal root, `<projects>/a1-worktrees` for `git worktree remove` |
+| vault-tooling (dashboard, fs-safe, pack, vault-*, ux-gate, run) | the parent of the file written (`path.dirname(file)`), `<destRepo>/.a1/packs`, the mirror set root (`realSetRoot`), the gate `runDir`, `realpath(os.tmpdir())` with `a1-unicode-` |
+| shell (`bin/*.sh`, `_shared/bin/outer-sandbox-prefix.sh`) | `$r`, the resolved root inside `rs_rm_below`, `at_rm_below`, `gl_rm_below`; `$WORKDIR`; the lock dir; `$OSBX_BASE` or the registered prefix dir for `osbx_wipe` |
+
+The lint decides the group from the file name (`group_of` in `lint-prod-rm.sh`): `*.sh` shell; `xprov-*.cjs` xprov;
+`intent-*.cjs` and `worktree.cjs` intent; `locks`, `disposition-store`, `gate-log`, `owner-store`, `pr-merge-guards` and
+`verify-*.cjs` state; everything else vault-tooling.
+
+Migration rules (they stay the rules for every change):
+
+- M1 Recursive `rmSync` becomes `rmTree(t, {roots, force})`. Non-recursive `rmSync(file, {force})` and `unlinkSync` become
+  `rmFile` (`force` exactly when the old call had it). `rmdirSync` becomes `rmDir`. Other options unchanged.
+- M2 A relative target becomes `path.resolve(...)` at the site.
+- M3 A site that deletes its own container (lock dir, scratch dir) passes the container's PARENT as root.
+- M4 A root that can legitimately be absent (xprov home before first use, `~/.a1-intents/runs`): the site checks
+  `fs.existsSync(root)` first and returns the old outcome (force: no-op).
+- M5 An injected op (`removeFile(p, roots)`) routes through the guard; a test harness that injects it is updated with it.
+- M6 An existing `try { ... } catch {}` around a site stays; the stderr line keeps a refusal visible.
+
+Lint and ratchet (`lib/lint-prod-rm.sh`, self-test `a1-tmp-hygiene/prod-rm-lint-selftest.sh`, case L2 of `a1-tmp-hygiene`):
+scope is every `*.cjs *.js *.mjs *.sh` under the repo root except `_test-fixtures`, `.a1`, `docs` (root), `node_modules`,
+`.git`; the two guard files are allowlisted by exact path. Rules: `fs-remove-token`, `fs-remove-call`, `fs-remove-destructure`,
+`child-rm`, `child-find-delete`, `git-clean`, `git-worktree-remove`, `sh-rm`, `sh-find-delete`. The baseline
+(`lint-prod-rm-baseline.txt`) is empty and `BASELINE_MAX=0` is a fixed number in the script; a new entry fails the cap.
+Output: `PROD-RM-LINT files=<n> findings=<n> ... baseline_sum=0 baseline_max=0`, exit 0 only at `findings=0`. The gate call is
+plain `bash _test-fixtures/lib/lint-prod-rm.sh`; never `--baseline`, `--write-baseline`, `--shrink-baseline`, `--no-baseline` or
+`--baseline-max` in a CI or verify call (`--baseline-max` is refused without `--root`).
+
+Raw-primitive check (outside the two guard files, the scan exclusions and comment lines; expect no code line):
+
+```bash
+grep -rnE '\b(rmSync|rmdirSync|unlinkSync|rimraf)\b' _shared bin skills hooks --include='*.cjs' --include='*.js' --include='*.mjs' \
+  | grep -v -e '_shared/lib/rm-guard.cjs' -e ':[0-9]*:[[:space:]]*/\*' -e ':[0-9]*:[[:space:]]*\*'
+```
+
+How to add a deleting site:
+
+1. Pick the narrowest root that is a real directory at call time (the parent of what you own, never the home, the repo or a
+   worktree root). If the root can be absent, apply M4.
+2. Write the site test first: a scene with a canary outside the root (and a symlink that leaves the root); the site must refuse
+   with the `FAIL rm-guard:` line and keep the canary. Red on the raw call, green on the guard. Use a scene dir and a fake
+   real home (`getent` shim or `os.userInfo` stub), never a real path.
+3. Call the guard (node `rmTree`/`rmFile`/`rmDir`, shell twin function; `git` removal through `gitRemovalArgv`).
+4. Run `bash _test-fixtures/lib/lint-prod-rm.sh` (must print `findings=0`) and the group's golden transcript
+   (`a1-lib-units/rm-char-golden/<group>.txt`, written once with `A1_RM_CHAR_WRITE=1` on the unmigrated code, never in CI).
+
+Counter-test (`lib/prod-rm-counter-test.sh`): hands ten hostile classes to the frozen unguarded stand-ins (red: a canary dies)
+and then to the guard and the twin (green: `canary_deleted=0`). SANDBOX ONLY: it runs through the outer hull
+(`bash _shared/bin/outer-sandbox.sh <worktree> -- bash _test-fixtures/lib/prod-rm-counter-test.sh`) and exits 2 as its first
+action without `A1_OUTER_SANDBOX=1`. The deletion literal of the stand-ins lives only in the `.frozen` data files. Every case
+checks first that its target lies in the scene, or is `/` or empty (a root dummy logs and skips `/`). No case aims at a real path (hard rule above).
+
+Threat model: mistakes (empty variable, wrong parent, stale path), not a racing attacker. The check runs on the realpath and the
+primitive then runs on the normalized path, so a swap between the two is a known, accepted window.
+
 ## Hostile inputs (mandatory)
 
 **Every new CLI subcommand must ship at least one rejection test** covering, where
