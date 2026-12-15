@@ -267,7 +267,7 @@ done
 # The stub finds the hull by what a process RUNS, not by a substring of its command line. A parent that only carries the
 # name as an argument (a merge-check started with `--known-good-hull .../outer-sandbox.sh`) must not receive the signal:
 # it did, and ended every full local merge-check of a hull PR with exit 143 after ~12 minutes (bug 2026-12-15-merge-check-hull-sigterm-143).
-# Red-making change: back to the substring match in the stub mktemp (harness.sh) -> J4a, J4b.
+# Red-making change: back to the substring match in the stub mktemp (harness.sh) -> J4a (deterministic), J4b (timing dependent).
 case_start sigwin-decoy
 printf '%s\n' '#!/usr/bin/env bash' '"$@"; rc=$?; echo "$rc" > "${0%/*}/decoy-rc"; exit "$rc"' > "$CASE/decoy-outer-sandbox.sh"
 OSBX_ENV=("STUB_MKTEMP_SIGNAL=TERM")

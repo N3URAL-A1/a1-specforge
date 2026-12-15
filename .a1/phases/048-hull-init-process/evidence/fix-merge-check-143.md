@@ -18,16 +18,17 @@ The stub identifies the hull by what a process runs: argv[0] is `outer-sandbox.s
 ## Counter-test
 `cases-rundir.sh` J4a/J4b/J4c: a decoy parent whose script name contains `outer-sandbox.sh` runs the J1 setup; it must not be signalled
 (J4a: the decoy reports the hull's exit 143), the hull gets the signal (J4b no run dir left, J4c command never started).
-- old stub: J4a, J4b FAIL (pass=100 fail=2); with `--known-good-hull .../outer-sandbox.sh` in the driver's argv the old stub ends the whole driver with exit 143
+- old stub: J4a is the deterministic red proof (the decoy dies on the TERM, so it never writes its exit file); J4b was also red in the measured run but depends on timing (the orphaned hull keeps running) (pass=100 fail=2); with `--known-good-hull .../outer-sandbox.sh` in the driver's argv the old stub ends the whole driver with exit 143
 - new stub: pass=102 fail=0 skip=2 (cases-rundir only); full `a1-outer-sandbox/run-tests.sh`: 1013 passed, 0 failed, 11 skipped (was 1010)
 - `lint-tests.sh`: exit 0, new=0 stale=0
 
 ## Class sweep (every place that finds a process by its command line)
 26 sites in code and tests (`pgrep -f`, `/proc/*/cmdline`, `ps -o command|args`), counted by grep over `*.sh *.cjs *.js *.py`:
-- 1 sends a signal to the match: the stub above (fixed).
-- 25 do not: 9 count tokenised `sleep` processes (`pgrep -f "sleep $TOKEN"`, `/proc/*/cmdline` scans in cases-activation, cases-signals,
+- 1 finds its signal target ONLY by a command-line substring: the stub above (fixed).
+- 2 signal after a substring match but with a pid/pgid as the primary key and a unique token (older than this fix, not changed here; follow-ups): `bin/run-suites-proc.sh:569-571 rs_group_is_fixture` (index of `_test-fixtures/` guards `rs_lock_reap_groups` against pgid reuse; a reused foreign group with that text in an argument would be signalled) and `_test-fixtures/a1-intent/cases/99-suite-meta.sh:90-100 m6_leaks` (error path only, `$WORK` is unique).
+- 23 do not signal: 9 count tokenised `sleep` processes (`pgrep -f "sleep $TOKEN"`, `/proc/*/cmdline` scans in cases-activation, cases-signals,
   cases-integrity, cases-hull-integrity, cases-escapes, payload-escapes, 07-bounds b9), 9 wait for a named holder by pid
   (`ps -o command= -p <pid>` in a1-verify, a1-pr-merge-check, a1-suite-runner), 3 prove pid ownership or reuse by pid
   (`rs_lock_is_runner`, `xprov-approve.cjs processInfo`, `cases-hull-integrity.sh:98`), 1 finds a child of a known pid by a unique file name
   (`w_node_child`), 1 mock input (10-doctor-approve), 2 are patterns the workflow lint looks for (not run).
-No other site walks ancestors or signals by a command-line match.
+No other site walks ancestors, and none signals a process found only by its command line.
