@@ -67,7 +67,7 @@ function loadConfig(projectRoot) {
   let text;
   try {
     // A symlinked config is refused like a non-regular file: the merge guard compares the link text, not the target it would read.
-    if (fs.lstatSync(file).isSymbolicLink()) throw new FidelityConfigError(`${CONFIG_REL} must be a regular file, not a symlink`);
+    if (!fs.lstatSync(file).isFile()) throw new FidelityConfigError(`${CONFIG_REL} must be a regular file, not a symlink or special file`);
     text = fs.readFileSync(file, 'utf8');
   } catch (e) {
     if (e instanceof FidelityConfigError) throw e;

@@ -287,19 +287,37 @@ expect "G34 same unreadable blob on both sides: blocks as unreadable (probes gua
 # The key of a symlink is its link text, so a change of the TARGET looked like "unchanged" while the fidelity loader followed the link.
 mg_sym_fid() { printf '{"rules":{}}\n' > "$1/fid-target.json"; ln -s ../fid-target.json "$1/.a1/fidelity.json"; }
 mg_pr g35 mg_sym_fid; printf '{"rules":{"skipped-test":"off"}}\n' > "$MG_P/fid-target.json"; mg_commit "change the symlink target only"
-expect "G35 guarded file is a symlink, only the target changed: blocks as symlink_file" "symlink_file" "$(mg_guard "$MG_T30")"
+expect "G35 guarded file is a symlink, only the target changed: blocks as linked_file" "linked_file" "$(mg_guard "$MG_T30")"
 mg_check
-expect "G35 merge-check: exit 1 fidelity_config_changed, change symlink_file" "1|fidelity_config_changed|symlink_file" "$MG_RC|$(mg_reasons)|$(mg_js 'j.reasons[0].change')"
+expect "G35 merge-check: exit 1 fidelity_config_changed, change linked_file" "1|fidelity_config_changed|linked_file" "$MG_RC|$(mg_reasons)|$(mg_js 'j.reasons[0].change')"
 mg_dis add --kind config_change --fingerprint "$(mg_js 'j.reasons[0].fingerprint')" --reason "fixture: reviewed" --by fx
 mg_dis review "$(mg_js 'j.reasons[0].fingerprint')" --verdict upheld --reason "fixture: ok" --by reviewer; mg_commit "upheld"
 printf '{"rules":{"skipped-test":"off","x":"off"}}\n' > "$MG_P/fid-target.json"; mg_commit "target changes again after the verdict"; mg_check
-expect "G35b an upheld disposition never clears a symlinked guarded file (a later target change still blocks)" "1|fidelity_config_changed|symlink_file" "$MG_RC|$(mg_reasons)|$(mg_js 'j.reasons[0].change')"
+expect "G35b an upheld disposition never clears a symlinked guarded file (a later target change still blocks)" "1|fidelity_config_changed|linked_file" "$MG_RC|$(mg_reasons)|$(mg_js 'j.reasons[0].change')"
 expect "G35b the hint names the way out (a regular file), not the disposition path" "1" "$([[ "$(mg_js 'j.reasons[0].hint')" == *"regular file"* ]] && echo 1 || echo 0)"
 # link only on the head side, absolute target, and the probes guard (same table)
 mg_pr g36 mg_base_both; rm "$MG_P/.a1/fidelity.json"; ln -s /etc/hostname "$MG_P/.a1/fidelity.json"; mg_commit "fidelity.json becomes a link to an absolute path"
-expect "G36 symlink on the head side only (absolute target): blocks as symlink_file" "symlink_file" "$(mg_guard "$MG_T30")"
+expect "G36 symlink on the head side only (absolute target): blocks as linked_file" "linked_file" "$(mg_guard "$MG_T30")"
 mg_pr g37 mg_base_both; rm "$MG_P/.a1/live-probes.yaml"; ln -s ../probes-target.yaml "$MG_P/.a1/live-probes.yaml"; mg_commit "probes file becomes a link"
-expect_has "G37 the probes guard blocks a symlinked live-probes.yaml as symlink_file" "$(mg_guard "$MG_T30")" "symlink_file"
+expect_has "G37 the probes guard blocks a symlinked live-probes.yaml as linked_file" "$(mg_guard "$MG_T30")" "linked_file"
 mg_pr g38 mg_base_both; MG_L38="$(printf '../t.json' | mg_git "$MG_P" hash-object -w --stdin)"
 mg_git "$MG_P" update-index --add --cacheinfo "120000,$MG_L38,.A1/FIDELITY.json"; mg_git "$MG_P" commit -q -m "case variant as a link"
-expect_has "G38 .A1/FIDELITY.json as a link blocks too" "$(mg_guard "$MG_T30")" "symlink_file"
+expect_has "G38 .A1/FIDELITY.json as a link blocks too" "$(mg_guard "$MG_T30")" "linked_file"
+
+# 056 symlink review round 1 (Reinhard): the link flag is per side and independent of `special`.
+# G39 base side linked, head repaired to a regular file: an ordinary change, an upheld disposition clears it (the repair PR must merge).
+mg_pr g39 mg_sym_fid; rm "$MG_P/.a1/fidelity.json"; printf '{"rules":{}}\n' > "$MG_P/.a1/fidelity.json"; mg_commit "repair: regular file"; mg_check
+expect "G39 base linked, head regular: blocks as an ordinary change (not linked_file)" "1|fidelity_config_changed|changed" "$MG_RC|$(mg_reasons)|$(mg_js 'j.reasons[0].change')"
+mg_dis add --kind config_change --fingerprint "$(mg_js 'j.reasons[0].fingerprint')" --reason "fixture: repair reviewed" --by fx
+mg_dis review "$(mg_js 'j.reasons[0].fingerprint')" --verdict upheld --reason "fixture: ok" --by reviewer; mg_commit "upheld repair"; mg_check
+expect "G39b the repair of a linked base file is cleared by an upheld disposition: exit 0" "0" "$MG_RC"
+# G40 head linked AND a non-ASCII name under .a1 (name_variant): the link must not hide behind the variant; the disposition cannot clear it.
+mg_pr g40 mg_sym_fid; printf 'x\n' > "$MG_P/.a1/caf"$'\xc3\xa9'".txt"; mg_commit "non-ascii name next to the link"; mg_check
+expect_has "G40 link plus a non-ASCII variant still reports linked_file" "$(mg_js 'j.reasons.map(r=>r.change).join(",")')" "linked_file"
+mg_dis add --kind config_change --fingerprint "$(mg_js 'j.reasons[0].fingerprint')" --reason "fixture" --by fx
+mg_dis review "$(mg_js 'j.reasons[0].fingerprint')" --verdict upheld --reason "fixture: ok" --by reviewer; mg_commit "upheld"; mg_check
+expect "G40b an upheld disposition cannot clear link plus variant: still exit 1" "1" "$MG_RC"
+expect_has "G40b the fidelity guard still blocks (the variant also blocks probes: its own entry)" "$(mg_reasons)" "fidelity_config_changed"
+# G41 gitlink as the guarded file.
+mg_pr g41 mg_base_both; mg_git "$MG_P" update-index --add --cacheinfo "160000,$(mg_git "$MG_P" rev-parse HEAD),.a1/fidelity.json"; mg_git "$MG_P" commit -q -m "fidelity.json as a gitlink"
+expect_has "G41 a gitlink as .a1/fidelity.json blocks as linked_file" "$(mg_guard "$MG_T30")" "linked_file"
