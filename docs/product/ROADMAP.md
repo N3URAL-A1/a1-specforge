@@ -4,7 +4,7 @@ type: roadmap
 project: a1-specforge
 title: "a1-specforge — Roadmap"
 status: active
-updated: 2026-12-14
+updated: 2026-12-15
 source: "migrated from docs/roadmap.md v3.0 (2026-07-10)"
 milestones:
   - id: m0-repo-extract
@@ -595,6 +595,26 @@ features:
     finished: null
     spec_path: null
     plan_path: null
+  - id: 058-merge-check-needs-hull-reason
+    milestone: continuous
+    title: "pr merge-check reports a refused sandbox guard (exit 98) as needs-hull instead of base_red_unreported"
+    status: planned
+    stage: null
+    depends_on: []
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
+  - id: 059-hull-init-process
+    milestone: continuous
+    title: "outer-sandbox hull gets an init process so a suite is not PID 1 and outer_sandbox required:true becomes usable"
+    status: planned
+    stage: null
+    depends_on: []
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
 next: 006-specforge-kritis-profile
 ---
 
@@ -681,8 +701,6 @@ None.
 
 ## Changelog
 
-- **2026-12-01** — 036-ci-cost-guard -> started — stage transition via `product stage`
-- **2026-12-01** — 036-ci-cost-guard -> complete — stage transition via `product stage`
 - **2026-12-01** — 036-ci-cost-guard -> review — stage transition via `product stage`
 - **2026-12-01** — 036-ci-cost-guard -> verify — stage transition via `product stage`
 - **2026-12-02** — 036-ci-cost-guard -> merge — stage transition via `product stage`
@@ -781,6 +799,8 @@ None.
 - **2026-12-12** — feature '057-store-putfile-link-window' added — new feature via `product add-feature`
 - **2026-12-14** — feature.md created for '046-production-rmtree-guard' — formal spec/plan attached via `product feature-init`
 - **2026-12-14** — 046-production-rmtree-guard -> complete — stage transition via `product stage`
+- **2026-12-15** — feature '058-merge-check-needs-hull-reason' added — Measured 2026-12-14 (ai-harness): merge-check started without the outer-sandbox hull runs the suites without A1_OUTER_SANDBOX; their sandbox guards refuse with exit 98 on purpose, so aiserver-oom-guard-tests is red on base AND head and the check reports base_red_unreported for main. Same check in the hull: ok:true. Treat exit 98 as its own reason (needs_hull, hint: start through the hull), never as pre_existing_red. Evidence: ai-harness bug report project/ai-harness/fixes/2026-12-14-merge-check-bare-suites.md.
+- **2026-12-15** — feature '059-hull-init-process' added — Measured 2026-12-14 (ai-harness): outer_sandbox required:true hulls every command separately; the suite is then PID 1 of the hull and its signal tests go red (rc launcher tests 12 checks, handover hardening R6-1). Green when a parent process is PID 1. Proposal: the hull starts the command under a tiny init so PID 1 is never the suite. Evidence: same bug report.
 
 ## Appendix — migrated details
 
