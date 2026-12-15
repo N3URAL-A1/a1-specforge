@@ -222,3 +222,13 @@ st --base base2
 expect "S13b attribute set of the base unreadable (read-tree fails): exit 0" 0 "$RC"
 expect "S13b the fidelity-config entry (a file exists on a side) is unevaluated scan_failed (count 1)" 1 "$(js 'j.entries.filter(e=>e.status==="unevaluated"&&e.reason==="scan_failed"&&e.fingerprint.startsWith("fidelity-config:")).length')"
 expect "S13b the probes-config entry (no such file on either side, no attribute question) stays stale no_config_change (count 1)" 1 "$(js 'j.entries.filter(e=>e.status==="stale"&&e.reason==="no_config_change"&&e.fingerprint.startsWith("probes-config:")).length')"
+
+# ---------- S14: a guarded file that is a symlink in HEAD (or .a1 itself) can never be cleared: unevaluated link_not_clearable ----------
+new_repo; mkdir -p "$R/.a1"; printf '{"test_globs":[]}\n' > "$R/fid-target.json"; G add -A; G commit -q -m cfg-base; G tag base3
+ln -s ../fid-target.json "$R/.a1/fidelity.json"; G add -A; G commit -q -m linked
+FP14="$(cfg_fp fidelity_config_changed)"
+dis add --kind config_change --fingerprint "$FP14" --reason "fixture" --by fx >/dev/null; G add -A; G commit -q -m store
+st --base base3
+expect "S14 a fingerprint entry for a symlinked guarded file: exit 0 (a report)" 0 "$RC"
+expect "S14 it is unevaluated link_not_clearable, not live (count 1)" 1 "$(js 'j.entries.filter(e=>e.status==="unevaluated"&&e.reason==="link_not_clearable").length')"
+expect "S14 nothing is live (count 0)" 0 "$(js 'j.summary.live')"

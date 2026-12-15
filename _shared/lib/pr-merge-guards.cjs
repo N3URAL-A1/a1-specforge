@@ -207,7 +207,10 @@ function guardState(project, baseSha, guard, trees) {
   const head = treeUnreadable ? { key: '', matched: [], special: null, variants: [] } : sideOf(project, 'HEAD', guard, headEntries);
   const unreadable = treeUnreadable || Boolean(base.blobUnreadable) || Boolean(head.blobUnreadable);
   const special = head.special || base.special;
-  const linkedHead = Boolean(head.linked);   // only the head side: a PR that repairs a linked base file must be mergeable
+  const linkedHead = Boolean(head.linked);
+  // `.a1` itself a symlink or submodule in the PR head (BL-2): the fingerprint names no target, so an entry could never say what it approved.
+  const linkedA1 = head.special === 'symlink' || head.special === 'submodule';
+  const notClearable = linkedHead || linkedA1;   // only the head side: a PR that repairs a linked base file must be mergeable
   const attrs = treeUnreadable ? { base: '', head: '' } : attrKeys(project, baseSha, guard, base, head);
   // An attribute change only matters while the guarded file exists on a side (no file, nothing for the loader to read).
   const fileOnASide = base.matched.length > 0 || head.matched.length > 0;
@@ -217,7 +220,7 @@ function guardState(project, baseSha, guard, trees) {
   // The attribute set is part of the fingerprint only when attributes changed, so the plain case keeps its golden fingerprint.
   const attrPart = attrsChanged ? `\nattributes:\n${attrs.head}` : (attrsUnreadable ? '\nattributes:\nunreadable' : '');
   const fingerprint = D.fingerprintOf(guard.rule, guard.rel, treeUnreadable ? 'unreadable-tree' : (unreadable ? unreadableBlobText(base, head, attrPart) : headFingerprintText(guard, head) + attrPart));
-  return { fingerprint, unreadable, base, head, special, linkedHead, attrsChanged, attrsUnreadable };
+  return { fingerprint, unreadable, base, head, special, linkedHead, notClearable, attrsChanged, attrsUnreadable };
 }
 
 /** Fingerprint text when a guarded blob cannot be read: the blob ids of both sides, so an entry covers exactly these objects and never "any unreadable blob". */
@@ -240,7 +243,7 @@ function configGuardStates(project, baseSha) {
   const trees = [a1TreeEntries(project, baseSha), a1TreeEntries(project, 'HEAD')];
   return new Map(CONFIG_GUARDS.map((guard) => {
     const state = guardState(project, baseSha, guard, trees);
-    return [guard.rule, state === null ? null : { fingerprint: state.fingerprint, unreadable: state.unreadable || state.attrsUnreadable, linked: state.linkedHead }];
+    return [guard.rule, state === null ? null : { fingerprint: state.fingerprint, unreadable: state.unreadable || state.attrsUnreadable, notClearable: state.notClearable }];
   }));
 }
 
@@ -253,8 +256,8 @@ function configFingerprints(project, baseSha) {
 function configChangeCheck(project, baseSha, entriesAtHead, guard, trees) {
   const state = guardState(project, baseSha, guard, trees);
   if (state === null) return { reasons: [] };
-  const { fingerprint, unreadable, base, head, special, linkedHead, attrsChanged, attrsUnreadable } = state;
-  const cleared = !linkedHead && entriesAtHead.some((e) => e.kind === CONFIG_KIND && e.fingerprint === fingerprint && e.review === 'upheld' && !D.isSelfReviewed(e) && !D.isRetired(e));
+  const { fingerprint, unreadable, base, head, special, linkedHead, notClearable, attrsChanged, attrsUnreadable } = state;
+  const cleared = !notClearable && entriesAtHead.some((e) => e.kind === CONFIG_KIND && e.fingerprint === fingerprint && e.review === 'upheld' && !D.isSelfReviewed(e) && !D.isRetired(e));
   if (cleared) return { reasons: [] };
   let change = 'changed';
   if (linkedHead) change = LINKED_FILE;   // first: the hint below names the link, and an unreadable sibling must not relabel it
@@ -266,9 +269,10 @@ function configChangeCheck(project, baseSha, entriesAtHead, guard, trees) {
   if (change === 'changed' && attrsChanged && base.key === head.key) change = 'attributes';
   const linkedPaths = linkedHead ? head.matched.filter((t) => SPECIAL_MODES[t.mode]).map((t) => t.path).join(', ') : '';
   const file = linkedPaths !== '' && !unreadable ? linkedPaths : !unreadable && !special && head.matched.length > 0 ? head.matched.map((t) => t.path).join(', ') : (!unreadable && !special && base.matched.length > 0 ? base.matched.map((t) => t.path).join(', ') : guard.rel);
+  const linkedA1Hint = 'the PR head makes .a1 a symlink or a submodule: make it a real directory (its target lives outside the reviewed tree); no disposition clears this';
   const linkedHint = 'the guarded file in the PR head is a symlink or gitlink: make it a regular file (a link cannot be reviewed, its target lives outside the guarded path); no disposition clears this';
   const retired = D.retiredByFingerprint(entriesAtHead, CONFIG_KIND).get(fingerprint); // spec 045 FR-009: explain a returning retired fingerprint
-  return { reasons: [{ reason: guard.reason, file, change, fingerprint, ...(retired ? { retired_disposition: retired } : {}), hint: linkedHead ? linkedHint : `disposition add --kind ${CONFIG_KIND} --fingerprint ${fingerprint} --reason <why> --by <you>; a second reviewer runs disposition review ${fingerprint} --verdict upheld --by <reviewer>; commit and push .a1/dispositions.json; run the merge check again` }] };
+  return { reasons: [{ reason: guard.reason, file, change, fingerprint, ...(retired ? { retired_disposition: retired } : {}), hint: notClearable ? (linkedHead ? linkedHint : linkedA1Hint) : `disposition add --kind ${CONFIG_KIND} --fingerprint ${fingerprint} --reason <why> --by <you>; a second reviewer runs disposition review ${fingerprint} --verdict upheld --by <reviewer>; commit and push .a1/dispositions.json; run the merge check again` }] };
 }
 
 /** All guarded config files in table order (fidelity first, so the existing reason order is unchanged). */
