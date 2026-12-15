@@ -3,7 +3,7 @@
 // product edit: replace a feature's depends_on or title, or a milestone's target (spec 028 FR-026/FR-027, spec 049).
 
 const path = require('path');
-const { parseFlags, nowIso, serializeNestedFrontmatter, parseNestedFrontmatter } = require('./io.cjs');
+const { parseFlags, nowIso, fail, serializeNestedFrontmatter, parseNestedFrontmatter } = require('./io.cjs');
 const { emitExitWithLock, acquireReservationsLock, failWithLock, writeAllOrNothing } = require('./locks.cjs');
 const { usage } = require('./help.cjs');
 const { productMirrorHook } = require('./vault-product-hook.cjs');
@@ -107,20 +107,11 @@ function planEdit(roadmapFm, flags) {
 /** --title mode: exclusive with every other mode flag, needs --by, value validated before the lock is taken. */
 function checkTitleMode(flags) {
   const others = ['depends-on', 'milestone', 'target'].filter((k) => k in flags);
-  if (others.length > 0) {
-    const msg = `product edit: --title cannot be combined with ${others.map((k) => `--${k}`).join(', ')} (one field per call)`;
-    process.stderr.write(`error: ${msg}\n`);
-    process.exit(1);
-  }
-  if (flags.by === undefined) {
-    process.stderr.write('error: product edit: --title requires --by <feature-id>\n');
-    process.exit(1);
-  }
+  if (others.length > 0) fail(`product edit: --title cannot be combined with ${others.map((k) => `--${k}`).join(', ')} (one field per call)`);
+  if (flags.by === undefined) fail('product edit: --title requires --by <feature-id>');
   const err = titleError(flags.title);
-  if (err) {
-    process.stderr.write(`error: product edit: ${err}\n`);
-    process.exit(1);
-  }
+  if (err) fail(`product edit: ${err}`);
+  if (flags._.length > 0) fail(`product edit: unexpected extra argument(s) ${JSON.stringify(flags._)} (quote a multi-word --title)`);
 }
 
 function cmdProductEdit(args) {

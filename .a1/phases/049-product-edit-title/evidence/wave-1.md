@@ -47,3 +47,10 @@ Diff content: 043 title in ROADMAP.md, index.json and feature.md (only the claus
 
 - Small safety addition not in the spec: `--title` values starting with `--` are refused ("looks like a flag"), because parseFlags would otherwise swallow a following flag such as `--dir` as the title.
 - One manual CLI run (`product edit --title 'He said "go"'`) was done on a scratch fixture inside TMPDIR (not through the hull) while debugging; it only wrote under /var/tmp/ai-harness-10/walter-049 and no vault mirror reached the real vault (checked).
+
+## Review round 1 (Reinhard MINORs) fix commit
+
+Changes: `--` prefix refusal and extra-argument refusal documented in help.cjs and SCHEMA.md; `product edit --title` now refuses (exit 1, nothing written) when positional args remain (unquoted multi-word title); `fail()` from io.cjs replaces hand-rolled stderr+exit; AC-001e body check is byte-exact (sha256 of the bytes after the closing `\n---\n`, fixture body has trailing blank lines and indented tail); the verbatim round-trip loop runs on 002 (has feature.md) and also asserts the feature.md title.
+- New cases: et-flaglike-title-dir, et-title-last-arg-no-value, et-extra-args-unquoted-title (each exit-1 + writes-nothing).
+- Red against the previous product-cmd-edit.cjs (git stash of that file only, new cases and docs kept): `278 passed, 2 failed`; the 2 FAIL are `et-extra-args-unquoted-title-exit-1-names-reason` and `-writes-nothing`. The flag-like and no-value cases were already refused by the previous code (documentation/test gaps only), so they pass there.
+- Green after fix: product-modules/run.sh `280 passed, 0 failed`, run-help 24/0, lint-tests exit 0.

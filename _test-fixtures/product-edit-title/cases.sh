@@ -26,6 +26,10 @@ et_tf() { [[ "$1" == "true" ]] && echo true || echo false; }
 et_eq() { [[ "$1" == "$2" ]] && echo true || echo false; }
 et_title() { jget "$(node "$TOOLS" product status --dir "$1" 2>/dev/null)" "d.features.find(f=>f.id==='$2').title"; }
 et_idx_title() { jget "$(cat "$1/index.json")" "d.features.find(f=>f.id==='$2').title"; }
+# et_body_sha <feature.md>: sha256 of the exact bytes after the closing frontmatter delimiter line (no shell trimming).
+et_body_sha() {
+  node -e 'const fs=require("fs"),c=require("crypto");const b=fs.readFileSync(process.argv[1]);const i=b.indexOf("\n---\n",3);process.stdout.write(i<0?"NO-DELIMITER":c.createHash("sha256").update(b.subarray(i+5)).digest("hex"))' "$1"
+}
 et_md_title() { # parsed with the repo's own frontmatter parser: the serializer may quote the value
   node -e 'const io=require(process.argv[1]);const fs=require("fs");process.stdout.write(String(io.parseNestedFrontmatter(fs.readFileSync(process.argv[2],"utf8")).fm.title))' "$REPO_ROOT/_shared/lib/io.cjs" "$1/features/$2/feature.md"
 }
@@ -40,7 +44,9 @@ et_refused() {
 
 et_g_happy() {
   local pd h md_body_before md_body_after; pd="$(et_fresh happy)"; et_feat_md "$pd" 002-second-feature
-  md_body_before="$(awk '/^---$/{n++; next} n>=2' "$pd/features/002-second-feature/feature.md")"
+  # trailing blank lines and a missing final newline are part of the body bytes the command must keep
+  printf '\n\n  indented tail  \n\n' >> "$pd/features/002-second-feature/feature.md"
+  md_body_before="$(et_body_sha "$pd/features/002-second-feature/feature.md")"
   et_run product edit --by 002-second-feature --title "Second feature, renamed" --dir "$pd"
   assert_rc "et-happy-exit-0" 0 "$et_RC" "$et_ERR"
   assert_true "et-happy-status-ok" "$(et_eq "$(jget "$et_OUT" 'd.status')" OK)"
@@ -55,8 +61,8 @@ et_g_happy() {
   assert_true "et-happy-other-features-untouched" "$(et_eq "$(et_title "$pd" 001-first-feature)|$(et_title "$pd" 003-third-feature)" "First Feature|Third Feature")"
   et_run product validate --dir "$pd"
   assert_true "et-happy-validate-valid" "$(et_eq "$(jget "$et_OUT" 'd.valid')" true)"
-  md_body_after="$(awk '/^---$/{n++; next} n>=2' "$pd/features/002-second-feature/feature.md")"
-  assert_true "et-body-unchanged-byte-for-byte" "$(et_tf "$([[ -n "$md_body_before" && "$md_body_after" == "$md_body_before" ]] && echo true)")"
+  md_body_after="$(et_body_sha "$pd/features/002-second-feature/feature.md")"
+  assert_true "et-body-unchanged-byte-for-byte" "$(et_tf "$([[ "$md_body_before" =~ ^[0-9a-f]{64}$ && "$md_body_after" == "$md_body_before" ]] && echo true)")"
   # repeat: unchanged
   h="$(tree_hash "$pd")"
   et_run product edit --by 002-second-feature --title "Second feature, renamed" --dir "$pd"
@@ -85,6 +91,12 @@ et_g_refusals() {
   et_refused "et-flags-with-milestone" "$pd" "cannot be combined" --by 002-second-feature --title "New" --milestone m1-first
   et_refused "et-flags-with-target" "$pd" "cannot be combined" --by 002-second-feature --title "New" --target 2026-12
   et_refused "et-flags-milestone-target" "$pd" "cannot be combined" --title "New" --milestone m1-first --target 2026-12
+  et_refused "et-flaglike-title-dir" "$pd" "looks like a flag" --by 002-second-feature --title --dir "$pd"
+  local h; h="$(tree_hash "$pd")"   # --title really is the last argument here (et_refused appends --dir)
+  et_run product edit --by 002-second-feature --dir "$pd" --title
+  assert_true "et-title-last-arg-no-value-exit-1-names-reason" "$(et_tf "$([[ $et_RC -eq 1 && "$et_ERR1" == *"must not be empty"* ]] && echo true)")"
+  assert_true "et-title-last-arg-no-value-writes-nothing" "$(et_eq "$(tree_hash "$pd")" "$h")"
+  et_refused "et-extra-args-unquoted-title" "$pd" "extra argument" --by 002-second-feature --title New title
   et_refused "et-flags-title-without-by" "$pd" "--title requires --by" --title "New"
 }
 
@@ -107,10 +119,11 @@ et_g_modes() {
   assert_true "et-long-ok-roundtrip" "$(et_eq "$(et_title "$pd" 002-second-feature)" "$long")"
   # titles that round trip must be accepted verbatim
   local t i=0
+  et_feat_md "$pd" 002-second-feature   # the verbatim loop runs on a feature that HAS a feature.md
   for t in "a: b" "[a, b]" "#x" "- x" "it's" 'say "hi"' "yes" "1.5" "~"; do
     i=$((i + 1))
-    et_run product edit --by 003-third-feature --title "$t" --dir "$pd"
-    assert_true "et-verbatim-$i-exit-0-all-three-equal" "$(et_tf "$([[ $et_RC -eq 0 && "$(et_title "$pd" 003-third-feature)" == "$t" && "$(et_idx_title "$pd" 003-third-feature)" == "$t" ]] && echo true)")"
+    et_run product edit --by 002-second-feature --title "$t" --dir "$pd"
+    assert_true "et-verbatim-$i-exit-0-all-three-equal" "$(et_tf "$([[ $et_RC -eq 0 && "$(et_title "$pd" 002-second-feature)" == "$t" && "$(et_idx_title "$pd" 002-second-feature)" == "$t" && "$(et_md_title "$pd" 002-second-feature)" == "$t" ]] && echo true)")"
   done
   et_run product validate --dir "$pd"
   assert_true "et-verbatim-validate-valid" "$(et_eq "$(jget "$et_OUT" 'd.valid')" true)"

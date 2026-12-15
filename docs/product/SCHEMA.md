@@ -112,7 +112,9 @@ regular file). Module-specific rules: §8.
   (the body is never touched). It refuses (exit 1, nothing written) an empty value, leading or trailing
   whitespace, a line break or other control character (U+0000-U+001F, U+007F), a value that does not read
   back as the same string through the frontmatter serializer/parser (`null`, `true`, `false`, `123`) and any
-  mix with `--depends-on`, `--milestone` or `--target`. There is no length cap. The changelog line reads
+  mix with `--depends-on`, `--milestone` or `--target`, a value that starts with `--` (it looks like a
+  flag, a value was probably forgotten) and extra arguments after the value (quote a multi-word title).
+  There is no length cap. The changelog line reads
   `feature '<id>' title set to <JSON-quoted title> — via product edit`.
 - Every edit mode takes `.product-stage.lock.json` and writes every output file in one all-or-nothing
   transaction with exactly one changelog line per call.

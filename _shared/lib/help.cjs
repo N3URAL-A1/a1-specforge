@@ -383,8 +383,9 @@ ${SPEC_INIT_HELP}
                   an empty value, leading or trailing whitespace, a line
                   break or other control character, a value that does not
                   read back as the same text (null, true, false, 123) and any
-                  mix with --depends-on, --milestone or --target; it has no
-                  length cap. Identical values: status unchanged, exit 0,
+                  mix with --depends-on, --milestone or --target, a value
+                  that starts with -- (looks like a flag) and extra
+                  arguments (quote a multi-word title); it has no length cap. Identical values: status unchanged, exit 0,
                   nothing written. One changelog line per call (a title call
                   logs the JSON-quoted new title).
   a1-tools product markers [--dir docs/product] [--level project|milestone|feature --id <id>]
