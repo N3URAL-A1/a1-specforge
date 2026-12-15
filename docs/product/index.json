@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-15T21:23:27.988Z",
+  "generated": "2026-12-15T22:56:34.213Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -424,8 +424,8 @@
       "depends_on": [],
       "started": null,
       "finished": null,
-      "spec_path": null,
-      "plan_path": null
+      "spec_path": "project/a1-specforge/spec/054-review-dedupe-verify.md",
+      "plan_path": "project/a1-specforge/plans/054-review-dedupe-verify-wave-plan.md"
     },
     {
       "id": "034-skill-trace-grading",
