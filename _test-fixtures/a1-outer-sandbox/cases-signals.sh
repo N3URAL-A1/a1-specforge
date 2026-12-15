@@ -395,12 +395,18 @@ sg_arms
 # red arm that "did not go red". Red-making change: look the SKIP up by the whole $want again (harness.sh gm_mutant) -> GMS1, GMS2 (six arms of the
 # signal cases went red in the CI of PR 243: SG3, SGU10 x2, SGU10b, SGU6, SGU6b).
 gms_probe() { echo "SKIP  SGU99: signal case, runs only with A1_OUTER_SANDBOX=1"; }
-gms_arm() { # gms_arm <want>: runs gm_mutant on the probe in a subshell and prints its verdict line
+gms_probe_partial() { echo "SKIP  SGU99 TMPDIR location: partial skip"; echo "PASS  SGU99b the case ran and passed under the mutant"; }
+gms_probe_pass() { echo "PASS  SGU99b the case ran and passed under the mutant"; }
+gms_arm() { # gms_arm <want> [probe fn]: runs gm_mutant on the probe in a subshell and prints its verdict line
   ( pass=0; fail=0; skip=0; GM_MUT_N=0
-    gm_mutant "probe" gms_probe "$1" 'OSBX_SD_EXPANDS=0   # 1 when' 'OSBX_SD_EXPANDS=0   # 1 when'
+    gm_mutant "probe" "${2:-gms_probe}" "$1" 'OSBX_SD_EXPANDS=0   # 1 when' 'OSBX_SD_EXPANDS=0   # 1 when'
     echo "counts pass=$pass fail=$fail skip=$skip" ) 2>&1
 }
 gms_out="$(gms_arm 'SGU99b')"
 check "GMS1 an arm naming a sub-case (SGU99b) of a case that skips as SGU99 counts as a named SKIP, not as a failure" "$([[ "$gms_out" = *"counts pass=0 fail=0 skip=1"* ]]; echo $?)" "$gms_out"
 gms_out="$(gms_arm 'SGU99 a long text')"
 check "GMS2 an arm naming a long text (SGU99 a long text) counts as a named SKIP, not as a failure" "$([[ "$gms_out" = *"counts pass=0 fail=0 skip=1"* ]]; echo $?)" "$gms_out"
+gms_out="$(gms_arm 'SGU99b' gms_probe_partial)"
+check "GMS3 a partial SKIP of the same id does not hide an arm whose case PASSED under the mutant (fail, not a named SKIP)" "$([[ "$gms_out" = *"counts pass=0 fail=1 skip=0"* ]]; echo $?)" "$gms_out"
+gms_out="$(gms_arm 'SGU99b' gms_probe_pass)"
+check "GMS4 an arm whose case only PASSED under the mutant still says 'did not go red'" "$([[ "$gms_out" = *"counts pass=0 fail=1 skip=0"* && "$gms_out" = *"passed under the mutant"* ]]; echo $?)" "$gms_out"

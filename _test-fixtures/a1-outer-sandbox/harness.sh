@@ -268,6 +268,8 @@ gm_mutant() {
   out="$( SCRIPT="$mdir/outer-sandbox.sh"; "$fn" 2>&1 )"
   case "$out" in
     *"FAIL  $want"*) ok "GM mutant $name: $want goes red" ;;
+    # the target PASSED under the mutant: a partial SKIP of the same id (hull_tmp_skip prints "SKIP  X TMPDIR location") must not hide that
+    *"PASS  $want"*) bad "GM mutant $name: $want did not go red (it passed under the mutant)" "$(printf '%s\n' "$out" | head -8)" ;;
     *"SKIP  $sid "*|*"SKIP  $sid:"*|*"SKIP  $sid2 "*|*"SKIP  $sid2:"*)
       # a SKIP of the target only counts when the UNMUTATED run skips it too (else the mutant itself caused the skip and the arm proved nothing)
       base_out="$( "$fn" 2>&1 )"
