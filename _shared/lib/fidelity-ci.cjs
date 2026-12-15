@@ -281,14 +281,16 @@ function applyCmd(state, cmd, cwd, depth) {
   return cwd;
 }
 
-function walkCommand(state, text, cwd, depth) {
+// `unknownReason`: the reason a recognized command adds when the run starts in an unknown directory (dynamic working-directory).
+function walkCommand(state, text, cwd, depth, unknownReason) {
   let here = cwd;
   const segments = text.replace(/\\\r?\n/g, ' ').split(/&&|\|\||;|\||\r?\n/).map((s) => s.trim()).filter(Boolean);
   for (const seg of segments) {
     const cmd = classify(tokenize(seg));
     if (cmd === null) continue;
-    if (here === null && cmd.kind !== 'cd') state.unresolved.push('command runs after a cd into an unknown directory');
-    else here = applyCmd(state, cmd, here, depth);
+    if (here === null) { // an unknown directory stays unknown: a cd adds nothing, any other command fails closed
+      if (cmd.kind !== 'cd') state.unresolved.push(unknownReason || 'command runs after a cd into an unknown directory');
+    } else here = applyCmd(state, cmd, here, depth);
   }
 }
 
@@ -298,8 +300,8 @@ function startState(root, runs) {
   const state = { root, cache: new Map(), seen: new Set(), invocations: [], unresolved: [] };
   for (const run of runs) {
     const cwd = run.wd ? joinDir('', run.wd) : '';
-    if (cwd === null) state.unresolved.push(`working-directory "${run.wd}" is dynamic or outside the repo`);
-    else walkCommand(state, run.text, cwd, 0);
+    const reason = cwd === null ? `working-directory "${run.wd}" is dynamic or outside the repo` : undefined;
+    walkCommand(state, run.text, cwd, 0, reason);
   }
   return state;
 }

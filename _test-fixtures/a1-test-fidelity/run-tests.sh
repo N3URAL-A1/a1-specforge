@@ -85,6 +85,12 @@
 #   fidelity-ci.cjs unwrap(): pnpm/yarn direct, versioned npx                                                   -> CI13ah
 #   fidelity-ci.cjs fileFinding() text + disposition.cjs FILE_LEVEL_RULES: cause-bound disposition             -> CI14c, CI14d
 #
+# Spec 053 (dynamic working-directory), measured red 2026-12-15 against the pre-fix lib (CI15c, CI15e, CI15f green there: guards):
+#   fidelity-ci.cjs startState(): dynamic working-directory pushes a reason without a test command -> CI15a, CI15b
+#   fidelity-ci.cjs walkCommand(): relative cd from an unknown directory resolved against the root  -> CI15d
+#   mutation of the new code: startState() pushes the reason at once, run text not walked           -> CI15a, CI15b
+#   mutation of the new code: walkCommand() resolves a cd from an unknown directory again           -> CI15d, CI15f
+#
 # Wave 8 (Q21), measured red 2026-10-21 the same way:
 #   test-fidelity.cjs scan(): dispositions not applied                            -> H4b (corrected claudia test stays flagged)
 unset A1_VAULT_ROOT A1_VAULT_WRITER_HOST A1_HOST_ID
@@ -618,6 +624,38 @@ expect "CI14a unresolved before the disposition" "unresolved_ci_match:tests/a.te
 G add -A; G commit -q -m disp >/dev/null; run_tf
 expect "CI14b disposition accepted (cause-bound via --text) and clears the finding: exit 0" "0|0" "$DRC|$RC"
 
+# CI15  Spec 053: a dynamic working-directory counts only when a test command runs in it; an unknown directory never
+#       becomes known through a relative cd. Reason texts stay byte-identical (D5).
+WD_DETAIL='working-directory "${{ runner.temp }}/snap" is dynamic or outside the repo'
+new_repo; ci_base
+wf '      - name: snapshot' '        working-directory: ${{ runner.temp }}/snap' '        run: |' '          set -e' '          echo "glob count: $(ls _test-fixtures/*/run*.sh | wc -l)"' '          bash bin/run-suites.sh --locale-native --extra-job x'
+put tests/a.test.ts; head_commit; run_tf
+expect "CI15a dynamic working-directory, run text without a test command (real snapshot step): test-not-in-ci" "test-not-in-ci:tests/a.test.ts" "$(rules_of)"
+new_repo; ci_base
+wf '      - working-directory: ${{ runner.temp }}/snap' '        run: echo hi' '      - working-directory: ${{ runner.temp }}/snap2' '        run: echo again' '      - run: npx vitest run tests/'
+put tests/a.test.ts; put misc/c.test.ts; head_commit; run_tf
+expect "CI15b two dynamic steps without a test command + root vitest step: only the unmatched file, as test-not-in-ci" "test-not-in-ci:misc/c.test.ts" "$(rules_of)"
+expect "CI15b ci_jobs lists no job for the unmatched file" "tests/a.test.ts" "$(js "Object.keys(j.ci_jobs || {}).sort().join('|')")"
+new_repo; ci_base
+wf '      - working-directory: ${{ runner.temp }}/snap' '        run: npx vitest run'
+put tests/a.test.ts; head_commit; run_tf
+expect "CI15c guard: dynamic working-directory + vitest: unresolved_ci_match" "unresolved_ci_match:tests/a.test.ts" "$(rules_of)"
+expect "CI15c guard: working-directory detail byte-identical" "$WD_DETAIL" "$(js 'j.findings[0].detail')"
+wf '      - working-directory: ../x' '        run: npx vitest run'; head_commit; run_tf
+expect "CI15c guard: ../x (outside the repo) is unresolved" "unresolved_ci_match:tests/a.test.ts" "$(rules_of)"
+expect "CI15c guard: ../x detail carries its own value" 'working-directory "../x" is dynamic or outside the repo' "$(js 'j.findings[0].detail')"
+new_repo; ci_base; wf '      - run: cd "$X" && cd tests && npx vitest run'; put tests/a.test.ts; head_commit; run_tf
+expect "CI15d relative cd from a dynamic cd stays unknown (never root-relative): unresolved_ci_match" "unresolved_ci_match:tests/a.test.ts" "$(rules_of)"
+new_repo; ci_base; wf '      - working-directory: ${{ runner.temp }}/snap' '        run: make check'; put tests/a.test.ts; head_commit; run_tf
+expect "CI15e guard: dynamic working-directory + opaque test command: unresolved_ci_match" "unresolved_ci_match:tests/a.test.ts" "$(rules_of)"
+expect "CI15e guard: working-directory detail" "$WD_DETAIL" "$(js 'j.findings[0].detail')"
+new_repo; ci_base; wf '      - working-directory: ${{ runner.temp }}/snap' '        run: npm test'; printf '{"scripts":{"test":"vitest run"}}\n' > "$R/package.json"
+put tests/a.test.ts; head_commit; run_tf
+expect "CI15e guard: dynamic working-directory + package-manager script: unresolved_ci_match" "unresolved_ci_match:tests/a.test.ts" "$(rules_of)"
+expect "CI15e guard: working-directory detail (no package.json lookup)" "$WD_DETAIL" "$(js 'j.findings[0].detail')"
+new_repo; ci_base; wf '      - working-directory: ${{ runner.temp }}/snap' '        run: cd tests && npx vitest run'; put tests/a.test.ts; head_commit; run_tf
+expect "CI15f dynamic working-directory + relative cd + vitest: unresolved_ci_match" "unresolved_ci_match:tests/a.test.ts" "$(rules_of)"
+expect "CI15f working-directory detail" "$WD_DETAIL" "$(js 'j.findings[0].detail')"
 
 # CI13k-ae  Review of PR #75 (Reinhard BLOCK): every probe was fail-open (file judged "in CI" though Playwright does not run it).
 # pwc <config source>: playwright.config.ts with exactly this source (testDir "e2e" unless the source says otherwise), committed.
