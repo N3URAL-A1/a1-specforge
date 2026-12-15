@@ -15,7 +15,7 @@
 #   Shapes seen on that code: NH10 = suite_red_on_head (implausible_crash), NH9 / NH1 = base_red_unreported, NH13 = exit 0 (env_red excuses it),
 #   NH5 with --bug and NH6 with --bug = exit 0 (cleared), NH8 = verdict pass with pre_existing_red [unit].
 #
-# MUTANT ARMS (Wave 5): see the end of the file. MUTANT_PLACEHOLDER
+# MUTANT ARMS (Wave 5): see the end of the file. Seven arms at the end of the file (five of SC-003 a-e, plus f, g on commandReason); each must report "killed".
 
 # nh_env <bare|hull> <fn> [args]: run a suite helper with A1_OUTER_SANDBOX unset (bare) or 1 (hull); the previous state is restored.
 nh_env() {
@@ -186,8 +186,47 @@ nh_case_doc() {
   expect "NH-DOC the pr-merge-check registry row names needs_hull (row found: count 1)" "yes|1" "$(has "$row" 'needs_hull')|$(printf '%s' "$row" | grep -c .)"
 }
 
+# ---------- NH16: the order of the guards in the real exported commandReason() ----------
+# A timed-out command never reaches exit 98 through the real runner (the group is killed with SIGKILL, so it has a signal), so the
+# order "timeout and signal win over 98" is pinned on the real function with real record shapes, not on a copy of its logic.
+nh_case_16() {
+  local got want="needs_hull,timeout,implausible_crash,command_failed,command_failed,needs_hull"
+  got="$(node -e 'const v=require(process.argv[1]);
+    const mk=(x)=>({exit_code:98,signal:null,timed_out:false,spawn_error:false,bare_run:true,passed:null,failed:null,failed_ids:[],...x});
+    console.log([mk({}),mk({timed_out:true}),mk({signal:"SIGTERM"}),mk({bare_run:false}),mk({exit_code:97}),mk({passed:3,failed:0})].map((r)=>v.commandReason(r,false)).join(","))' "$(dirname "$TOOLS")/lib/verify-run.cjs" 2>&1)"
+  expect "NH16 commandReason: bare 98 is needs_hull; with timed_out it is timeout, with a signal implausible_crash, not bare or exit 97 command_failed, 98 beats a zero-failure count" "$want" "$got"
+}
+
 nh_run_all() {
   nh_case_1; nh_case_2; nh_case_3; nh_case_4; nh_case_5; nh_case_6; nh_case_7; nh_case_8; nh_case_9; nh_case_10
-  nh_case_11; nh_case_12; nh_case_13; nh_case_14; nh_case_15; nh_case_doc
+  nh_case_11; nh_case_12; nh_case_13; nh_case_14; nh_case_15; nh_case_16; nh_case_doc
 }
 nh_run_all
+
+# ---------- mutant arms (spec 047 SC-003) ----------
+# nh_mutant <name> <file under _shared/lib> <needle> <replacement> <case fn> <label>...: a copy of _shared (a scratch dir below the suite root,
+# removed with it) gets ONE change; the case function runs against it in a subshell and every named label must report FAIL there. A needle that
+# does not occur exactly once is a FAIL of the arm, never a silent skip.
+NH_MUT_N=0
+nh_mutant() {
+  local name="$1" file="$2" needle="$3" repl="$4" fn="$5" mdir out label; shift 5
+  NH_MUT_N=$((NH_MUT_N + 1)); mk_workdir mdir "nh-mutant-$NH_MUT_N"; cp -R "$REPO_ROOT/_shared" "$mdir/_shared" || exit 2
+  out="$(node -e '
+    const fs = require("fs"); const [f, a, r] = process.argv.slice(1); const s = fs.readFileSync(f, "utf8"); const n = s.split(a).length - 1;
+    if (n !== 1) { console.error("needle found " + n + " times (want exactly 1): " + a); process.exit(3); }
+    fs.writeFileSync(f, s.replace(a, () => r));' "$mdir/_shared/lib/$file" "$needle" "$repl" 2>&1)" || { bad "NH mutant $name: the needle was not applied: $out"; return 0; }
+  out="$( TOOLS="$mdir/_shared/a1-tools.cjs"; "$fn" 2>&1 )"
+  for label in "$@"; do
+    case "$out" in *"FAIL  $label "*) ok "NH mutant $name: $label goes red (killed)" ;; *) bad "NH mutant $name: $label stayed green (survived)" ;; esac
+  done
+}
+nh_arm_a() { nh_case_1; nh_case_2; }
+nh_arm_b() { nh_case_1; nh_case_6; }
+nh_arm_d() { nh_case_3; nh_case_5; }
+nh_mutant "a detection off in commandReason" verify-run.cjs "if (r.exit_code === NEEDS_HULL_EXIT && r.signal === null && r.bare_run === true) return 'needs_hull';" "if (false) return 'needs_hull';" nh_arm_a NH1 NH2
+nh_mutant "b needs_hull removed from NEVER_PRE_EXISTING" verify-base.cjs "Object.freeze(['timeout', 'implausible_crash', 'needs_hull'])" "Object.freeze(['timeout', 'implausible_crash'])" nh_arm_b NH1 NH6
+nh_mutant "c hull and env condition removed (bare always true)" verify-run.cjs "return !cmd.hull && !cmd.wrapper && source[OUTER_SANDBOX_ENV] !== '1';" "return true;" nh_case_4 NH4
+nh_mutant "d merge-check split removed" pr-merge-check.cjs "return ids.length === 0 ? null : {" "return true ? null : {" nh_arm_d NH3 NH5
+nh_mutant "e bare_run not set on runner-path records" verify-run.cjs "const withBare = (rec) => ({ ...rec, bare_run: isBareRun({}, ctx.env) });" "const withBare = (rec) => rec;" nh_case_9 NH9
+nh_mutant "f 98 checked before the timeout" verify-run.cjs "if (r.timed_out) return 'timeout';" "if (r.timed_out && r.exit_code !== NEEDS_HULL_EXIT) return 'timeout';" nh_case_16 NH16
+nh_mutant "g signal guard removed from the 98 branch" verify-run.cjs "r.exit_code === NEEDS_HULL_EXIT && r.signal === null && r.bare_run === true" "r.exit_code === NEEDS_HULL_EXIT && r.bare_run === true" nh_case_16 NH16
