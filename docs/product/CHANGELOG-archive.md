@@ -189,3 +189,7 @@ Rotated entries beyond the 100-entry ROADMAP.md Changelog window (append-only, o
 - **2026-12-04** — 042-plan-major-coverage -> done — stage transition via `product stage`
 - **2026-12-07** — feature '043-test-sandbox-wrapper' added — new feature via `product add-feature`
 - **2026-12-07** — feature.md created for '043-test-sandbox-wrapper' — formal spec/plan attached via `product feature-init`
+- **2026-12-07** — feature '044-codex-on-request' added — new feature via `product add-feature`
+- **2026-12-07** — feature.md created for '044-codex-on-request' — formal spec/plan attached via `product feature-init`
+- **2026-12-08** — feature '045-specforge-test-guard' added — new feature via `product add-feature`
+- **2026-12-08** — feature '046-production-rmtree-guard' added — new feature via `product add-feature`
