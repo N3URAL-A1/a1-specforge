@@ -15,33 +15,6 @@
       "by": "059-hull-init-process",
       "at": "2026-12-15T11:33:15.959Z",
       "stage": "started"
-    },
-    {
-      "type": "code_scope",
-      "paths": [
-        "bin/check-unicode-safety.cjs",
-        "_test-fixtures/unicode-safety/run-tests.sh",
-        "_test-fixtures/CONVENTIONS.md",
-        "_test-fixtures/a1-lib-units/rm-char-golden/vault-tooling.txt",
-        "_shared/lib/dashboard-read.cjs",
-        "_shared/lib/depth-pass.cjs",
-        "_shared/lib/major-coverage.cjs",
-        "_shared/lib/xprov-filter.cjs",
-        "_test-fixtures/a1-ci-audit/parts/53-segments-and-names.sh",
-        "_test-fixtures/a1-depth-pass/run-tests.sh",
-        "_test-fixtures/a1-intent/cases/09-schema.sh",
-        "_test-fixtures/a1-owner/fixtures/followup-lib.cjs",
-        "_test-fixtures/a1-owner/fixtures/lifecycle-checks.cjs",
-        "_test-fixtures/a1-owner/fixtures/text-checks.cjs",
-        "_test-fixtures/a1-plan-major-coverage/mutate.sh",
-        "_test-fixtures/a1-plan-major-coverage/run-tests.sh",
-        "_test-fixtures/a1-xprov/parts/03-hardening.sh",
-        "_test-fixtures/a1-xprov/parts/33-handover-check.sh",
-        ".a1/phases/050-unicode-check-code-files/"
-      ],
-      "by": "035-unicode-check-code-files",
-      "at": "2026-12-15T15:53:02.296Z",
-      "stage": "started"
     }
   ]
 }

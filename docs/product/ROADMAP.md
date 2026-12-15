@@ -356,11 +356,11 @@ features:
   - id: 035-unicode-check-code-files
     milestone: continuous
     title: "Unicode safety check covers code files"
-    status: planned
-    stage: null
+    status: done
+    stage: done
     depends_on: []
-    started: null
-    finished: null
+    started: 2026-12-15
+    finished: 2026-12-15
     spec_path: project/a1-specforge/spec/050-unicode-check-code-files.md
     plan_path: project/a1-specforge/plans/050-unicode-check-code-files-wave-plan.md
   - id: 036-ci-cost-guard
@@ -701,12 +701,6 @@ None.
 
 ## Changelog
 
-- **2026-12-03** — 038-finding-to-gate -> complete — stage transition via `product stage`
-- **2026-12-03** — 038-finding-to-gate -> merge — stage transition via `product stage`
-- **2026-12-03** — 038-finding-to-gate -> origin-cleanup — stage transition via `product stage`
-- **2026-12-03** — 038-finding-to-gate -> done — stage transition via `product stage`
-- **2026-12-03** — feature '042-plan-major-coverage' added — new feature via `product add-feature`
-- **2026-12-03** — feature.md created for '042-plan-major-coverage' — formal spec/plan attached via `product feature-init`
 - **2026-12-03** — 042-plan-major-coverage -> complete — stage transition via `product stage`
 - **2026-12-04** — 042-plan-major-coverage -> review — stage transition via `product stage`
 - **2026-12-04** — 042-plan-major-coverage -> verify — stage transition via `product stage`
@@ -801,6 +795,12 @@ None.
 - **2026-12-15** — feature.md created for '057-store-putfile-link-window' — formal spec/plan attached via `product feature-init`
 - **2026-12-15** — 056-config-guard-unreadable-blob -> done — stage transition via `product stage`
 - **2026-12-15** — 057-store-putfile-link-window -> done — stage transition via `product stage`
+- **2026-12-15** — 035-unicode-check-code-files -> complete — stage transition via `product stage`
+- **2026-12-15** — 035-unicode-check-code-files -> review — stage transition via `product stage`
+- **2026-12-15** — 035-unicode-check-code-files -> verify — stage transition via `product stage`
+- **2026-12-15** — 035-unicode-check-code-files -> merge — stage transition via `product stage`
+- **2026-12-15** — 035-unicode-check-code-files -> origin-cleanup — stage transition via `product stage`
+- **2026-12-15** — 035-unicode-check-code-files -> done — stage transition via `product stage`
 
 ## Appendix — migrated details
 
