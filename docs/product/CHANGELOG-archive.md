@@ -203,3 +203,6 @@ Rotated entries beyond the 100-entry ROADMAP.md Changelog window (append-only, o
 - **2026-12-08** — 044-codex-on-request -> done — stage transition via `product stage`
 - **2026-12-08** — 045-specforge-test-guard -> merge — stage transition via `product stage`
 - **2026-12-08** — 045-specforge-test-guard -> origin-cleanup — stage transition via `product stage`
+- **2026-12-08** — 045-specforge-test-guard -> done — stage transition via `product stage`
+- **2026-12-09** — feature '049-owner-questions-via-oskar' added — new feature via `product add-feature`
+- **2026-12-09** — feature.md created for '049-owner-questions-via-oskar' — formal spec/plan attached via `product feature-init`
