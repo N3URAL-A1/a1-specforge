@@ -43,6 +43,10 @@ ${SPEC_INIT_HELP}
 
   a1-tools fix next-suffix <project-slug> <YYYY-MM-DD>
   a1-tools fix update-status <bug-path> <new-status> [flags]
+                  Flags: --recommended-code-agent --fix-commit --verify-result --duplicate-of --project <dir> --diff-base <ref>.
+                  "fixed" repeats the class sweep; --diff-base <ref> replaces the recorded class_sweep_base for this check only (it is not
+                  written to the file, and ignored for other statuses). A base (recorded or given) that is not a commit of the project is
+                  refused: exit 1 class_sweep_base_missing.
   a1-tools fix list <project-slug> [--status=<s>] [--severity=<s>]
   a1-tools fix find-duplicates <project-slug> <keyword> [<keyword>...]
   a1-tools fix integrity-check --fix-id <YYYY-MM-DD>-<bug-slug>

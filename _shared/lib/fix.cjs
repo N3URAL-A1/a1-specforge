@@ -76,6 +76,7 @@ function cmdFixUpdateStatus(args) {
     'duplicate-of': 'value',
     project: 'value',
     'enforced-since': 'value',
+    'diff-base': 'value',
   });
   const bugPath = resolveVaultPath(bugPathInput);
   if (!fs.existsSync(bugPath)) fail(`bug file not found: ${bugPath}`);
