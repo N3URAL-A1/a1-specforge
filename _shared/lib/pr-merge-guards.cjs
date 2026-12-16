@@ -35,7 +35,7 @@ const CONFIG_RULE = 'fidelity-config';
 /** Guarded config files: a change base..HEAD blocks the merge until a second reviewer upholds a config_change disposition (rule = fingerprint namespace). */
 const CONFIG_GUARDS = [
   { rel: FIDELITY_REL, reason: 'fidelity_config_changed', rule: CONFIG_RULE },
-  { rel: PROBES_REL, reason: 'probes_config_changed', rule: 'probes-config' },
+  { rel: PROBES_REL, reason: 'probes_config_changed', rule: 'probes-config', exact: true },   // exact: YAML, the indentation carries meaning (backlog 9)
 ];
 // Files a merge-check run (or the a1-pr-review run before it) writes: the verify cache, the gate log and the review output dir
 // `.a1-review/`. They are git-excluded in a healthy checkout, but a repo that lost the exclude must not block.
@@ -130,10 +130,10 @@ function treeRecords(buf) {
   return out;
 }
 
-/** The text of a path when it is valid UTF-8 (so fingerprints of ordinary names do not change), else `bytes:<hex>`. */
+/** The text of a path when it is valid UTF-8 (so fingerprints of ordinary names do not change), else `\0bytes:<hex>`. A git path never holds a NUL, so the prefix cannot be the text of a real name (backlog 15). */
 function pathKeyOf(bytes) {
   const text = bytes.toString('utf8');
-  return Buffer.from(text, 'utf8').equals(bytes) ? text : `bytes:${bytes.toString('hex')}`;
+  return Buffer.from(text, 'utf8').equals(bytes) ? text : `\0bytes:${bytes.toString('hex')}`;
 }
 
 /**
@@ -252,8 +252,9 @@ const encodeFields = (fields) => '\0' + fields.map((f) => `${String(f).length}:$
 function headFingerprintText(guard, head) {
   // A plain text that holds a NUL byte is never plain: the structured form always has NULs, so the two spaces cannot collide (Samuel, BL-1 review).
   const plain = head.matched.length === 1 && head.matched[0].path === guard.rel && head.matched[0].mode !== SYMLINK && !head.special && !(head.matched[0].text || '').includes('\0');
-  if (plain) return head.matched[0].text === null ? '' : head.matched[0].text;
-  if (head.matched.length === 0 && !head.special) return '';
+  // A guard marked `exact` (YAML) hashes its text byte for byte (structured form); the JSON guard keeps the whitespace-normalised plain form and its golden fingerprints.
+  if (plain) { const text = head.matched[0].text === null ? '' : head.matched[0].text; return guard.exact ? encodeFields(['text', text]) : text; }
+  if (head.matched.length === 0 && !head.special) return guard.exact ? encodeFields(['text', '']) : '';
   return encodeFields(['head', head.special || '', String(head.variantIds.length), ...head.variantIds, String(head.matched.length), ...head.matched.flatMap((t) => [t.path, t.mode, t.text === null ? '' : t.text])]);
 }
 
@@ -296,7 +297,8 @@ function guardState(project, baseSha, guard, trees) {
   const attrFields = attrsChanged ? ['changed', attrs.head] : (attrsUnreadable ? ['unreadable', ''] : null);
   const content = unreadable ? unreadableBlobText(base, head, attrFields) : headFingerprintText(guard, head);
   const fingerprint = D.fingerprintOf(guard.rule, guard.rel, treeUnreadable ? encodeFields(['unreadable-tree']) : (attrFields && !unreadable ? encodeFields(['attrs', content, ...attrFields]) : content));
-  return { fingerprint, unreadable, tooLarge, base, head, special, linkedHead, linkedA1, notClearable, attrsChanged, attrsUnreadable };
+  const baseTooLargeOnly = baseEntries === TOO_LARGE && headEntries !== TOO_LARGE;
+  return { fingerprint, unreadable, tooLarge, baseTooLargeOnly, base, head, special, linkedHead, linkedA1, notClearable, attrsChanged, attrsUnreadable };
 }
 
 /** Fingerprint text when a guarded blob cannot be read: the blob ids of both sides, so an entry covers exactly these objects and never "any unreadable blob". */
@@ -347,11 +349,13 @@ function configChangeCheck(project, baseSha, entriesAtHead, guard, trees) {
   const file = linkedPaths !== '' && !unreadable ? linkedPaths : !unreadable && !special && head.matched.length > 0 ? head.matched.map((t) => t.path).join(', ') : (!unreadable && !special && base.matched.length > 0 ? base.matched.map((t) => t.path).join(', ') : guard.rel);
   const linkedVariantHint = 'a non-ASCII name under .a1 is a symlink or gitlink, or there are more than 20000 of them, in the PR head: remove them or make them regular files; no disposition clears this';
   const tooLargeHint = 'the .a1 tree listing or its attribute output is too large for the guard (very many or very long paths under .a1): remove the surplus paths; no disposition clears this';
+  // Only the base listing is too large (the head is readable): a PR cannot remove paths from main, so removing is not the way out (backlog 14).
+  const baseTooLargeHint = 'the .a1 tree listing of the BASE branch is too large for the guard, so this PR cannot be compared with it: removing paths in the PR does not help; the owner repairs the base (fewer or shorter paths under .a1 on main); no disposition clears this';
   const unreadableHint = 'a git tree or the attribute set of a side cannot be read (missing objects, partial clone): fetch the objects and run the check again; no disposition clears this';
   const linkedA1Hint = 'the PR head makes .a1 a symlink or a submodule: make it a real directory (its target lives outside the reviewed tree); no disposition clears this';
   const linkedHint = 'the guarded file in the PR head is a symlink or gitlink: make it a regular file (a link cannot be reviewed, its target lives outside the guarded path); no disposition clears this';
   const retired = D.retiredByFingerprint(entriesAtHead, CONFIG_KIND).get(fingerprint); // spec 045 FR-009: explain a returning retired fingerprint
-  return { reasons: [{ reason: guard.reason, file, change, fingerprint, ...(retired ? { retired_disposition: retired } : {}), hint: notClearable ? (linkedHead ? linkedHint : (linkedA1 ? linkedA1Hint : (tooLarge ? tooLargeHint : ((head.variantLinked || head.variants.length > MAX_VARIANT_PATHS) ? linkedVariantHint : unreadableHint)))) : `disposition add --kind ${CONFIG_KIND} --fingerprint ${fingerprint} --reason <why> --by <you>; a second reviewer runs disposition review ${fingerprint} --verdict upheld --by <reviewer>; commit and push .a1/dispositions.json; run the merge check again` }] };
+  return { reasons: [{ reason: guard.reason, file, change, fingerprint, ...(retired ? { retired_disposition: retired } : {}), hint: notClearable ? (linkedHead ? linkedHint : (linkedA1 ? linkedA1Hint : (tooLarge ? (state.baseTooLargeOnly ? baseTooLargeHint : tooLargeHint) : ((head.variantLinked || head.variants.length > MAX_VARIANT_PATHS) ? linkedVariantHint : unreadableHint)))) : `disposition add --kind ${CONFIG_KIND} --fingerprint ${fingerprint} --reason <why> --by <you>; a second reviewer runs disposition review ${fingerprint} --verdict upheld --by <reviewer>; commit and push .a1/dispositions.json; run the merge check again` }] };
 }
 
 /** All guarded config files in table order (fidelity first, so the existing reason order is unchanged). */
@@ -360,4 +364,4 @@ function configChangeChecks(project, baseSha, entriesAtHead) {
   return { reasons: CONFIG_GUARDS.flatMap((guard) => configChangeCheck(project, baseSha, entriesAtHead, guard, trees).reasons) };
 }
 
-module.exports = { SHA_RE, headReasons, dispositionsUncommitted, configChangeChecks, configFingerprints, configGuardStates, CONFIG_GUARDS, statusPaths, CONFIG_KIND, CONFIG_RULE };
+module.exports = { SHA_RE, headReasons, dispositionsUncommitted, configChangeChecks, configFingerprints, configGuardStates, CONFIG_GUARDS, statusPaths, CONFIG_KIND, CONFIG_RULE, pathKeyOf };

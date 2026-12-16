@@ -531,3 +531,21 @@ expect "G61 golden: valid UTF-8 variant + attribute line: fingerprint of the pre
 # G62 (item 12): a base full of variants that the PR removes is a repair, not too large: base-only variants are not asked from check-attr.
 mg_pr g62 mg_base_both; mg_files_many; mg_git "$MG_P" branch -f main HEAD; for MG_I in $(seq 1 1000); do rm -f "$MG_P/.a1/"$'\xc5\xbf'"v$MG_I"; done; mg_commit "repair: variants removed"
 expect "G62 repair PR with a variant-heavy base and a small attribute buffer: not too large, clearable" "false,false" "$(cd "$MG_P" && A1_GUARD_ATTR_MAX_BUFFER=2000 node -e 'const G=require(process.argv[1]);const b=require("child_process").execFileSync("git",["rev-parse","main"],{encoding:"utf8"}).trim();console.log([...G.configGuardStates(process.cwd(),b).values()].map(x=>String(x&&x.notClearable)).join(","))' "$SHARED/lib/pr-merge-guards.cjs")"
+
+# --- backlog 9, 14, 15 (2026-12-16) ----------------------------------------------------------------------------------------------
+# G63 (item 9): .a1/live-probes.yaml is hashed byte for byte (the indentation carries meaning); .a1/fidelity.json (JSON) keeps its whitespace-normalised, golden fingerprint.
+mg_pr g63 mg_base_both; printf 'k: |\n  a\n   b\n' > "$MG_P/.a1/live-probes.yaml"; mg_commit "yaml a"; MG_FP63A="$(mg_fp_of probes_config_changed)"
+printf 'k: |\n  a\n  b\n' > "$MG_P/.a1/live-probes.yaml"; mg_commit "yaml b (indentation only)"; MG_FP63B="$(mg_fp_of probes_config_changed)"
+expect "G63 two YAML texts that differ only in indentation have different fingerprints" "differ" "$([[ "$MG_FP63A" != "$MG_FP63B" && "$MG_FP63A" != none && "$MG_FP63B" != none ]] && echo differ || echo "same:$MG_FP63A:$MG_FP63B")"
+mg_pr g63j mg_base_both; printf '{"db_wrappers": ["a"]}\n' > "$MG_P/.a1/fidelity.json"; mg_commit "json a"; MG_FP63C="$(mg_fp_of fidelity_config_changed)"
+printf '{"db_wrappers":   ["a"]}\n' > "$MG_P/.a1/fidelity.json"; mg_commit "json b (a longer run of spaces only)"; MG_FP63D="$(mg_fp_of fidelity_config_changed)"
+expect "G63b JSON keeps its whitespace-normalised fingerprint (golden unchanged)" "same" "$([[ "$MG_FP63C" == "$MG_FP63D" && "$MG_FP63C" != none ]] && echo same || echo "differ:$MG_FP63C:$MG_FP63D")"
+# G64 (item 15): the key of an invalid-UTF-8 path cannot be the text of a real name: no git path holds a NUL.
+expect "G64 a path key of invalid bytes differs from the literal text 'bytes:<hex>'" "differ" "$(node -e 'const G=require(process.argv[1]);const inv=G.pathKeyOf(Buffer.from([0xff,0x6e]));const lit=G.pathKeyOf(Buffer.from("bytes:ff6e"));console.log(inv!==lit&&inv.startsWith("\0")&&lit==="bytes:ff6e"?"differ":"same:"+JSON.stringify([inv,lit]))' "$SHARED/lib/pr-merge-guards.cjs")"
+expect "G64b a valid UTF-8 path keeps its plain text key" "ä/x" "$(node -e 'const G=require(process.argv[1]);console.log(G.pathKeyOf(Buffer.from("ä/x")))' "$SHARED/lib/pr-merge-guards.cjs")"
+# G65 (item 14): a listing that is too large on the BASE side only (the PR removes the paths) gets a hint for the base, not "remove the surplus paths".
+mg_pr g65 mg_base_both; mg_files_many; mg_git "$MG_P" branch -f main HEAD; for MG_I in $(seq 1 1000); do rm -f "$MG_P/.a1/"$'\xc5\xbf'"v$MG_I"; done; mg_commit "repair: variants removed"
+MG_H65="$(cd "$MG_P" && A1_GUARD_LS_MAX_BUFFER=2048 node -e 'const G=require(process.argv[1]);const b=require("child_process").execFileSync("git",["rev-parse","main"],{encoding:"utf8"}).trim();const r=G.configChangeChecks(process.cwd(),b,[]).reasons[0];console.log(r.hint)' "$SHARED/lib/pr-merge-guards.cjs")"
+expect_has "G65 base-only too large: the hint names the BASE" "$MG_H65" "of the BASE"
+expect "G65 ... and does not tell the PR to remove paths" "0" "$([[ "$MG_H65" == *"remove the surplus paths"* ]] && echo 1 || echo 0)"
+expect_has "G65b head too large keeps the old hint" "$MG_H59" "remove the surplus paths"
