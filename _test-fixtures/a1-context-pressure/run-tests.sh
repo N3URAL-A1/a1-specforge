@@ -6,7 +6,8 @@
 # PASS / FAIL / SKIP lines and checks that nothing touched ~/.claude. Large inputs are generated at run time inside
 # the scratch tree; nothing above 1 MB is committed. The log dir of every case is a scratch dir (A1_HOOK_LOG_DIR).
 #
-# Wave 1 holds runtime-checks.cjs; later waves add more check files (the exact list is pinned in the last wave).
+# The exact list of check files is pinned below (Wave 4): runtime (W1), log (W2), measure (W3), gate and attack (W4).
+# fs-spy.cjs, proc-lib.cjs, gen-transcript.cjs and fixture-hook.cjs are helpers, not check files.
 set -u
 
 SUITE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -28,11 +29,16 @@ for f in "$SUITE_DIR"/*-checks.cjs; do
   [[ -f "$f" ]] && files+=("$f")
 done
 
-if [[ ${#files[@]} -ge 1 ]]; then
-  echo "PASS  RT-CHECK-FILES ${#files[@]} check file(s) found"
+EXPECTED_FILES="attack-checks.cjs gate-checks.cjs log-checks.cjs measure-checks.cjs runtime-checks.cjs"
+found_names=""
+for f in "${files[@]}"; do
+  found_names="${found_names:+$found_names }$(basename "$f")"
+done
+if [[ "$found_names" == "$EXPECTED_FILES" ]]; then
+  echo "PASS  RT-CHECK-FILES the exact check-file list: $found_names"
   pass=$((pass + 1))
 else
-  echo "FAIL  RT-CHECK-FILES no *-checks.cjs file in $SUITE_DIR"
+  echo "FAIL  RT-CHECK-FILES want [$EXPECTED_FILES] found [$found_names] in $SUITE_DIR"
   fail=$((fail + 1))
 fi
 
