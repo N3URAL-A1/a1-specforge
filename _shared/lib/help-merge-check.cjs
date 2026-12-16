@@ -20,6 +20,10 @@ const MERGE_CHECK_HELP = `  a1-tools pr merge-check --pr <n> [--base <ref>] [--b
                   zero_tests, implausible_crash, retry and the --bug path are verdicts of the local run (why: counting_reporter); a base-red suite cleared with --bug
                   needs --no-ci-evidence (CI red stays ci_check_red). --no-ci-evidence does not parse ci_evidence at all.
                   The report carries ci_evidence {used, why, checks}.
+                  A hull PR (--known-good-hull, no CI evidence: the real-hull cases are named SKIPs in CI, so CI proves nothing about them) must still not have a red
+                  CI: besides the required checks, ALL checks of the PR head are read; a red one gives ci_red_hull_pr, a pending one ci_pending_hull_pr, none
+                  reported at all ci_missing_hull_pr (exit 1, skipped is green). The report carries hull_ci {total, red, pending}. "gh pr checks --required" alone
+                  does not see checks that the repo does not list as required.
                   Local run (spec 027 slice 3): the base side is lazy (only commands red on head or with a counting reporter run on base) and the suites run through the
                   BASE sha's runner (suites.runner_source "base", or "none" with suites.runner.fallback when the plan is not eligible); suites.runner and suites.base_run carry the
                   per-side evidence, suites.lock_wait_ms the time spent waiting for the verify and runner locks. The ci_evidence path takes no lock (lock_wait_ms null).
