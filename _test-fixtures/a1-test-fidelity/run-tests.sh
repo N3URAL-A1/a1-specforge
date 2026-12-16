@@ -102,6 +102,15 @@
 #   mutation of the new code: a recognized command inside a frame goes through applyCmd             -> CI16a-c, CI16h, CI16m0 sub-*/group-cd-in
 #   mutation of the new code: scanToken() does not count `$(` depth                                 -> CI16k
 #   mutation of the new code: closeFrames() leaves the directory known after an unmatched closer    -> CI16i, CI16j
+# Spec 055 wave 2 (wrappers, node --test), measured red 2026-12-16 against 86315f8 (102 FAIL; CI16r and the no-test matrix rows are guards, green there):
+#   fidelity-ci.cjs walkCommand(): timeout/xargs/`sh -c`/env/time heads not recognized, node --test unknown -> CI16m-w, CI16m0 (wrapper and node rows)
+#   mutation of the new code: wrapperCmd() drops xargs from the wrapper set                         -> CI16o
+#   mutation of the new code: wrapperCmd() does not walk the -c operand                             -> CI16m, CI16n, CI16s
+#   mutation of the new code: strVerdict() depth bound removed                                      -> CI16t
+#   mutation of the new code: stripInfo() never reports the env/time stop                           -> CI16p, CI16q, CI16s
+#   mutation of the new code: node --test only looked for at t[1]                                   -> CI16w
+#   mutation of the new code: classify() node --test branch removed                                 -> CI16u, CI16v, CI16w
+#   mutation of the new code: wrapper reason pushed without a test command behind it                -> CI16r
 #
 # Wave 8 (Q21), measured red 2026-10-21 the same way:
 #   test-fidelity.cjs scan(): dispositions not applied                            -> H4b (corrected claudia test stays flagged)

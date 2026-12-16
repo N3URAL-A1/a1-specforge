@@ -14,7 +14,7 @@ const fs = require('fs');
 const path = require('path');
 const { globMatch, FidelityConfigError } = require('./fidelity-resolve.cjs');
 const { readText, joinDir, parentOf, buildMatcher, judge, judgeWhy } = require('./fidelity-ci-runners.cjs');
-const { tokenizeQ, readSegment, newScope, openFrames, closeFrames, inFrame, NO_SUBST } = require('./fidelity-ci-shell.cjs');
+const { tokenizeQ, readSegment, newScope, openFrames, closeFrames, inFrame, NO_SUBST, splitSegments, wrapperCmd } = require('./fidelity-ci-shell.cjs');
 
 const WORKFLOW_DIR = '.github/workflows';
 const MAX_DEPTH = 6;
@@ -152,15 +152,21 @@ function collectRuns(root, files) {
 
 const isSkipWord = (w) => SKIP_WORDS.has(w) || /^[A-Za-z_]\w*=/.test(w);
 
-function stripPrefix(t) {
+// `rest` is the command after the skip words. `stop` names an `env`/`time` that stands right before an operand this reader
+// cannot consume (`env -i`, `env -C dir`, `env "${A[@]}"`, `time -p`): the command behind it is not modelled (spec 055 FR-003).
+function stripInfo(t) {
   let i = 0;
+  let last = '';
   while (i < t.length) {
     const w = t[i];
-    if (isSkipWord(w)) i++;
-    else if (w === 'env') { i++; while (t[i] === '-u') i += 2; } else break;
+    if (isSkipWord(w)) { last = w; i++; } else if (w === 'env') { last = w; i++; while (t[i] === '-u') i += 2; } else break;
   }
-  return t.slice(i);
+  const next = t[i];
+  const unconsumable = next !== undefined && (next[0] === '-' || next.includes('$'));
+  return { rest: t.slice(i), stop: unconsumable && (last === 'env' || last === 'time') ? last : '' };
 }
+
+const stripPrefix = (t) => stripInfo(t).rest;
 
 function unwrap(t) {
   if (t[0] === 'npx' || t[0] === 'bunx') {
@@ -208,6 +214,7 @@ function classify(raw) {
   if (head === 'pytest' || head === 'py.test') return { kind: 'pytest', args: t.slice(1) };
   if (/^python3?$/.test(head) && t[1] === '-m' && t[2] === 'pytest') return { kind: 'pytest', args: t.slice(3) };
   if (head === 'playwright') return playwrightCmd(t);
+  if (head === 'node' && t.includes('--test', 1)) return { kind: 'opaque', head: 'node --test' };
   if (MANAGERS.has(head)) return managerCmd(head, t.slice(1));
   if (ALWAYS_OPAQUE.has(head) || (OPAQUE_WITH_TEST.has(head) && t[1] === 'test')) return { kind: 'opaque', head };
   return null;
@@ -272,10 +279,15 @@ function applyCmd(state, cmd, cwd, depth) {
     return d;
   }
   if (cmd.kind === 'opaque') state.unresolved.push(`unmodelled test command: ${cmd.head}`);
+  else if (cmd.kind === 'wrapper') state.unresolved.push(`test command behind ${cmd.w} is not modelled`);
+  else if (cmd.kind === 'deep') state.unresolved.push(`script nesting deeper than ${MAX_DEPTH}`);
   else if (cmd.kind === 'script') followScript(state, cmd, cwd, depth);
   else if (state.invocations.length < MAX_INVOCATIONS) state.invocations.push({ kind: cmd.kind, cwd, args: cmd.args });
   return cwd;
 }
+
+// What the wrapper reader in fidelity-ci-shell.cjs needs from this module (passed in: no require cycle).
+const shellLang = Object.freeze({ classify, strip: stripInfo, isSkip: isSkipWord, maxDepth: MAX_DEPTH });
 
 // `unknownReason`: the reason a recognized command adds when the run starts in an unknown directory (dynamic working-directory).
 // Spec 055: structural brackets are read first. A subshell restores the directory at its `)`, a group keeps it at its `}`.
@@ -293,11 +305,13 @@ function stepSegment(state, ctx, cmd, depth, unknownReason) {
 function walkCommand(state, text, cwd, depth, unknownReason) {
   let ctx = newScope(cwd);
   let subst = NO_SUBST;
-  const segments = text.replace(/\\\r?\n/g, ' ').split(/&&|\|\||;|\||\r?\n/).map((s) => s.trim()).filter(Boolean);
-  for (const seg of segments) {
-    const r = readSegment(tokenizeQ(seg), subst, isSkipWord);
+  const norm = text.replace(/\\\r?\n/g, ' ');
+  for (const { s, at } of splitSegments(norm)) {
+    const r = readSegment(tokenizeQ(s, at), subst, isSkipWord);
     subst = r.scope;
-    ctx = closeFrames(stepSegment(state, openFrames(ctx, r.opens), classify(r.tokens), depth, unknownReason), r.closes);
+    // Spec 055: a segment `classify` does not know may still hold a test command behind a wrapper (timeout, xargs, sh -c, env, time).
+    const cmd = classify(r.tokens) || wrapperCmd(r.rich, norm, depth, shellLang);
+    ctx = closeFrames(stepSegment(state, openFrames(ctx, r.opens), cmd, depth, unknownReason), r.closes);
   }
 }
 
@@ -370,4 +384,4 @@ function ciJobsFor(ctx) {
   return out;
 }
 
-module.exports = { testNotInCi, ciJobsFor, parseSteps };
+module.exports = { testNotInCi, ciJobsFor, parseSteps, shellLang };

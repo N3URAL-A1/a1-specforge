@@ -13,7 +13,8 @@ const path = require('path');
 const WD = '${{ runner.temp }}/snap';
 const WD_DETAIL = `working-directory "${WD}" is dynamic or outside the repo`;
 const SUB = 'test command inside a subshell or group is not modelled';
-const NOT_IN_CI = 'no workflow-reachable runner glob or ci_globs entry matches this test file';
+const NODE_TEST = 'unmodelled test command: node --test';
+const NOT_IN_CI ='no workflow-reachable runner glob or ci_globs entry matches this test file';
 const A = 'tests/a.test.ts';
 const B = 'other/b.test.ts';
 
@@ -21,6 +22,8 @@ const un = (detail) => ({ outcome: 'unresolved_ci_match', detail });
 const miss = { outcome: 'test-not-in-ci', detail: NOT_IN_CI };
 const hit = { outcome: 'hit' };
 const all = (files, want) => Object.fromEntries(files.map((f) => [f, want]));
+const W = (w) => un(`test command behind ${w} is not modelled`);
+const NODE = un(NODE_TEST);
 
 // row(id, run, files, known): `dyn` is every file unresolved with the spec 053 text unless `dynOverride` is given.
 function row(id, run, files, known, dynOverride) {
@@ -44,6 +47,46 @@ const ROWS = [
   row('for-do-sub', 'for d in tests; do (cd $d && npx vitest run); done', [A], { [A]: un('cd "$d" is dynamic or outside the repo') }),
   row('quoted-close', '( cd other; echo ")"; npx vitest run )', [A], { [A]: un(SUB) }),
   row('make-then-sub', 'make check && (npx vitest run)', [A], { [A]: un('unmodelled test command: make') }),
+  // Wave 2 (FR-003): wrappers. Exact `<w>` text; the dynamic column keeps the spec 053 text.
+  row('bash-c', 'bash -c "npx vitest run"', [A], { [A]: W('bash -c') }),
+  row('sh-c', "sh -c 'npx vitest run'", [A], { [A]: W('sh -c') }),
+  row('dash-c', 'dash -c "npx vitest run"', [A], { [A]: W('dash -c') }),
+  row('zsh-c', 'zsh -c "npx vitest run"', [A], { [A]: W('zsh -c') }),
+  row('bash-lc', 'bash -lc "npx vitest run"', [A], { [A]: W('bash -c') }),
+  row('bash-l-c', 'bash -l -c "npx vitest run"', [A], { [A]: W('bash -c') }),
+  row('bash-o-c', 'bash -o pipefail -c "npx vitest run"', [A], { [A]: W('bash -c') }),
+  row('timeout', 'timeout 60 npx vitest run', [A], { [A]: W('timeout') }),
+  row('xargs', 'echo tests | xargs npx vitest run', [A], { [A]: W('xargs') }),
+  row('xargs-n1', 'echo tests | xargs -n1 npx vitest run', [A], { [A]: W('xargs') }),
+  row('env-array', 'env "${EXTRA[@]}" npx vitest run', [A], { [A]: W('env') }),
+  row('env-i', 'env -i npx vitest run', [A], { [A]: W('env') }),
+  row('env-C', 'env -C other npx vitest run', [A, B], all([A, B], W('env'))),
+  row('env-chdir', 'env --chdir=other npx vitest run', [A, B], all([A, B], W('env'))),
+  row('time-p', 'time -p npx vitest run', [A], { [A]: W('time') }),
+  row('a1-office-env', 'env "${extra_env[@]}" pnpm exec playwright test "$spec" "${spec_args[@]}"', ['e2e/a.spec.ts'], { 'e2e/a.spec.ts': W('env') }),
+  // nested forms: one reason per segment, the outermost wrapper (or the subshell/group) is named
+  row('timeout-bash-c', 'timeout 60 bash -c "npx vitest run"', [A], { [A]: W('timeout') }),
+  row('env-i-bash-c', 'env -i bash -c "npx vitest run"', [A], { [A]: W('env') }),
+  row('sub-group-nested', '( { cd a; npx vitest run; } )', [A], { [A]: un(SUB) }),
+  row('sub-timeout', '(timeout 60 npx vitest run)', [A], { [A]: un(SUB) }),
+  row('sub-bash-c', '(bash -c "npx vitest run")', [A], { [A]: un(SUB) }),
+  row('bash-c-nested-quotes', `bash -c 'bash -c "npx vitest run"'`, [A], { [A]: W('bash -c') }),
+  // Wave 2 (FR-004): node --test is an opaque test command
+  row('node-test', 'node --test tests/', [A], { [A]: NODE }),
+  row('node-test-bare', 'node --test', [A], { [A]: NODE }),
+  row('node-test-file', 'node --test tests/a.test.ts', [A], { [A]: NODE }),
+  row('node-test-other', 'node --test other/', [A, B], all([A, B], NODE)),
+  row('node-script-test', 'node script.js --test', [A], { [A]: NODE }),
+  row('node-reporter-test', 'node --test-reporter=spec --test tests/', [A], { [A]: NODE }),
+  row('sub-node-test', '(node --test)', [A], { [A]: un(SUB) }),
+  row('timeout-node-test', 'timeout 60 node --test', [A], { [A]: W('timeout') }),
+  // guards: a wrapper or subshell around no test command adds no reason (the file stays test-not-in-ci, also in the dynamic column)
+  row('sub-echo', '(echo hi)', [A], { [A]: miss }, all([A], miss)),
+  row('timeout-sleep', 'timeout 5 sleep 1', [A], { [A]: miss }, all([A], miss)),
+  row('bash-c-echo', 'bash -c "echo x"', [A], { [A]: miss }, all([A], miss)),
+  row('bash-script', 'bash run.sh', [A], { [A]: miss }, all([A], miss)),
+  row('node-script', 'node script.js', [A], { [A]: miss }, all([A], miss)),
+  row('node-reporter-only', 'node --test-reporter=spec x.js', [A], { [A]: miss }, all([A], miss)),
 ];
 
 function workflow(run, wd) {
@@ -95,4 +138,5 @@ function main(argv) {
 }
 
 if (require.main === module) process.exit(main(process.argv));
-module.exports = { ROWS, runMatrix, sameOutcome, labelOf, WD, WD_DETAIL, SUB };
+const CELLS = ROWS.reduce((n, r) => n + 2 * r.files.length, 0); // rows x files x (known, dyn)
+module.exports = { ROWS, CELLS, runMatrix, sameOutcome, labelOf, WD, WD_DETAIL, SUB };

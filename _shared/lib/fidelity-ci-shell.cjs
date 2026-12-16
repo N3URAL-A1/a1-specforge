@@ -10,14 +10,14 @@
 const MAX_FRAMES = 1000; // deeper bracket nesting: the directory becomes unknown (fail closed)
 const NO_SUBST = Object.freeze({ d: 0, bt: false }); // start scope of one run text: no open `$(`, no open backtick
 
-/** Same tokens as the original tokenizer (quotes dropped, no escapes); `q` marks a token that came from quotes. */
-function tokenizeQ(seg) {
+/** Same tokens as the original tokenizer (quotes dropped, no escapes); `q` marks a token that came from quotes, `at` is its offset (plus `base`). */
+function tokenizeQ(seg, base = 0) {
   const out = [];
   const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
   let m;
   while ((m = re.exec(seg)) !== null) {
     const quoted = m[1] !== undefined || m[2] !== undefined;
-    out.push({ t: quoted ? (m[1] !== undefined ? m[1] : m[2]) : m[3], q: quoted });
+    out.push({ t: quoted ? (m[1] !== undefined ? m[1] : m[2]) : m[3], q: quoted, at: base + m.index });
   }
   return out;
 }
@@ -45,10 +45,10 @@ function scanToken(tok, scope) {
 function stripClosers(toks, scope) {
   let sc = scope;
   const parts = toks.map((x) => {
-    if (x.q) return { t: x.t, q: true, closes: 0 };
+    if (x.q) return { t: x.t, q: true, at: x.at, closes: 0 };
     const r = scanToken(x.t, sc);
     sc = r.scope;
-    return { t: x.t.slice(0, x.t.length - r.trailing), q: false, closes: r.trailing };
+    return { t: x.t.slice(0, x.t.length - r.trailing), q: false, at: x.at, closes: r.trailing };
   });
   return { parts, scope: sc };
 }
@@ -75,7 +75,8 @@ function readSegment(toks, scope, isSkip) {
     if (parts[at].t === '') at++;
   }
   for (const p of stripped) for (let i = 0; i < p.closes; i++) closes.push('sub');
-  return { tokens: parts.filter((p) => p.q || p.t !== '').map((p) => p.t), opens, closes, scope: next };
+  const rich = parts.filter((p) => p.q || p.t !== '');
+  return { tokens: rich.map((p) => p.t), rich, opens, closes, scope: next };
 }
 
 // ---------- directory scope: a persistent stack of frames, so every step returns a new context ----------
@@ -101,4 +102,92 @@ function closeFrames(ctx, closes) {
   }, ctx);
 }
 
-module.exports = { tokenizeQ, readSegment, newScope, openFrames, closeFrames, inFrame, NO_SUBST, MAX_FRAMES };
+// ---------- wrappers (spec 055 FR-003): a test command behind timeout, xargs, `sh -c`, env or time is seen but not modelled ----------
+
+const SHELLS = new Set(['bash', 'sh', 'dash', 'zsh']);
+const MAX_OPERANDS = 256; // suffix scan bound: a wrapper with more operands fails closed without a scan to the end
+const FLAG_WITH_ARG = new Set(['-o', '+o', '-O', '+O']);
+
+const baseName = (t) => t.slice(t.lastIndexOf('/') + 1);
+
+/** The same segments as `text.split(/&&|\|\||;|\||\r?\n/)` after trim and drop of empties, each with the offset of its first character in `text`. */
+function splitSegments(text) {
+  const out = [];
+  const re = /&&|\|\||;|\||\r?\n/g;
+  const push = (from, to) => {
+    const raw = text.slice(from, to);
+    const s = raw.trim();
+    if (s !== '') out.push({ s, at: from + (raw.length - raw.trimStart().length) });
+  };
+  let from = 0;
+  let m;
+  while ((m = re.exec(text)) !== null) { push(from, m.index); from = m.index + m[0].length; }
+  push(from, text.length);
+  return out;
+}
+
+/** The `-c` operand. A quote that the segment splitter cut in the middle of the string is closed again from the raw run text. */
+function operandText(tok, text) {
+  const quote = tok.t[0];
+  if (tok.q || (quote !== '"' && quote !== "'")) return tok.t;
+  const end = text.indexOf(quote, tok.at + 1);
+  return text.slice(tok.at + 1, end < 0 ? text.length : end);
+}
+
+/** `bash|sh|dash|zsh [flags] -c <operand>` (also `-lc`, `-ec`, `-l -c`, `-o pipefail -c`) at the head of `rich`: {w, operand}, else null. */
+function shellOperand(rich, text) {
+  const head = rich.length > 0 ? baseName(rich[0].t) : '';
+  if (!SHELLS.has(head)) return null;
+  for (let i = 1; i < rich.length && /^[-+]{1,2}[A-Za-z][\w-]*$/.test(rich[i].t); i += FLAG_WITH_ARG.has(rich[i].t) ? 2 : 1) {
+    if (/^-[A-Za-z]*c[A-Za-z]*$/.test(rich[i].t)) return rich[i + 1] === undefined ? null : { w: `${head} -c`, operand: operandText(rich[i + 1], text) };
+  }
+  return null;
+}
+
+/** Detect-only walk of a string: 'yes' when a test command (or a nested wrapper around one) could run in it, 'too-deep' past the nesting bound. */
+function strVerdict(str, depth, lang) {
+  if (depth > lang.maxDepth) return 'too-deep';
+  let scope = NO_SUBST;
+  for (const { s, at } of splitSegments(str)) {
+    const r = readSegment(tokenizeQ(s, at), scope, lang.isSkip);
+    scope = r.scope;
+    const cmd = lang.classify(r.tokens);
+    if (cmd !== null && cmd.kind !== 'cd') return 'yes';
+    const w = cmd === null ? wrapperCmd(r.rich, str, depth, lang) : null;
+    if (w !== null) return w.kind === 'deep' ? 'too-deep' : 'yes';
+  }
+  return 'no';
+}
+
+/** Does a test command run somewhere in these operand tokens? Every suffix is a possible command start, so nested wrappers need no recursion. */
+function operandsVerdict(ops, text, depth, lang) {
+  const scan = ops.slice(0, MAX_OPERANDS);
+  for (let k = 0; k < scan.length; k++) {
+    const sub = scan.slice(k);
+    const cmd = lang.classify(sub.map((x) => x.t));
+    if (cmd !== null && cmd.kind !== 'cd') return 'yes';
+    const sh = shellOperand(sub, text);
+    const v = sh === null ? 'no' : strVerdict(sh.operand, depth + 1, lang);
+    if (v !== 'no') return v;
+  }
+  return ops.length > MAX_OPERANDS ? 'yes' : 'no';
+}
+
+const verdictCmd = (v, w) => (v === 'yes' ? { kind: 'wrapper', w } : (v === 'too-deep' ? { kind: 'deep' } : null));
+
+/**
+ * `rich` is one segment that `classify` does not recognize. Returns {kind:'wrapper', w} when a test command could run behind it
+ * (w names the outermost wrapper), {kind:'deep'} past the nesting bound, else null (no reason: `bash -c "echo x"`, `timeout 5 sleep 1`).
+ * `text` is the run text the token offsets refer to; `depth` is the walk depth of the segment.
+ */
+function wrapperCmd(rich, text, depth, lang) {
+  const { rest, stop } = lang.strip(rich.map((x) => x.t));
+  const toks = rich.slice(rich.length - rest.length);
+  const sh = shellOperand(toks, text);
+  if (sh !== null) return verdictCmd(strVerdict(sh.operand, depth + 1, lang), sh.w);
+  const head = toks.length > 0 ? baseName(toks[0].t) : '';
+  const w = stop || (head === 'timeout' || head === 'xargs' ? head : '');
+  return w === '' ? null : verdictCmd(operandsVerdict(stop ? toks : toks.slice(1), text, depth, lang), w);
+}
+
+module.exports = { tokenizeQ, readSegment, newScope, openFrames, closeFrames, inFrame, NO_SUBST, MAX_FRAMES, splitSegments, wrapperCmd, strVerdict };
