@@ -59,4 +59,7 @@ The dyn column carries the spec 053 working-directory text byte-identical in eve
    a1-disposition has 1 FAIL (`F1 check modules scanned (count) expected 13, got 14`). The file is outside the wave's write set and code_scope, so it was not edited.
    One-line fix: change `13` to `14` on line 295 (the new module has no skip or ignore flag, the F-block checks that). Needs a decision (add the file to code_scope).
 2. A quote that the existing splitter cuts in the middle of a `-c`/echo string (for example `echo "x ; ) y"`) can show a lone `)` to the bracket reader.
-   Effect is the same class as today (old lib recognizes the segments as before); noted for Wave 2, where the `-c` operand is rejoined from the raw text.
+   CORRECTED in review round 1 (see review-round-1.md): this is NOT the same class as today. The old lib has no bracket reader, so a lone `)` was only a word. The new reader
+   treated it as a subshell closer: it closed an open frame early, later commands ran at the restored (known) directory and created an invocation (finding -> no finding), and a
+   command in the same segment as an unmatched `)` ran with the `)` stripped. Both were fixed in round 1 (closers resolved first, unmatched closer = unknown directory, `)` untrusted in
+   runs with `case`, `<<`, a backtick or a segment with an odd quote count).

@@ -26,9 +26,16 @@ const all = (files, want) => Object.fromEntries(files.map((f) => [f, want]));
 const W = (w) => un(`test command behind ${w} is not modelled`);
 const NODE = un(NODE_TEST);
 
-// row(id, run, files, known): `dyn` is every file unresolved with the spec 053 text unless `dynOverride` is given.
-function row(id, run, files, known, dynOverride) {
-  return { id, run, files, known, dyn: dynOverride || all(files, un(WD_DETAIL)) };
+const UNK = 'command runs after a cd into an unknown directory';
+const PY = 'tests/test_a.py';
+const unk = (files) => all(files, un(UNK));
+const EXTRA_ARG = 'script "test" gets extra arguments (")"...) that are not modelled';
+const TEST_SCRIPT = '{"scripts":{"test":"vitest run"}}\n';
+
+// row(id, run, files, known, dynOverride, pkg): `dyn` is every file unresolved with the spec 053 text unless `dynOverride` is given.
+// `pkg` is the text of package.json (default `{"name":"x"}`).
+function row(id, run, files, known, dynOverride, pkg) {
+  return { id, run, files, known, dyn: dynOverride || all(files, un(WD_DETAIL)), pkg };
 }
 
 const ROWS = [
@@ -94,6 +101,32 @@ const ROWS = [
   row('bash-script', 'bash run.sh', [A], { [A]: miss }, all([A], miss)),
   row('node-script', 'node script.js', [A], { [A]: miss }, all([A], miss)),
   row('node-reporter-only', 'node --test-reporter=spec x.js', [A], { [A]: miss }, all([A], miss)),
+  // Review round 1, BLOCKER A: a `)` that is no subshell closer (case pattern, cut quote, heredoc line, string over lines) never ends a frame early
+  row('ra-case-in-sub', '(cd other; case "$X" in a) ;; esac; npx vitest run)', [A, B], unk([A, B])),
+  row('ra-quote-semicolon', '(cd other; echo "x; ) y"; npx vitest run)', [A, B], unk([A, B])),
+  row('ra-bash-c-quote', '(cd other; bash -c "echo 1; ) x"; npx vitest run)', [A, B], unk([A, B])),
+  row('ra-quote-pipe', '(cd other; echo "a | ) b" && npx vitest run)', [A, B], unk([A, B])),
+  row('ra-heredoc', '(\ncd other\ncat <<EOF\n)\nEOF\nnpx vitest run\n)', [A, B], unk([A, B])),
+  row('ra-multiline-string', '(\ncd other\necho "a\n)\nb"\nnpx vitest run\n)', [A, B], unk([A, B])),
+  row('ra-script-case', 'npm test', [A, B], unk([A, B]), undefined, '{"scripts":{"test":"(cd other; case x in a) ;; esac; vitest run)"}}\n'),
+  row('ra-case-in-group', '{ cd other; case "$X" in a) ;; esac; npx vitest run; }', [A, B], unk([A, B])),
+  row('ra-case-in-sub-spaced', '( cd other; case "$X" in a) ;; esac; npx vitest run )', [A, B], unk([A, B])),
+  row('ra-group-quote-brace', '{ cd other; echo "x; } y"; npx vitest run; }', [A, B], unk([A, B])),
+  row('ra-nested-case', '( { cd other; case x in a) ;; esac; npx vitest run; } )', [A, B], unk([A, B])),
+  row('ra-backtick', '(cd other; echo `echo ;) x`; npx vitest run)', [A, B], unk([A, B])),
+  // Review round 1, BLOCKER B: a command in a segment with an unmatched `)` runs in an unknown directory, the closer is never dropped silently
+  row('rb-case-arm', 'case "$RUNNER" in\nvitest)\necho using vitest ;;\nesac', [A], unk([A])),
+  row('rb-case-arm-pytest', 'case "$RUNNER" in\npytest)\necho using pytest ;;\nesac', [PY], unk([PY])),
+  row('rb-cut-quote', "echo 'a\nvitest)\n'", [A], unk([A])),
+  row('rb-bare-arm', 'vitest)', [A], unk([A])),
+  row('rb-trailing-space', 'npx vitest run )', [A], unk([A])),
+  row('rb-trailing-arg', 'npx vitest run tests/a.test.ts)', [A], unk([A])),
+  row('rb-npm-test-extra', 'npm run test )', [A], { [A]: un(EXTRA_ARG) }, undefined, TEST_SCRIPT),
+  row('rb-stray-brace', '} npx vitest run', [A], unk([A])),
+  row('rb-double-closer', '( cd other; npx vitest run ) )', [A, B], unk([A, B])),
+  // Review round 1, minor: `--` and later flags before the -c operand are skipped
+  row('bash-c-dashdash', 'bash -c -- "npx vitest run"', [A], { [A]: W('bash -c') }),
+  row('bash-c-late-flag', 'bash -c -e "npx vitest run"', [A], { [A]: W('bash -c') }),
 ];
 
 function workflow(run, wd) {
@@ -102,10 +135,10 @@ function workflow(run, wd) {
   return head + step + run.split('\n').map((l) => `          ${l}`).join('\n') + '\n';
 }
 
-function writeCell(dir, run, wd, files) {
+function writeCell(dir, run, wd, files, pkg) {
   fs.mkdirSync(path.join(dir, '.github', 'workflows'), { recursive: true });
   fs.writeFileSync(path.join(dir, '.github', 'workflows', 'ci.yml'), workflow(run, wd));
-  fs.writeFileSync(path.join(dir, 'package.json'), '{"name":"x"}\n');
+  fs.writeFileSync(path.join(dir, 'package.json'), pkg || '{"name":"x"}\n');
   for (const f of files) {
     fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
     fs.writeFileSync(path.join(dir, f), 'it("a", () => { expect(1).toBe(1); });\n');
@@ -119,7 +152,7 @@ function outcomeOf(findings, file) {
 
 function runCell(lib, workDir, r, kind) {
   const dir = path.join(workDir, `${r.id}-${kind}`);
-  writeCell(dir, r.run, kind === 'dyn' ? WD : '', r.files);
+  writeCell(dir, r.run, kind === 'dyn' ? WD : '', r.files, r.pkg);
   const findings = lib.testNotInCi({ projectRoot: dir, testFiles: r.files });
   return r.files.map((file) => ({ id: r.id, kind, file, got: outcomeOf(findings, file), want: r[kind][file] }));
 }
@@ -139,6 +172,7 @@ const REASON_SHAPES = [
   /^test command behind (timeout|xargs|bash -c|sh -c|dash -c|zsh -c|env|time) is not modelled$/,
   /^cd ".*" is dynamic or outside the repo$/, // today's text, carries the cd operand
   /^unmodelled test command: [\w ()-]+$/, // today's text, `make`, `docker` ...
+  /^script "[\w:.-]+" gets extra arguments \(.*\.\.\.\) that are not modelled$/, // today's text, kept when a stripped `)` would hide it
 ];
 function escapeRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 const inVocab = (detail) => REASON_SHAPES.some((re) => re.test(detail));
@@ -148,7 +182,7 @@ function runJobs(libDir, workDir) {
   const lib = require(path.join(libDir, 'fidelity-ci.cjs'));
   return ROWS.flatMap((r) => ['known', 'dyn'].flatMap((kind) => {
     const dir = path.join(workDir, `${r.id}-${kind}`);
-    writeCell(dir, r.run, kind === 'dyn' ? WD : '', r.files);
+    writeCell(dir, r.run, kind === 'dyn' ? WD : '', r.files, r.pkg);
     let jobs;
     try { jobs = lib.ciJobsFor({ projectRoot: dir, testFiles: r.files }); } catch (e) { jobs = { threw: e.message }; }
     return r.files.map((file) => {
@@ -174,4 +208,4 @@ function main(argv) {
 
 if (require.main === module) process.exit(main(process.argv));
 const CELLS = ROWS.reduce((n, r) => n + 2 * r.files.length, 0); // rows x files x (known, dyn)
-module.exports = { ROWS, CELLS, runMatrix, sameOutcome, labelOf, WD, WD_DETAIL, SUB };
+module.exports = { ROWS, CELLS, runMatrix, sameOutcome, labelOf, writeCell, outcomeOf, report, WD, WD_DETAIL, SUB, A, B };

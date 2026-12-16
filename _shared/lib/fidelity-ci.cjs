@@ -14,7 +14,7 @@ const fs = require('fs');
 const path = require('path');
 const { globMatch, FidelityConfigError } = require('./fidelity-resolve.cjs');
 const { readText, joinDir, parentOf, buildMatcher, judge, judgeWhy } = require('./fidelity-ci-runners.cjs');
-const { tokenizeQ, readSegment, newScope, openFrames, closeFrames, inFrame, NO_SUBST, splitSegments, wrapperCmd } = require('./fidelity-ci-shell.cjs');
+const { tokenizeQ, readSegment, newScope, openFrames, closeFrames, closersMatch, parenUntrusted, inFrame, NO_SUBST, splitSegments, wrapperCmd } = require('./fidelity-ci-shell.cjs');
 
 const WORKFLOW_DIR = '.github/workflows';
 const MAX_DEPTH = 6;
@@ -290,8 +290,7 @@ function applyCmd(state, cmd, cwd, depth) {
 const shellLang = Object.freeze({ classify, strip: stripInfo, isSkip: isSkipWord, maxDepth: MAX_DEPTH });
 
 // `unknownReason`: the reason a recognized command adds when the run starts in an unknown directory (dynamic working-directory).
-// Spec 055: structural brackets are read first. A subshell restores the directory at its `)`, a group keeps it at its `}`.
-// A recognized non-cd command inside a subshell or group adds one fixed reason and creates no invocation or script walk.
+// Spec 055: a subshell restores the directory at its `)`, a group keeps it at its `}`. A recognized non-cd command in either adds one fixed reason, no invocation.
 function stepSegment(state, ctx, cmd, depth, unknownReason) {
   if (cmd === null) return ctx;
   if (ctx.here === null) { // an unknown directory stays unknown: a cd adds nothing, any other command fails closed
@@ -302,16 +301,29 @@ function stepSegment(state, ctx, cmd, depth, unknownReason) {
   return { ...ctx, here: applyCmd(state, cmd, ctx.here, depth) };
 }
 
+// Review round 1: the old lib read an unmatched `)` or `}` as a plain word. Replay that reading for its reasons only, never for an invocation.
+function replayOld(state, ctx, toks, depth) {
+  const old = classify(toks.map((x) => x.t));
+  const kept = state.invocations.length;
+  if (old !== null && ctx.here !== null) applyCmd(state, old, ctx.here, depth);
+  state.invocations.length = kept;
+}
+
 function walkCommand(state, text, cwd, depth, unknownReason) {
-  let ctx = newScope(cwd);
-  let subst = NO_SUBST;
+  let [ctx, subst, opened] = [newScope(cwd), NO_SUBST, false];
   const norm = text.replace(/\\\r?\n/g, ' ');
+  const distrust = parenUntrusted(norm); // a `)` may be no closer: from the first opener on, no command runs in a known directory
   for (const { s, at } of splitSegments(norm)) {
-    const r = readSegment(tokenizeQ(s, at), subst, isSkipWord);
-    subst = r.scope;
+    const toks = tokenizeQ(s, at);
+    const r = readSegment(toks, subst, isSkipWord);
+    [subst, opened] = [r.scope, opened || r.opens.length > 0];
     // Spec 055: a segment `classify` does not know may still hold a test command behind a wrapper (timeout, xargs, sh -c, env, time).
     const cmd = classify(r.tokens) || wrapperCmd(r.rich, norm, depth, shellLang);
-    ctx = closeFrames(stepSegment(state, openFrames(ctx, r.opens), cmd, depth, unknownReason), r.closes);
+    const open = openFrames(ctx, r.opens);
+    const bad = !closersMatch(open, r.closes); // closers are resolved before the command: an unmatched one makes its segment unknown
+    if (bad) replayOld(state, open, toks, depth);
+    const closed = closeFrames(stepSegment(state, bad || (distrust && opened) ? { ...open, here: null } : open, cmd, depth, unknownReason), r.closes);
+    ctx = bad ? { ...closed, here: null } : closed;
   }
 }
 

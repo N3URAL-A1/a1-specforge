@@ -181,6 +181,36 @@ sf_hostile '30000-token xargs line' '"xargs " + "a ".repeat(30000)' 'unresolved_
 sf_hostile 'bash -c with 30000 $(' '"bash -c \"" + "$(".repeat(30000) + "\""' 'test-not-in-ci:tests/a.test.ts|no workflow-reachable runner glob or ci_globs entry matches this test file'
 sf_hostile '20000 unbalanced )' '") && ".repeat(20000) + "npx vitest run"' "$SF_UNK"
 
+# CI16aa-ad  review round 1 (BLOCKER A, BLOCKER B, minor): a `)` that closes no frame never lets a later command run in a known directory.
+# Known root and dynamic working-directory; the matrix below holds the multi-line and package.json forms.
+SF_FILES='tests/a.test.ts other/b.test.ts'
+SF_UNK2='unresolved_ci_match:other/b.test.ts|unresolved_ci_match:tests/a.test.ts|command runs after a cd into an unknown directory'
+SF_WDS2="unresolved_ci_match:other/b.test.ts|unresolved_ci_match:tests/a.test.ts|$SF_WD"
+sf_both() { # <label> <run text>: known root and dynamic directory, both files unresolved
+  sf_run "$2"
+  expect "$1 (known root)" "$SF_UNK2" "$(rules_of)|$(sf_detail)"
+  sf_run "$2" "$SF_WDIR"
+  expect "$1 (dynamic working-directory)" "$SF_WDS2" "$(rules_of)|$(sf_detail)"
+}
+sf_both 'CI16aa case pattern ) inside ( ): no early close' '(cd other; case "$X" in a) ;; esac; npx vitest run)'
+sf_both 'CI16aa quote cut at ;: no early close' '(cd other; echo "x; ) y"; npx vitest run)'
+sf_both 'CI16aa -c string cut at ;: no early close' '(cd other; bash -c "echo 1; ) x"; npx vitest run)'
+sf_both 'CI16aa quote cut at |: no early close' '(cd other; echo "a | ) b" && npx vitest run)'
+sf_both 'CI16ab command with an unmatched ) (trailing space)' 'npx vitest run )'
+sf_both 'CI16ab command with an unmatched ) (glued to an argument)' 'npx vitest run tests/a.test.ts)'
+sf_both 'CI16ab bare case arm vitest)' 'vitest)'
+SF_FILES='tests/a.test.ts'
+sf_run 'npm run test )'
+printf '{"scripts":{"test":"vitest run"}}\n' > "$R/package.json"; head_commit; run_tf
+expect "CI16ac npm run test ): the old extra-argument reason stays first (FR-005)" 'unresolved_ci_match:tests/a.test.ts|script "test" gets extra arguments (")"...) that are not modelled' "$(rules_of)|$(sf_detail)"
+sf_run 'npm run test )' "$SF_WDIR"
+printf '{"scripts":{"test":"vitest run"}}\n' > "$R/package.json"; head_commit; run_tf
+expect "CI16ac npm run test ) under a dynamic directory: spec 053 text" "unresolved_ci_match:tests/a.test.ts|$SF_WD" "$(rules_of)|$(sf_detail)"
+sf_wrap 'CI16ad bash -c -- (the -- is skipped)' 'bash -c' 'bash -c -- "npx vitest run"'
+sf_wrap 'CI16ad bash -c -e (later flags are skipped)' 'bash -c' 'bash -c -e "npx vitest run"'
+SF_FILES='tests/a.test.ts'
+. "$(dirname "${BASH_SOURCE[0]}")/cases-shell-property.sh"
+
 # CI16m0 / CI16m2 / CI16x vocab / CI16y matrix  the matrix of shell-forms.cjs, one PASS/FAIL line per cell, run against the real lib
 # (known root and dynamic directory). Modes: default (outcome + exact detail), --vocab (closed reason vocabulary), --jobs (ciJobsFor).
 sf_matrix() { # <mode flag or ''> <label for the cell-count check>

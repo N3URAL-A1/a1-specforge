@@ -49,7 +49,8 @@ are identical to Wave 2 (matrix diff 863ac98 vs new: 0 cells differ). The suite 
 
 126 cells (known root and dynamic working-directory). Against the original base 8d12253:
 
-- finding -> no finding: **0 cells**.
+- finding -> no finding: **0 cells** (true for the 126 matrix cells only. It was not true in general: review round 1 found inputs outside the matrix where a `)` that is no subshell closer
+  made a command run in a known directory. See review-round-1.md; the general statement now rests on the property check `shell-forms-property.cjs` over 37 inputs x known/dyn x 2 files = 148 cells.)
 - no finding -> finding: 4 cells: `group-cd-then` tests/a.test.ts (-> test-not-in-ci), `group-cd-in` tests/a.test.ts and other/b.test.ts (-> unresolved_ci_match, `test command inside a subshell or group is not modelled`),
   `sub-group-nested` `( { cd a; npx vitest run; } )` tests/a.test.ts (-> unresolved_ci_match). The plan lists the first three; the fourth is the same group-with-cd class (old lib: the group's `cd` ignored, the command ran at the root and passed). Wave 2 reported it.
 - test-not-in-ci -> unresolved_ci_match: 79 cells (every new subshell, group, wrapper and `node --test` row at the known root, plus the same rows under the dynamic directory where the old lib already gave the spec 053 text for rows that need no new reason, so those cells are unchanged).

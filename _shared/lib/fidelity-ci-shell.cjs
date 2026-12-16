@@ -109,6 +109,29 @@ function closeFrames(ctx, closes) {
   }, ctx);
 }
 
+/** True when every closer in `closes` has a frame of its type to close (frames are the ones already opened in `ctx`). */
+function closersMatch(ctx, closes) {
+  let top = ctx.top;
+  let over = ctx.over;
+  for (const type of closes) {
+    if (over > 0) over--;
+    else if (top === null || top.type !== type) return false;
+    else top = top.parent;
+  }
+  return true;
+}
+
+const CASE_WORD = /(?:^|[\s;&|(){])case(?=\s)/;
+const oddQuotes = (s) => ['"', "'"].some((q) => (s.split(q).length - 1) % 2 === 1);
+
+/**
+ * Spec 055 review round 1: can the run text hold a `)` that bash does not read as a subshell closer? A case pattern, a heredoc line,
+ * a backtick text or a string that the segment splitter cut at `;`, `|` or a newline. Then no `)` of the run is trusted (fail closed).
+ */
+function parenUntrusted(text) {
+  return CASE_WORD.test(text) || text.includes('<<') || text.includes('`') || splitSegments(text).some(({ s }) => oddQuotes(s));
+}
+
 // ---------- wrappers (spec 055 FR-003): a test command behind timeout, xargs, `sh -c`, env or time is seen but not modelled ----------
 
 const SHELLS = new Set(['bash', 'sh', 'dash', 'zsh']);
@@ -141,12 +164,27 @@ function operandText(tok, text) {
   return text.slice(tok.at + 1, end < 0 ? text.length : end);
 }
 
-/** `bash|sh|dash|zsh [flags] -c <operand>` (also `-lc`, `-ec`, `-l -c`, `-o pipefail -c`) at the head of `rich`: {w, operand}, else null. */
+const SHELL_FLAG = /^[-+]{1,2}[A-Za-z][\w-]*$/;
+
+/** The index of the first operand after `from`: later flags (`-c -e cmd`) and one `--` are skipped. -1 when there is none. */
+function operandIndex(rich, from) {
+  let j = from;
+  while (j < rich.length && (SHELL_FLAG.test(rich[j].t) || rich[j].t === '--')) {
+    if (rich[j].t === '--') { j++; break; }
+    j += FLAG_WITH_ARG.has(rich[j].t) ? 2 : 1;
+  }
+  return j < rich.length ? j : -1;
+}
+
+/** `bash|sh|dash|zsh [flags] -c <operand>` (also `-lc`, `-ec`, `-l -c`, `-o pipefail -c`, `-c --`) at the head of `rich`: {w, operand}, else null. */
 function shellOperand(rich, text) {
   const head = rich.length > 0 ? baseName(rich[0].t) : '';
   if (!SHELLS.has(head)) return null;
-  for (let i = 1; i < rich.length && /^[-+]{1,2}[A-Za-z][\w-]*$/.test(rich[i].t); i += FLAG_WITH_ARG.has(rich[i].t) ? 2 : 1) {
-    if (/^-[A-Za-z]*c[A-Za-z]*$/.test(rich[i].t)) return rich[i + 1] === undefined ? null : { w: `${head} -c`, operand: operandText(rich[i + 1], text) };
+  for (let i = 1; i < rich.length && SHELL_FLAG.test(rich[i].t); i += FLAG_WITH_ARG.has(rich[i].t) ? 2 : 1) {
+    if (/^-[A-Za-z]*c[A-Za-z]*$/.test(rich[i].t)) {
+      const at = operandIndex(rich, i + 1);
+      return at < 0 ? null : { w: `${head} -c`, operand: operandText(rich[at], text) };
+    }
   }
   return null;
 }
@@ -197,4 +235,4 @@ function wrapperCmd(rich, text, depth, lang) {
   return w === '' ? null : verdictCmd(operandsVerdict(stop ? toks : toks.slice(1), text, depth, lang), w);
 }
 
-module.exports = { tokenizeQ, readSegment, newScope, openFrames, closeFrames, inFrame, NO_SUBST, MAX_FRAMES, splitSegments, wrapperCmd, strVerdict };
+module.exports = { tokenizeQ, readSegment, newScope, openFrames, closeFrames, closersMatch, parenUntrusted, inFrame, NO_SUBST, MAX_FRAMES, splitSegments, wrapperCmd, strVerdict };
