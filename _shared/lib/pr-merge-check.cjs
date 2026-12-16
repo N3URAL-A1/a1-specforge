@@ -113,7 +113,7 @@ function allChecks(pr, cwd) {
 }
 
 /**
- * A hull-changing PR (--known-good-hull) is checked whole and locally, so its CI is no evidence (CI runs the real-hull cases as named SKIPs). It must still
+ * A PR whose CI is no evidence (the local run decides; a hull PR is checked whole and locally, CI runs the real-hull cases as named SKIPs) must still
  * not be red: `gh pr checks --required` sees only the checks the repo lists as required (here only `checks`, `main` has no branch protection), so a red
  * fixtures job went unseen with --no-ci-evidence. Reads ALL checks; none red, none pending, at least one reported (fail closed).
  */
