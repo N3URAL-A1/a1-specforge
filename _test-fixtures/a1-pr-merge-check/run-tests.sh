@@ -303,7 +303,7 @@ expect "F3 the merge-check call leaves git status clean (cache and log are git-e
 new_pr i1 0 0; : > "$A1_FX_GH_LOG"; mc
 LOCAL_HEAD="$(g "$P" rev-parse HEAD)"
 expect "I1 head_sha in the report is the local HEAD the merge must pin (--match-head-commit)" "$LOCAL_HEAD" "$(js 'j.head_sha')"
-expect "I1 gh was asked for headRefOid (count 1)" "1" "$(grep -c '^pr view 7 --json headRefOid$' "$A1_FX_GH_LOG" | tr -d ' ')"
+expect "I1 gh was asked for headRefOid (count 2: the guard read and the re-read after the CI read, also without a flag)" "2" "$(grep -c '^pr view 7 --json headRefOid$' "$A1_FX_GH_LOG" | tr -d ' ')"
 OTHER_SHA="$(printf 'a%.0s' $(seq 1 40))"
 export A1_FX_HEAD="$OTHER_SHA"; mc; unset A1_FX_HEAD
 expect "I2 the PR head differs from local HEAD: exit 1, exactly head_mismatch (local_head_differs)" "1|head_mismatch|local_head_differs|1" "$RC|$(reasons)|$(js 'j.reasons[0].cause')|$(js 'j.reasons.length')"
