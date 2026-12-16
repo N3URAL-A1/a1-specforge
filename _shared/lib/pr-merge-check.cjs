@@ -112,22 +112,22 @@ function allChecks(pr, cwd) {
   throw new MergeCheckError('gh_failed', `gh pr checks gave no JSON list (exit ${r.status}): ${r.stderr.trim().slice(0, 200)}`);
 }
 
+/** True when the committed head has a workflow with a pull_request / pull_request_target trigger (a repo without CI keeps 'nothing reported: ok'). Textual, not a YAML parse. */
+function repoHasPrWorkflow(project) {
+  const names = vb.gitPinned(project, ['ls-tree', '--full-tree', '--name-only', 'HEAD', '--', '.github/workflows/']); // repo-root paths, like `git show HEAD:<path>`
+  if (names === null) return false;
+  return names.split('\n').filter((n) => /\.ya?ml$/.test(n)).some((n) => {
+    const text = vb.gitPinned(project, ['show', `HEAD:${n}`]);
+    return text !== null && /(^|\n)[ \t]*(["']?on["']?[ \t]*:[^\n]*\bpull_request(_target)?\b|["']?pull_request(_target)?["']?[ \t]*:|-[ \t]*["']?pull_request(_target)?["']?[ \t]*(\r?\n|$))/.test(text);
+  });
+}
+
 /**
  * A PR whose CI is no evidence (the local run decides; a hull PR is checked whole and locally, CI runs the real-hull cases as named SKIPs) must still
  * not be red: `gh pr checks --required` sees only the checks the repo lists as required (here only `checks`, `main` has no branch protection), so a red
  * fixtures job went unseen with --no-ci-evidence. Reads ALL checks; none red, none pending. "No check reported at all" is refused when the repo has CI
  * (see `repoHasPrWorkflow`), never keyed to a flag: a broken workflow file, a paths filter or an outage reports nothing and must not read as green.
  */
-/** True when the committed head has a workflow with a pull_request / pull_request_target trigger (a repo without CI keeps 'nothing reported: ok'). */
-function repoHasPrWorkflow(project) {
-  const names = vb.gitPinned(project, ['ls-tree', '--name-only', 'HEAD', '.github/workflows/']);
-  if (names === null) return false;
-  return names.split('\n').filter((n) => /\.ya?ml$/.test(n)).some((n) => {
-    const text = vb.gitPinned(project, ['show', `HEAD:${n}`]);
-    return text !== null && /(^|\n)[ \t]*(on[ \t]*:[^\n]*\bpull_request(_target)?\b|pull_request(_target)?[ \t]*:)/.test(text);
-  });
-}
-
 function hullCiChecks(pr, cwd) {
   const list = allChecks(pr, cwd);
   if (list === null || list.length === 0) return { red: [], pending: [], total: 0 };
