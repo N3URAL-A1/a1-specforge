@@ -30,6 +30,23 @@
       "by": "033-review-dedupe-verify",
       "at": "2026-12-15T22:56:34.253Z",
       "stage": "started"
+    },
+    {
+      "type": "code_scope",
+      "paths": [
+        "_shared/lib/fidelity-ci.cjs",
+        "_shared/lib/fidelity-ci-shell.cjs",
+        "_test-fixtures/a1-test-fidelity/run-tests.sh",
+        "_test-fixtures/a1-test-fidelity/cases-shell-forms.sh",
+        "_test-fixtures/a1-test-fidelity/cases-shell-property.sh",
+        "_test-fixtures/a1-test-fidelity/shell-forms.cjs",
+        "_test-fixtures/a1-test-fidelity/shell-forms-property.cjs",
+        "_test-fixtures/a1-disposition/run-tests.sh",
+        ".a1/phases/060-fidelity-classify-subshell-node-test/"
+      ],
+      "by": "060-fidelity-classify-subshell-node-test",
+      "at": "2026-12-16T05:16:00.037Z",
+      "stage": "started"
     }
   ]
 }

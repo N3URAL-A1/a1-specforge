@@ -4,7 +4,7 @@ type: roadmap
 project: a1-specforge
 title: "a1-specforge — Roadmap"
 status: active
-updated: 2026-12-15
+updated: 2026-12-16
 source: "migrated from docs/roadmap.md v3.0 (2026-07-10)"
 milestones:
   - id: m0-repo-extract
@@ -624,8 +624,8 @@ features:
       - 055-fidelity-unresolved-ci-match
     started: null
     finished: null
-    spec_path: null
-    plan_path: null
+    spec_path: project/a1-specforge/spec/055-fidelity-classify-subshell-node-test.md
+    plan_path: project/a1-specforge/plans/055-fidelity-classify-subshell-node-test-wave-plan.md
 next: 006-specforge-kritis-profile
 ---
 
@@ -712,7 +712,6 @@ None.
 
 ## Changelog
 
-- **2026-12-08** — feature.md created for '045-specforge-test-guard' — formal spec/plan attached via `product feature-init`
 - **2026-12-08** — feature '048-product-edit-title' added — new feature via `product add-feature`
 - **2026-12-08** — 044-codex-on-request -> review — stage transition via `product stage`
 - **2026-12-08** — 044-codex-on-request -> verify — stage transition via `product stage`
@@ -812,6 +811,7 @@ None.
 - **2026-12-15** — 059-hull-init-process -> done — stage transition via `product stage`
 - **2026-12-15** — feature '059-hull-init-process' title set to "outer-sandbox hull: the command starts with default signal dispositions and gets the hull's TERM/HUP/INT forwarded; the PID-1 premise is refuted (bwrap already runs it as PID 2)" — via product edit
 - **2026-12-15** — feature.md created for '033-review-dedupe-verify' — formal spec/plan attached via `product feature-init`
+- **2026-12-16** — feature.md created for '060-fidelity-classify-subshell-node-test' — formal spec/plan attached via `product feature-init`
 
 ## Appendix — migrated details
 
