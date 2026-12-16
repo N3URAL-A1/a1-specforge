@@ -242,14 +242,29 @@ t('a usage error (no qid) writes no audit line', () => {
 
 // ---- backlog 2: a write gate whose creator died ----
 const DEAD_PID = '4294967297';
-const gateOf = (dir, kind, qid, pid) => { const g = path.join(dir, `w-${kind}-${qid}.json`); fs.writeFileSync(g, pid, { mode: 0o600 }); return g; };
+const gateOf = (dir, kind, qid, pid, ageS) => { const g = path.join(dir, `w-${kind}-${qid}.json`); fs.writeFileSync(g, pid, { mode: 0o600 }); const t0 = (Date.now() / 1000) - (ageS === undefined ? 120 : ageS); fs.utimesSync(g, t0, t0); return g; };
 t('status names a gate of a dead writer (gate_stale) and the way out; a live or empty gate is not reported', () => {
   const { dir, q } = seed('gs-status');
   assert.strictEqual(owner(['status', q.qid], clock(10)).out, 'open\n');
   const g = gateOf(dir, 'a', q.qid, DEAD_PID);
   assert.strictEqual(owner(['status', q.qid], clock(10)).out, `open\ngate_stale=a\ngate_clear=owner clear-gate ${q.qid}\n`);
   fs.writeFileSync(g, String(process.pid)); assert.strictEqual(owner(['status', q.qid], clock(10)).out, 'open\n');   // a live pid: a writer in flight
-  fs.writeFileSync(g, ''); assert.strictEqual(owner(['status', q.qid], clock(10)).out, 'open\n');                    // empty: its creator is between open and write
+  fs.writeFileSync(g, ''); const t1 = (Date.now() / 1000); fs.utimesSync(g, t1, t1); assert.strictEqual(owner(['status', q.qid], clock(10)).out, 'open\n');   // empty and young: its creator is between open and write
+});
+t('a dead-pid gate younger than a minute is not stale (a writer of another PID namespace reads as dead), an old empty one is', () => {
+  const { dir, q } = seed('gs-age');
+  const g = gateOf(dir, 'a', q.qid, DEAD_PID, 5);
+  assert.strictEqual(owner(['status', q.qid], clock(10)).out, 'open\n');
+  let r = owner(['clear-gate', q.qid], clock(10)); assert.strictEqual(r.rc, 1); assert.ok(fs.existsSync(g));
+  fs.writeFileSync(g, ''); const old = (Date.now() / 1000) - 120; fs.utimesSync(g, old, old);
+  assert.ok(owner(['status', q.qid], clock(10)).out.includes('gate_stale=a'));
+  r = owner(['clear-gate', q.qid], clock(10)); assert.strictEqual(r.out, 'cleared=1\n'); assert.ok(!fs.existsSync(g));
+});
+t('clear-gate leaves no private name behind and does not count a gate it could not remove', () => {
+  const { dir, q } = seed('gs-clean');
+  gateOf(dir, 'a', q.qid, DEAD_PID);
+  assert.strictEqual(owner(['clear-gate', q.qid], clock(10)).out, 'cleared=1\n');
+  assert.deepStrictEqual(dirFiles(dir).filter((f) => f.includes('clear-') || f.startsWith('w-')), []);
 });
 t('clear-gate removes the gate of a dead writer, audits it, and the record can be written again', () => {
   const { dir, q } = seed('gs-clear');

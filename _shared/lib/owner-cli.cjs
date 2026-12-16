@@ -21,7 +21,7 @@
 //   pin --check 0 `pinned id=<id> pane_pid=<pid> live` · 5 not_oskar · 1 not_pinned, pin_stale, store_unsafe · 2 usage (--check with an id, --self or an extra argument)   [spec 042]
 //   pin --self  0 pinned · 5 not_oskar · 1 self_unavailable, self_invalid, self_mismatch, store_unsafe, write_failed · 2 usage (--self with an id, --check or an extra argument)   [spec 042]
 //   show <qid> [--json]   0 fields printed (read-only, writes nothing) · 1 bad_qid, no_question, bad_record, store_unsafe · 2 usage (missing or extra argument, unknown flag)   [spec 042]
-//   clear-gate <qid>   0 `cleared=<n>` (write gates of a dead creator removed) · 1 no_stale_gate, bad_qid, store_unsafe · 2 usage   [backlog 2]
+//   clear-gate <qid>   0 `cleared=<n>` (write gates of a dead creator removed) · 1 no_stale_gate, bad_qid, not_found, store_unsafe · 2 usage   [backlog 2]
 //   status, list, remind, withdraw   0 ok · 1 refused (reason on stdout) · 2 usage
 //
 // CLI environment names (test mode only, i.e. in a tree whose xprov-owner-home.cjs exports TEST_MODE: true):

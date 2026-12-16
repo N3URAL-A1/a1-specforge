@@ -3,8 +3,10 @@
 // ---------------------------------------------------------------------------
 // owner-lifecycle — `owner status`, `owner list`, `owner remind` (spec 040 FR-019, FR-022, wave 3) and `owner withdraw` (FR-014, wave 5).
 //
-//   status <qid>  prints exactly one state line: open | answered | expired | withdrawn | used (a question of class consent-request adds `class=consent-request`). For an open question
-//                 that is past the reminder time with no reminder recorded a second line `reminder_due=yes` follows.
+//   status <qid>  prints one state line first: open | answered | expired | withdrawn | used (a question of class consent-request adds `class=consent-request`). For an open question
+//                 that is past the reminder time with no reminder recorded a line `reminder_due=yes` follows. A write gate whose creator died (older than a minute)
+//                 adds `gate_stale=<q|a>` and `gate_clear=owner clear-gate <qid>` (backlog 2); callers read the first line only.
+//   clear-gate <qid>  removes those stale gates of that question (moved to a private name, identity and age checked again, then removed); audited as `clear_gate`.
 //                 Read only: nothing is written, nothing is consumed.
 //   list          prints the open questions (not answered, not expired, not withdrawn, not used), oldest first, one
 //                 line `<qid> class=<class> age=<N>m`. Read only; creates nothing, not even the state dir.
