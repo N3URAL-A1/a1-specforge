@@ -91,6 +91,33 @@
 #   mutation of the new code: startState() pushes the reason at once, run text not walked           -> CI15a, CI15b
 #   mutation of the new code: walkCommand() resolves a cd from an unknown directory again           -> CI15d, CI15f
 #
+# Spec 055 (subshell/group scope, roadmap 060 wave 1), measured red 2026-12-16 against 8d12253 (cases-shell-forms.sh, shell-forms.cjs;
+# CI16g and CI16k are guards, green there). Old lib: (npx vitest run), { ...; }, (cd tests && ...) end as test-not-in-ci, and
+# `{ cd other; } && npx vitest run` passes tests/a.test.ts (a group cd is ignored):
+#   fidelity-ci.cjs walkCommand(): no bracket reader, `(cd`/`{` heads unrecognized      -> CI16a-e, CI16f, CI16h, CI16m0 (sub-*, group-*, time-sub, for-do-sub, quoted-close)
+#   fidelity-ci.cjs walkCommand(): unmatched ) / case-arm ) leaves the directory known   -> CI16i, CI16j
+#   mutation of the new code: fidelity-ci-shell.cjs stripClosers() ignores the quoted flag          -> CI16h, CI16m0 quoted-close
+#   mutation of the new code (review round 3, the cap): the first opener no longer makes the directory unknown -> CI16aj-am, CI16g, CI16f, CI16p, CI16m0 cap-*
+#   mutation of the new code (review round 3): a closer restores the root again (leaveSegment)      -> CI16aj-am, CI16g, CI16f, CI16p, CI16m0 cap-*, rc-*
+#   mutation of the new code: a recognized command inside a frame goes through applyCmd             -> CI16a-c, CI16h, CI16m0 sub-*/group-cd-in
+#   mutation of the new code: scanToken() does not count `$(` depth                                 -> CI16k
+#   mutation of the new code: an unmatched closer (no opener before it) is ignored                  -> CI16ab, CI16p, CI16m0 rb-*, rc-top-arr
+# Spec 055 wave 2 (wrappers, node --test), measured red 2026-12-16 against 86315f8 (102 FAIL; CI16r and the no-test matrix rows are guards, green there):
+#   fidelity-ci.cjs walkCommand(): timeout/xargs/`sh -c`/env/time heads not recognized, node --test unknown -> CI16m-w, CI16m0 (wrapper and node rows)
+#   mutation of the new code: wrapperCmd() drops xargs from the wrapper set                         -> CI16o
+#   mutation of the new code: wrapperCmd() does not walk the -c operand                             -> CI16m, CI16n, CI16s
+#   mutation of the new code: strVerdict() depth bound removed                                      -> CI16t
+#   mutation of the new code: stripInfo() never reports the env/time stop                           -> CI16p, CI16q, CI16s
+#   mutation of the new code: node --test only looked for at t[1]                                   -> CI16w
+#   mutation of the new code: classify() node --test branch removed                                 -> CI16u, CI16v, CI16w
+#   mutation of the new code: wrapper reason pushed without a test command behind it                -> CI16r
+# Spec 055 wave 3 (guards, order, ci_jobs, hostile): old lib red on CI16y group-cd rows, CI16z, CI16x vocab; the rest are guards, green on both libs:
+#   mutation of the new code: the new reason is unshifted instead of appended (reason order)         -> CI16x2
+#   mutation of the new code: a command in a frame is counted as an invocation (ci_jobs, findings)  -> CI16y
+#   mutation of the new code: replayOld() removed (the old reason of an unmatched-closer segment)    -> CI16ac, CI16m0 rb-npm-test-extra
+#   mutation of the new code: leading `!`/`time`/`do` words not skipped before an opener            -> CI16m0 time-sub, for-do-sub, CI16e
+#   mutation of the new code: the quadratic opener loop of readSegment is back (37 s at 80000)       -> CI16z 80000
+#
 # Wave 8 (Q21), measured red 2026-10-21 the same way:
 #   test-fidelity.cjs scan(): dispositions not applied                            -> H4b (corrected claudia test stays flagged)
 unset A1_VAULT_ROOT A1_VAULT_WRITER_HOST A1_HOST_ID
@@ -764,6 +791,7 @@ pw1; pwc 'import { defineConfig, devices } from "@playwright/test"; export defau
 expect "CI13ax defineConfig from @playwright/test is read" 0 "$RC"
 
 . "$(dirname "${BASH_SOURCE[0]}")/cases-status.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/cases-shell-forms.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/cases-retired.sh"
 
 echo "a1-test-fidelity: $pass passed, $fail failed"

@@ -14,6 +14,7 @@ const fs = require('fs');
 const path = require('path');
 const { globMatch, FidelityConfigError } = require('./fidelity-resolve.cjs');
 const { readText, joinDir, parentOf, buildMatcher, judge, judgeWhy } = require('./fidelity-ci-runners.cjs');
+const { tokenizeQ, readSegment, NO_SUBST, splitSegments, wrapperCmd } = require('./fidelity-ci-shell.cjs');
 
 const WORKFLOW_DIR = '.github/workflows';
 const MAX_DEPTH = 6;
@@ -21,6 +22,7 @@ const MAX_INVOCATIONS = 500;
 const KEY_RE = /^( *)(- +)?([A-Za-z_][\w-]*) *:(?: +(.*))?$/;
 const BLOCK_RE = /^[|>][+-]?[0-9]*(?: +#.*)?$/;
 const SKIP_WORDS = new Set(['do', 'then', 'else', 'if', '!', 'time', 'sudo', 'exec', 'command', 'nohup']);
+const FRAME_REASON = 'test command inside a subshell or group is not modelled';
 const MANAGERS = new Set(['npm', 'pnpm', 'yarn']);
 const ALWAYS_OPAQUE = new Set(['make', 'tox', 'nox', 'turbo', 'nx', 'lerna', 'mocha', 'ava', 'cypress', 'bats']);
 const OPAQUE_WITH_TEST = new Set(['bun', 'deno', 'go', 'cargo']);
@@ -148,23 +150,23 @@ function collectRuns(root, files) {
 
 // ---------- shell: commands, scripts, runner invocations ----------
 
-function tokenize(seg) {
-  const out = [];
-  const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
-  let m;
-  while ((m = re.exec(seg)) !== null) out.push(m[1] !== undefined ? m[1] : m[2] !== undefined ? m[2] : m[3]);
-  return out;
-}
+const isSkipWord = (w) => SKIP_WORDS.has(w) || /^[A-Za-z_]\w*=/.test(w);
 
-function stripPrefix(t) {
+// `rest` is the command after the skip words. `stop` names an `env`/`time` that stands right before an operand this reader
+// cannot consume (`env -i`, `env -C dir`, `env "${A[@]}"`, `time -p`): the command behind it is not modelled (spec 055 FR-003).
+function stripInfo(t) {
   let i = 0;
+  let last = '';
   while (i < t.length) {
     const w = t[i];
-    if (SKIP_WORDS.has(w) || /^[A-Za-z_]\w*=/.test(w)) i++;
-    else if (w === 'env') { i++; while (t[i] === '-u') i += 2; } else break;
+    if (isSkipWord(w)) { last = w; i++; } else if (w === 'env') { last = w; i++; while (t[i] === '-u') i += 2; } else break;
   }
-  return t.slice(i);
+  const next = t[i];
+  const unconsumable = next !== undefined && (next[0] === '-' || next.includes('$'));
+  return { rest: t.slice(i), stop: unconsumable && (last === 'env' || last === 'time') ? last : '' };
 }
+
+const stripPrefix = (t) => stripInfo(t).rest;
 
 function unwrap(t) {
   if (t[0] === 'npx' || t[0] === 'bunx') {
@@ -212,6 +214,7 @@ function classify(raw) {
   if (head === 'pytest' || head === 'py.test') return { kind: 'pytest', args: t.slice(1) };
   if (/^python3?$/.test(head) && t[1] === '-m' && t[2] === 'pytest') return { kind: 'pytest', args: t.slice(3) };
   if (head === 'playwright') return playwrightCmd(t);
+  if (head === 'node' && t.includes('--test', 1)) return { kind: 'opaque', head: 'node --test' };
   if (MANAGERS.has(head)) return managerCmd(head, t.slice(1));
   if (ALWAYS_OPAQUE.has(head) || (OPAQUE_WITH_TEST.has(head) && t[1] === 'test')) return { kind: 'opaque', head };
   return null;
@@ -276,21 +279,63 @@ function applyCmd(state, cmd, cwd, depth) {
     return d;
   }
   if (cmd.kind === 'opaque') state.unresolved.push(`unmodelled test command: ${cmd.head}`);
+  else if (cmd.kind === 'wrapper') state.unresolved.push(`test command behind ${cmd.w} is not modelled`);
+  else if (cmd.kind === 'deep') state.unresolved.push(`script nesting deeper than ${MAX_DEPTH}`);
   else if (cmd.kind === 'script') followScript(state, cmd, cwd, depth);
   else if (state.invocations.length < MAX_INVOCATIONS) state.invocations.push({ kind: cmd.kind, cwd, args: cmd.args });
   return cwd;
 }
 
+// What the wrapper reader in fidelity-ci-shell.cjs needs from this module (passed in: no require cycle).
+const shellLang = Object.freeze({ classify, strip: stripInfo, isSkip: isSkipWord, maxDepth: MAX_DEPTH });
+
+// Spec 055 FR-002 (cap, review round 3). `ctx = { here, cap }`. From the first subshell or group opener of a run (or script body) on, `here` is null
+// to the end of the run: a closer restores nothing, nothing is counted, no trigger list. `cap` is null until then, afterwards `{ known, inside }`:
+// `known` = the directory was known at the opener, `inside` = no closer since the last opener. Both only choose the reason text (the fixed FR-001 text
+// for a command inside the frame at a known directory, else the unknown-directory text); neither ever makes a directory known.
 // `unknownReason`: the reason a recognized command adds when the run starts in an unknown directory (dynamic working-directory).
+function stepSegment(state, ctx, cmd, depth, unknownReason) {
+  if (cmd === null) return ctx;
+  if (ctx.here === null) { // an unknown directory stays unknown: a cd adds nothing, any other command fails closed
+    const inFrame = ctx.cap !== null && ctx.cap.known && ctx.cap.inside;
+    if (cmd.kind !== 'cd') state.unresolved.push(inFrame ? FRAME_REASON : (unknownReason || 'command runs after a cd into an unknown directory'));
+    return ctx;
+  }
+  return { ...ctx, here: applyCmd(state, cmd, ctx.here, depth) };
+}
+
+/** The context for a segment: the first opener (or an opener after a background `&`) caps the run. */
+function enterCap(ctx, r) {
+  if (ctx.cap === null) return r.opens === 0 && !r.bg ? ctx : { here: null, cap: { known: ctx.here !== null, inside: true } };
+  return r.opens === 0 && !r.bg ? ctx : { ...ctx, cap: { ...ctx.cap, inside: true } };
+}
+
+/** After the segment: a closer ends "inside" (text only). */
+const leaveSegment = (ctx, r) => (ctx.cap === null || r.closes === 0 ? ctx : { ...ctx, cap: { ...ctx.cap, inside: false } });
+
+// Review round 1: the old lib read an unmatched `)` or `}` as a plain word. Replay that reading for its reasons only, never for an invocation.
+// The replay can still fill `state.seen` (a script the old reading followed is not followed again): at worst a later invocation is skipped, so a
+// finding stays or appears and none is lost (safe direction).
+function replayOld(state, ctx, toks, depth) {
+  const old = classify(toks.map((x) => x.t));
+  const kept = state.invocations.length;
+  if (old !== null && ctx.here !== null) applyCmd(state, old, ctx.here, depth);
+  state.invocations.length = kept;
+}
+
 function walkCommand(state, text, cwd, depth, unknownReason) {
-  let here = cwd;
-  const segments = text.replace(/\\\r?\n/g, ' ').split(/&&|\|\||;|\||\r?\n/).map((s) => s.trim()).filter(Boolean);
-  for (const seg of segments) {
-    const cmd = classify(tokenize(seg));
-    if (cmd === null) continue;
-    if (here === null) { // an unknown directory stays unknown: a cd adds nothing, any other command fails closed
-      if (cmd.kind !== 'cd') state.unresolved.push(unknownReason || 'command runs after a cd into an unknown directory');
-    } else here = applyCmd(state, cmd, here, depth);
+  let [ctx, subst] = [{ here: cwd, cap: null }, NO_SUBST];
+  const norm = text.replace(/\\\r?\n/g, ' ');
+  for (const { s, at } of splitSegments(norm)) {
+    const toks = tokenizeQ(s, at);
+    const r = readSegment(toks, subst, isSkipWord);
+    subst = r.scope;
+    // Spec 055: a segment `classify` does not know may still hold a test command behind a wrapper (timeout, xargs, sh -c, env, time).
+    const cmd = classify(r.tokens) || wrapperCmd(r.rich, norm, depth, shellLang);
+    const entered = enterCap(ctx, r);
+    const unmatched = entered.cap === null && r.closes > 0; // a closer with no opener before it: the segment and everything after it is unknown
+    if (unmatched) replayOld(state, entered, toks, depth);
+    ctx = leaveSegment(stepSegment(state, unmatched ? { ...entered, here: null } : entered, cmd, depth, unknownReason), r);
   }
 }
 
@@ -363,4 +408,4 @@ function ciJobsFor(ctx) {
   return out;
 }
 
-module.exports = { testNotInCi, ciJobsFor, parseSteps };
+module.exports = { testNotInCi, ciJobsFor, parseSteps, shellLang };
