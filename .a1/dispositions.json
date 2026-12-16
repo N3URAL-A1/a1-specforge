@@ -2121,5 +2121,16 @@
     "review_reason": "gp comes from HI_GPID written by the stub hull from its own $PPID; the --group-runner grep only decides whether kill -INT is sent, it does not choose the pid.",
     "reviewed_at": "2026-12-16T00:34:35.207Z",
     "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/pr-merge-check.cjs:514684061bffd1a8",
+    "reason": "pr-merge-check.cjs:246 (ciDecision) is the one place where --no-ci-evidence skips the CI-evidence parse; that is intended (spec 043 req 19: a hull PR is checked whole and locally, its CI cannot run the real-hull cases). Since PR 269 it no longer lets a reported red or pending check pass: whenever the CI is no evidence (hullCi = !ci.used, line 279), independent of --known-good-hull, mergeCheck reads ALL checks of the PR head after the local run (red: ci_red_hull_pr, pending: ci_pending_hull_pr, or required_check_* for a required one), reads the head again (head_moved, line 280), and reads the required checks on every path (line 276); an unknown bucket counts as red (classifyChecks). Remaining gaps, accepted and stated in PR 269: (1) a check that is not reported at all is not seen: with zero checks, ci_missing_hull_pr refuses only with --known-good-hull (line 292); with some checks reported, a job or workflow that is not yet registered or never started (timing after a push, broken workflow YAML, paths filter, Actions outage) passes even with the flag, because a partly registered list cannot be detected; (2) consumer repos get every red/pending non-required check blocking, no allow-list.",
+    "date": "2026-12-16",
+    "by": "a1-fix-session",
+    "review": "upheld",
+    "review_reason": "Fresh Reinhard review (3rd judgement of this site, over the corrected reason): every claim and line number matches pr-merge-check.cjs (246 ciDecision, 276 requiredChecks, 279 hullCi = !ci.used, 280 head re-read, 289/290 red/pending, 292 ci_missing only with --known-good-hull, classifyChecks fail closed); no other pass path for a reported red/pending job; the two accepted gaps are stated in PR 269. Optional precision: head_moved reason is at :284.",
+    "reviewed_at": "2026-12-16T06:40:42.096Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   }
 ]
