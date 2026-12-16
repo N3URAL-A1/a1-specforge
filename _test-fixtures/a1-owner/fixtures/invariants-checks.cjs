@@ -49,12 +49,15 @@ function compareToBase(root, manifest) {
 // ---- 1. byte compare ----
 // Files that exist since spec 041 and match the protected pattern (new modules, so no base bytes): they are pinned from the day they were added.
 const ADDED_BY_041 = ['_shared/lib/xprov-consent-oskar.cjs', '_shared/lib/xprov-consent-oskar-claim.cjs'];
-t('the protected scope is the hooks directory, the consent modules and the owner-home module (18 files at the base, plus the modules spec 041 added)', () => {
+// Spec 056 added one opt-in Stop hook entry under hooks/ (not registered in hooks.json): pinned from the day it was added.
+const ADDED_BY_056 = ['hooks/context-pressure-hook.cjs'];
+t('the protected scope is the hooks directory, the consent modules and the owner-home module (18 files at the base, plus the modules specs 041 and 056 added)', () => {
   assert.ok(Object.keys(MANIFEST.files).includes('hooks/hooks.json'));
   assert.ok(Object.keys(MANIFEST.files).includes('hooks/xprov-consent-hook.cjs'));
   assert.ok(Object.keys(MANIFEST.files).includes('hooks/xprov-consent-hook.sh'));
   for (const f of ADDED_BY_041) assert.ok(Object.keys(MANIFEST.files).includes(f), f);
-  assert.strictEqual(Object.keys(MANIFEST.files).length, 18 + ADDED_BY_041.length);
+  for (const f of ADDED_BY_056) assert.ok(Object.keys(MANIFEST.files).includes(f), f);
+  assert.strictEqual(Object.keys(MANIFEST.files).length, 18 + ADDED_BY_041.length + ADDED_BY_056.length);
 });
 t('hooks.json, the consent hook files and the consent modules are byte-identical to the base commit manifest', () => {
   assert.deepStrictEqual(compareToBase(REPO, MANIFEST), []);

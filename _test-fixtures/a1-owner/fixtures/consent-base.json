@@ -1,6 +1,6 @@
 {
   "base": "d683f76",
-  "note": "sha256 of the consent hook and consent store files at the base commit of spec 040 (FR-015); the manifest alone decides (no VCS history is read). A deliberate later change to these files updates this manifest on purpose. Updated by spec 041 for: _shared/lib/xprov-consent.cjs (subcommand oskar-ask, flags --via-oskar and --transcript on request), _shared/lib/xprov-consent-oskar.cjs (new: oskar-ask), _shared/lib/xprov-consent-request.cjs (exports headOf, firstClaim, claimedResult, markerOf, writeRecords, scopeOfClaim for the Oskar claim; behaviour unchanged), _shared/lib/xprov-consent-oskar-claim.cjs (new: claim --via-oskar). Updated by spec 042 for: _shared/lib/xprov-consent-oskar.cjs (session id fallback via the shared helper). Hooks and every other protected file stay pinned at the base bytes.",
+  "note": "sha256 of the consent hook and consent store files at the base commit of spec 040 (FR-015); the manifest alone decides (no VCS history is read). A deliberate later change to these files updates this manifest on purpose. Updated by spec 041 for: _shared/lib/xprov-consent.cjs (subcommand oskar-ask, flags --via-oskar and --transcript on request), _shared/lib/xprov-consent-oskar.cjs (new: oskar-ask), _shared/lib/xprov-consent-request.cjs (exports headOf, firstClaim, claimedResult, markerOf, writeRecords, scopeOfClaim for the Oskar claim; behaviour unchanged), _shared/lib/xprov-consent-oskar-claim.cjs (new: claim --via-oskar). Updated by spec 042 for: _shared/lib/xprov-consent-oskar.cjs (session id fallback via the shared helper). Updated by spec 056 for: hooks/context-pressure-hook.cjs (new: opt-in Stop hook, not registered). Hooks and every other protected file stay pinned at the base bytes.",
   "files": {
     "_shared/lib/xprov-consent-allowlist.cjs": "4c2a60fb2d62a8288b9c2293a8148ebbd292c81876fcbefad8da460f3e2c4713",
     "_shared/lib/xprov-consent-answer.cjs": "e195816cfd3c8fe084085a3ef3076a14e7b04beda4293da1063e2fe8eec7fcc4",
@@ -19,6 +19,7 @@
     "_shared/lib/xprov-consent-waive.cjs": "2680efcf05d26f040eeeeff10e34f55ce68ee192f1ac654c09127ba293291f59",
     "_shared/lib/xprov-consent.cjs": "c618775ad4afee501bafd9f457640cbb5df0ec139f73e642c9e2779eb92ee558",
     "_shared/lib/xprov-owner-home.cjs": "0a1aa7393d24afbeac280fbbc0d0856deaa1140f1ecd7d5b647fd459e02209d1",
+    "hooks/context-pressure-hook.cjs": "b6dd686fb652d1a2f2932f02b019a38f4e68aa2b96f4aa0b6b6207f50318b540",
     "hooks/hooks.json": "3487a06f4b20eac83a5e4e779e1a9f40a0ac2ee011a4a7a73f9d8c84b562150f",
     "hooks/xprov-consent-hook.cjs": "458cbc2a02540a9f9ece59e6a369ea6a4dfe056673191a7bb3cbf786e64a58b5",
     "hooks/xprov-consent-hook.sh": "8c924b8df2e498d0bddd6f440bd8e69445d7c4fd0bf9d7d3461e2b86a84fca55"
