@@ -50,7 +50,7 @@ if [ "$FH" = "$HEAD_SHA" ]; then echo "findings_head=match"; else echo "findings
 
 The git calls of the block run with `env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE`, so an inherited repo-location variable cannot point them at another repository or index (the gate-log reader drops the same variables).
 
-Note the printed `head_sha` value as `<head_sha>` for 2.3a and 2.4. Exit 0 **and** `findings_head=match` (the `findings.json` exists, `.a1-review` and the file are real (no symlink, no submodule), `git ls-files -o` lists the file as untracked, no case-insensitive spelling of it is tracked, and it carries this head's `head_sha`, written by 2.4; a PR branch can commit a findings file, a symlink or a submodule at `.a1-review`, so none of those ever counts): skip 2.2 and 2.3a for this head, reuse the findings, and run 2.3d. Exit 0 with `findings_head=stale-or-missing` (a restart between 2.3a and 2.4, or a reset to an earlier reviewed head): the saved findings belong to another head, so go on to 2.2 and review this head again. 2.2b still runs; Samuel's spawn is not skipped by this. Exit 1: go on to 2.2 as today. Exit 2: STOP (usage).
+Note the printed `head_sha` value as `<head_sha>` for 2.3a and 2.4. Exit 0 **and** `findings_head=match` (the `findings.json` exists, `.a1-review` and the file are real (no symlink, no submodule), `git ls-files -o` lists the file as untracked, no case-insensitive spelling of it is tracked, and it carries this head's `head_sha`, written by 2.4; a PR branch can commit a findings file, a symlink or a submodule at `.a1-review`, so none of those ever counts): skip 2.2, 2.3e, 2.3f and 2.3a for this head (no check, no re-prompt), reuse the findings, and run 2.3d. Exit 0 with `findings_head=stale-or-missing` (a restart between 2.3a and 2.4, or a reset to an earlier reviewed head): the saved findings belong to another head, so go on to 2.2 and review this head again. 2.2b still runs; Samuel's spawn is not skipped by this. Exit 1: go on to 2.2 as today. Exit 2: STOP (usage).
 
 ### 2.2 Spawn a1-reinhard-reviewer via Agent tool
 
@@ -71,10 +71,14 @@ your response, fenced with ```json. Schema:
 
 {
   "summary": "<one-paragraph English summary>",
-  "blocker": [{"file": "...", "line": 42, "title": "...", "detail": "..."}],
+  "blocker": [{"file": "...", "line": 42, "title": "...", "detail": "...", "evidence": "...", "class": "..."}],
   "major":   [{"file": "...", "line": 42, "title": "...", "detail": "..."}],
   "minor":   [{"file": "...", "line": 42, "title": "...", "detail": "..."}]
 }
+
+`evidence` and `class` are optional on every entry. `evidence`: the cited lines copied verbatim from the file at head (1-20 lines,
+starting within 3 lines of `line`). `class`: the field or path class of the finding (at most 80 characters).
+Every BLOCKER needs `evidence`; an unverifiable BLOCKER is sent back to you once.
 
 Dispositions changed between base and head (step 2.3b): <list of fingerprints, or none>.
 
@@ -107,7 +111,9 @@ Read the JSON field `security_surface`:
 - `true`: spawn the `Agent` tool with `subagent_type: "a1-specforge:a1-samuel-security"` and no `name` (the model comes from the agent
   frontmatter). Start it in the same turn as the 2.2 spawn so both review in parallel. Brief: worktree path, branch, diff range
   `<BASE_SHA>...HEAD` (run from the worktree), the `matched` paths of the scope output, and "return one JSON block at the end of your
-  response, fenced with ```json, with the arrays `blocker`, `major`, `minor`; each entry `{file, line, title, detail}`; add a one-paragraph `summary`".
+  response, fenced with ```json, with the arrays `blocker`, `major`, `minor`; each entry `{file, line, title, detail}` plus the optional
+  `evidence` (the cited lines verbatim at head, 1-20 lines; for a CVE the lockfile or manifest line, the CVE id stays in `detail`) and
+  `class` (at most 80 characters). Every BLOCKER needs `evidence`. Add a one-paragraph `summary`".
   Parse the fenced block like 2.3 once the response is in. STOP when the Samuel spawn fails or the response holds no JSON block:
   print `STOP: samuel review missing (spawn failed or no JSON block), no merge`, report it to the user, and do not go to Phase 3 or 5.
   A silent skip is not allowed: the detector fired.
@@ -124,9 +130,55 @@ Parse the fenced ```json block from a1-reinhard-reviewer's response (and, in 2.2
 fails, tell the user and re-prompt a1-reinhard-reviewer with a stricter
 "JSON only, no prose" directive (max one retry).
 
+Write each parsed block, unchanged, to `<worktree_path>/.a1-review/input-<source>-<head_sha>.json` (`<source>` is `reinhard` or `samuel`;
+`.a1-review` must be a real directory, never a symlink). A block of an earlier head is never read: the head is in the file name.
+
+### 2.3e Check BLOCKER evidence (gate pr-blocker-evidence)
+
+`pr findings --check` validates each block and checks every BLOCKER (file, line and quoted `evidence`) against the git objects of
+the worktree. It reads git only. `<head_sha>` and `<BASE_SHA>` are substituted literally, as in 2.3a and 2.2b. `<samuel_args>` is
+`--samuel "<worktree_path>/.a1-review/input-samuel-<head_sha>.json"` when 2.2b spawned Samuel for this head, else empty. `<previous_args>` is empty until 2.3f
+replaced a block; then it is `--previous-<source> "<worktree_path>/.a1-review/input-<source>-<head_sha>.prev.json"` for each replaced source. Every input file sits directly in `<worktree_path>/.a1-review`.
+
+```bash
+(cd "<worktree_path>" && node <repo>/_shared/a1-tools.cjs pr findings --check --worktree "<worktree_path>" --head <head_sha> --base <BASE_SHA> --reinhard "<worktree_path>/.a1-review/input-reinhard-<head_sha>.json" <samuel_args> <previous_args> --phase pr-<n>); RC=$?
+echo "pr findings --check exit=$RC"
+case "$RC" in
+  0) echo "all BLOCKERs verified: go to 2.3a" ;;
+  1) echo "read status in the JSON above: invalid -> 2.3 retry, unverified -> 2.3f (when not yet sent for this head), else 2.3a" ;;
+  *) echo "STOP: pr findings --check exit=$RC (usage, hostile input file, head moved, git failure)"; exit "$RC" ;;
+esac
+```
+
+- Exit 1, `status: "invalid"`: `reasons[]` names source, array, index and field. Send the 2.3 "JSON only" retry to that reviewer (max one), overwrite its input file with the new block, run 2.3e again.
+  When 2.3f already ran (a `.prev.json` of that source exists) and the replacement is still invalid after the one 2.3 retry, RESTORE the previous block (copy `.prev.json` over the input file); 2.6 reports it.
+- Exit 1, `status: "unverified"`: `unverified_list[]` names each BLOCKER with its reasons. Go to 2.3f when not yet sent for this head, else to 2.3a.
+
+The check is advisory. No automatic step removes, lowers, accepts or waives a BLOCKER. An unverified BLOCKER blocks like any other.
+
+### 2.3f Re-prompt the reporting reviewer
+
+Runs only when 2.3e reported `status: "unverified"`. Each reporting reviewer (Reinhard, Samuel) is re-prompted at most once per reviewer per head sha, and only about
+the unverified BLOCKERs of his own block. Resume the agent of the 2.2 or 2.2b spawn by its agent id via `SendMessage` (`_shared/spawn-policy.md` S1); no new spawn.
+Send exactly this template, filled from `unverified_list[]` (`<title>` and `<file>` with newlines and backticks removed, cut to 200 characters):
+
+```text
+Evidence check on your review of <head_sha>. These BLOCKERs of your block failed the check against the files at head:
+- <title> (<file>:<line>): <reasons>
+Answer with one full replacement JSON block (same schema, fenced with ```json, JSON only). For each BLOCKER above it holds one of:
+corrected (fixed file, line and verbatim evidence), kept (unchanged, you re-checked it), withdrawn (removed), or lower severity (moved to major or minor).
+Every entry not listed above stays exactly as in your previous block.
+```
+
+Before the replacement overwrites the input file, copy that file to `input-<source>-<head_sha>.prev.json` (the previous block). Then overwrite the input file with the replacement
+and run 2.3e once more with `<previous_args>` set (`--previous-<source>`); 2.4 takes the same `<previous_args>`. The command compares the two blocks: `dropped_blockers[]`
+lists a verified BLOCKER the replacement lost (`--write` restores it into `findings.json` with `restored: true`), `withdrawn_blockers[]` an unverified one the reviewer withdrew (reported only).
+A replacement that stays invalid after the one 2.3 retry: RESTORE the `.prev.json` over the input file (2.3e). No second re-prompt for the same head: 2.3e then goes to 2.3a with the BLOCKER still
+`verification: "unverified"`, and 2.6 lists it. Only the reviewer who raised a BLOCKER can withdraw or lower it, in his replacement block. A reviewer that cannot be resumed is not replaced: his block stays as it is and 2.6 reports it.
+
 ### 2.3a Record the verdict
 
-Right after 2.3 parsed Reinhard's JSON, record one verdict for this head (the registered gate `pr-reinhard`). `<head_sha>` is the value 2.1b printed, substituted by the orchestrator like `<BASE_SHA>` in 2.2b; it is never a shell variable, because 2.1b ran in an earlier Bash call. The verdict is `fail` when the parsed `blocker` array is non-empty, else `pass`.
+After 2.3e (and 2.3f when it ran) settled, record one verdict for this head (the registered gate `pr-reinhard`). `<head_sha>` is the value 2.1b printed, substituted by the orchestrator like `<BASE_SHA>` in 2.2b; it is never a shell variable, because 2.1b ran in an earlier Bash call. The verdict is `fail` when the final `blocker` array of Reinhard's block (his replacement block when he sent one; an unverified BLOCKER stays in it) is non-empty or the last 2.3e run reported a `dropped_blockers[]` entry with `source: "reinhard"`, else `pass`.
 
 ```bash
 (cd "<worktree_path>" && node <repo>/_shared/a1-tools.cjs pr review-record --head <head_sha> --verdict <pass|fail> --phase pr-<n>); RC=$?
@@ -201,12 +253,18 @@ Without a reservation (a1-execute phase, a1-fix, a standalone review) the block 
 
 ### 2.4 Persist findings
 
-Write ONE `findings.json` to `<worktree_path>/.a1-review/findings.json` (atomic: write to `.tmp`, then `mv`) holding the findings of both reviewers.
-The file carries a top-level `"head_sha": "<head_sha>"` (the sha printed by 2.1b, written in the same atomic write): 2.1b reuses the findings only when it equals the current head.
-Every finding carries a `source` field: `"reinhard"` for a finding from 2.3, `"samuel"` for a finding of the 2.2b review (when it ran).
-The arrays stay `blocker`, `major`, `minor`, so `pr findings-summary` counts both sources. BLOCKER and MAJOR of either source follow the same
-fix-then-merge rule: every one is fixed before `workflows/05-merge.md` 5.4 runs `gh pr merge`, except a MAJOR the owner accepted at the round limit (2.6b), which goes under "Known Issues" in the PR body. Findings of the two reviewers that name the
-same file and line are listed once with `"source": "reinhard+samuel"`.
+`pr findings --write` validates, checks and merges the final blocks of both reviewers (the input files of 2.3, replaced by 2.3f when it ran) and writes ONE
+`<worktree_path>/.a1-review/findings.json` atomically (`schema_version: 2`, `head_sha`, the three arrays, `source_counts`, `merged_count`). It runs after 2.3a.
+
+```bash
+(cd "<worktree_path>" && node <repo>/_shared/a1-tools.cjs pr findings --write --worktree "<worktree_path>" --head <head_sha> --base <BASE_SHA> --reinhard "<worktree_path>/.a1-review/input-reinhard-<head_sha>.json" <samuel_args> <previous_args>); RC=$?
+echo "pr findings --write exit=$RC"
+if [ "$RC" -ne 0 ]; then echo "STOP: pr findings --write exit=$RC"; exit "$RC"; fi
+```
+
+Exit 0: written (also with unverified BLOCKERs). Exit 1 or 2: STOP, nothing was written (exit 2 after a moved head: re-run 2.1b and 2.2). 2.1b reuses the file only when its `head_sha` equals the current head.
+Every finding carries a `source` field: `"reinhard"` or `"samuel"`; findings of the two reviewers that cite the same file and the same line or quoted code are merged into one entry
+with `"source": "reinhard+samuel"` at the stricter severity, both originals kept in `merged_from`. A BLOCKER is never dropped or lowered by the merge. What must be fixed before the merge: `workflows/05-merge.md`.
 
 ### 2.5 Update registry status
 
@@ -216,9 +274,10 @@ node <repo>/_shared/a1-tools.cjs pr mark-status <id> reviewed
 
 ### 2.6 Report to user
 
-Show counts: "Reinhard reviewed: X BLOCKER, Y MAJOR, Z MINOR." (add "Samuel reviewed: ..." when 2.2b ran). Then:
+Show counts per source from `source_counts` of `findings.json`: "Reinhard reviewed: X BLOCKER, Y MAJOR, Z MINOR." (add "Samuel reviewed: ..." when 2.2b ran), then `merged_count` ("N findings cited by both reviewers were merged").
+Name each BLOCKER that stayed unverified (title, file:line, reasons); `pr findings-summary --worktree-path <worktree_path>` shows `unverified_blocker_count` and the lines. Then name what the 2.4 output lists, without judging it yourself: each `dropped_blockers[]` entry (restored into `findings.json`) and each `withdrawn_blockers[]` entry. Then:
 
-- If BLOCKER count > 0: list each BLOCKER (title + file:line). Ask
+- If BLOCKER count > 0: list each BLOCKER (title + file:line), unverified ones included. Ask
   the user explicitly:
   > "There are BLOCKERs. Draft the PR anyway (Phase 3), or fix them
   > in the worktree first?"
@@ -231,7 +290,7 @@ Show counts: "Reinhard reviewed: X BLOCKER, Y MAJOR, Z MINOR." (add "Samuel revi
 
 ### 2.6b Fix rounds
 
-**Round record (gate `review-round-limit`)** after every review round, with both reviewers' counts (a pr round passes only with 0 BLOCKER and 0 MAJOR; the count is cumulative per PR):
+**Round record (gate `review-round-limit`)** after every review round, with both reviewers' counts (a pr round passes only with 0 BLOCKER and 0 MAJOR; the count is cumulative per PR). The counts are those of the written `findings.json`: an unverified BLOCKER counts as a BLOCKER:
 ```bash
 (cd "<worktree_path>" && node <repo>/_shared/a1-tools.cjs review round --kind pr --blockers <blockers> --majors <majors> --minors <minors> --phase pr-<n>); RC=$?
 echo "review round exit=$RC"
@@ -250,6 +309,7 @@ holds, and when it changes), the reviewer checks the model, then one fix replace
 ## Failure modes
 
 - Reinhard returns no JSON → one retry, then escalate to user.
+- A BLOCKER is still unverified after 2.3f → the rule of 2.3e applies (2.3a `fail`, 2.6 lists it).
 - Reinhard times out → tell user, do not change registry status.
 - Empty diff → BLOCKER, halt.
 - `xprov scope` fails (exit non-zero) or the Samuel review is missing after a surface hit -> STOP, no merge (2.2b).

@@ -59,6 +59,9 @@ const EXTRA_RULES = Object.freeze({
   round_size: (v) => Number.isInteger(v) && v >= 0,
   round_decision: (v) => v === 'simplify' || v === 'split' || v === 'accept',
   round_state: (v) => v === 'refused',
+  // pr-blocker-evidence (pr-findings.cjs, spec 054 FR-013): BLOCKERs the check looked at and how many stayed unverified.
+  blockers_checked: (v) => Number.isInteger(v) && v >= 0,
+  unverified: (v) => Number.isInteger(v) && v >= 0,
 });
 const CORE_KEYS = Object.freeze(['ts', 'gate', 'verdict', 'exit', 'head_sha', 'scope', 'prev', 'started_at', 'duration_ms']);
 const KEY_NOTE_MAX = 40;
@@ -343,7 +346,7 @@ function shapeProblem(rec) {
   if ('reused' in rec && !EXTRA_RULES.reused(rec.reused)) return 'reused is not a boolean';
   if ('ci_evidence_why' in rec && !EXTRA_RULES.ci_evidence_why(rec.ci_evidence_why)) return 'ci_evidence_why is malformed';
   if ('scanned' in rec && !EXTRA_RULES.scanned(rec.scanned)) return 'scanned is not a non-negative integer';
-  for (const k of ['round_kind', 'round_blockers', 'round_majors', 'round_size', 'round_decision', 'round_state']) {
+  for (const k of ['round_kind', 'round_blockers', 'round_majors', 'round_size', 'round_decision', 'round_state', 'blockers_checked', 'unverified']) {
     if (k in rec && !EXTRA_RULES[k](rec[k])) return `${k} is malformed`;
   }
   return null;

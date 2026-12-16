@@ -60,8 +60,12 @@ else fail_case "RV5d rc=$rc found=$(find "$RVT" -name PWNED) log=$(cat "$RVT/log
 
 # ---- review fix round 1 (PR #108, M1): findings.json is bound to the head it was written for ----
 S24="$(sec "$REV" '### 2.4')"
-if printf '%s' "$S24" | grep -qF '"head_sha": "<head_sha>"'; then pass_case "RV7 2.4 writes head_sha into findings.json"
-else fail_case "RV7 2.4 does not name the head_sha field of findings.json"; fi
+# Spec 054 (033-review-dedupe-verify): 2.4 persists through `pr findings --write`, which binds head_sha itself; the hand-written .tmp + mv is gone.
+B24="$(fence_of "$S24")"
+if printf '%s' "$B24" | grep -qF 'pr findings --write' && printf '%s' "$B24" | grep -qF -- '--head <head_sha>' && ! printf '%s' "$B24" | grep -qF '$HEAD_SHA' \
+   && ! printf '%s' "$S24" | grep -qE '\bmv\b|\.tmp'; then
+  pass_case "RV7 2.4 calls pr findings --write with the literal --head <head_sha> (no hand-written .tmp + mv)"
+else fail_case "RV7 2.4 block: $B24"; fi
 # RV8 stub run of the 2.1b block: stale / missing / matching findings head
 mk_workdir RVB rv-bind; mkdir -p "$RVB/repo/_shared" "$RVB/wt/.a1-review"
 cat > "$RVB/repo/_shared/a1-tools.cjs" <<'STUB'

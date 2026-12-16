@@ -168,6 +168,12 @@ ${SPEC_INIT_HELP}
   a1-tools pr findings-summary <id-or-slug> | --worktree-path <abs>
                   Read <worktree>/.a1-review/findings.json and return counts + markdown
                   snippets for blocker_md, major_md, inline_minor_md.
+  a1-tools pr findings (--check|--write) --worktree <abs> --head <40-hex> --base <40-hex> --reinhard <file> [--samuel <file>] [--previous-reinhard <file>] [--previous-samuel <file>] [--phase pr-<n>]
+                  Validate the reviewer blocks, check each BLOCKER's file/line/evidence against git, merge by evidence.
+                  Every file sits directly in <worktree>/.a1-review. --previous-<source>: the block before the re-prompt;
+                  reports dropped_blockers[] (verified, lost: --write restores them) and withdrawn_blockers[] (unverified, gone).
+                  --check: JSON status verified|unverified|invalid, one gate-log line (pr-blocker-evidence). --write: findings.json v2.
+                  Exit 0 ok, 1 unverified BLOCKER or invalid block (--write: invalid block, nothing written), 2 usage/hostile input/git failure.
 
   a1-tools phantom check <plan-path> [--repo-path <abs>] [--since <git-ref>]
                           [--format json|human]

@@ -553,6 +553,7 @@ function main() {
         return; // unreachable — the command exits itself
       }
       else if (sub === 'review-record' || sub === 'review-evidence') { require(path.join(__dirname, 'lib', 'pr-review-record.cjs')).cmdPrReview(sub, rest); return; }
+      else if (sub === 'findings') { require(path.join(__dirname, 'lib', 'pr-findings.cjs')).cmdPrFindings(rest); return; }
       else usage(`unknown pr subcommand: ${sub}`);
     } else if (group === 'phantom') {
       if (sub === 'check') {

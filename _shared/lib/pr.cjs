@@ -93,18 +93,70 @@ function cmdPrMarkPrOpen(args) {
   return { id: entry.id, slug: entry.slug, status: 'pr-open', pr_url: prUrl };
 }
 
-function formatFindingMd(f) {
+// Spec 054 FR-011: ` (<source>)`, the other source's title of a merged entry and the unverified line show only in a
+// schema_version 2 file and only for entries that carry the field. A legacy file (also one whose entries carry `source`)
+// renders byte-identical to the legacy output.
+const ALSO_MAX_CHARS = 200;
+const oneLine = (s) => String(s).replace(/\s+/g, ' ').trim();
+
+// The title of the second reviewer of a merged entry, when it differs from the displayed one (one line, cut). '' when none.
+function otherTitle(f) {
+  if (!Array.isArray(f.merged_from)) return '';
+  const own = oneLine(f.title === undefined || f.title === null ? '' : f.title);
+  const other = f.merged_from.find((o) => o && typeof o.title === 'string' && oneLine(o.title) !== own);
+  return other ? Array.from(oneLine(other.title)).slice(0, ALSO_MAX_CHARS).join('') : '';
+}
+
+function sourceLabel(f, v2) {
+  if (!v2 || typeof f.source !== 'string' || !f.source) return '';
+  const also = otherTitle(f);
+  return ` (${f.source}${also ? `; also: ${also}` : ''})`;
+}
+
+function unverifiedLine(f, v2) {
+  if (!v2 || f.verification !== 'unverified') return '';
+  const reasons = Array.isArray(f.verification_reasons) && f.verification_reasons.length > 0 ? f.verification_reasons.join(', ') : 'no reason recorded';
+  return `\n  > unverified: ${reasons}`;
+}
+
+function formatFindingMd(f, v2) {
   const loc = f.file ? (f.line ? `${f.file}:${f.line}` : f.file) : '(no location)';
   const title = f.title || '(no title)';
   const detail = f.detail ? `\n  > ${String(f.detail).replace(/\n/g, '\n  > ')}` : '';
-  return `- **${title}** — \`${loc}\`${detail}`;
+  return `- **${title}** — \`${loc}\`${sourceLabel(f, v2)}${detail}${unverifiedLine(f, v2)}`;
 }
 
-function formatInlineMinorMd(f) {
+function formatInlineMinorMd(f, v2) {
   const loc = f.file ? (f.line ? `${f.file}:${f.line}` : f.file) : '(no location)';
   const title = f.title || '(no title)';
   const detail = f.detail ? `: ${f.detail}` : '';
-  return `- \`${loc}\` — ${title}${detail}`;
+  return `- \`${loc}\` — ${title}${sourceLabel(f, v2)}${detail}`;
+}
+
+const asArray = (v) => (Array.isArray(v) ? v : []);
+const isV2 = (findings) => Number.isInteger(findings.schema_version) && findings.schema_version >= 2;
+
+/** The part of the summary both branches share (one place, so a field is never added to one branch only). */
+function summarizeFindings(findings) {
+  const blocker = asArray(findings.blocker);
+  const major = asArray(findings.major);
+  const minor = asArray(findings.minor);
+  const v2 = isV2(findings);
+  return {
+    summary: findings.summary || '',
+    schema_version: v2 ? findings.schema_version : 1,
+    source_counts: v2 && findings.source_counts !== undefined ? findings.source_counts : null,
+    merged_count: v2 && Number.isInteger(findings.merged_count) ? findings.merged_count : null,
+    unverified_blocker_count: v2 ? blocker.filter((f) => f && f.verification === 'unverified').length : null,
+    counts: {
+      blocker: blocker.length,
+      major: major.length,
+      minor: minor.length,
+    },
+    blocker_md: blocker.map((f) => formatFindingMd(f, v2)).join('\n'),
+    major_md: major.map((f) => formatFindingMd(f, v2)).join('\n'),
+    inline_minor_md: minor.map((f) => formatInlineMinorMd(f, v2)).join('\n'),
+  };
 }
 
 function cmdPrFindingsSummary(args) {
@@ -121,23 +173,12 @@ function cmdPrFindingsSummary(args) {
     if (!findings) {
       fail(`no findings.json in ${wtPath}/.a1-review/ — run Phase 2 first`);
     }
-    const blocker = Array.isArray(findings.blocker) ? findings.blocker : [];
-    const major = Array.isArray(findings.major) ? findings.major : [];
-    const minor = Array.isArray(findings.minor) ? findings.minor : [];
     return {
       id: null,
       slug: path.basename(wtPath),
       worktree_path: wtPath,
       source: 'direct-path',
-      summary: findings.summary || '',
-      counts: {
-        blocker: blocker.length,
-        major: major.length,
-        minor: minor.length,
-      },
-      blocker_md: blocker.map(formatFindingMd).join('\n'),
-      major_md: major.map(formatFindingMd).join('\n'),
-      inline_minor_md: minor.map(formatInlineMinorMd).join('\n'),
+      ...summarizeFindings(findings),
     };
   }
 
@@ -148,22 +189,11 @@ function cmdPrFindingsSummary(args) {
   if (!findings) {
     fail(`no findings.json in ${entry.worktree_path}/.a1-review/ — run Phase 2 first`);
   }
-  const blocker = Array.isArray(findings.blocker) ? findings.blocker : [];
-  const major = Array.isArray(findings.major) ? findings.major : [];
-  const minor = Array.isArray(findings.minor) ? findings.minor : [];
   return {
     id: entry.id,
     slug: entry.slug,
     worktree_path: entry.worktree_path,
-    summary: findings.summary || '',
-    counts: {
-      blocker: blocker.length,
-      major: major.length,
-      minor: minor.length,
-    },
-    blocker_md: blocker.map(formatFindingMd).join('\n'),
-    major_md: major.map(formatFindingMd).join('\n'),
-    inline_minor_md: minor.map(formatInlineMinorMd).join('\n'),
+    ...summarizeFindings(findings),
   };
 }
 

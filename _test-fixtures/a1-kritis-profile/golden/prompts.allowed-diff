@@ -211,3 +211,21 @@ SKILL.md	md	line	Push, PR, squash merge and teardown run in `a1-pr-review` (`ski
 SKILL.md	md	line	Full convention, scope-claim order and push cadence: `_shared/parallel-spec-isolation.md`.
 SKILL.md	md	insert-after	  are GREEN. Never cherry-pick as a merge workaround. Never push a build-red `main`.
 SKILL.md	md	line	- If `origin/main` is red for reasons unrelated to this feature: STOP, do not layer on top, report to Robert.
+# Review fix 033-review-dedupe-verify (2026-12-15): Samuel gets a documented JSON block section (evidence/class contract,
+# spec 054 FR-001, FR-012). The 15 lines are inserted after the MINOR severity line, outside every kritis block.
+a1-samuel-security.md	md	insert-after	- **MINOR** — hardening gap / defense-in-depth
+a1-samuel-security.md	md	line	
+a1-samuel-security.md	md	line	### JSON block (when the brief asks for it)
+a1-samuel-security.md	md	line	
+a1-samuel-security.md	md	line	End the response with one fenced ```json block, no prose after it:
+a1-samuel-security.md	md	line	
+a1-samuel-security.md	md	line	```json
+a1-samuel-security.md	md	line	{
+a1-samuel-security.md	md	line	  "summary": "<one paragraph>",
+a1-samuel-security.md	md	line	  "blocker": [{"file": "lib/tools.cjs", "line": 412, "title": "...", "detail": "...", "evidence": "<verbatim lines>", "class": "injection"}],
+a1-samuel-security.md	md	line	  "major":   [{"file": "package-lock.json", "line": 88, "title": "...", "detail": "..."}],
+a1-samuel-security.md	md	line	  "minor":   []
+a1-samuel-security.md	md	line	}
+a1-samuel-security.md	md	line	```
+a1-samuel-security.md	md	line	
+a1-samuel-security.md	md	line	`evidence` and `class` are optional on every entry. `evidence`: the cited lines copied verbatim from the file at head, 1-20 lines, starting within 3 lines of `line`; for a vulnerable dependency `file` is the lockfile or manifest, `evidence` the pinned-version line, and the CVE id stays in `detail`. `class`: at most 80 characters. Every BLOCKER needs `evidence`. A `[THEORETICAL]` finding is never a BLOCKER. When the caller resumes you with an evidence-check message, answer with one full replacement block: per listed BLOCKER corrected, kept, withdrawn or moved to a lower severity.
