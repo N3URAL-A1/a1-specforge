@@ -270,12 +270,13 @@ function mergeCheck(opts) {
   const baseSha = resolveMergeBase(opts.project, baseRef);
   const guards = guardReasons(opts, baseSha);
   const ci = ciDecision(opts, baseRef, baseSha);
-  const hullCi = opts.knownGoodHull !== undefined && !ci.used ? hullCiChecks(opts.pr, opts.project) : null; // a hull PR: its CI is no evidence but must not be red
-  const headMoved = (ci.used || hullCi !== null) && prHeadSha(opts.pr, opts.project) !== guards.prHead; // TOCTOU: CI was read for a head that is no longer the PR head
   const record = ci.used
     ? { verdict: 'ci_evidence', cache: null, pre_existing_red: [], flaky: [], config_changed: null, suite_removed: null, head_sha: guards.prHead, commands: [], host: null, skipped_on_host: null, hints: ciHostHints(opts.project) }
     : runVerify({ project: opts.project, base: baseRef, noCache: true, lazyBase: true, runner: true, knownGoodHull: opts.knownGoodHull });
   const checks = requiredChecks(opts.pr, opts.project);
+  // A hull PR: its CI is no evidence but must not be red. Read AFTER the local run (like the required checks): right after a push the fixtures jobs are not yet registered.
+  const hullCi = opts.knownGoodHull !== undefined && !ci.used ? hullCiChecks(opts.pr, opts.project) : null;
+  const headMoved = (ci.used || hullCi !== null) && prHeadSha(opts.pr, opts.project) !== guards.prHead; // TOCTOU: CI was read for a head that is no longer the PR head
   const bugOk = opts.bug !== undefined && bugResolves(opts, baseSha);
   const reasons = [
     ...guards.reasons,

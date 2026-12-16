@@ -108,9 +108,13 @@ mh_bootstrap() {
   A1_FX_CHECKS_ALL="$WORK/all-empty.json" mc --known-good-hull "$kg/outer-sandbox.sh" --no-ci-evidence
   expect "MH6g hull PR where gh lists no check at all: exit 1, reason ci_missing_hull_pr (fail closed)" "1|ci_missing_hull_pr" "$RC|$(js 'j.reasons.map(r=>r.reason).join(",")')"
   A1_FX_CHECKS_ALL="$WORK/all-green.json" mc --known-good-hull "$kg/outer-sandbox.sh" --no-ci-evidence
-  expect "MH6h hull PR with all checks green or skipped: exit 0, hull_ci counts reported" "0|true|3|0" "$RC|$(js 'j.ok')|$(js 'j.hull_ci.total')|$(js 'j.hull_ci.red')"
+  expect "MH6h hull PR with all checks green or skipped: exit 0, hull_ci counts reported" "0|true|3|0|0" "$RC|$(js 'j.ok')|$(js 'j.hull_ci.total')|$(js 'j.hull_ci.red')|$(js 'j.hull_ci.pending')"
+  : > "$WORK/headcnt"; A1_FX_HEADCNT="$WORK/headcnt" A1_FX_HEAD2="$(printf '%040d' 1)" A1_FX_CHECKS_ALL="$WORK/all-green.json" mc --known-good-hull "$kg/outer-sandbox.sh" --no-ci-evidence
+  expect "MH6j hull PR whose head moved between the guard read and the CI read: exit 1, reason head_moved" "1|head_moved" "$RC|$(js 'j.reasons.map(r=>r.reason).join(",")')"
+  OUT="$(cd "$P" && A1_FX_CHECKS_ERR="no checks reported on the 'feat' branch" A1_FX_CHECKS_RC=1 A1_GH_BIN="$WORK/bin/gh" A1_FX_CHECKS="" node "$TOOLS" pr merge-check --pr 7 --base main --phase fx-w10 --known-good-hull "$kg/outer-sandbox.sh" --no-ci-evidence 2>"$WORK/err")"; RC=$?
+  expect "MH6k hull PR where gh answers 'no checks reported' (null, not []): exit 1, reason ci_missing_hull_pr" "1|ci_missing_hull_pr" "$RC|$(js 'j.reasons.map(r=>r.reason).join(",")')"
   A1_FX_CHECKS_ALL="$WORK/all-red.json" mc
-  expect "MH6i control: the same red list without --known-good-hull adds no ci_red_hull_pr (not a hull PR path)" "false" "$(js 'j.reasons.some(r=>r.reason==="ci_red_hull_pr")')"
+  expect "MH6i control: the same red list without --known-good-hull adds no ci_red_hull_pr (not a hull PR path); exit 1 from the bootstrap reason" "1|false" "$RC|$(js 'j.reasons.some(r=>r.reason==="ci_red_hull_pr")')"
 }
 mh_bootstrap
 
