@@ -336,11 +336,11 @@ features:
   - id: 033-review-dedupe-verify
     milestone: continuous
     title: "Review findings merged by evidence, blocker-level findings verified"
-    status: planned
-    stage: null
+    status: done
+    stage: done
     depends_on: []
-    started: null
-    finished: null
+    started: 2026-12-16
+    finished: 2026-12-16
     spec_path: project/a1-specforge/spec/054-review-dedupe-verify.md
     plan_path: project/a1-specforge/plans/054-review-dedupe-verify-wave-plan.md
   - id: 034-skill-trace-grading
@@ -712,9 +712,6 @@ None.
 
 ## Changelog
 
-- **2026-12-08** — feature '048-product-edit-title' added — new feature via `product add-feature`
-- **2026-12-08** — 044-codex-on-request -> review — stage transition via `product stage`
-- **2026-12-08** — 044-codex-on-request -> verify — stage transition via `product stage`
 - **2026-12-08** — 044-codex-on-request -> merge — stage transition via `product stage`
 - **2026-12-08** — 044-codex-on-request -> origin-cleanup — stage transition via `product stage`
 - **2026-12-08** — 044-codex-on-request -> done — stage transition via `product stage`
@@ -812,6 +809,9 @@ None.
 - **2026-12-15** — feature '059-hull-init-process' title set to "outer-sandbox hull: the command starts with default signal dispositions and gets the hull's TERM/HUP/INT forwarded; the PID-1 premise is refuted (bwrap already runs it as PID 2)" — via product edit
 - **2026-12-15** — feature.md created for '033-review-dedupe-verify' — formal spec/plan attached via `product feature-init`
 - **2026-12-16** — feature.md created for '060-fidelity-classify-subshell-node-test' — formal spec/plan attached via `product feature-init`
+- **2026-12-16** — 033-review-dedupe-verify -> merge — stage transition via `product stage`
+- **2026-12-16** — 033-review-dedupe-verify -> origin-cleanup — stage transition via `product stage`
+- **2026-12-16** — 033-review-dedupe-verify -> done — stage transition via `product stage`
 
 ## Appendix — migrated details
 
