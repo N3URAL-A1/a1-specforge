@@ -3,9 +3,11 @@
 // ---------------------------------------------------------------------------
 // owner-lifecycle — `owner status`, `owner list`, `owner remind` (spec 040 FR-019, FR-022, wave 3) and `owner withdraw` (FR-014, wave 5).
 //
-//   status <qid>  prints exactly one state line: open | answered | expired | withdrawn | used (a question of class consent-request adds `class=consent-request`). For an open question
-//                 that is past the reminder time with no reminder recorded a second line `reminder_due=yes` follows.
+//   status <qid>  prints one state line first: open | answered | expired | withdrawn | used (a question of class consent-request adds `class=consent-request`). For an open question
+//                 that is past the reminder time with no reminder recorded a line `reminder_due=yes` follows. A write gate whose creator died (older than a minute)
+//                 adds `gate_stale=<q|a>` and `gate_clear=owner clear-gate <qid>` (backlog 2); callers read the first line only.
 //                 Read only: nothing is written, nothing is consumed.
+//   clear-gate <qid>  removes those stale gates of that question (moved to a private name, identity and age checked again, then removed); audited as `clear_gate`.
 //   list          prints the open questions (not answered, not expired, not withdrawn, not used), oldest first, one
 //                 line `<qid> class=<class> age=<N>m`. Read only; creates nothing, not even the state dir.
 //   remind <qid>  records ONE reminder (file r-<qid>.json, created exclusively, 0600) and prints the SendMessage text
@@ -126,7 +128,11 @@ function statusCmd(args, now) {
   const v = inspect(args[0], now);
   if (!v.ok) return refused(v.reason);
   const cls = v.record.class === CC.CONSENT_CLASS ? `class=${CC.CONSENT_CLASS}\n` : '';   // spec 041 FR-012: the consent class is visible; other classes print as before
-  return { rc: EXIT_OK, out: `${v.state}\n${cls}${v.reminderDue ? 'reminder_due=yes\n' : ''}` };
+  // Backlog 2: a write gate whose creator died blocks that record (busy) until the question expires; say so, and name the way out.
+  const stale = store.staleGates(args[0]);
+  const gates = stale.ok ? stale.gates.map((g) => `gate_stale=${g.kind}\n`).join('') : '';
+  const hint = gates !== '' ? `gate_clear=owner clear-gate ${args[0]}\n` : '';
+  return { rc: EXIT_OK, out: `${v.state}\n${cls}${v.reminderDue ? 'reminder_due=yes\n' : ''}${gates}${hint}` };
 }
 
 function listFiles() {
@@ -211,7 +217,22 @@ function withdrawCmd(args, now) {
   return { rc: EXIT_OK, out: 'withdrawn\n' };
 }
 
-const COMMANDS = Object.freeze({ status: statusCmd, list: listCmd, remind: remindCmd, withdraw: withdrawCmd });
+function noteClearGate(qid, reason) {
+  const r = audit.append({ event: 'clear_gate', qid: store.QID_RE.test(String(qid)) ? qid : null, reason, source: 'clear-gate' });
+  if (!r.ok) process.stderr.write(`owner: audit line not written (${r.reason})\n`);
+}
+
+/** Backlog 2: removes the write gates of one question whose creator is dead (never a live or foreign one); the only way out besides expiry. */
+function clearGateCmd(args) {
+  if (args.length !== 1) return usage();
+  const r = store.clearStaleGates(args[0]);
+  if (!r.ok) { noteClearGate(args[0], r.reason); return refused(r.reason); }
+  if (r.cleared.length === 0) { noteClearGate(args[0], 'no_stale_gate'); return refused('no_stale_gate'); }
+  noteClearGate(args[0], 'ok');
+  return { rc: EXIT_OK, out: `cleared=${r.cleared.length}\n` };
+}
+
+const COMMANDS = Object.freeze({ status: statusCmd, list: listCmd, remind: remindCmd, withdraw: withdrawCmd, 'clear-gate': clearGateCmd });
 
 function runCommand(name, args) {
   const clock = nowMs();
@@ -225,6 +246,7 @@ const handlers = Object.freeze({
   list: (args) => runCommand('list', args),
   remind: (args) => runCommand('remind', args),
   withdraw: (args) => runCommand('withdraw', args),
+  'clear-gate': (args) => runCommand('clear-gate', args),
 });
 
 module.exports = {

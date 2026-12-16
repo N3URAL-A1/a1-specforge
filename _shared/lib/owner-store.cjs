@@ -239,6 +239,7 @@ function putFile(dir, name, obj, exclusive) {
   try {
     OH.assertWritable();
     tmp = writeTemp(dir, name, text);
+    const ours = fs.lstatSync(tmp);   // the identity of what we publish: checked at `final` after the rename
     if (exclusive) {
       const g = claimMarker(dir, `w-${name}`);
       if (!g.ok) return g.lost ? afterLostGate(path.join(dir, `w-${name}`), final) : fail('store_unsafe');
@@ -248,6 +249,11 @@ function putFile(dir, name, obj, exclusive) {
     }
     fs.renameSync(tmp, final);
     tmp = undefined;
+    // Backlog 3 (hardening, NOT a fix of the cooperative gap): what stands at `final` is checked after the rename: our own inode, one name, a plain
+    // file. It catches a writer that ignored the gate and replaced or linked the record AFTER our rename. It cannot catch an old link-based writer
+    // whose link() landed between our absence check and our rename: our rename then replaces its record and our inode is, correctly, what stands there.
+    // That gap closes only without mixed versions during a plugin update. The record IS published when this fails: `published` tells the caller.
+    if (!publishedAsOurs(final, ours)) return { ok: false, reason: 'store_unsafe', published: true };
     return { ok: true };
   } catch (e) {
     return fail(e && e.reason ? e.reason : 'store_unsafe');
@@ -255,6 +261,14 @@ function putFile(dir, name, obj, exclusive) {
     if (tmp !== undefined) dropQuietly(tmp, dir);   // any failed write must not leak its temp name
     if (gate !== null) dropQuietly(gate, dir);      // the creator alone removes its gate, after the rename (or on failure)
   }
+}
+
+/** True when `final` is a plain file with the device and inode we published and nlink 1. */
+function publishedAsOurs(final, ours) {
+  try {
+    const st = fs.lstatSync(final);
+    return st.isFile() && st.ino === ours.ino && st.dev === ours.dev && st.nlink === 1;
+  } catch (_e) { return false; }
 }
 
 /** 'absent' | 'exists' (a plain file is there) | 'store_unsafe' (anything else is there, or it cannot be looked at). */
@@ -278,6 +292,76 @@ function afterLostGate(gate, final) {
     if (!alive || waited >= BUSY_WAIT_MS || polls >= MAX_BUSY_POLLS) return fail('busy');
     sleepMs(BUSY_POLL_MS);
   }
+}
+
+const GATE_RE = /^w-([qa])-([0-9a-f]{32})\.json$/;
+// A gate counts as stale only after this age: far above BUSY_WAIT_MS (a winner between open and write, or a slow rename, is younger), so a writer
+// that is alive in another PID namespace (where its pid reads as dead) or just started cannot lose its gate to an operator command.
+const STALE_GATE_MIN_AGE_MS = 60000;
+
+/** True for a plain-file gate old enough whose creator is dead (or that never got its pid written: an empty marker that old is a dead creator). */
+function gateIsStale(full, st, nowMs) {
+  return st.isFile() && nowMs - st.mtimeMs >= STALE_GATE_MIN_AGE_MS && (st.size === 0 || !ownerAlive(full));
+}
+
+/**
+ * Backlog 2: write gates `w-<q|a>-<qid>.json` whose creator is gone (a crash between the gate and the rename leaves one: that record cannot be
+ * written again, `busy`). Read-only. Returns { ok: true, gates: [{ kind, qid, name, ino, dev }] } or a refusal.
+ */
+function staleGates(qid) {
+  const d = resolveDir(false);
+  if (!d.ok) return d;
+  let names;
+  try { names = fs.readdirSync(d.dir); } catch (_e) { return fail('store_unsafe'); }
+  const gates = [];
+  const now = Date.now();
+  for (const name of names) {
+    const m = GATE_RE.exec(name);
+    if (m === null || (qid !== undefined && m[2] !== qid)) continue;
+    let st;
+    try { st = fs.lstatSync(path.join(d.dir, name)); } catch (_e) { continue; }
+    if (gateIsStale(path.join(d.dir, name), st, now)) gates.push({ kind: m[1], qid: m[2], name, ino: st.ino, dev: st.dev });
+  }
+  return { ok: true, gates };
+}
+
+/**
+ * Removes one stale gate without acting on a path that may have changed under us: the gate is moved to a private name first, and only that
+ * file (same inode, still stale) is removed. Anything else (a new gate that took the place) is linked back, never overwritten.
+ */
+function removeStaleGate(dir, g) {
+  const full = path.join(dir, g.name);
+  const priv = path.join(dir, `.${g.name}.clear-${crypto.randomBytes(6).toString('hex')}.tmp`);
+  try { fs.renameSync(full, priv); } catch (e) { return e && e.code === 'ENOENT' ? 'gone' : 'failed'; }
+  let st;
+  try { st = fs.lstatSync(priv); } catch (_e) { return 'failed'; }
+  if (st.ino !== g.ino || st.dev !== g.dev || !gateIsStale(priv, st, Date.now())) {
+    try { fs.linkSync(priv, full); } catch (_e) { /* a newer gate holds the name: ours cannot go back */ }
+    dropQuietly(priv, dir);
+    return 'kept';
+  }
+  try { rmGuard.rmFile(priv, { roots: [dir] }); } catch (_e) { return 'failed'; }
+  return 'removed';
+}
+
+/**
+ * Backlog 2: removes the stale gates of one question on purpose (an operator command, never a write path: a writer still never removes a
+ * gate it did not create). { ok: true, cleared: [name] } counts only gates that are really gone; a failed removal is a refusal.
+ */
+function clearStaleGates(qid) {
+  if (!isStr(qid) || !QID_RE.test(qid)) return fail('bad_qid');
+  try { OH.assertWritable(); } catch (e) { return fail(e && e.reason ? e.reason : 'store_unsafe'); }
+  const found = staleGates(qid);
+  if (!found.ok) return found;
+  const d = resolveDir(false);
+  if (!d.ok) return d;
+  const cleared = [];
+  for (const g of found.gates) {
+    const r = removeStaleGate(d.dir, g);
+    if (r === 'removed') cleared.push(g.name);
+    else if (r === 'failed') return fail('store_unsafe');
+  }
+  return { ok: true, cleared };
 }
 
 // ---------- validation (pure) ----------
@@ -440,7 +524,7 @@ function transition(qid, from, to) {
   if (!won.ok) return won.lost ? afterLostClaim(d.dir, qid, from) : fail('store_unsafe');
   let result;
   try { result = writeTransition(d.dir, name, qid, from, to); } catch (_e) { result = fail('store_unsafe'); }
-  if (!result.ok) dropQuietly(won.marker, d.dir);   // our own marker, and nothing changed
+  if (!result.ok && !result.published) dropQuietly(won.marker, d.dir);   // our own marker, and nothing changed (a published record keeps its claim)
   return result;
 }
 
@@ -449,5 +533,5 @@ const newQid = () => crypto.randomBytes(QID_BYTES).toString('hex');
 module.exports = {
   STATES, QID_RE, SHA_RE, FILE_MODE, DIR_MODE,
   stateDir, newQid, writeQuestion, readQuestion, writeAnswer, readAnswer, transition, readPin, writePin,
-  ensureStateDir, fileUnsafe,
+  ensureStateDir, fileUnsafe, staleGates, clearStaleGates,
 };
