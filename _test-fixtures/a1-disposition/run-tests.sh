@@ -292,7 +292,7 @@ expect "E1 no lock directory and no temp file left (count 0)" 0 "$(find "$R/.a1"
 
 # ---------- F: no check CLI has a skip or ignore flag ----------
 CHECK_MODULES=("$LIB"/test-fidelity.cjs "$LIB"/fidelity-*.cjs "$LIB"/verify-cli.cjs "$LIB"/verify-check.cjs "$LIB"/verify-run.cjs "$LIB"/verify-base.cjs "$LIB"/verify-reporters.cjs "$LIB"/disposition.cjs "$LIB"/disposition-store.cjs)
-expect "F1 check modules scanned (count)" 13 "${#CHECK_MODULES[@]}"
+expect "F1 check modules scanned (count)" 14 "${#CHECK_MODULES[@]}"
 expect "F1 no flag table or argv literal names --skip/--ignore or a skip/ignore flag key (count 0)" 0 \
   "$(grep -hE "(['\"]--?(skip|ignore)[a-z-]*['\"=])|((^|[ {,])['\"]?(skip|ignore)['\"]?: *'(string|bool)')" "${CHECK_MODULES[@]}" | grep -v '^ *//' | wc -l | tr -d ' ')"
 new_repo
