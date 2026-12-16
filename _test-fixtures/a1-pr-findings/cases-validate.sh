@@ -5,7 +5,7 @@
 # blocker, major, minor; inside an array by index; inside an entry by field order title, file, line, detail,
 # evidence, class. Reasons: json_invalid, block_not_object, summary_not_string, array_missing, array_not_array,
 # entry_not_object, title_invalid, file_not_string, line_not_positive_int, detail_not_string, evidence_not_string,
-# evidence_lines_out_of_range, class_not_string, class_length_out_of_range.
+# evidence_lines_out_of_range, class_not_string, class_length_out_of_range, too_many_entries (round 1: more than 200 entries in an array).
 
 VAL=pr-findings-validate.cjs
 # JS prelude shared by the cases: ok-block builder and a one-reason probe.
@@ -14,9 +14,9 @@ const V = (o, src) => m.validateBlock(src || "reinhard", o);
 const only = (r, want) => r.ok === false && r.reasons.length === 1 && JSON.stringify(r.reasons[0]) === JSON.stringify(want);'
 
 echo "== V1-V2: valid blocks"
-jscase "V1 legacy block (no evidence/class, no summary) is valid and returned as parsed" "$VAL" "$VPRE"'
+jscase "V1 legacy block (no evidence/class, no summary) is valid and returned as an equal copy (allowlist, round 1)" "$VAL" "$VPRE"'
   const o = { blocker: [{ file: "a.cjs", line: 4, title: "t", detail: "d" }], major: [], minor: [{ title: "m" }] };
-  const r = V(o); return r.ok === true && r.reasons.length === 0 && r.block === o;'
+  const r = V(o); return r.ok === true && r.reasons.length === 0 && JSON.stringify(r.block) === JSON.stringify(o) && r.block !== o && r.block.blocker[0] !== o.blocker[0];'
 jscase "V2 block with evidence and class is valid; text form goes through validateBlockText" "$VAL" "$VPRE"'
   const o = B({ blocker: [{ file: "a.cjs", line: 4, title: "t", evidence: "x = 1;\ny = 2;", class: "error handling" }] });
   const t = m.validateBlockText("samuel", JSON.stringify(o));
@@ -94,16 +94,36 @@ jscase "V14 several reasons in one block: all listed, in the documented order, w
   return r.ok === false && JSON.stringify(got) === JSON.stringify(want);'
 
 echo "== V15: validation does not mutate its input"
-jscase "V15 the input object is unchanged and returned by reference when valid" "$VAL" "$VPRE"'
+jscase "V15 the input object is unchanged; a valid block comes back as an equal copy" "$VAL" "$VPRE"'
   const o = B({ blocker: [{ title: "t", line: 2, evidence: "a\r\nb\r\n" }] });
   const before = JSON.stringify(o);
   const r = V(o); const bad = V(B({ blocker: [{ title: "" }] }));
-  return r.ok && r.block === o && JSON.stringify(o) === before && bad.block === null;'
+  return r.ok && r.block !== o && JSON.stringify(r.block) === before && JSON.stringify(o) === before && bad.block === null;'
 
 echo "== V16: a whole-PR finding (file and line null or absent) is valid"
 jscase "V16 file null and line null are absent values, other wrong types stay invalid, the block is returned untouched" "$VAL" "$VPRE"'
   const o = B({ blocker: [{ title: "t", file: null, line: null, detail: "whole PR" }] });
   const r = V(o);
   const bad = V(B({ blocker: [{ title: "t", file: null, line: "3" }] }));
-  return r.ok === true && r.block === o && o.blocker[0].file === null
+  return r.ok === true && JSON.stringify(r.block) === JSON.stringify(o) && o.blocker[0].file === null && r.block.blocker[0].file === null
     && only(bad, { source: "reinhard", array: "blocker", index: 0, field: "line", reason: "line_not_positive_int" });'
+
+echo "== V17-V19 (review round 1): allowlist copy, deep input, entry cap"
+jscase "V17 only the known fields survive; reserved and unknown keys (__proto__, constructor, merged_from, verification, verification_reasons, source, severity, restored) are dropped from entries and the block" "$VAL" "$VPRE"'
+  const text = "{\"summary\":\"s\",\"zzz\":1,\"blocker\":[{\"title\":\"t\",\"file\":\"a.cjs\",\"line\":3,\"detail\":\"d\",\"evidence\":\"e\",\"class\":\"c\",\"__proto__\":{\"p\":1},\"constructor\":\"x\",\"merged_from\":[1],\"verification\":\"verified\",\"verification_reasons\":[],\"source\":\"samuel\",\"severity\":\"minor\",\"restored\":true,\"zzz\":{\"k\":1}}],\"major\":[{\"title\":\"m\",\"severity\":\"blocker\"}],\"minor\":[]}";
+  const r = m.validateBlockText("reinhard", text);
+  const keys = (o) => Object.keys(o).join(",");
+  return r.ok === true && keys(r.block) === "summary,blocker,major,minor"
+    && keys(r.block.blocker[0]) === "title,file,line,detail,evidence,class" && keys(r.block.major[0]) === "title"
+    && Object.getPrototypeOf(r.block.blocker[0]) === Object.prototype && r.block.blocker[0].p === undefined;'
+jscase "V18 a 200000-deep unknown field is dropped: the block validates and survives JSON.stringify (no RangeError)" "$VAL" "$VPRE"'
+  const n = 200000;
+  const text = "{\"summary\":\"s\",\"blocker\":[{\"title\":\"t\",\"zzz\":" + "[".repeat(n) + "]".repeat(n) + "}],\"major\":[],\"minor\":[]}";
+  const r = m.validateBlockText("reinhard", text);
+  return r.ok === true && JSON.stringify(r.block).length < 200;'
+jscase "V19 more than 200 entries in one array is one too_many_entries reason (no per-entry reasons); 200 are fine; the cap is per array" "$VAL" "$VPRE"'
+  const many = (n, bad) => Array.from({ length: n }, () => (bad ? { title: "" } : { title: "t" }));
+  const r = V(B({ minor: many(201, true) }));
+  const want = { source: "reinhard", array: "minor", index: null, field: null, reason: "too_many_entries" };
+  return only(r, want) && V(B({ minor: many(200) })).ok === true && V(B({ blocker: many(200), major: many(200), minor: many(200) })).ok === true
+    && only(V(B({ blocker: many(201) }), "samuel"), Object.assign({}, want, { source: "samuel", array: "blocker" }));'

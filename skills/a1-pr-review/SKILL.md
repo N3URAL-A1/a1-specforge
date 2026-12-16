@@ -105,7 +105,7 @@ Phase 2 spawns the global `a1-reinhard-reviewer` agent via the `Agent` tool on e
 brief is structured (worktree path, branch, diff range, scope hint from
 the last `phase_history` entry). Reinhard returns findings as inline
 JSON; the workflow checks the evidence of every BLOCKER (`pr findings --check`, 02-review 2.3e, one re-prompt of the reporting reviewer) and writes
-`findings.json` with `pr findings --write` (2.4), merging Reinhard's and Samuel's findings by evidence. An unverified BLOCKER stays a BLOCKER.
+`findings.json` with `pr findings --write` (2.4), merging Reinhard's and Samuel's findings by evidence. Unverified BLOCKERs: rule in 02-review 2.3e.
 
 ## Hard rules
 

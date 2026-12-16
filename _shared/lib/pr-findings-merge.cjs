@@ -3,6 +3,7 @@
 // Pure: no IO, no state, never mutates its input, shares no object with it.
 //
 //   mergeBlocks(reinhard, samuelOrNull) -> {blocker, major, minor, merged_count}
+//   compareBlockers(previous, replacement) -> {dropped[], withdrawn[]}   (BLOCKERs of one reviewer's two blocks, see below)
 //
 // Reinhard is the outer loop (blocker, major, minor, then index); each of his entries takes the FIRST unmerged Samuel entry
 // (same order) that matches, so every entry merges at most once and never with an entry of its own source. Two entries match
@@ -11,7 +12,7 @@
 // A merged finding sits once, in the array of the stricter severity (Reinhard's on a tie), keeps both originals in
 // `merged_from` and is never weaker than either of them.
 
-const { normalizePath, evidenceLines, normalizeClass } = require('./pr-findings-norm.cjs');
+const { normalizePath, normalizeLine, evidenceLines, normalizeClass, ENTRY_FIELDS, pickFields } = require('./pr-findings-norm.cjs');
 
 const SEVERITIES = ['blocker', 'major', 'minor']; // strictest first
 const SRC_R = 'reinhard';
@@ -20,8 +21,12 @@ const SRC_BOTH = 'reinhard+samuel';
 const VERIFIED = 'verified';
 const UNVERIFIED = 'unverified';
 
-function clone(value) {
-  return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
+// The fields an entry may carry into the merge: the reviewer fields plus the annotation of the evidence check and the
+// `restored` mark of a restored BLOCKER. Allowlist copy: any other key (extra, severity, merged_from, __proto__ ...) is dropped.
+const MERGE_FIELDS = [...ENTRY_FIELDS, 'verification', 'verification_reasons', 'restored'];
+
+function copyEntry(entry) {
+  return pickFields(entry, MERGE_FIELDS);
 }
 
 // Entries of a block in merge order: blocker, major, minor; then index.
@@ -70,7 +75,7 @@ function firstMatch(entry, candidates) {
 }
 
 function original(item, source) {
-  return Object.assign({}, clone(item.entry), { source, severity: item.severity });
+  return Object.assign({}, copyEntry(item.entry), { source, severity: item.severity });
 }
 
 function blockerContributors(origins) {
@@ -102,7 +107,7 @@ function placed(rItem, sItem) {
   const sStricter = SEVERITIES.indexOf(sItem.severity) < SEVERITIES.indexOf(rItem.severity);
   const win = sStricter ? sItem : rItem;
   const origins = [original(rItem, SRC_R), original(sItem, SRC_S)];
-  const top = stripVerification(Object.assign({}, clone(win.entry), { source: SRC_BOTH }));
+  const top = stripVerification(Object.assign({}, copyEntry(win.entry), { source: SRC_BOTH }));
   const entry = win.severity === 'blocker'
     ? Object.assign(top, mergedVerification(origins), { merged_from: origins })
     : Object.assign(top, { merged_from: origins });
@@ -110,7 +115,7 @@ function placed(rItem, sItem) {
 }
 
 function single(item, source) {
-  const entry = Object.assign({}, clone(item.entry), { source });
+  const entry = Object.assign({}, copyEntry(item.entry), { source });
   return { severity: item.severity, entry: item.severity === 'blocker' ? entry : stripVerification(entry) };
 }
 
@@ -137,4 +142,39 @@ function mergeBlocks(reinhard, samuel) {
   return out;
 }
 
-module.exports = { mergeBlocks };
+// ---- previous block comparison (review round 1) -------------------------------------------------------------------------
+
+const titleKey = (entry) => (typeof entry.title === 'string' ? normalizeLine(entry.title) : '');
+
+// Same BLOCKER in two blocks of one reviewer: same normalised path and line and normalised title, or same normalised path
+// and the same non-blank quote (a reviewer who re-words a title or moves a line keeps the quote).
+function sameBlocker(a, b) {
+  const pa = pathOf(a);
+  if (pa === null || pa !== pathOf(b)) return false;
+  if (sameLine(a, b) && titleKey(a) === titleKey(b)) return true;
+  const ea = evidenceKey(a);
+  return ea !== null && ea === evidenceKey(b);
+}
+
+/**
+ * Compares the BLOCKERs of the previous annotated block of a reviewer with his replacement block. Pure.
+ * A previous BLOCKER the replacement does not carry (each replacement entry matches at most once) is `dropped` when it was
+ * verified (the reviewer was never asked about it) and `withdrawn` when it was unverified (his answer to the re-prompt).
+ * @returns {{dropped: {index:number, entry:object}[], withdrawn: {index:number, entry:object}[]}}
+ */
+function compareBlockers(previous, replacement) {
+  const taken = replacement.blocker.map(() => false);
+  const dropped = [];
+  const withdrawn = [];
+  previous.blocker.forEach((entry, index) => {
+    const at = replacement.blocker.findIndex((c, i) => !taken[i] && sameBlocker(entry, c));
+    if (at !== -1) {
+      taken[at] = true;
+      return;
+    }
+    (entry.verification === VERIFIED ? dropped : withdrawn).push({ index, entry });
+  });
+  return { dropped, withdrawn };
+}
+
+module.exports = { mergeBlocks, compareBlockers };

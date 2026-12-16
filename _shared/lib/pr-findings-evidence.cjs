@@ -3,11 +3,12 @@
 // objects of a worktree. Read only: no network, no agent, no writes. The check is advisory; it never removes an entry.
 //
 //   checkBlockers({worktree, headSha, baseSha}, entries) -> entries'
-//     Returns NEW objects (the input is untouched), each entry plus
+//     Returns NEW objects (the input is untouched) holding the known entry fields only (allowlist) plus
 //       verification: "verified" | "unverified"
 //       verification_reasons: string[]   ([] when verified; the caller decides what to publish)
-//     Reasons, in this fixed order: file_missing, file_invalid, file_not_at_head, line_missing, line_out_of_range,
-//     evidence_missing, evidence_not_found, evidence_not_near_line, theoretical_blocker.
+//     Reasons, in this fixed order: file_missing, file_invalid, file_not_at_head, file_too_large, line_missing,
+//     line_out_of_range, evidence_missing, evidence_not_found, evidence_not_near_line, theoretical_blocker.
+//     file_too_large: the blob is larger than MAX_BLOB_BYTES (checked with `git cat-file -s` before it is read).
 //   FindingsGitError (code "git_failure" | "bad_argument") is thrown on a git failure or an argument of the wrong shape.
 //
 // Where a file is read: the head blob; or, only for a path with status D in `git diff -M` from the merge-base to head,
@@ -16,15 +17,17 @@
 
 const { execFileSync } = require('child_process');
 const { envWithoutGitRedirects } = require('./git-env.cjs');
-const { normalizePath, evidenceLines, blobLines } = require('./pr-findings-norm.cjs');
+const { normalizePath, evidenceLines, blobLines, ENTRY_FIELDS, pickFields } = require('./pr-findings-norm.cjs');
 
 const HEX40 = /^[0-9a-f]{40}$/;
 const LINE_TOLERANCE = 3;
 const MAX_GIT_OUTPUT_BYTES = 64 * 1024 * 1024;
+const MAX_BLOB_BYTES = 4 * 1024 * 1024;
 const GIT_TIMEOUT_MS = 30000;
 const ERR_SNIPPET_CHARS = 200;
 const BLOB_MODES = new Set(['100644', '100755']);
-const THEORETICAL_MARK = '[THEORETICAL]';
+const THEORETICAL_MARK = '[theoretical]'; // compared against the lower-cased title
+const TOO_LARGE = Symbol('too_large');
 
 class FindingsGitError extends Error {
   constructor(code, message) {
@@ -109,8 +112,10 @@ function makeContext(c) {
     return atBase && isBlob(atBase) ? atBase.sha : null;
   };
   const linesByBlob = new Map();
+  const sizeOfBlob = (sha) => Number(runGit(worktree, ['cat-file', '-s', sha]).toString('utf8').trim());
+  const readBlob = (sha) => (sizeOfBlob(sha) > MAX_BLOB_BYTES ? TOO_LARGE : blobLines(runGit(worktree, ['cat-file', 'blob', sha])));
   const linesOfBlob = (sha) => {
-    if (!linesByBlob.has(sha)) linesByBlob.set(sha, blobLines(runGit(worktree, ['cat-file', 'blob', sha])));
+    if (!linesByBlob.has(sha)) linesByBlob.set(sha, readBlob(sha));
     return linesByBlob.get(sha);
   };
   const blobByPath = new Map();
@@ -129,7 +134,8 @@ function locateFile(ctx, entry) {
   const norm = normalizePath(entry.file);
   if (!norm.ok) return { reason: 'file_invalid' };
   const lines = ctx.linesOf(norm.path);
-  return lines === null ? { reason: 'file_not_at_head' } : { lines };
+  if (lines === null) return { reason: 'file_not_at_head' };
+  return lines === TOO_LARGE ? { reason: 'file_too_large' } : { lines };
 }
 
 // -> {reasons, usable}: usable is true when the cited line is a real line of the blob.
@@ -168,7 +174,7 @@ function reasonsOf(ctx, entry) {
     const lc = lineCheck(entry, located.lines);
     reasons.push(...lc.reasons, ...evidenceCheck(entry, located.lines, lc.usable ? entry.line : null));
   }
-  if (typeof entry.title === 'string' && entry.title.includes(THEORETICAL_MARK)) reasons.push('theoretical_blocker');
+  if (typeof entry.title === 'string' && entry.title.toLowerCase().includes(THEORETICAL_MARK)) reasons.push('theoretical_blocker');
   return reasons;
 }
 
@@ -176,7 +182,7 @@ function checkBlockers(c, entries) {
   const ctx = makeContext(c);
   return entries.map((entry) => {
     const verification_reasons = reasonsOf(ctx, entry);
-    return { ...entry, verification: verification_reasons.length === 0 ? 'verified' : 'unverified', verification_reasons };
+    return { ...pickFields(entry, ENTRY_FIELDS), verification: verification_reasons.length === 0 ? 'verified' : 'unverified', verification_reasons };
   });
 }
 

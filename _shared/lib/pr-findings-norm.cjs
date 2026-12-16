@@ -7,6 +7,7 @@
 //   evidenceLines(text)  -> string[]                        CRLF to LF, one trailing newline dropped, normalised lines
 //   blobLines(buf)       -> string[]                        raw blob bytes split on LF, normalised lines
 //   normalizeClass(s)    -> string                          trim plus lower-case
+//   pickFields(e, names) -> object                          new object with the listed own fields only (allowlist copy)
 
 const SEP = '/';
 const NEWLINE = '\n';
@@ -48,4 +49,22 @@ function normalizeClass(s) {
   return typeof s === 'string' ? s.trim().toLowerCase() : '';
 }
 
-module.exports = { normalizePath, normalizeLine, evidenceLines, blobLines, normalizeClass };
+// The fields of one reviewer entry (spec 054 FR-001). Everything else a reviewer sends is dropped (review round 1, SEC-1/SEC-3).
+const ENTRY_FIELDS = ['title', 'file', 'line', 'detail', 'evidence', 'class'];
+
+/**
+ * A NEW plain object holding only the own enumerable `fields` of `entry`, in the order the entry has them. An array value
+ * (verification_reasons) is copied, never shared. Reserved keys such as `__proto__` and `constructor` are not in any field list.
+ */
+function pickFields(entry, fields) {
+  const out = {};
+  if (entry === null || typeof entry !== 'object') return out;
+  const wanted = new Set(fields);
+  for (const key of Object.keys(entry)) {
+    if (!wanted.has(key) || entry[key] === undefined) continue;
+    out[key] = Array.isArray(entry[key]) ? entry[key].slice() : entry[key];
+  }
+  return out;
+}
+
+module.exports = { normalizePath, normalizeLine, evidenceLines, blobLines, normalizeClass, ENTRY_FIELDS, pickFields };

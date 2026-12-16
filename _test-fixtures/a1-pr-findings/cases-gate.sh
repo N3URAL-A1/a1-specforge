@@ -76,7 +76,7 @@ fx_block "$GT_IN/notjson.json" 'this is not json'
 
 # gt_check <wt> <block> <phase>
 gt_check() {
-  gt_run "$1" --check --worktree "$1" --head "$GT_HEAD" --base "$GT_BASE" --reinhard "$2" --phase "$3"
+  gt_run "$1" --check --worktree "$1" --head "$GT_HEAD" --base "$GT_BASE" --reinhard "$(cli_stage "$1" "$2")" --phase "$3"
 }
 
 echo "== G1: check with one unverified BLOCKER and --phase pr-7 appends one gate-log line"
@@ -132,7 +132,7 @@ gt_eq "G3c the line is trusted, and untrusted once blockers_checked is retyped t
 
 echo "== G4: write mode writes no gate-log line"
 G4_BEFORE="$(gt_lines "$GT_WT" pr-7)"
-gt_run "$GT_WT" --write --worktree "$GT_WT" --head "$GT_HEAD" --base "$GT_BASE" --reinhard "$GT_IN/bad.json"
+gt_run "$GT_WT" --write --worktree "$GT_WT" --head "$GT_HEAD" --base "$GT_BASE" --reinhard "$(cli_stage "$GT_WT" "$GT_IN/bad.json")"
 G4_LOGS="$(cd "$GT_WT/.a1/phases" && ls)"
 gt_eq "G4 write: exit 0, findings.json written, pr-7 log unchanged, no new phase directory" \
   "$GT_RC/$([[ -f "$GT_WT/.a1-review/findings.json" ]] && echo yes || echo no)/$(gt_lines "$GT_WT" pr-7)/$G4_BEFORE/$(printf '%s' "$G4_LOGS" | tr '\n' ',')" \

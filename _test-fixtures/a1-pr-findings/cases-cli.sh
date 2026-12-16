@@ -52,11 +52,27 @@ cli_run() {
   CLI_ERR="$(cat "$WORK/cli-err")"
 }
 
-# cli_pf <mode> <worktree> <reinhard-file> [extra args...]
+# cli_stage <worktree> <file>: review fix round 1 (SEC-6): every input file must sit directly in <worktree>/.a1-review.
+# Copies the file (a symlink stays a symlink, a directory is copied) there under its own name and prints the new path.
+# A worktree whose .a1-review is a symlink is not staged (the test wants the CLI to see the outside path).
+cli_stage() {
+  local wt="$1" f="$2" d
+  d="$wt/.a1-review"
+  if [[ -L "$d" ]]; then printf '%s' "$f"; return; fi
+  mkdir -p "$d"
+  cp -P -R "$f" "$d/" 2>/dev/null
+  printf '%s' "$d/$(basename "$f")"
+}
+
+# cli_pf <mode> <worktree> <reinhard-file> [extra args...]: every argument below $CLI_IN is staged into the worktree first.
 cli_pf() {
-  local mode="$1" wt="$2" rf="$3"
+  local mode="$1" wt="$2" rf="$3" a
   shift 3
-  cli_run pf "--$mode" --worktree "$wt" --head "$CLI_HEAD" --base "$CLI_BASE" --reinhard "$rf" "$@"
+  local args=()
+  for a in "$rf" "$@"; do
+    if [[ "$a" == "$CLI_IN/"* ]]; then args+=("$(cli_stage "$wt" "$a")"); else args+=("$a"); fi
+  done
+  cli_run pf "--$mode" --worktree "$wt" --head "$CLI_HEAD" --base "$CLI_BASE" --reinhard "${args[0]}" "${args[@]:1}"
 }
 
 R_OK='{"summary":"R sum","blocker":[{"title":"Alpha bug","file":"lib/a.cjs","line":5,"detail":"d","evidence":"alpha_5();"}],"major":[{"title":"Maj","file":"lib/a.cjs","line":9,"detail":"m"}],"minor":[{"title":"Min","file":"lib/a.cjs","line":11}]}'
@@ -101,14 +117,14 @@ cli_eq "C3 check status invalid" "$(jv "$CLI_OUT" 'j.status + "/" + j.ok')" "inv
 cli_eq "C3 reason names the entry" "$(jv "$CLI_OUT" 'j.reasons[0].source + "/" + j.reasons[0].array + "/" + j.reasons[0].index + "/" + j.reasons[0].field + "/" + j.reasons[0].reason')" "reinhard/blocker/1/line/line_not_positive_int"
 cli_pf write "$W" "$CLI_IN/r-line0.json"
 cli_eq "C3 write exit 1" "$CLI_RC" "1"
-if [[ ! -e "$W/.a1-review/findings.json" && ! -e "$W/.a1-review" ]]; then pass_case "C3 write left nothing behind"; else fail_case "C3 write left files"; fi
+if [[ ! -e "$W/.a1-review/findings.json" && ! -e "$W/.a1-review/.gitignore" ]]; then pass_case "C3 write left nothing behind (no findings.json, no .gitignore)"; else fail_case "C3 write left files"; fi
 fx_block "$CLI_IN/r-notjson.json" 'this is not json'
 cli_pf check "$W" "$CLI_IN/r-notjson.json"
 cli_eq "C3b not JSON: exit 1 json_invalid" "$CLI_RC/$(jv "$CLI_OUT" 'j.status + "/" + j.reasons[0].reason')" "1/invalid/json_invalid"
 cli_pf check "$W" "$CLI_IN/r-ok.json" --samuel "$CLI_IN/r-notjson.json"
 cli_eq "C3c Samuel block invalid: exit 1, source samuel" "$CLI_RC/$(jv "$CLI_OUT" 'j.status + "/" + j.reasons[0].source')" "1/invalid/samuel"
 cli_pf write "$W" "$CLI_IN/r-ok.json" --samuel "$CLI_IN/r-notjson.json"
-if [[ "$CLI_RC" == "1" && ! -e "$W/.a1-review" ]]; then pass_case "C3c write with an invalid Samuel block writes nothing"; else fail_case "C3c write rc=$CLI_RC"; fi
+if [[ "$CLI_RC" == "1" && ! -e "$W/.a1-review/findings.json" && ! -e "$W/.a1-review/.gitignore" ]]; then pass_case "C3c write with an invalid Samuel block writes nothing"; else fail_case "C3c write rc=$CLI_RC"; fi
 
 echo "== C4: hostile or unreadable input files -> exit 2"
 W="$(cli_wt c4)"
@@ -126,7 +142,7 @@ cli_eq "C4d missing file" "$CLI_RC" "2"
 cli_pf check "$W" "$CLI_IN/r-ok.json" --samuel "$CLI_IN/a-dir"
 cli_eq "C4e directory as --samuel" "$CLI_RC" "2"
 cli_pf write "$W" "$CLI_IN/r-link.json"
-if [[ "$CLI_RC" == "2" && ! -e "$W/.a1-review" ]]; then pass_case "C4f write refuses a symlinked input and writes nothing"; else fail_case "C4f rc=$CLI_RC"; fi
+if [[ "$CLI_RC" == "2" && ! -e "$W/.a1-review/findings.json" && ! -e "$W/.a1-review/.gitignore" ]]; then pass_case "C4f write refuses a symlinked input and writes nothing"; else fail_case "C4f rc=$CLI_RC"; fi
 head -c 1048576 /dev/zero | tr '\0' ' ' > "$CLI_IN/r-edge.json"
 cli_pf check "$W" "$CLI_IN/r-edge.json"
 cli_eq "C4g exactly 1 MiB is read (then it is not JSON: exit 1)" "$CLI_RC" "1"
@@ -159,7 +175,7 @@ cli_eq "C5 usage reason on stdout" "$(jv "$CLI_OUT" 'j.ok + "/" + j.reason')" "f
 
 echo "== C6: git failure -> exit 2"
 W="$(cli_wt c6)"
-cli_run pf --check --worktree "$W" --head "$CLI_HEAD" --base "1111111111111111111111111111111111111111" --reinhard "$CLI_IN/r-ok.json"
+cli_run pf --check --worktree "$W" --head "$CLI_HEAD" --base "1111111111111111111111111111111111111111" --reinhard "$(cli_stage "$W" "$CLI_IN/r-ok.json")"
 cli_eq "C6 unknown --base commit" "$CLI_RC/$(jv "$CLI_OUT" 'j.reason')" "2/git_failure"
 cli_run pf --check --worktree "$WORK" --head "$CLI_HEAD" --base "$CLI_BASE" --reinhard "$CLI_IN/r-ok.json"
 cli_eq "C6b worktree that is no repository" "$CLI_RC" "2"
@@ -208,7 +224,7 @@ W="$(cli_wt c11)"
 mkdir -p "$WORK/c11-elsewhere"
 ln -s "$WORK/c11-elsewhere" "$W/.a1-review"
 cli_pf write "$W" "$CLI_IN/r-ok.json"
-cli_eq "C11 exit 2" "$CLI_RC" "2"
+cli_eq "C11 exit 2, refused as input_path_invalid (the input is not below a real .a1-review)" "$CLI_RC/$(jv "$CLI_OUT" 'j.reason')" "2/input_path_invalid"
 if [[ -z "$(ls -A "$WORK/c11-elsewhere")" && -L "$W/.a1-review" ]]; then pass_case "C11 symlink target empty, link intact"; else fail_case "C11 target was written"; fi
 W="$(cli_wt c11b)"
 mkdir -p "$W/.a1-review"
@@ -258,7 +274,7 @@ printf 'OLD CONTENT THAT IS NOT JSON' > "$W/.a1-review/findings.json"
 cli_pf write "$W" "$CLI_IN/r-ok.json"
 cli_eq "C15 exit 0" "$CLI_RC" "0"
 cli_eq "C15 old content gone, valid JSON" "$(jv "$(cat "$W/.a1-review/findings.json")" 'j.schema_version')" "2"
-cli_eq "C15 directory holds only .gitignore and findings.json" "$(ls -A "$W/.a1-review" | tr '\n' ' ')" ".gitignore findings.json "
+cli_eq "C15 directory holds only .gitignore, findings.json and the staged input (no temp file)" "$(ls -A "$W/.a1-review" | tr '\n' ' ')" ".gitignore findings.json r-ok.json "
 ino_before="$(cli_ino "$W/.a1-review/findings.json")"
 cli_pf write "$W" "$CLI_IN/r-bad.json"
 cli_eq "C15 a second write replaces the first" "$(jv "$(cat "$W/.a1-review/findings.json")" 'j.summary')" "R bad"

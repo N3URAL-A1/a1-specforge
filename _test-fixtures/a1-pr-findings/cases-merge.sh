@@ -143,7 +143,7 @@ jscase "M14 equal severity: top fields from Reinhard (title, detail, line, file 
   const e = o.major[0];
   return o.merged_count === 1 && all(o).length === 1 && e.title === "Rm" && e.detail === "rd" && e.line === 41 && e.file === "lib/a.cjs";'
 jscase "M15 merged_from keeps both originals (Reinhard first) with source, severity and every field incl. verification" "$MGM" "$MPRE"'
-  const r = R({ title: "Rb", detail: "rd", evidence: "x;", class: "c", verification: "unverified", verification_reasons: ["line_missing"], extra: { k: [1] } });
+  const r = R({ title: "Rb", detail: "rd", evidence: "x;", class: "c", verification: "unverified", verification_reasons: ["line_missing"] });
   const s = S({ title: "Sm", detail: "sd", line: 42, verification: undefined });
   const o = M(blk([r]), blk([], [s]));
   const mf = o.blocker[0].merged_from;
@@ -211,6 +211,18 @@ jscase "M23 a Samuel entry whose only match is merged already does not merge aga
   const o = M(blk([R({ title: "R1", line: 5 }), R({ title: "R2", line: 6, evidence: "q();" }), R({ title: "R3", line: 9, evidence: "q();" })]),
     blk([S({ title: "S1", line: 5, evidence: "q();" })]));
   return o.merged_count === 1 && all(o).length === 3 && o.blocker[0].title === "R1" && o.blocker[0].merged_from[1].title === "S1";'
+
+echo "== M24 (review round 1): the merge copies known fields only"
+jscase "M24 unknown and reserved keys of an input entry (extra, severity, merged_from, __proto__) reach neither a single entry nor merged_from; restored is a known field and is kept" "$MGM" "$MPRE"'
+  const dirty = (o) => Object.assign(JSON.parse("{\"__proto__\":{\"p\":1}}"), { extra: { k: [1] }, severity: "minor", merged_from: [7], constructor: "c" }, o);
+  const single = M(blk([dirty(R({ title: "Only R", file: "r.cjs", restored: true }))], [dirty(R({ title: "Maj", file: "m.cjs" }))]), blk([dirty(S({ title: "Only S", file: "s.cjs" }))]));
+  const merged = M(blk([dirty(R())]), blk([], [dirty(S({ title: "Sm" }))]));
+  const keys = (e) => Object.keys(e).join(",");
+  const mf = merged.blocker[0].merged_from;
+  return keys(single.blocker[0]) === "title,file,line,restored,source" && single.blocker[0].restored === true
+    && keys(single.major[0]) === "title,file,line,source" && keys(single.blocker[1]) === "title,file,line,source"
+    && keys(merged.blocker[0]) === "title,file,line,source,merged_from" && keys(mf[0]) === "title,file,line,source,severity" && keys(mf[1]) === "title,file,line,source,severity"
+    && Object.getPrototypeOf(single.blocker[0]) === Object.prototype;'
 
 echo "== SC-001: Reinhard BLOCKER and Samuel MAJOR at the same file:line"
 jscase "SC-001 exactly 1 entry in blocker, source reinhard+samuel, both titles in merged_from, merged_count 1, inputs untouched" "$MGM" "$MPRE"'

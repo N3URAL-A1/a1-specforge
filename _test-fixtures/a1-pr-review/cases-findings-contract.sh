@@ -63,7 +63,7 @@ if fc_has "$FC_S21B" 'skip 2.2, 2.3e, 2.3f and 2.3a'; then pass_case "FC6 2.1b: 
 else fail_case "FC6 2.1b does not skip 2.3e/2.3f on reuse"; fi
 
 # FC7: invalid replacement block
-if fc_has "$FC_S23E" 'one 2.3 retry' && fc_has "$FC_S23E" 'previous valid block stays'; then pass_case "FC7 an invalid replacement block gets the one 2.3 retry, then the previous valid block stays"
+if fc_has "$FC_S23E" 'one 2.3 retry' && fc_has "$FC_S23E" 'RESTORE the previous block'; then pass_case "FC7 an invalid replacement block gets the one 2.3 retry, then the previous block is RESTORED (round 1)"
 else fail_case "FC7 2.3e lacks the invalid-replacement path"; fi
 
 # FC8: one re-prompt per reviewer per head, SendMessage, no new spawn (FR-005, SC-006)
@@ -107,7 +107,7 @@ process.exit(Number(process.env.FC_RC || 0));
 STUB
 fc_run() { # $1 = stub exit code, $2 = replacement for <samuel_args>
   printf '%s' "$FC_B23E" | sed -e "s#<worktree_path>#$FCT/wt#g" -e "s#<repo>#$FCT/repo#g" -e "s#<n>#7#g" -e "s#<head_sha>#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#g" \
-    -e "s#<BASE_SHA>#bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb#g" -e "s#<samuel_args>#${2:-}#g" > "$FCT/blk.sh"
+    -e "s#<BASE_SHA>#bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb#g" -e "s#<previous_args>##g" -e "s#<samuel_args>#${2:-}#g" > "$FCT/blk.sh"
   : > "$FCT/log"; (cd "$FCT" && FC_LOG="$FCT/log" FC_RC="$1" bash "$FCT/blk.sh" > "$FCT/out" 2>&1); echo $?
 }
 rc="$(fc_run 0)"
@@ -141,3 +141,36 @@ if fc_has "$FC_S23" '.a1-review/input-<source>-<head_sha>.json'; then pass_case 
 else fail_case "FC16 2.3 does not name the input files"; fi
 if fc_has "$FC_S24" 'pr findings --write' && fc_has "$FC_S24" '"reinhard+samuel"' && fc_has "$FC_S24" 'never dropped'; then pass_case "FC17 2.4 persists through pr findings --write and keeps unverified BLOCKERs (never dropped)"
 else fail_case "FC17 2.4 lacks the --write command or the never-dropped rule"; fi
+
+# ---- review round 1 (PR #264): previous-block comparison, loop guard, sanitised placeholders, trimmed duplicates ----
+# Red proof: on the round-0 texts (HEAD 49e02f7 of SKILL.md and 02-review.md) FC7, FC18-FC22, FC23b and FC24 fail (10 red, 166 passed);
+# FC23a passes there already and guards against a second statement. Measured red (one edit each on a scratch copy of the text):
+#   the template line "Every entry not listed above stays exactly as in your previous block." dropped -> FC18
+#   the .prev.json / --previous- / RESTORE sentence dropped from 2.3f -> FC19a; from the 2.3e retry bullet -> FC19b
+#   <previous_args> dropped from the 2.3e block or from the 2.4 block -> FC19c
+#   the loop-guard wording ("when not yet sent for this head") dropped -> FC20
+#   the sanitising sentence dropped -> FC21; dropped_blockers/withdrawn_blockers dropped from 2.6 -> FC22
+#   "blocks like any other" repeated in 2.3f -> FC23a; "stays a BLOCKER" re-added in SKILL.md -> FC23b; fix-then-merge sentence back in 2.4 -> FC24
+FC_TPL_LINE='Every entry not listed above stays exactly as in your previous block.'
+if printf '%s\n' "$FC_TPL" | grep -qxF -- "$FC_TPL_LINE"; then pass_case "FC18 the 2.3f template carries the line that every unlisted entry stays as in the previous block"
+else fail_case "FC18 template lacks the unlisted-entries line"; fi
+if fc_has "$FC_S23F" '.prev.json' && fc_has "$FC_S23F" '--previous-<source>' && fc_has "$FC_S23F" 'RESTORE' && fc_has "$FC_S23F" 'dropped_blockers' && fc_has "$FC_S23F" 'withdrawn_blockers'; then
+  pass_case "FC19a 2.3f: keep the previous block as .prev.json, pass it with --previous-<source>, RESTORE it on an invalid replacement, the command reports dropped/withdrawn"
+else fail_case "FC19a 2.3f lacks the previous-block handling"; fi
+if fc_has "$FC_S23E" '.prev.json' && fc_has "$FC_S23E" 'RESTORE'; then pass_case "FC19b the 2.3e JSON-only retry keeps the previous block as .prev.json and RESTOREs it when the replacement stays invalid"
+else fail_case "FC19b 2.3e retry bullet lacks the .prev.json / RESTORE rule"; fi
+if fc_has "$FC_B23E" '<previous_args>' && fc_has "$(fence_of "$FC_S24")" '<previous_args>'; then pass_case "FC19c the 2.3e check and the 2.4 write both take <previous_args>"
+else fail_case "FC19c <previous_args> missing from the 2.3e or the 2.4 block"; fi
+if fc_has "$FC_S23E" 'when not yet sent for this head' && fc_has "$FC_B23E" 'unverified -> 2.3f (when not yet sent for this head), else 2.3a'; then pass_case "FC20 2.3e loop guard: unverified goes to 2.3f only when it was not yet sent for this head, else to 2.3a"
+else fail_case "FC20 2.3e lacks the loop guard"; fi
+if fc_has "$FC_S23F" 'newlines and backticks removed' && fc_has "$FC_S23F" '200 characters'; then pass_case "FC21 2.3f: <title> and <file> are filled with newlines and backticks removed, cut to 200 characters"
+else fail_case "FC21 2.3f lacks the placeholder sanitising sentence"; fi
+if fc_has "$FC_S26" 'dropped_blockers' && fc_has "$FC_S26" 'withdrawn_blockers'; then pass_case "FC22 2.6 reports dropped and withdrawn BLOCKERs from the command output"
+else fail_case "FC22 2.6 lacks dropped_blockers / withdrawn_blockers"; fi
+FC_ALL_TXT="$(cat "$SK"/a1-pr-review/workflows/*.md "$FC_SKILL")"
+if [ "$(printf '%s\n' "$FC_ALL_TXT" | grep -cF 'blocks like any other')" = "1" ]; then pass_case "FC23a the 'blocks like any other' rule is written once in the skill"
+else fail_case "FC23a 'blocks like any other' occurs $(printf '%s\n' "$FC_ALL_TXT" | grep -cF 'blocks like any other') times"; fi
+if [ "$(printf '%s\n' "$FC_ALL_TXT" | grep -cF 'stays a BLOCKER')" = "0" ]; then pass_case "FC23b no second statement 'stays a BLOCKER' (SKILL.md, 2.3f, Failure modes point to 2.3e)"
+else fail_case "FC23b 'stays a BLOCKER' occurs $(printf '%s\n' "$FC_ALL_TXT" | grep -cF 'stays a BLOCKER') times"; fi
+if ! fc_has "$FC_S24" 'fix-then-merge'; then pass_case "FC24 2.4 does not repeat the fix-then-merge rule of 05-merge"
+else fail_case "FC24 2.4 repeats the fix-then-merge rule"; fi

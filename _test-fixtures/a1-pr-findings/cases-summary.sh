@@ -47,7 +47,7 @@ cli_eq "S2 direct-path fields kept" "$(jv "$OUT" 'j.source + "/" + j.slug')" "di
 
 echo "== S3: the source label shows on the markdown lines"
 cli_eq "S3 blocker lines" "$(jv "$OUT" 'j.blocker_md.split("\n").filter((l) => l.startsWith("- ")).join("|")')" \
-  "- **Merged one** $SM_EM \`lib/a.cjs:5\` (reinhard+samuel)|- **Ghost** $SM_EM \`lib/b.cjs:7\` (reinhard)|- **Samuel only** $SM_EM \`lib/c.cjs:2\` (samuel)"
+  "- **Merged one** $SM_EM \`lib/a.cjs:5\` (reinhard+samuel; also: S)|- **Ghost** $SM_EM \`lib/b.cjs:7\` (reinhard)|- **Samuel only** $SM_EM \`lib/c.cjs:2\` (samuel)"
 cli_eq "S3 major line" "$(jv "$OUT" 'j.major_md')" "- **Maj** $SM_EM \`lib/d.cjs\` (samuel)"$'\n  > m'
 cli_eq "S3 inline minor line" "$(jv "$OUT" 'j.inline_minor_md')" "- \`lib/e.cjs:3\` $SM_EM Min (reinhard): x"
 
@@ -69,11 +69,11 @@ cli_eq "S5a inline_minor_md byte-identical" "$(jv "$OUT" 'j.inline_minor_md')" "
 cli_eq "S5b legacy counts and summary" "$(jv "$OUT" 'j.counts.blocker + "/" + j.counts.major + "/" + j.counts.minor + "/" + j.summary')" "2/1/2/legacy sum"
 cli_eq "S5c schema_version 1, the three new fields null" "$(jv "$OUT" 'j.schema_version + "/" + j.source_counts + "/" + j.merged_count + "/" + j.unverified_blocker_count')" "1/null/null/null"
 
-echo "== S6: a legacy file whose entries carry source still renders with the label and is never rejected"
-SM_LEGSRC='{"summary":"s","blocker":[{"title":"T","file":"lib/a.cjs","line":1,"source":"reinhard"}],"major":[],"minor":[{"title":"m","file":"lib/b.cjs","source":"samuel"}]}'
+echo "== S6: a legacy file whose entries carry source renders byte-identical to one without (no label) and is never rejected (review round 1)"
+SM_LEGSRC='{"summary":"s","blocker":[{"title":"T","file":"lib/a.cjs","line":1,"source":"reinhard","verification":"unverified","verification_reasons":["x"],"merged_from":[{"source":"samuel","title":"Other"}]}],"major":[],"minor":[{"title":"m","file":"lib/b.cjs","source":"samuel"}]}'
 W="$(sm_wt legsrc "$SM_LEGSRC")"
 OUT="$(sm_summary "$W")"
-cli_eq "S6 label shown" "$(jv "$OUT" 'j.blocker_md + "|" + j.inline_minor_md')" "- **T** $SM_EM \`lib/a.cjs:1\` (reinhard)|- \`lib/b.cjs\` $SM_EM m (samuel)"
+cli_eq "S6 label, unverified line and also: hidden in a legacy file" "$(jv "$OUT" 'j.blocker_md + "|" + j.inline_minor_md')" "- **T** $SM_EM \`lib/a.cjs:1\`|- \`lib/b.cjs\` $SM_EM m"
 cli_eq "S6 still legacy" "$(jv "$OUT" 'j.schema_version + "/" + j.unverified_blocker_count + "/" + j.counts.blocker')" "1/null/1"
 SM_ODD='{"schema_version":"two","blocker":"nope","major":null,"source_counts":5}'
 W="$(sm_wt odd "$SM_ODD")"
@@ -85,4 +85,19 @@ W="$(sm_wt reg "$SM_V2")"
 printf '{"version":1,"worktrees":[{"id":"reg-1","slug":"sm-reg-slug","status":"in-review","repo_root":"%s","worktree_path":"%s","branch":"b","created_at":"2026-12-15T00:00:00Z"}]}' "$WORK" "$W" > "$WORK/sm-registry.json"
 OUT="$(A1_WORKTREE_REGISTRY="$WORK/sm-registry.json" node -e 'console.log(JSON.stringify(require(process.argv[1]).cmdPrFindingsSummary(["sm-reg-slug"])))' "$REPO_ROOT/_shared/lib/pr.cjs" 2>&1)"
 cli_eq "S7 registry branch" "$(jv "$OUT" 'j.id + "/" + j.schema_version + "/" + j.merged_count + "/" + j.unverified_blocker_count + "/" + j.counts.blocker')" "reg-1/2/1/1/3"
-cli_eq "S7 label and unverified line in the registry branch" "$(jv "$OUT" '(j.blocker_md.includes("(reinhard+samuel)") && j.blocker_md.includes("> unverified: evidence_not_found")) + ""')" "true"
+cli_eq "S7 label and unverified line in the registry branch" "$(jv "$OUT" '(j.blocker_md.includes("(reinhard+samuel; also: S)") && j.blocker_md.includes("> unverified: evidence_not_found")) + ""')" "true"
+
+echo "== S8 (review round 1): a merged entry shows the other source's title, legacy rendering stays"
+SM_MRG='{"schema_version":2,"head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","summary":"s",
+"blocker":[
+ {"title":"Same title","file":"lib/a.cjs","line":5,"source":"reinhard+samuel","merged_from":[{"source":"reinhard","severity":"blocker","title":"Same title"},{"source":"samuel","severity":"blocker","title":"  Same   title "}]},
+ {"title":"R wins","file":"lib/b.cjs","line":6,"source":"reinhard+samuel","merged_from":[{"source":"reinhard","severity":"blocker","title":"R wins"},{"source":"samuel","severity":"major","title":"Line one\nline `two` and a very long tail: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}]},
+ {"title":"S wins","file":"lib/c.cjs","line":7,"source":"reinhard+samuel","merged_from":[{"source":"reinhard","severity":"major","title":"R weaker title"},{"source":"samuel","severity":"blocker","title":"S wins"}]}],
+"major":[],"minor":[{"title":"Min S","file":"lib/e.cjs","source":"reinhard+samuel","merged_from":[{"source":"reinhard","severity":"minor","title":"Min R"},{"source":"samuel","severity":"minor","title":"Min S"}]}],
+"source_counts":{"reinhard":{"blocker":2,"major":0,"minor":1},"samuel":{"blocker":2,"major":0,"minor":1}},"merged_count":4}'
+W="$(sm_wt merged "$SM_MRG")"
+OUT="$(sm_summary "$W")"
+cli_eq "S8a equal titles (after normalisation): nothing added" "$(jv "$OUT" 'j.blocker_md.split("\n")[0]')" "- **Same title** $SM_EM \`lib/a.cjs:5\` (reinhard+samuel)"
+cli_eq "S8b the other title is printed on one line, whitespace collapsed, cut to 200 characters" "$(jv "$OUT" '(() => { const ls = j.blocker_md.split("\n"); const m = /\(reinhard\+samuel; also: (.*)\)$/.exec(ls[1]); return Boolean(m) && m[1].length === 200 && m[1].startsWith("Line one line `two` and a very long tail: AAAA") && ls[2].startsWith("- **S wins**") && ls.length === 3; })()')" "true"
+cli_eq "S8c Samuel's title wins: Reinhard's is the also" "$(jv "$OUT" 'j.blocker_md.split("\n")[2]')" "- **S wins** $SM_EM \`lib/c.cjs:7\` (reinhard+samuel; also: R weaker title)"
+cli_eq "S8d inline minor shows it too" "$(jv "$OUT" 'j.inline_minor_md')" "- \`lib/e.cjs\` $SM_EM Min S (reinhard+samuel; also: Min R)"

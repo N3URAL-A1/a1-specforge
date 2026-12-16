@@ -33,7 +33,8 @@ node -e '
 
 perf_now_ms() { node -e 'process.stdout.write(String(Date.now()))'; }
 start_ms="$(perf_now_ms)"
-cli_run pf --check --worktree "$PERF_WT" --head "$PERF_HEAD" --base "$PERF_BASE" --reinhard "$PERF_BLOCK"
+PERF_STAGED="$(cli_stage "$PERF_WT" "$PERF_BLOCK")"
+cli_run pf --check --worktree "$PERF_WT" --head "$PERF_HEAD" --base "$PERF_BASE" --reinhard "$PERF_STAGED"
 end_ms="$(perf_now_ms)"
 # The end stamp includes one extra node start (about 40 ms): the figure is a slight overestimate.
 PERF_MS=$(( end_ms - start_ms ))

@@ -3,8 +3,8 @@
 #
 # Contract under test: checkBlockers({worktree, headSha, baseSha}, entries) returns NEW entry objects, each with
 #   verification: "verified" | "unverified"   and   verification_reasons: string[]  ([] when verified).
-# Reason order (fixed): file_missing, file_invalid, file_not_at_head, line_missing, line_out_of_range, evidence_missing,
-# evidence_not_found, evidence_not_near_line, theoretical_blocker. A git failure throws an Error with code "git_failure",
+# Reason order (fixed): file_missing, file_invalid, file_not_at_head, file_too_large (round 1: blob over 4 MiB), line_missing,
+# line_out_of_range, evidence_missing, evidence_not_found, evidence_not_near_line, theoretical_blocker. A git failure throws an Error with code "git_failure",
 # an argument of the wrong shape (sha not 40 lowercase hex, worktree not a string) code "bad_argument".
 # Absent or null file/line count as absent (decision 1); evidence whose lines are all empty after normalisation gives
 # evidence_not_found (decision 2). Oracle for line counts: `git show <sha>:<path>`, not the module under test.
@@ -225,3 +225,33 @@ jscase "SC-003b 12 quotes within 3 lines with other indentation, CRLF, trailing 
   const crlf = [c(10, "step_10();"), c(10, "\tstep_11();\r\n"), c(10, "step_12();   \r\nstep_13();"), c(12, "  step_9();\r\n  step_10();\r\n"), c(10, " \t step_13(); \t ")];
   const out = C(a.concat(crlf));
   return out.length === 12 && out.every((e) => e.verification === "verified" && e.verification_reasons.length === 0);'
+
+echo "== E28-E30 (review round 1): blob size cap, [THEORETICAL] in any case"
+# Repo C: one blob of exactly 4 MiB (2097152 lines "x") and one of 4 MiB + 2 bytes. The cap is 4 MiB: larger -> file_too_large.
+fx_repo "$WORK/ev-c"
+fx_put "small.txt" $'x\n'
+fx_commit "c base"
+EV3_BASE="$FX_SHA"
+yes x | head -c 4194304 > "$FX_DIR/big-ok.txt"
+yes x | head -c 4194306 > "$FX_DIR/big-over.txt"
+fx_git add -- big-ok.txt big-over.txt
+fx_commit "c head"
+EV3_HEAD="$FX_SHA"
+EV3_WT="$FX_DIR"
+export EV3_WT EV3_HEAD EV3_BASE
+jscase "E28 a blob of exactly 4 MiB is read; one byte pair more is file_too_large (unverified, no git failure, no further reasons)" "$EVM" "$EVPRE"'
+  const c3 = { worktree: process.env.EV3_WT, headSha: process.env.EV3_HEAD, baseSha: process.env.EV3_BASE };
+  const e = (file) => ({ title: "t", file, line: 1, evidence: "x" });
+  return eq(R(e("big-ok.txt"), c3), []) && eq(R(e("big-over.txt"), c3), ["file_too_large"]) && eq(R(e("small.txt"), c3), []);'
+jscase "E29 file_too_large keeps its place in the reason order (after file_not_at_head, before theoretical_blocker) and the verdict is unverified" "$EVM" "$EVPRE"'
+  const c3 = { worktree: process.env.EV3_WT, headSha: process.env.EV3_HEAD, baseSha: process.env.EV3_BASE };
+  const out = C([{ title: "[THEORETICAL] big", file: "big-over.txt", line: 1, evidence: "x" }], c3);
+  return eq(out[0].verification_reasons, ["file_too_large", "theoretical_blocker"]) && out[0].verification === "unverified";'
+jscase "E30 the [THEORETICAL] mark is matched in any case; a title without the full mark is not" "$EVM" "$EVPRE"'
+  const t = (title) => R(E({ title }));
+  return eq(t("[theoretical] x"), ["theoretical_blocker"]) && eq(t("[Theoretical] x"), ["theoretical_blocker"]) && eq(t("x [THEORETICAL]"), ["theoretical_blocker"])
+    && eq(t("THEORETICAL x"), []) && eq(t("[THEORY] x"), []);'
+jscase "E31 the result carries known fields only: reserved or unknown keys of the input entry are not copied" "$EVM" "$EVPRE"'
+  const bad = JSON.parse("{\"title\":\"t\",\"file\":\"lib/a.cjs\",\"line\":10,\"evidence\":\"value_10 = compute(10);\",\"__proto__\":{\"p\":1},\"merged_from\":[1],\"source\":\"x\",\"zzz\":2}");
+  const out = C([bad])[0];
+  return Object.keys(out).join(",") === "title,file,line,evidence,verification,verification_reasons" && out.verification === "verified";'

@@ -3,14 +3,17 @@
 // Pure functions, no IO. Collects every reason; never stops at the first.
 //
 //   validateBlockText(source, text) -> {ok, block, reasons[]}   text is parsed first (json_invalid on failure)
-//   validateBlock(source, obj)      -> {ok, block, reasons[]}   block is the input object itself when valid, else null
+//   validateBlock(source, obj)      -> {ok, block, reasons[]}   block is a NEW object when valid (summary, the three arrays,
+//                                                               known entry fields only: allowlist), else null
 //
 // Reason: {source, array, index, field, reason}. Order: summary, then arrays blocker, major, minor; inside an array by
-// index; inside an entry by field order title, file, line, detail, evidence, class.
+// index; inside an entry by field order title, file, line, detail, evidence, class. An array of more than MAX_ENTRIES
+// entries is one reason `too_many_entries` (array set, index and field null) and its entries are not looked at.
 
-const { evidenceLines } = require('./pr-findings-norm.cjs');
+const { evidenceLines, ENTRY_FIELDS, pickFields } = require('./pr-findings-norm.cjs');
 
 const ARRAYS = ['blocker', 'major', 'minor'];
+const MAX_ENTRIES = 200;
 const EVIDENCE_MIN_LINES = 1;
 const EVIDENCE_MAX_LINES = 20;
 const CLASS_MIN_CHARS = 1;
@@ -79,7 +82,15 @@ function entryReasons(source, array, index, entry) {
 function arrayReasons(source, obj, array) {
   if (!has(obj, array)) return [reason(source, array, null, null, 'array_missing')];
   if (!Array.isArray(obj[array])) return [reason(source, array, null, null, 'array_not_array')];
+  if (obj[array].length > MAX_ENTRIES) return [reason(source, array, null, null, 'too_many_entries')];
   return obj[array].flatMap((entry, index) => entryReasons(source, array, index, entry));
+}
+
+// A valid block as a NEW object: summary, the three arrays, and in every entry the known fields only (allowlist, SEC-1/SEC-3).
+function copyBlock(obj) {
+  const block = has(obj, 'summary') ? { summary: obj.summary } : {};
+  for (const array of ARRAYS) block[array] = obj[array].map((entry) => pickFields(entry, ENTRY_FIELDS));
+  return block;
 }
 
 function validateBlock(source, obj) {
@@ -92,7 +103,7 @@ function validateBlock(source, obj) {
   }
   for (const array of ARRAYS) reasons.push(...arrayReasons(source, obj, array));
   const ok = reasons.length === 0;
-  return { ok, block: ok ? obj : null, reasons };
+  return { ok, block: ok ? copyBlock(obj) : null, reasons };
 }
 
 function validateBlockText(source, text) {

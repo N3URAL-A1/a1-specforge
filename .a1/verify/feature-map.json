@@ -576,26 +576,26 @@
       "kind": "cli",
       "paths": [
         "_shared/lib/pr-ci-evidence.cjs",
-        "_shared/lib/pr-merge-check.cjs",
-        "_shared/lib/pr-merge-guards.cjs",
-        "_shared/lib/pr.cjs"
-      ],
-      "load_only": [
         "_shared/lib/pr-findings-evidence.cjs",
         "_shared/lib/pr-findings-merge.cjs",
         "_shared/lib/pr-findings-norm.cjs",
         "_shared/lib/pr-findings-validate.cjs",
         "_shared/lib/pr-findings.cjs",
+        "_shared/lib/pr-merge-check.cjs",
+        "_shared/lib/pr-merge-guards.cjs",
+        "_shared/lib/pr.cjs"
+      ],
+      "load_only": [
         "_shared/lib/pr-review-record.cjs"
       ],
       "reach": [
         "bash",
         "-c",
-        "HOME=\"$PWD/.a1/verify/fixtures/home\" node _shared/a1-tools.cjs pr list-handoff; A1_GATE_LOG_SKIP_ROOT=\"$PWD\" node _shared/a1-tools.cjs pr merge-check 2>&1"
+        "HOME=\"$PWD/.a1/verify/fixtures/home\" node _shared/a1-tools.cjs pr list-handoff; A1_GATE_LOG_SKIP_ROOT=\"$PWD\" node _shared/a1-tools.cjs pr merge-check 2>&1; A1_GATE_LOG_SKIP_ROOT=\"$PWD\" node _shared/a1-tools.cjs pr findings 2>&1"
       ],
       "expect": {
         "exit": 2,
-        "stdout": "\"count\": 1[\\s\\S]*\"slug\": \"pilot-fixture\"[\\s\\S]*--pr <number> is required"
+        "stdout": "\"count\": 1[\\s\\S]*\"slug\": \"pilot-fixture\"[\\s\\S]*--pr <number> is required[\\s\\S]*\"reason\":\"mode_missing\"[\\s\\S]*usage: a1-tools pr findings"
       },
       "timeout_ms": 30000
     },
