@@ -6,6 +6,7 @@
 // result per cell. It only creates directories and files below workDir and never deletes anything.
 // CLI: node shell-forms.cjs <libDir> <workDir>        prints one `PASS|FAIL <label>` line per cell (exit 1 on a FAIL)
 //      node shell-forms.cjs <libDir> <workDir> --json  prints the raw outcomes (used for the old/new diff)
+//      --vocab: every unresolved reason is in the closed vocabulary; --jobs: ciJobsFor lists no job for a form the walker does not model
 
 const fs = require('fs');
 const path = require('path');
@@ -80,6 +81,12 @@ const ROWS = [
   row('node-reporter-test', 'node --test-reporter=spec --test tests/', [A], { [A]: NODE }),
   row('sub-node-test', '(node --test)', [A], { [A]: un(SUB) }),
   row('timeout-node-test', 'timeout 60 node --test', [A], { [A]: W('timeout') }),
+  // Wave 3 (FR-005): forms recognized today keep their outcome (known root: no finding) and the spec 053 text under a dynamic directory
+  row('time-plain', 'time npx vitest run', [A], { [A]: hit }),
+  row('env-assign', 'env X=1 npx vitest run', [A], { [A]: hit }),
+  row('assign', 'X=1 npx vitest run', [A], { [A]: hit }),
+  row('if-then', 'if npx vitest run; then echo ok; fi', [A], { [A]: hit }),
+  row('bang', '! npx vitest run', [A], { [A]: hit }),
   // guards: a wrapper or subshell around no test command adds no reason (the file stays test-not-in-ci, also in the dynamic column)
   row('sub-echo', '(echo hi)', [A], { [A]: miss }, all([A], miss)),
   row('timeout-sleep', 'timeout 5 sleep 1', [A], { [A]: miss }, all([A], miss)),
@@ -126,15 +133,43 @@ function runMatrix(libDir, workDir) {
 const sameOutcome = (c) => c.got.outcome === c.want.outcome && (c.want.detail === undefined || c.got.detail === c.want.detail);
 const labelOf = (c) => `CI16m0 ${c.id} ${c.kind} ${c.file}`;
 
+// Closed vocabulary of the reasons (FR-005): every new text is fixed, no workflow text leaks into it.
+const REASON_SHAPES = [
+  new RegExp(`^${[SUB, NODE_TEST, WD_DETAIL, 'script nesting deeper than 6', 'command runs after a cd into an unknown directory'].map(escapeRe).join('$|^')}$`),
+  /^test command behind (timeout|xargs|bash -c|sh -c|dash -c|zsh -c|env|time) is not modelled$/,
+  /^cd ".*" is dynamic or outside the repo$/, // today's text, carries the cd operand
+  /^unmodelled test command: [\w ()-]+$/, // today's text, `make`, `docker` ...
+];
+function escapeRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+const inVocab = (detail) => REASON_SHAPES.some((re) => re.test(detail));
+
+/** FR-006: ciJobsFor lists job `t` for a file only when the known-root outcome is a hit, never in the dynamic column, and never throws. */
+function runJobs(libDir, workDir) {
+  const lib = require(path.join(libDir, 'fidelity-ci.cjs'));
+  return ROWS.flatMap((r) => ['known', 'dyn'].flatMap((kind) => {
+    const dir = path.join(workDir, `${r.id}-${kind}`);
+    writeCell(dir, r.run, kind === 'dyn' ? WD : '', r.files);
+    let jobs;
+    try { jobs = lib.ciJobsFor({ projectRoot: dir, testFiles: r.files }); } catch (e) { jobs = { threw: e.message }; }
+    return r.files.map((file) => {
+      const want = kind === 'known' && r.known[file].outcome === 'hit' ? ['t'] : undefined;
+      return { id: r.id, kind, file, ok: JSON.stringify(jobs[file]) === JSON.stringify(want) && jobs.threw === undefined, jobs };
+    });
+  }));
+}
+
+function report(lines) {
+  for (const l of lines) process.stdout.write(`${l.ok ? 'PASS' : 'FAIL'} ${l.text}\n`);
+  return lines.every((l) => l.ok) ? 0 : 1;
+}
+
 function main(argv) {
-  const results = runMatrix(path.resolve(argv[2]), path.resolve(argv[3]));
+  const [lib, work] = [path.resolve(argv[2]), path.resolve(argv[3])];
+  if (argv[4] === '--jobs') return report(runJobs(lib, work).map((c) => ({ ok: c.ok, text: `CI16y ${c.id} ${c.kind} ${c.file} (ci_jobs ${JSON.stringify(c.jobs)})` })));
+  const results = runMatrix(lib, work);
   if (argv[4] === '--json') { process.stdout.write(`${JSON.stringify(results)}\n`); return 0; }
-  let bad = 0;
-  for (const c of results) {
-    if (sameOutcome(c)) process.stdout.write(`PASS ${labelOf(c)}\n`);
-    else { bad++; process.stdout.write(`FAIL ${labelOf(c)} (want ${JSON.stringify(c.want)}, got ${JSON.stringify(c.got)})\n`); }
-  }
-  return bad === 0 ? 0 : 1;
+  if (argv[4] === '--vocab') return report(results.filter((c) => c.got.outcome === 'unresolved_ci_match').map((c) => ({ ok: inVocab(c.got.detail), text: `CI16x vocab ${c.id} ${c.kind} ${c.file}` })));
+  return report(results.map((c) => ({ ok: sameOutcome(c), text: sameOutcome(c) ? labelOf(c) : `${labelOf(c)} (want ${JSON.stringify(c.want)}, got ${JSON.stringify(c.got)})` })));
 }
 
 if (require.main === module) process.exit(main(process.argv));

@@ -111,6 +111,12 @@
 #   mutation of the new code: node --test only looked for at t[1]                                   -> CI16w
 #   mutation of the new code: classify() node --test branch removed                                 -> CI16u, CI16v, CI16w
 #   mutation of the new code: wrapper reason pushed without a test command behind it                -> CI16r
+# Spec 055 wave 3 (guards, order, ci_jobs, hostile): old lib red on CI16y group-cd rows, CI16z, CI16x vocab; the rest are guards, green on both libs:
+#   mutation of the new code: the new reason is unshifted instead of appended (reason order)         -> CI16x2
+#   mutation of the new code: a command in a frame is counted as an invocation (ci_jobs, findings)  -> CI16y
+#   mutation of the new code: the bracket frame cap is removed                                       -> CI16z
+#   mutation of the new code: leading `!`/`time`/`do` words not skipped before an opener            -> CI16m0 time-sub, for-do-sub, CI16e
+#   mutation of the new code: the quadratic opener loop of readSegment is back (37 s at 80000)       -> CI16z 80000
 #
 # Wave 8 (Q21), measured red 2026-10-21 the same way:
 #   test-fidelity.cjs scan(): dispositions not applied                            -> H4b (corrected claudia test stays flagged)

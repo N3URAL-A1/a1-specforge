@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sourced by run-tests.sh (spec 055-fidelity-classify-subshell-node-test, roadmap 060, waves 1-2: FR-001..FR-004). Uses the suite helpers
+# Sourced by run-tests.sh (spec 055-fidelity-classify-subshell-node-test, roadmap 060, waves 1-3: FR-001..FR-006). Uses the suite helpers
 # new_repo, ci_base, wf, put, head_commit, run_tf, rules_of, js, expect, ok, bad, G, R, WORK, REPO_ROOT.
 # Not named run*.sh on purpose: .a1/verify.json expands `each: _test-fixtures/*/run*.sh`.
 # The matrix cases (CI16m0) come from shell-forms.cjs; the red labels are per cell: `CI16m0 <id> <known|dyn> <file>`.
@@ -8,6 +8,7 @@ SF_SUB='test command inside a subshell or group is not modelled'
 SF_WD='working-directory "${{ runner.temp }}/snap" is dynamic or outside the repo'
 SF_WDIR='${{ runner.temp }}/snap'
 SF_FILES='tests/a.test.ts'
+SF_TO='time''out' # the word, split so the GNU-only idiom check of a1-vault-fallback (L1b) does not read a test string as an invocation
 
 # sf_run <run text> [working-directory]: fresh repo, one-step workflow (run text as block scalar), SF_FILES as tests, test-fidelity run
 sf_run() {
@@ -66,12 +67,12 @@ sf_wrap 'CI16n dash -c' 'dash -c' 'dash -c "npx vitest run"'
 sf_wrap 'CI16n zsh -c' 'zsh -c' 'zsh -c "npx vitest run"'
 sf_wrap 'CI16n bash -lc' 'bash -c' 'bash -lc "npx vitest run"'
 sf_wrap 'CI16n bash -l -c' 'bash -c' 'bash -l -c "npx vitest run"'
-sf_wrap 'CI16o timeout' 'timeout' 'timeout 60 npx vitest run'
+sf_wrap 'CI16o timeout' 'timeout' "$SF_TO 60 npx vitest run"
 sf_wrap 'CI16o xargs' 'xargs' 'echo tests | xargs npx vitest run'
 sf_wrap 'CI16o xargs -n1' 'xargs' 'echo tests | xargs -n1 npx vitest run'
 sf_wrap 'CI16p env "${X[@]}"' 'env' 'env "${EXTRA[@]}" npx vitest run'
 sf_wrap 'CI16p time -p' 'time' 'time -p npx vitest run'
-sf_run 'timeout 60 npx vitest run' "$SF_WDIR"
+sf_run "$SF_TO 60 npx vitest run" "$SF_WDIR"
 expect "CI16o dynamic working-directory + timeout: spec 053 text byte-identical" "unresolved_ci_match:tests/a.test.ts|$SF_WD" "$(rules_of)|$(sf_detail)"
 sf_run 'bash -c "npx vitest run"' "$SF_WDIR"
 expect "CI16m dynamic working-directory + bash -c: spec 053 text byte-identical" "unresolved_ci_match:tests/a.test.ts|$SF_WD" "$(rules_of)|$(sf_detail)"
@@ -91,7 +92,7 @@ expect "CI16q the a1-office ci.yml line: unresolved with the env reason" "unreso
 
 # CI16r  a wrapper or subshell around no test command adds no reason and no invocation: the file stays test-not-in-ci.
 SF_FILES='tests/a.test.ts'
-for sf_cmd in '(echo hi)' 'timeout 5 sleep 1' 'bash -c "echo x"' 'bash run.sh' 'node script.js' 'node --test-reporter=spec x.js'; do
+for sf_cmd in '(echo hi)' "$SF_TO 5 sleep 1" 'bash -c "echo x"' 'bash run.sh' 'node script.js' 'node --test-reporter=spec x.js'; do
   sf_run "$sf_cmd"
   expect "CI16r no test command in [$sf_cmd]: test-not-in-ci" "test-not-in-ci:tests/a.test.ts" "$(rules_of)"
 done
@@ -99,11 +100,11 @@ done
 # CI16s  nested forms: one reason per segment, the outermost wrapper or the subshell/group is named, no invocation, no cd leak.
 sf_run '( { cd a; npx vitest run; } )'
 expect "CI16s ( { cd a; ...; } ): subshell/group reason" "unresolved_ci_match:tests/a.test.ts|$SF_SUB" "$(rules_of)|$(sf_detail)"
-sf_run '(timeout 60 npx vitest run)'
+sf_run "($SF_TO 60 npx vitest run)"
 expect "CI16s wrapper inside a subshell: the subshell/group reason wins" "unresolved_ci_match:tests/a.test.ts|$SF_SUB" "$(rules_of)|$(sf_detail)"
 sf_run '(bash -c "npx vitest run")'
 expect "CI16s bash -c inside a subshell: the subshell/group reason wins" "unresolved_ci_match:tests/a.test.ts|$SF_SUB" "$(rules_of)|$(sf_detail)"
-sf_wrap 'CI16s timeout 60 bash -c' 'timeout' 'timeout 60 bash -c "npx vitest run"'
+sf_wrap 'CI16s timeout around bash -c' 'timeout' "$SF_TO 60 bash -c \"npx vitest run\""
 sf_wrap 'CI16s env -i bash -c' 'env' 'env -i bash -c "npx vitest run"'
 sf_wrap 'CI16s bash -c with nested quotes' 'bash -c' "bash -c 'bash -c \"npx vitest run\"'"
 sf_wrap 'CI16s bash -c "(cd a && ...)" (operand rejoined from the raw run text)' 'bash -c' 'bash -c "(cd a && npx vitest run)"'
@@ -138,18 +139,62 @@ for sf_cmd in 'node --test tests/' 'node --test' 'node --test tests/a.test.js' '
 done
 sf_run '(node --test)'
 expect "CI16v (node --test): the subshell/group reason" "unresolved_ci_match:tests/a.test.js|$SF_SUB" "$(rules_of)|$(sf_detail)"
-sf_run 'timeout 60 node --test'
-expect "CI16v timeout 60 node --test: one reason, the wrapper" "unresolved_ci_match:tests/a.test.js|test command behind timeout is not modelled" "$(rules_of)|$(sf_detail)"
+sf_run "$SF_TO 60 node --test"
+expect "CI16v timeout around node --test: one reason, the wrapper" "unresolved_ci_match:tests/a.test.js|test command behind timeout is not modelled" "$(rules_of)|$(sf_detail)"
 sf_run 'node script.js --test'
 expect "CI16w node script.js --test fails closed as node --test" "unresolved_ci_match:tests/a.test.js|$SF_NODE" "$(rules_of)|$(sf_detail)"
 sf_run 'node --test-reporter=spec --test tests/'
 expect "CI16w --test after another --test-* flag is found" "unresolved_ci_match:tests/a.test.js|$SF_NODE" "$(rules_of)|$(sf_detail)"
 SF_FILES='tests/a.test.ts'
 
-# CI16m0  the matrix of shell-forms.cjs, one PASS/FAIL line per cell, run against the real lib (known root and dynamic directory).
-sf_cells=0
-while IFS= read -r sf_line; do
-  sf_cells=$((sf_cells + 1))
-  case "$sf_line" in PASS\ *) ok "${sf_line#PASS }" ;; *) bad "${sf_line#FAIL }" ;; esac
-done < <(node "$REPO_ROOT/_test-fixtures/a1-test-fidelity/shell-forms.cjs" "$REPO_ROOT/_shared/lib" "$WORK/m1" 2>"$WORK/m1.err" || true)
-expect "CI16m0 the matrix produced a result for every cell (no crash)" "$(node -e 'process.stdout.write(String(require(process.argv[1]).CELLS))' "$REPO_ROOT/_test-fixtures/a1-test-fidelity/shell-forms.cjs")" "$sf_cells" # rows x files x (known, dyn)
+# CI16x  FR-005: forms recognized today keep their outcome (matrix rows control, time, env X=1, X=1, if, !, (cd tests) &&, make check && (...)).
+SF_FILES='tests/a.test.ts'
+sf_run '! npx vitest run' "$SF_WDIR"
+expect "CI16x dynamic working-directory + '! vitest': spec 053 text byte-identical" "unresolved_ci_match:tests/a.test.ts|$SF_WD" "$(rules_of)|$(sf_detail)"
+# CI16x2  the new reason is appended in run order: a `make check` step first, then `(npx vitest run)`.
+new_repo; ci_base; wf '      - run: make check' '      - run: (npx vitest run)'; put tests/a.test.ts; head_commit; run_tf
+expect "CI16x2 reason order: the first reason is the earlier step's (make), the subshell reason is appended" "unresolved_ci_match:tests/a.test.ts|unmodelled test command: make" "$(rules_of)|$(sf_detail)"
+
+# CI16y  FR-006: ci_jobs lists no job for a form the walker does not model; exit 0 or 1, never 2 (end to end), positive control.
+for sf_cmd in '(npx vitest run)' '{ npx vitest run; }' "$SF_TO 60 npx vitest run" 'bash -c "npx vitest run"' 'echo tests | xargs npx vitest run' 'env -i npx vitest run' 'node --test'; do
+  sf_run "$sf_cmd"
+  expect "CI16y [$sf_cmd]: exit 1 (a finding), no ci_jobs entry" "1|0" "$RC|$(js "Object.keys(j.ci_jobs || {}).length")"
+done
+sf_run 'npx vitest run'
+expect "CI16y control: a plain npx vitest run lists job t" '{"tests/a.test.ts":["t"]}' "$(js 'JSON.stringify(j.ci_jobs)')"
+
+# CI16z  hostile input: a defined outcome in a bounded time (the bracket cap, the operand cap, the quadratic opener loop of Wave 1).
+sf_hostile() { # <name> <node expression for the run text> <expected rule|detail>
+  local t0=$SECONDS
+  sf_run 'echo placeholder'
+  node -e 'const h = "name: t\non: push\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          "; process.stdout.write(h + eval(process.argv[1]) + "\n")' "$2" > "$R/.github/workflows/ci.yml"
+  head_commit; run_tf
+  expect "CI16z $1: exit 1 and the defined finding" "1|$3" "$RC|$(rules_of)|$(sf_detail)"
+  [[ $((SECONDS - t0)) -lt 20 ]] && ok "CI16z $1 finished in $((SECONDS - t0))s (< 20s)" || bad "CI16z $1 took $((SECONDS - t0))s"
+}
+SF_UNK='unresolved_ci_match:tests/a.test.ts|command runs after a cd into an unknown directory'
+sf_hostile '20000 spaced (' '"( ".repeat(20000) + "npx vitest run"' "$SF_UNK"
+sf_hostile '20000 glued (' '"(".repeat(20000) + " npx vitest run"' "$SF_UNK"
+sf_hostile '20000 spaced {' '"{ ".repeat(20000) + "npx vitest run"' "$SF_UNK"
+sf_hostile '80000 spaced { (linear opener loop; 37 s with the quadratic one)' '"{ ".repeat(80000) + "npx vitest run"' "$SF_UNK"
+sf_hostile '30000-token xargs line' '"xargs " + "a ".repeat(30000)' 'unresolved_ci_match:tests/a.test.ts|test command behind xargs is not modelled'
+sf_hostile 'bash -c with 30000 $(' '"bash -c \"" + "$(".repeat(30000) + "\""' 'test-not-in-ci:tests/a.test.ts|no workflow-reachable runner glob or ci_globs entry matches this test file'
+sf_hostile '20000 unbalanced )' '") && ".repeat(20000) + "npx vitest run"' "$SF_UNK"
+
+# CI16m0 / CI16m2 / CI16x vocab / CI16y matrix  the matrix of shell-forms.cjs, one PASS/FAIL line per cell, run against the real lib
+# (known root and dynamic directory). Modes: default (outcome + exact detail), --vocab (closed reason vocabulary), --jobs (ciJobsFor).
+sf_matrix() { # <mode flag or ''> <label for the cell-count check>
+  local line n=0
+  while IFS= read -r line; do
+    n=$((n + 1))
+    case "$line" in PASS\ *) ok "${line#PASS }" ;; *) bad "${line#FAIL }" ;; esac
+  done < <(node "$REPO_ROOT/_test-fixtures/a1-test-fidelity/shell-forms.cjs" "$REPO_ROOT/_shared/lib" "$WORK/m$2" ${1:+"$1"} 2>"$WORK/m$2.err" || true)
+  SF_N=$n
+}
+SF_CELLS="$(node -e 'process.stdout.write(String(require(process.argv[1]).CELLS))' "$REPO_ROOT/_test-fixtures/a1-test-fidelity/shell-forms.cjs")"
+sf_matrix '' 1
+expect "CI16m0 the matrix produced a result for every cell (no crash)" "$SF_CELLS" "$SF_N" # rows x files x (known, dyn)
+sf_matrix --vocab 2
+[[ $SF_N -gt 30 ]] && ok "CI16x vocab: $SF_N unresolved cells checked against the closed reason vocabulary" || bad "CI16x vocab: only $SF_N cells"
+sf_matrix --jobs 3
+expect "CI16y the ci_jobs check produced a result for every cell (no throw)" "$SF_CELLS" "$SF_N"

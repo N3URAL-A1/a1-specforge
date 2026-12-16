@@ -1,7 +1,7 @@
 'use strict';
 
 // ---------------------------------------------------------------------------
-// fidelity-ci-shell — spec 055 (roadmap 060): the smallest lexical model that lets fidelity-ci.cjs tell where a test
+// fidelity-ci-shell - spec 055 (roadmap 060): the smallest lexical model that lets fidelity-ci.cjs tell where a test
 // command runs. Pure functions, no fs, no state. Quote-aware tokens, structural brackets (subshell `( )`, group `{ }`)
 // and the directory scope they imply. Nothing is executed and nothing is resolved to a runner invocation: a command in
 // a subshell or group fails closed in the caller.
@@ -69,11 +69,18 @@ function readSegment(toks, scope, isSkip) {
   }
   let at = 0;
   while (at < parts.length && isSkip(parts[at].t)) at++;
-  while (at < parts.length && !parts[at].q && (parts[at].t[0] === '(' || parts[at].t[0] === '{')) {
-    opens.push(parts[at].t[0] === '(' ? 'sub' : 'group');
-    parts = parts.map((p, i) => (i === at ? { ...p, t: p.t.slice(1) } : p));
-    if (parts[at].t === '') at++;
+  // Leading openers, one pass: a token that is only openers is consumed, a token with a rest keeps the rest and ends the loop.
+  let end = at;
+  let rest = null;
+  while (end < parts.length && !parts[end].q && rest === null) {
+    const t = parts[end].t;
+    let n = 0;
+    while (t[n] === '(' || t[n] === '{') opens.push(t[n++] === '(' ? 'sub' : 'group');
+    if (n === 0) break;
+    if (n < t.length) rest = { ...parts[end], t: t.slice(n) };
+    end++;
   }
+  parts = [...parts.slice(0, at), ...(rest === null ? [] : [rest]), ...parts.slice(end)];
   for (const p of stripped) for (let i = 0; i < p.closes; i++) closes.push('sub');
   const rich = parts.filter((p) => p.q || p.t !== '');
   return { tokens: rich.map((p) => p.t), rich, opens, closes, scope: next };
