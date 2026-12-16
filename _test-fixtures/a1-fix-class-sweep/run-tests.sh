@@ -330,6 +330,7 @@ sw --verify "$BUG"
 expect "E9 --verify before --record: exit 1 class_sweep_not_recorded" "1/class_sweep_not_recorded" "$RC/$(js 'j.reason')"
 us fixed --enforced-since "$SINCE"
 expect "E9 update-status fixed without a recorded sweep: exit 1 class_sweep_open" "1/class_sweep_open" "$RC/$(js 'j.reason')"
+fmset() { node -e 'const fs=require("fs"),[p,k,v]=process.argv.slice(1);fs.writeFileSync(p,fs.readFileSync(p,"utf8").split("\n").map(l=>l.startsWith(k+": ")?k+": "+v:l).join("\n"))' "$BUG" "$1" "$2"; } # portable frontmatter line rewrite (no sed -i)
 # ============================================================================
 # F. the recorded base is not an object of this repo (sweep recorded against an export of the pre-fix tree)
 # ============================================================================
@@ -337,7 +338,7 @@ mkrepo; std "$STD_PAT" '**/*.ts' 'grep -E' "$ROOT" 2026-10-03-nobase.md
 sw --record "$BUG"
 for f in $SITES; do unfix "$f"; done
 GONE=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-sed -i "s/^class_sweep_base: .*/class_sweep_base: $GONE/" "$BUG"
+fmset class_sweep_base "$GONE"
 expect "F0 setup: the stored base is rewritten to an object this repo does not have" "$GONE" "$(fmv 'fm.class_sweep_base')"
 us fixed --enforced-since "$SINCE"
 expect "F1 update-status fixed with a recorded base that does not exist: exit 1 class_sweep_base_missing (not exit 2 git error)" "1/class_sweep_base_missing" "$RC/$(js 'j.reason')"
@@ -347,7 +348,7 @@ us fixed --enforced-since "$SINCE" --diff-base HEAD
 expect "F2 an explicit --diff-base that exists replaces the stored base: exit 0" "0" "$RC"
 expect "F2 the stored base is NOT rewritten by --diff-base" "$GONE" "$(fmv 'fm.class_sweep_base')"
 expect "F2 the file reached status: fixed" "fixed" "$(fmv 'fm.status')"
-sed -i "s/^status: fixed/status: reported/" "$BUG"
+fmset status reported
 us fixed --enforced-since "$SINCE" --diff-base bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 expect "F3 an explicit --diff-base that does not exist: exit 1 class_sweep_base_missing, the message names the GIVEN value" "1/class_sweep_base_missing/1" "$RC/$(js 'j.reason')/$(js '/bbbbbbbb/.test(j.message)?1:0')"
 us fixed --enforced-since "$SINCE" --diff-base "-x"
