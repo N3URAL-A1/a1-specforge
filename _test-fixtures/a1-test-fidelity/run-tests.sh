@@ -91,6 +91,18 @@
 #   mutation of the new code: startState() pushes the reason at once, run text not walked           -> CI15a, CI15b
 #   mutation of the new code: walkCommand() resolves a cd from an unknown directory again           -> CI15d, CI15f
 #
+# Spec 055 (subshell/group scope, roadmap 060 wave 1), measured red 2026-12-16 against 8d12253 (cases-shell-forms.sh, shell-forms.cjs;
+# CI16g and CI16k are guards, green there). Old lib: (npx vitest run), { ...; }, (cd tests && ...) end as test-not-in-ci, and
+# `{ cd other; } && npx vitest run` passes tests/a.test.ts (a group cd is ignored):
+#   fidelity-ci.cjs walkCommand(): no bracket reader, `(cd`/`{` heads unrecognized      -> CI16a-e, CI16f, CI16h, CI16m0 (sub-*, group-*, time-sub, for-do-sub, quoted-close)
+#   fidelity-ci.cjs walkCommand(): unmatched ) / case-arm ) leaves the directory known   -> CI16i, CI16j
+#   mutation of the new code: fidelity-ci-shell.cjs stripClosers() ignores the quoted flag          -> CI16h, CI16m0 quoted-close
+#   mutation of the new code: closeFrames() `)` does not restore the saved directory                -> CI16g, CI16m0 sub-cd-away-guard
+#   mutation of the new code: closeFrames() `}` restores like `)`                                   -> CI16f, CI16m0 group-cd-then
+#   mutation of the new code: a recognized command inside a frame goes through applyCmd             -> CI16a-c, CI16h, CI16m0 sub-*/group-cd-in
+#   mutation of the new code: scanToken() does not count `$(` depth                                 -> CI16k
+#   mutation of the new code: closeFrames() leaves the directory known after an unmatched closer    -> CI16i, CI16j
+#
 # Wave 8 (Q21), measured red 2026-10-21 the same way:
 #   test-fidelity.cjs scan(): dispositions not applied                            -> H4b (corrected claudia test stays flagged)
 unset A1_VAULT_ROOT A1_VAULT_WRITER_HOST A1_HOST_ID
@@ -764,6 +776,7 @@ pw1; pwc 'import { defineConfig, devices } from "@playwright/test"; export defau
 expect "CI13ax defineConfig from @playwright/test is read" 0 "$RC"
 
 . "$(dirname "${BASH_SOURCE[0]}")/cases-status.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/cases-shell-forms.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/cases-retired.sh"
 
 echo "a1-test-fidelity: $pass passed, $fail failed"

@@ -1,0 +1,98 @@
+'use strict';
+
+// Matrix of shell forms for spec 055 (test-fidelity: subshell, group, wrapper, node --test fail closed).
+// Each row is one workflow step `run: <run>` checked at the known repo root and under a dynamic working-directory.
+// runMatrix(libDir, workDir) calls the project's own testNotInCi from libDir (no git, no network) and returns one
+// result per cell. It only creates directories and files below workDir and never deletes anything.
+// CLI: node shell-forms.cjs <libDir> <workDir>        prints one `PASS|FAIL <label>` line per cell (exit 1 on a FAIL)
+//      node shell-forms.cjs <libDir> <workDir> --json  prints the raw outcomes (used for the old/new diff)
+
+const fs = require('fs');
+const path = require('path');
+
+const WD = '${{ runner.temp }}/snap';
+const WD_DETAIL = `working-directory "${WD}" is dynamic or outside the repo`;
+const SUB = 'test command inside a subshell or group is not modelled';
+const NOT_IN_CI = 'no workflow-reachable runner glob or ci_globs entry matches this test file';
+const A = 'tests/a.test.ts';
+const B = 'other/b.test.ts';
+
+const un = (detail) => ({ outcome: 'unresolved_ci_match', detail });
+const miss = { outcome: 'test-not-in-ci', detail: NOT_IN_CI };
+const hit = { outcome: 'hit' };
+const all = (files, want) => Object.fromEntries(files.map((f) => [f, want]));
+
+// row(id, run, files, known): `dyn` is every file unresolved with the spec 053 text unless `dynOverride` is given.
+function row(id, run, files, known, dynOverride) {
+  return { id, run, files, known, dyn: dynOverride || all(files, un(WD_DETAIL)) };
+}
+
+const ROWS = [
+  row('control', 'npx vitest run', [A], { [A]: hit }),
+  row('sub-plain', '(npx vitest run)', [A], { [A]: un(SUB) }),
+  row('sub-spaced', '( npx vitest run )', [A], { [A]: un(SUB) }),
+  row('group-plain', '{ npx vitest run; }', [A], { [A]: un(SUB) }),
+  row('sub-cd-in', '(cd tests && npx vitest run)', [A], { [A]: un(SUB) }),
+  row('sub-cd-in-spaced', '( cd tests && npx vitest run )', [A], { [A]: un(SUB) }),
+  row('sub-cd-other', '(cd other && npx vitest run)', [A], { [A]: un(SUB) }),
+  row('sub-cd-semicolon', '(cd other; npx vitest run)', [A, B], all([A, B], un(SUB))),
+  row('sub-cd-guard', '(cd tests) && npx vitest run', [A], { [A]: hit }),
+  row('sub-cd-away-guard', '(cd other) && npx vitest run', [A], { [A]: hit }),
+  row('group-cd-then', '{ cd other; } && npx vitest run', [A, B], { [A]: miss, [B]: hit }),
+  row('group-cd-in', '{ cd other; npx vitest run; }', [A, B], all([A, B], un(SUB))),
+  row('time-sub', 'time (npx vitest run)', [A], { [A]: un(SUB) }),
+  row('for-do-sub', 'for d in tests; do (cd $d && npx vitest run); done', [A], { [A]: un('cd "$d" is dynamic or outside the repo') }),
+  row('quoted-close', '( cd other; echo ")"; npx vitest run )', [A], { [A]: un(SUB) }),
+  row('make-then-sub', 'make check && (npx vitest run)', [A], { [A]: un('unmodelled test command: make') }),
+];
+
+function workflow(run, wd) {
+  const head = 'name: t\non: push\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n';
+  const step = wd ? `      - working-directory: ${wd}\n        run: |\n` : '      - run: |\n';
+  return head + step + run.split('\n').map((l) => `          ${l}`).join('\n') + '\n';
+}
+
+function writeCell(dir, run, wd, files) {
+  fs.mkdirSync(path.join(dir, '.github', 'workflows'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.github', 'workflows', 'ci.yml'), workflow(run, wd));
+  fs.writeFileSync(path.join(dir, 'package.json'), '{"name":"x"}\n');
+  for (const f of files) {
+    fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+    fs.writeFileSync(path.join(dir, f), 'it("a", () => { expect(1).toBe(1); });\n');
+  }
+}
+
+function outcomeOf(findings, file) {
+  const f = findings.find((x) => x.file === file);
+  return f === undefined ? { outcome: 'hit' } : { outcome: f.rule, detail: f.detail };
+}
+
+function runCell(lib, workDir, r, kind) {
+  const dir = path.join(workDir, `${r.id}-${kind}`);
+  writeCell(dir, r.run, kind === 'dyn' ? WD : '', r.files);
+  const findings = lib.testNotInCi({ projectRoot: dir, testFiles: r.files });
+  return r.files.map((file) => ({ id: r.id, kind, file, got: outcomeOf(findings, file), want: r[kind][file] }));
+}
+
+/** @returns {Array<{id, kind, file, got, want}>} one entry per row x (known|dyn) x file */
+function runMatrix(libDir, workDir) {
+  const lib = require(path.join(libDir, 'fidelity-ci.cjs'));
+  return ROWS.flatMap((r) => ['known', 'dyn'].flatMap((kind) => runCell(lib, workDir, r, kind)));
+}
+
+const sameOutcome = (c) => c.got.outcome === c.want.outcome && (c.want.detail === undefined || c.got.detail === c.want.detail);
+const labelOf = (c) => `CI16m0 ${c.id} ${c.kind} ${c.file}`;
+
+function main(argv) {
+  const results = runMatrix(path.resolve(argv[2]), path.resolve(argv[3]));
+  if (argv[4] === '--json') { process.stdout.write(`${JSON.stringify(results)}\n`); return 0; }
+  let bad = 0;
+  for (const c of results) {
+    if (sameOutcome(c)) process.stdout.write(`PASS ${labelOf(c)}\n`);
+    else { bad++; process.stdout.write(`FAIL ${labelOf(c)} (want ${JSON.stringify(c.want)}, got ${JSON.stringify(c.got)})\n`); }
+  }
+  return bad === 0 ? 0 : 1;
+}
+
+if (require.main === module) process.exit(main(process.argv));
+module.exports = { ROWS, runMatrix, sameOutcome, labelOf, WD, WD_DETAIL, SUB };

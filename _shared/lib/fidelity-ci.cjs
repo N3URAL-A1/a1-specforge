@@ -14,6 +14,7 @@ const fs = require('fs');
 const path = require('path');
 const { globMatch, FidelityConfigError } = require('./fidelity-resolve.cjs');
 const { readText, joinDir, parentOf, buildMatcher, judge, judgeWhy } = require('./fidelity-ci-runners.cjs');
+const { tokenizeQ, readSegment, newScope, openFrames, closeFrames, inFrame, NO_SUBST } = require('./fidelity-ci-shell.cjs');
 
 const WORKFLOW_DIR = '.github/workflows';
 const MAX_DEPTH = 6;
@@ -21,6 +22,7 @@ const MAX_INVOCATIONS = 500;
 const KEY_RE = /^( *)(- +)?([A-Za-z_][\w-]*) *:(?: +(.*))?$/;
 const BLOCK_RE = /^[|>][+-]?[0-9]*(?: +#.*)?$/;
 const SKIP_WORDS = new Set(['do', 'then', 'else', 'if', '!', 'time', 'sudo', 'exec', 'command', 'nohup']);
+const FRAME_REASON = 'test command inside a subshell or group is not modelled';
 const MANAGERS = new Set(['npm', 'pnpm', 'yarn']);
 const ALWAYS_OPAQUE = new Set(['make', 'tox', 'nox', 'turbo', 'nx', 'lerna', 'mocha', 'ava', 'cypress', 'bats']);
 const OPAQUE_WITH_TEST = new Set(['bun', 'deno', 'go', 'cargo']);
@@ -148,19 +150,13 @@ function collectRuns(root, files) {
 
 // ---------- shell: commands, scripts, runner invocations ----------
 
-function tokenize(seg) {
-  const out = [];
-  const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
-  let m;
-  while ((m = re.exec(seg)) !== null) out.push(m[1] !== undefined ? m[1] : m[2] !== undefined ? m[2] : m[3]);
-  return out;
-}
+const isSkipWord = (w) => SKIP_WORDS.has(w) || /^[A-Za-z_]\w*=/.test(w);
 
 function stripPrefix(t) {
   let i = 0;
   while (i < t.length) {
     const w = t[i];
-    if (SKIP_WORDS.has(w) || /^[A-Za-z_]\w*=/.test(w)) i++;
+    if (isSkipWord(w)) i++;
     else if (w === 'env') { i++; while (t[i] === '-u') i += 2; } else break;
   }
   return t.slice(i);
@@ -282,15 +278,26 @@ function applyCmd(state, cmd, cwd, depth) {
 }
 
 // `unknownReason`: the reason a recognized command adds when the run starts in an unknown directory (dynamic working-directory).
+// Spec 055: structural brackets are read first. A subshell restores the directory at its `)`, a group keeps it at its `}`.
+// A recognized non-cd command inside a subshell or group adds one fixed reason and creates no invocation or script walk.
+function stepSegment(state, ctx, cmd, depth, unknownReason) {
+  if (cmd === null) return ctx;
+  if (ctx.here === null) { // an unknown directory stays unknown: a cd adds nothing, any other command fails closed
+    if (cmd.kind !== 'cd') state.unresolved.push(unknownReason || 'command runs after a cd into an unknown directory');
+    return ctx;
+  }
+  if (cmd.kind !== 'cd' && inFrame(ctx)) { state.unresolved.push(FRAME_REASON); return ctx; }
+  return { ...ctx, here: applyCmd(state, cmd, ctx.here, depth) };
+}
+
 function walkCommand(state, text, cwd, depth, unknownReason) {
-  let here = cwd;
+  let ctx = newScope(cwd);
+  let subst = NO_SUBST;
   const segments = text.replace(/\\\r?\n/g, ' ').split(/&&|\|\||;|\||\r?\n/).map((s) => s.trim()).filter(Boolean);
   for (const seg of segments) {
-    const cmd = classify(tokenize(seg));
-    if (cmd === null) continue;
-    if (here === null) { // an unknown directory stays unknown: a cd adds nothing, any other command fails closed
-      if (cmd.kind !== 'cd') state.unresolved.push(unknownReason || 'command runs after a cd into an unknown directory');
-    } else here = applyCmd(state, cmd, here, depth);
+    const r = readSegment(tokenizeQ(seg), subst, isSkipWord);
+    subst = r.scope;
+    ctx = closeFrames(stepSegment(state, openFrames(ctx, r.opens), classify(r.tokens), depth, unknownReason), r.closes);
   }
 }
 
