@@ -173,8 +173,16 @@ function sweep(project, query) {
 }
 
 /** Files changed since `base` (committed, staged, unstaged) plus untracked ones. */
+/** A recorded base that is not a commit of this repo (the sweep was recorded against an export of the pre-fix tree) is refused, not a git error. */
+function requireBase(project, base) {
+  let ok = true;
+  try { git(project, ['cat-file', '-e', `${base}^{commit}`]); } catch (_e) { ok = false; }
+  if (!ok) throw refuse('class_sweep_base_missing', `the base ${JSON.stringify(String(base).slice(0, 60))} is not a commit of ${project}; pass an existing ref with --diff-base <ref> (the commit before the fix), never edit class_sweep_base by hand`, { base: String(base).slice(0, 60) });
+}
+
 function changedFiles(project, base) {
   if (typeof base !== 'string' || base === '' || base.startsWith('-') || /[\0\s]/.test(base)) return new Set();
+  requireBase(project, base);
   const diff = git(project, ['diff', '--name-only', '-z', base, '--']).split('\0');
   const fresh = git(project, ['ls-files', '-z', '-o', '--exclude-standard']).split('\0');
   return new Set([...diff, ...fresh].filter((n) => n !== ''));
@@ -272,9 +280,9 @@ function dayOf(fm, bugPath) {
   return m ? m[1] : null;
 }
 
-function checkFixed(fm, q, project) {
+function checkFixed(fm, q, project, diffBase) {
   if (decodeList(fm.class_sweep_at_diagnosis, 'class_sweep_at_diagnosis') === null) throw refuse('class_sweep_open', 'no class_sweep.at_diagnosis recorded - run `fix class-sweep --record`, then `--verify`');
-  const res = classify(project, fm, recompute(project, q.query), fm.class_sweep_base || null);
+  const res = classify(project, fm, recompute(project, q.query), diffBase || fm.class_sweep_base || null);
   if (res.open.length > 0) throw refuse('class_sweep_open', `${res.open.length} match(es) without guarded/accepted disposition`, { open: res.open });
 }
 
@@ -287,7 +295,7 @@ function statusGate(fm, newStatus, bugPath, flags) {
   if (day !== null && day < since) return null; // legacy bug file (FR-027)
   try {
     const q = requireQuery(fm);
-    if (newStatus === 'fixed') checkFixed(fm, q, path.resolve((flags && flags.project) || process.cwd()));
+    if (newStatus === 'fixed') checkFixed(fm, q, path.resolve((flags && flags.project) || process.cwd()), flags && flags['diff-base']);
     return null;
   } catch (e) {
     if (!(e instanceof SweepError || e instanceof D.DispositionError)) throw e;

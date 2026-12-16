@@ -37,6 +37,7 @@
 #   fix-class-sweep.cjs classify(): dispositions-file error swallowed       : E6
 #   fix-class-sweep.cjs sweep(): one sibling site dropped                   : A1, A2, A3
 #   fix.cjs cmdFixUpdateStatus(): gate call disabled                        : A4, A6, A9, D1, D4-D6, a1-fix class_query cases
+#   fix-class-sweep.cjs changedFiles(): requireBase() removed (measured red 2026-12-16, 6 cases): F1-F4 (a recorded base that is no commit of the repo)
 unset A1_VAULT_ROOT A1_VAULT_WRITER_HOST A1_HOST_ID
 set -u
 
@@ -329,6 +330,27 @@ sw --verify "$BUG"
 expect "E9 --verify before --record: exit 1 class_sweep_not_recorded" "1/class_sweep_not_recorded" "$RC/$(js 'j.reason')"
 us fixed --enforced-since "$SINCE"
 expect "E9 update-status fixed without a recorded sweep: exit 1 class_sweep_open" "1/class_sweep_open" "$RC/$(js 'j.reason')"
+# ============================================================================
+# F. the recorded base is not an object of this repo (sweep recorded against an export of the pre-fix tree)
+# ============================================================================
+mkrepo; std "$STD_PAT" '**/*.ts' 'grep -E' "$ROOT" 2026-10-03-nobase.md
+sw --record "$BUG"
+for f in $SITES; do unfix "$f"; done
+GONE=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+sed -i "s/^class_sweep_base: .*/class_sweep_base: $GONE/" "$BUG"
+expect "F0 setup: the stored base is rewritten to an object this repo does not have" "$GONE" "$(fmv 'fm.class_sweep_base')"
+us fixed --enforced-since "$SINCE"
+expect "F1 update-status fixed with a recorded base that does not exist: exit 1 class_sweep_base_missing (not exit 2 git error)" "1/class_sweep_base_missing" "$RC/$(js 'j.reason')"
+expect "F1 the message names the base and the --diff-base way out" "1/1" "$(js '/aaaaaaaa/.test(j.message)?1:0')/$(js '/--diff-base/.test(j.message)?1:0')"
+expect "F1 the refusal left the status as it was" "reported" "$(fmv 'fm.status')"
+us fixed --enforced-since "$SINCE" --diff-base HEAD
+expect "F2 an explicit --diff-base that exists replaces the stored base: exit 0" "0" "$RC"
+expect "F2 the file reached status: fixed" "fixed" "$(fmv 'fm.status')"
+sed -i "s/^status: fixed/status: reported/" "$BUG"
+us fixed --enforced-since "$SINCE" --diff-base "$GONE"
+expect "F3 an explicit --diff-base that does not exist: exit 1 class_sweep_base_missing" "1/class_sweep_base_missing" "$RC/$(js 'j.reason')"
+sw --verify "$BUG"
+expect "F4 class-sweep --verify with the missing stored base: exit 1 class_sweep_base_missing (same refusal)" "1/class_sweep_base_missing" "$RC/$(js 'j.reason')"
 
 echo
 echo "a1-fix-class-sweep: $pass passed, $fail failed"
