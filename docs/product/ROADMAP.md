@@ -331,8 +331,8 @@ features:
     depends_on: []
     started: null
     finished: null
-    spec_path: null
-    plan_path: null
+    spec_path: project/a1-specforge/spec/056-context-pressure-gate.md
+    plan_path: project/a1-specforge/plans/056-context-pressure-gate-wave-plan.md
   - id: 033-review-dedupe-verify
     milestone: continuous
     title: "Review findings merged by evidence, blocker-level findings verified"
@@ -722,7 +722,6 @@ None.
 
 ## Changelog
 
-- **2026-12-08** — 045-specforge-test-guard -> origin-cleanup — stage transition via `product stage`
 - **2026-12-08** — 045-specforge-test-guard -> done — stage transition via `product stage`
 - **2026-12-09** — feature '049-owner-questions-via-oskar' added — new feature via `product add-feature`
 - **2026-12-09** — feature.md created for '049-owner-questions-via-oskar' — formal spec/plan attached via `product feature-init`
@@ -822,6 +821,7 @@ None.
 - **2026-12-16** — 060-fidelity-classify-subshell-node-test -> origin-cleanup — stage transition via `product stage`
 - **2026-12-16** — 060-fidelity-classify-subshell-node-test -> done — stage transition via `product stage`
 - **2026-12-16** — feature '061-fidelity-classify-opener-gaps' added — new feature via `product add-feature`
+- **2026-12-16** — feature.md created for '032-context-pressure-gate' — formal spec/plan attached via `product feature-init`
 
 ## Appendix — migrated details
 
