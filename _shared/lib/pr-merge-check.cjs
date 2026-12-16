@@ -112,10 +112,21 @@ function allChecks(pr, cwd) {
   throw new MergeCheckError('gh_failed', `gh pr checks gave no JSON list (exit ${r.status}): ${r.stderr.trim().slice(0, 200)}`);
 }
 
+/** True when the committed head has a workflow with a pull_request / pull_request_target trigger (a repo without CI keeps 'nothing reported: ok'). Textual, not a YAML parse. */
+function repoHasPrWorkflow(project) {
+  const names = vb.gitPinned(project, ['ls-tree', '--full-tree', '--name-only', 'HEAD', '--', '.github/workflows/']); // repo-root paths, like `git show HEAD:<path>`
+  if (names === null) return false;
+  return names.split('\n').filter((n) => /\.ya?ml$/.test(n)).some((n) => {
+    const text = vb.gitPinned(project, ['show', `HEAD:${n}`]);
+    return text !== null && /(^|\n)[ \t]*(["']?on["']?[ \t]*:[^\n]*\bpull_request(_target)?\b|["']?pull_request(_target)?["']?[ \t]*:|-[ \t]*["']?pull_request(_target)?["']?[ \t]*(\r?\n|$))/.test(text);
+  });
+}
+
 /**
  * A PR whose CI is no evidence (the local run decides; a hull PR is checked whole and locally, CI runs the real-hull cases as named SKIPs) must still
  * not be red: `gh pr checks --required` sees only the checks the repo lists as required (here only `checks`, `main` has no branch protection), so a red
- * fixtures job went unseen with --no-ci-evidence. Reads ALL checks; none red, none pending, at least one reported (fail closed).
+ * fixtures job went unseen with --no-ci-evidence. Reads ALL checks; none red, none pending. "No check reported at all" is refused when the repo has CI
+ * (see `repoHasPrWorkflow`), never keyed to a flag: a broken workflow file, a paths filter or an outage reports nothing and must not read as green.
  */
 function hullCiChecks(pr, cwd) {
   const list = allChecks(pr, cwd);
@@ -288,8 +299,8 @@ function mergeCheck(opts) {
     ...(hullCi === null ? [] : [
       ...hullCi.red.filter((name) => !checks.red.includes(name)).map((name) => ({ reason: 'ci_red_hull_pr', check: name })), // a required check is named once
       ...hullCi.pending.filter((name) => !checks.pending.includes(name)).map((name) => ({ reason: 'ci_pending_hull_pr', check: name })),
-      // "no check at all" refuses only for a hull PR (--known-good-hull); a branch without CI keeps the old contract (nothing required: ok)
-      ...(hullCi.total === 0 && opts.knownGoodHull !== undefined ? [{ reason: 'ci_missing_hull_pr' }] : []),
+      // "no check at all" refuses when the repo has CI (a pull_request workflow at HEAD) or with --known-good-hull; a repo without any workflow keeps the old contract (nothing required: ok)
+      ...(hullCi.total === 0 && (opts.knownGoodHull !== undefined || repoHasPrWorkflow(opts.project)) ? [{ reason: 'ci_missing_hull_pr' }] : []),
     ]),
     ...flakyBaseReasons(opts.project, baseSha),
     ...pendingOrOverturned(opts.project, baseSha, 'HEAD'),

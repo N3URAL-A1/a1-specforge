@@ -23,7 +23,8 @@ const MERGE_CHECK_HELP = `  a1-tools pr merge-check --pr <n> [--base <ref>] [--b
                   Whenever the CI is no evidence (--no-ci-evidence, or the evidence is not usable; the real-hull cases are named SKIPs in CI, so CI proves nothing
                   about them) the PR must still not have a red CI, with or without --known-good-hull: besides the required checks, ALL checks of the PR head are read
                   after the local run; a red one gives ci_red_hull_pr, a pending one ci_pending_hull_pr (a required check is named once, as required_check_*), none
-                  reported at all ci_missing_hull_pr (only with --known-good-hull); skipped is green; exit 1 on any of them; the head is read again (head_moved). The report carries
+                  reported at all ci_missing_hull_pr (when the head has a workflow with a pull_request trigger, or with --known-good-hull; a repo without CI is not
+                  refused); skipped is green; exit 1 on any of them; the head is read again (head_moved). The report carries
                   hull_ci {total, red, pending}. "gh pr checks --required" alone does not see checks that the repo does not list as required.
                   Local run (spec 027 slice 3): the base side is lazy (only commands red on head or with a counting reporter run on base) and the suites run through the
                   BASE sha's runner (suites.runner_source "base", or "none" with suites.runner.fallback when the plan is not eligible); suites.runner and suites.base_run carry the

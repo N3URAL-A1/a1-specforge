@@ -211,16 +211,6 @@ new_pr c1 0 0; CHK="$WORK/checks-red.json"; mc
 expect "C1 a required check is red on head: exit 1" 1 "$RC"
 expect "C1 reason required_check_red names the check (count 1)" "required_check_red|lint|1" "$(js 'j.reasons[0].reason+"|"+j.reasons[0].check+"|"+j.reasons.length')"
 expect "C1 suites themselves are green (the check alone blocks)" "pass" "$(js 'j.suites.verdict')"
-# an ordinary PR (no flag, no hull): green suites, required checks green, a NOT required job red / pending -> refused, exactly that reason
-printf '[{"name":"checks","bucket":"pass","state":"SUCCESS"},{"name":"fixtures-rest","bucket":"fail","state":"FAILURE"}]\n' > "$WORK/c7-red.json"
-printf '[{"name":"checks","bucket":"pass","state":"SUCCESS"},{"name":"fixtures-rest","bucket":"pending","state":"IN_PROGRESS"}]\n' > "$WORK/c7-pending.json"
-printf '[{"name":"checks","bucket":"pass","state":"SUCCESS"},{"name":"fixtures-rest","bucket":"pass","state":"SUCCESS"}]\n' > "$WORK/c7-green.json"
-new_pr c7 0 0; CHK="$WORK/checks-green.json"; A1_FX_CHECKS_ALL="$WORK/c7-red.json" mc
-expect "C7 ordinary PR, suites + required checks green, a NOT required job red: exit 1, exactly ci_red_hull_pr:fixtures-rest" "1|ci_red_hull_pr:fixtures-rest" "$RC|$(js 'j.reasons.map(r=>r.reason+":"+(r.check||"")).join(",")')"
-A1_FX_CHECKS_ALL="$WORK/c7-pending.json" mc
-expect "C7b ordinary PR, a NOT required job pending: exit 1, exactly ci_pending_hull_pr:fixtures-rest" "1|ci_pending_hull_pr:fixtures-rest" "$RC|$(js 'j.reasons.map(r=>r.reason+":"+(r.check||"")).join(",")')"
-A1_FX_CHECKS_ALL="$WORK/c7-green.json" mc
-expect "C7c ordinary PR, all checks green: exit 0, hull_ci is reported without the flag (total 2)" "0|2" "$RC|$(js 'j.hull_ci.total')"
 CHK="$WORK/checks-pending.json"; mc
 expect "C2 a pending required check blocks (fail closed): exit 1 required_check_pending" "1|required_check_pending" "$RC|$(reasons)"
 CHK="$WORK/checks-cancel.json"; mc
@@ -250,6 +240,51 @@ OUT="$(cd "$P" && A1_FX_CHECKS_ERR="no checks reported on the 'rob's-fix' branch
 # and gh interpolates it unescaped. A quote-free branch class rejected this genuine message and
 # turned a legitimate zero-checks PR into gh_failed. Pins the `.*` branch segment.
 expect "C6g apostrophe in the branch name is still the genuine gh line: exit 0 (nothing required)" "0|0" "$RC|$(js 'j.required_checks.total')"
+# an ordinary PR (no flag, no hull): green suites, required checks green, a NOT required job red / pending -> refused, exactly that reason
+printf '[{"name":"checks","bucket":"pass","state":"SUCCESS"},{"name":"fixtures-rest","bucket":"fail","state":"FAILURE"}]\n' > "$WORK/c7-red.json"
+printf '[{"name":"checks","bucket":"pass","state":"SUCCESS"},{"name":"fixtures-rest","bucket":"pending","state":"IN_PROGRESS"}]\n' > "$WORK/c7-pending.json"
+printf '[{"name":"checks","bucket":"pass","state":"SUCCESS"},{"name":"fixtures-rest","bucket":"pass","state":"SUCCESS"}]\n' > "$WORK/c7-green.json"
+new_pr c7 0 0; CHK="$WORK/checks-green.json"; A1_FX_CHECKS_ALL="$WORK/c7-red.json" mc
+expect "C7 ordinary PR, suites + required checks green, a NOT required job red: exit 1, exactly ci_red_hull_pr:fixtures-rest" "1|ci_red_hull_pr:fixtures-rest" "$RC|$(js 'j.reasons.map(r=>r.reason+":"+(r.check||"")).join(",")')"
+A1_FX_CHECKS_ALL="$WORK/c7-pending.json" mc
+expect "C7b ordinary PR, a NOT required job pending: exit 1, exactly ci_pending_hull_pr:fixtures-rest" "1|ci_pending_hull_pr:fixtures-rest" "$RC|$(js 'j.reasons.map(r=>r.reason+":"+(r.check||"")).join(",")')"
+A1_FX_CHECKS_ALL="$WORK/c7-green.json" mc
+expect "C7c ordinary PR, all checks green: exit 0, hull_ci is reported without the flag (total 2)" "0|2" "$RC|$(js 'j.hull_ci.total')"
+# "no check reported at all" is keyed to the REPO, not to a flag: refused when the head's tree has a pull_request workflow
+printf '[]\n' > "$WORK/c10-empty.json"
+wf() { # wf <name> <yaml>: commit one workflow file into the PR repo (HEAD:.github/workflows/<name>)
+  mkdir -p "$P/.github/workflows"; printf '%b' "$2" > "$P/.github/workflows/$1"; g "$P" add -A; g "$P" commit -q -m "wf $1"
+}
+new_pr c10 0 0; CHK="$WORK/checks-green.json"; wf ci.yml 'name: ci\non:\n  pull_request:\n    branches: [main]\njobs:\n  t:\n    runs-on: ubuntu-latest\n'
+A1_FX_CHECKS_ALL="$WORK/c10-empty.json" mc --no-ci-evidence
+expect "C10 no flag, a pull_request workflow at HEAD, zero checks reported: exit 1, ci_missing_hull_pr" "1|true" "$RC|$(js 'j.reasons.some(r=>r.reason==="ci_missing_hull_pr")')"
+new_pr c10b 0 0; CHK="$WORK/checks-green.json"
+A1_FX_CHECKS_ALL="$WORK/c10-empty.json" mc --no-ci-evidence
+expect "C10b no flag, NO workflow at HEAD (a repo without CI), zero checks: the old contract, exit 0, no ci_missing" "0|false" "$RC|$(js 'j.reasons.some(r=>r.reason==="ci_missing_hull_pr")')"
+new_pr c10c 0 0; CHK="$WORK/checks-green.json"; wf cron.yml 'name: cron\non:\n  schedule:\n    - cron: "0 3 * * *"\n  push:\n    branches: [main]\n'
+A1_FX_CHECKS_ALL="$WORK/c10-empty.json" mc --no-ci-evidence
+expect "C10c no flag, only schedule/push workflows (no pull_request trigger), zero checks: exit 0" "0|false" "$RC|$(js 'j.reasons.some(r=>r.reason==="ci_missing_hull_pr")')"
+new_pr c10d 0 0; CHK="$WORK/checks-green.json"; wf ci.yaml 'name: ci\non: [push, pull_request]\n'
+A1_FX_CHECKS_ALL="$WORK/c10-empty.json" mc --no-ci-evidence
+expect "C10d inline trigger list with pull_request (.yaml): refused" "1|true" "$RC|$(js 'j.reasons.some(r=>r.reason==="ci_missing_hull_pr")')"
+new_pr c10e 0 0; CHK="$WORK/checks-green.json"; wf t.yml 'on:\n  pull_request_target:\n    types: [opened]\n'
+A1_FX_CHECKS_ALL="$WORK/c10-empty.json" mc --no-ci-evidence
+expect "C10e pull_request_target counts as a pull_request workflow: refused" "1|true" "$RC|$(js 'j.reasons.some(r=>r.reason==="ci_missing_hull_pr")')"
+new_pr c10f 0 0; CHK="$WORK/checks-green.json"; wf ci.yml 'name: ci\non:\n  pull_request:\n'
+A1_FX_CHECKS_ALL="$WORK/c7-green.json" mc --no-ci-evidence
+expect "C10f the same workflow, checks reported (all green): exit 0, nothing missing" "0|false" "$RC|$(js 'j.reasons.some(r=>r.reason==="ci_missing_hull_pr")')"
+new_pr c10g 0 0; CHK="$WORK/checks-green.json"; wf r.yml 'name: r\non:\n  pull_request_review:\n    types: [submitted]\n'
+A1_FX_CHECKS_ALL="$WORK/c10-empty.json" mc --no-ci-evidence
+expect "C10g pull_request_review is not a pull_request trigger: exit 0" "0|false" "$RC|$(js 'j.reasons.some(r=>r.reason==="ci_missing_hull_pr")')"
+new_pr c10h 0 0; CHK="$WORK/checks-green.json"; wf c.yml '# on: pull_request\nname: c\non:\n  push:\n'
+A1_FX_CHECKS_ALL="$WORK/c10-empty.json" mc --no-ci-evidence
+expect "C10h a comment mentioning pull_request is not a trigger: exit 0" "0|false" "$RC|$(js 'j.reasons.some(r=>r.reason==="ci_missing_hull_pr")')"
+new_pr c10i 0 0; CHK="$WORK/checks-green.json"; wf s.yml 'name: s\non:\n  - push\n  - pull_request\n'
+A1_FX_CHECKS_ALL="$WORK/c10-empty.json" mc --no-ci-evidence
+expect "C10i block-sequence trigger list with pull_request: refused" "1|true" "$RC|$(js 'j.reasons.some(r=>r.reason==="ci_missing_hull_pr")')"
+new_pr c10j 0 0; CHK="$WORK/checks-green.json"; wf q.yml 'name: q\n"on": [push, "pull_request"]\n'
+A1_FX_CHECKS_ALL="$WORK/c10-empty.json" mc --no-ci-evidence
+expect "C10j quoted key and quoted list item: refused" "1|true" "$RC|$(js 'j.reasons.some(r=>r.reason==="ci_missing_hull_pr")')"
 OUT="$(cd "$P" && A1_FX_CHECKS_ERR="HTTP 502" A1_FX_CHECKS_RC=1 A1_GH_BIN="$WORK/bin/gh" A1_FX_CHECKS="" node "$TOOLS" pr merge-check --pr 7 --base main --phase fx-w10 2>"$WORK/err")"; RC=$?
 expect "C7 gh failure without a list: exit 2, error gh_failed" "2|gh_failed" "$RC|$(js 'j.error')"
 OUT="$(cd "$P" && A1_GH_BIN="$WORK/no-such-gh" node "$TOOLS" pr merge-check --pr 7 --base main --phase fx-w10 2>"$WORK/err")"; RC=$?
