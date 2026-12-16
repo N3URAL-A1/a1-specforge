@@ -24,42 +24,48 @@ function tokenizeQ(seg, base = 0) {
 
 /**
  * One unquoted token against the substitution scope `{d, bt}` (open `$(` depth, backtick parity).
- * Returns the number of trailing `)` that close no substitution (structural subshell closers) and the new scope.
+ * Returns the number of trailing `)` that close no substitution (structural subshell closers), the new scope, and how many
+ * `(` opened (`so`) and `)` closed (`sc`) a substitution (`$(`, `$((`, a `(` inside one): the count rule of round 2 needs them.
  */
 function scanToken(tok, scope) {
   const free = new Set();
   let d = scope.d;
   let bt = scope.bt;
+  let [so, sc] = [0, 0];
   for (let i = 0; i < tok.length; i++) {
     const c = tok[i];
     if (c === '`') bt = !bt;
-    else if (c === '$' && tok[i + 1] === '(') { d++; i++; } else if (c === '(' && d > 0) d++;
-    else if (c === ')') { if (d > 0) d--; else if (!bt) free.add(i); }
+    else if (c === '$' && tok[i + 1] === '(') { d++; so++; i++; } else if (c === '(' && d > 0) { d++; so++; }
+    else if (c === ')') { if (d > 0) { d--; sc++; } else if (!bt) free.add(i); }
   }
   let trailing = 0;
   while (free.has(tok.length - 1 - trailing)) trailing++;
-  return { trailing, scope: { d, bt } };
+  return { trailing, scope: { d, bt }, so, sc };
 }
 
 /** Strips trailing structural `)` from the unquoted tokens and carries the substitution scope across tokens. */
 function stripClosers(toks, scope) {
   let sc = scope;
+  const subst = { open: 0, close: 0 };
   const parts = toks.map((x) => {
     if (x.q) return { t: x.t, q: true, at: x.at, closes: 0 };
     const r = scanToken(x.t, sc);
     sc = r.scope;
+    subst.open += r.so;
+    subst.close += r.sc;
     return { t: x.t.slice(0, x.t.length - r.trailing), q: false, at: x.at, closes: r.trailing };
   });
-  return { parts, scope: sc };
+  return { parts, scope: sc, subst };
 }
 
 /**
  * Reads one command segment. `isSkip(word)` names the prefix words (`time`, `!`, `do`, `NAME=VALUE` ...) that may stand before an opener.
- * Returns the tokens without structural brackets, the frame types opened before and closed after the command, and the new scope.
+ * Returns the tokens without structural brackets, the frame types opened before and closed after the command, the new scope,
+ * and `subst` (the count of `(` and `)` that belong to substitutions).
  * A bracket from a quoted token and a `)` that closes a `$(` or backtick substitution are never structural.
  */
 function readSegment(toks, scope, isSkip) {
-  const { parts: stripped, scope: next } = stripClosers(toks, scope);
+  const { parts: stripped, scope: next, subst } = stripClosers(toks, scope);
   let parts = stripped;
   const opens = [];
   const closes = [];
@@ -83,7 +89,7 @@ function readSegment(toks, scope, isSkip) {
   parts = [...parts.slice(0, at), ...(rest === null ? [] : [rest]), ...parts.slice(end)];
   for (const p of stripped) for (let i = 0; i < p.closes; i++) closes.push('sub');
   const rich = parts.filter((p) => p.q || p.t !== '');
-  return { tokens: rich.map((p) => p.t), rich, opens, closes, scope: next };
+  return { tokens: rich.map((p) => p.t), rich, opens, closes, scope: next, subst };
 }
 
 // ---------- directory scope: a persistent stack of frames, so every step returns a new context ----------
@@ -124,12 +130,59 @@ function closersMatch(ctx, closes) {
 const CASE_WORD = /(?:^|[\s;&|(){])case(?=\s)/;
 const oddQuotes = (s) => ['"', "'"].some((q) => (s.split(q).length - 1) % 2 === 1);
 
+/** The unquoted `(` and `)` of the tokens, and whether an unquoted token holds a backslash. */
+function rawParens(toks) {
+  const n = { open: 0, close: 0, esc: false };
+  for (const x of toks) {
+    if (x.q) continue;
+    for (const c of x.t) {
+      if (c === '(') n.open++;
+      else if (c === ')') n.close++;
+      else if (c === '\\') n.esc = true;
+    }
+  }
+  return n;
+}
+
+const countOf = (list, type) => list.filter((x) => x === type).length;
+
+/** Count rule (b), one segment: every unquoted `(` and `)` is a structural bracket or part of a substitution. */
+function segmentCountsOff(raw, r) {
+  return raw.open !== countOf(r.opens, 'sub') + r.subst.open || raw.close !== countOf(r.closes, 'sub') + r.subst.close;
+}
+
 /**
- * Spec 055 review round 1: can the run text hold a `)` that bash does not read as a subshell closer? A case pattern, a heredoc line,
- * a backtick text or a string that the segment splitter cut at `;`, `|` or a newline. Then no `)` of the run is trusted (fail closed).
+ * Spec 055 review round 2, the paren count rule. True when the run holds a bracket that the structural reading may get wrong:
+ * (a) an unquoted token with a backslash (`\(`, `\)`); (b) in some segment a `(` or `)` that is neither a structural subshell bracket nor
+ * part of a substitution (`arr=( x )`, `<( )`, `@( )`, `[[ a == (b) ]]`, `f()`, `${x//)/}`); (c) the structural brackets of the whole run
+ * do not balance: a closer with no opener (at any point) or an opener never closed. The whole run is read before any segment is stepped, so
+ * a closer at the end of the run reaches back to a command that an earlier `)` seemed to release. Brackets in quotes are not counted.
  */
-function parenUntrusted(text) {
-  return CASE_WORD.test(text) || text.includes('<<') || text.includes('`') || splitSegments(text).some(({ s }) => oddQuotes(s));
+function parenCountsOff(text, isSkip) {
+  let scope = NO_SUBST;
+  let ctx = newScope('');
+  for (const { s, at } of splitSegments(text)) {
+    const toks = tokenizeQ(s, at);
+    const raw = rawParens(toks);
+    const r = readSegment(toks, scope, isSkip);
+    scope = r.scope;
+    if (raw.esc) return true; // (a)
+    if (segmentCountsOff(raw, r)) return true; // (b)
+    const open = openFrames(ctx, r.opens);
+    if (!closersMatch(open, r.closes)) return true; // (c) a closer with no frame of its type
+    ctx = closeFrames(open, r.closes);
+  }
+  return inFrame(ctx); // (c) a frame never closed
+}
+
+/**
+ * Can the run text hold a `)` that bash does not read as a subshell closer? A case pattern, a heredoc line, a backtick text or a string
+ * that the segment splitter cut at `;`, `|` or a newline (round 1: the triggers below), or any bracket that the count rule cannot place
+ * (round 2: `parenCountsOff`). Then no `)` of the run is trusted (fail closed). `isSkip` names the words that may stand before an opener.
+ */
+function parenUntrusted(text, isSkip) {
+  return CASE_WORD.test(text) || text.includes('<<') || text.includes('`') || splitSegments(text).some(({ s }) => oddQuotes(s))
+    || parenCountsOff(text, isSkip);
 }
 
 // ---------- wrappers (spec 055 FR-003): a test command behind timeout, xargs, `sh -c`, env or time is seen but not modelled ----------

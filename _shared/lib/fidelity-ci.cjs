@@ -302,6 +302,8 @@ function stepSegment(state, ctx, cmd, depth, unknownReason) {
 }
 
 // Review round 1: the old lib read an unmatched `)` or `}` as a plain word. Replay that reading for its reasons only, never for an invocation.
+// The replay can still fill `state.seen` (a script the old reading followed is not followed again): at worst a later invocation is skipped, so a
+// finding stays or appears and none is lost (safe direction).
 function replayOld(state, ctx, toks, depth) {
   const old = classify(toks.map((x) => x.t));
   const kept = state.invocations.length;
@@ -312,7 +314,8 @@ function replayOld(state, ctx, toks, depth) {
 function walkCommand(state, text, cwd, depth, unknownReason) {
   let [ctx, subst, opened] = [newScope(cwd), NO_SUBST, false];
   const norm = text.replace(/\\\r?\n/g, ' ');
-  const distrust = parenUntrusted(norm); // a `)` may be no closer: from the first opener on, no command runs in a known directory
+  // A `)` may be no closer: from the first opener on, no command runs in a known directory. Read before any segment is stepped (round 2).
+  const distrust = parenUntrusted(norm, isSkipWord);
   for (const { s, at } of splitSegments(norm)) {
     const toks = tokenizeQ(s, at);
     const r = readSegment(toks, subst, isSkipWord);

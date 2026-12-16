@@ -127,6 +127,31 @@ const ROWS = [
   // Review round 1, minor: `--` and later flags before the -c operand are skipped
   row('bash-c-dashdash', 'bash -c -- "npx vitest run"', [A], { [A]: W('bash -c') }),
   row('bash-c-late-flag', 'bash -c -e "npx vitest run"', [A], { [A]: W('bash -c') }),
+  // Review round 2 (the paren count rule): a `(` or `)` that is no structural bracket never lets a later command run in a known directory.
+  // The two files are the runner argument tests/a.test.ts (run in `other`, no match) and other/b.test.ts.
+  ...[
+    ['rc-arr', '(\ncd other\narr=( x )\nnpx vitest run tests/a.test.ts\n)'],
+    ['rc-procsub', '(\ncd other\ncat <(true)\nnpx vitest run tests/a.test.ts\n)'],
+    ['rc-procsub-tail', '(\ncd other\ncat <(true)\nnpx vitest run tests/a.test.ts\n)>log'],
+    ['rc-esc-close-tail', '(\ncd other\necho \\)\nnpx vitest run tests/a.test.ts\n)>log'],
+    ['rc-find-esc-tail', '(\ncd other\nfind . \\( -name x \\)\nnpx vitest run tests/a.test.ts\n)>log'],
+    ['rc-dbl-bracket-tail', '(\ncd other\n[[ a == (b) ]]\nnpx vitest run tests/a.test.ts\n)2>&1'],
+    ['rc-extglob-tail', '(\ncd other\nls @(x)\nnpx vitest run tests/a.test.ts\n)>log'],
+    ['rc-arr-tail', '(\ncd other\narr=( x )\nnpx vitest run tests/a.test.ts\n)>log'],
+    ['rc-bare-after', '(\ncd other\narr=( x )\n)>log\nnpx vitest run'],
+    ['rc-group-procsub', '{\ncd other\ncat <(true)\nnpx vitest run tests/a.test.ts\n}'],
+    ['rc-sub-then-unmatched', '(cd other); npx vitest run; )'],
+    ['rc-top-arr', 'arr=(x y); npx vitest run'],
+    ['rc-unclosed-sub', '( cd other; npx vitest run tests/a.test.ts'], // (c): an opener never closed
+    ['rc-unclosed-group', '{ cd other; npx vitest run tests/a.test.ts'],
+    ['rc-escaped-dollar', '(echo \\$(x); npx vitest run tests/a.test.ts)'],
+  ].map(([id, run]) => row(id, run, [A, B], unk([A, B]))),
+  row('rc-script-arr', 'npm test', [A, B], unk([A, B]), undefined, '{"scripts":{"test":"(\\ncd other\\narr=( x )\\nnpx vitest run tests/a.test.ts\\n)>log"}}\n'),
+  row('rc-script-procsub', 'npm test', [A, B], unk([A, B]), undefined, '{"scripts":{"test":"(cd other; cat <(true); vitest run tests/a.test.ts)"}}\n'),
+  // guards: balanced brackets and substitutions are not distrusted (the plain subshell/group reason stays)
+  row('rc-guard-arith', '(echo $(( (1+2) )); npx vitest run)', [A], { [A]: un(SUB) }),
+  row('rc-guard-subst', '(echo $(echo a); npx vitest run)', [A], { [A]: un(SUB) }),
+  row('rc-guard-nested', '( ( npx vitest run ) )', [A], { [A]: un(SUB) }),
 ];
 
 function workflow(run, wd) {

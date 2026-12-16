@@ -12,9 +12,10 @@ SF_TO='time''out' # the word, split so the GNU-only idiom check of a1-vault-fall
 
 # sf_run <run text> [working-directory]: fresh repo, one-step workflow (run text as block scalar), SF_FILES as tests, test-fidelity run
 sf_run() {
-  local f
+  local f ind="          "
+  local body="$ind${1//$'\n'/$'\n'$ind}" # every line of a multi-line run text gets the block scalar indent
   new_repo; ci_base
-  if [[ -n "${2:-}" ]]; then wf "      - working-directory: $2" '        run: |' "          $1"; else wf '      - run: |' "          $1"; fi
+  if [[ -n "${2:-}" ]]; then wf "      - working-directory: $2" '        run: |' "$body"; else wf '      - run: |' "$body"; fi
   for f in $SF_FILES; do put "$f"; done
   head_commit; run_tf
 }
@@ -208,7 +209,38 @@ printf '{"scripts":{"test":"vitest run"}}\n' > "$R/package.json"; head_commit; r
 expect "CI16ac npm run test ) under a dynamic directory: spec 053 text" "unresolved_ci_match:tests/a.test.ts|$SF_WD" "$(rules_of)|$(sf_detail)"
 sf_wrap 'CI16ad bash -c -- (the -- is skipped)' 'bash -c' 'bash -c -- "npx vitest run"'
 sf_wrap 'CI16ad bash -c -e (later flags are skipped)' 'bash -c' 'bash -c -e "npx vitest run"'
+
+# CI16ae-ah  review round 2 (the paren count rule): a `(` or `)` that is no structural bracket (array literal, process substitution, escaped paren,
+# `[[ a == (b) ]]`, extglob, a glued final closer) never lets a later command run in a known directory. Run text and package.json script body,
+# known root and dynamic working-directory; the matrix (rc-* rows) and the property check hold the other forms.
+SF_FILES='tests/a.test.ts other/b.test.ts'
+sf_both 'CI16ae array literal inside ( )' $'(\ncd other\narr=( x )\nnpx vitest run tests/a.test.ts\n)'
+sf_both 'CI16ae process substitution, final closer glued to a redirection' $'(\ncd other\ncat <(true)\nnpx vitest run tests/a.test.ts\n)>log'
+sf_both 'CI16ae escaped closer, final closer glued to a redirection' $'(\ncd other\necho \\)\nnpx vitest run tests/a.test.ts\n)>log'
+sf_both 'CI16ae find \( -name x \), final closer glued to a redirection' $'(\ncd other\nfind . \\( -name x \\)\nnpx vitest run tests/a.test.ts\n)>log'
+sf_both 'CI16ae [[ a == (b) ]], final closer glued to 2>&1' $'(\ncd other\n[[ a == (b) ]]\nnpx vitest run tests/a.test.ts\n)2>&1'
+sf_both 'CI16ae extglob ls @(x), final closer glued to a redirection' $'(\ncd other\nls @(x)\nnpx vitest run tests/a.test.ts\n)>log'
+sf_both 'CI16af bare runner after the frame whose closer is glued to a redirection' $'(\ncd other\narr=( x )\n)>log\nnpx vitest run'
+sf_both 'CI16ag an unmatched ) at the end takes back the runner before it' '(cd other); npx vitest run; )'
+sf_both 'CI16ag array literal at the top level (the ) is no closer)' 'arr=(x y); npx vitest run'
+sf_both 'CI16ag a backslash before a substitution: no frame is trusted' '(echo \$(x); npx vitest run tests/a.test.ts)'
+sf_script() { # <label> <script body>: `npm test` with that package.json script, known root and dynamic working-directory
+  sf_run 'npm test'
+  printf '{"scripts":{"test":%s}}\n' "$(node -e 'process.stdout.write(JSON.stringify(process.argv[1]))' "$2")" > "$R/package.json"; head_commit; run_tf
+  expect "$1 (known root)" "$SF_UNK2" "$(rules_of)|$(sf_detail)"
+  sf_run 'npm test' "$SF_WDIR"
+  printf '{"scripts":{"test":%s}}\n' "$(node -e 'process.stdout.write(JSON.stringify(process.argv[1]))' "$2")" > "$R/package.json"; head_commit; run_tf
+  expect "$1 (dynamic working-directory)" "$SF_WDS2" "$(rules_of)|$(sf_detail)"
+}
+sf_script 'CI16ah script body: array literal inside ( )' $'(\ncd other\narr=( x )\nnpx vitest run tests/a.test.ts\n)'
+sf_script 'CI16ah script body: process substitution, glued closer' $'(cd other; cat <(true); vitest run tests/a.test.ts)>log'
+sf_script 'CI16ah script body: [[ a == (b) ]], glued closer' $'(cd other; [[ a == (b) ]]; vitest run tests/a.test.ts)2>&1'
+# guards: balanced brackets and substitutions keep the plain reasons
 SF_FILES='tests/a.test.ts'
+sf_run '(echo $(( (1+2) )); npx vitest run)'
+expect "CI16ai guard: balanced \$(( )) in a subshell keeps the subshell/group reason" "$SF_SUB" "$(sf_detail)"
+sf_run '(echo $(echo a); npx vitest run)'
+expect "CI16ai guard: a balanced \$( ) in a subshell keeps the subshell/group reason" "$SF_SUB" "$(sf_detail)"
 . "$(dirname "${BASH_SOURCE[0]}")/cases-shell-property.sh"
 
 # CI16m0 / CI16m2 / CI16x vocab / CI16y matrix  the matrix of shell-forms.cjs, one PASS/FAIL line per cell, run against the real lib
