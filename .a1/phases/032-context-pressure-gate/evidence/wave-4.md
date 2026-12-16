@@ -101,4 +101,15 @@ stack trace on stderr). Green after the fix: 327 passed, 0 failed.
 5. NITs: comment at GT-TOKEN-SCAN (literal scan, the fs spy is the second layer); comment at ATK-38 and ATK-49c (`logDir` is a missing folder, the generic
    "at most 1 line" assert is trivially true, each case asserts non-writing itself); ATK-49c now also asserts no log dir was created and `/dev/null` is still a device.
 6. This evidence: counts, finding 1 and the pin updated.
-Open: the SC-006 live smoke (the main session runs it on the host).
+## SC-006 live smoke (main session, host, 2026-12-16 14:55 UTC)
+
+Scratch `settings.json` holding only the Stop hook `node --disable-sigusr1 <WT>/hooks/context-pressure-hook.cjs || exit 0` (timeout 5),
+`A1_HOOK_LOG_DIR=<scratch>/log`, `claude -p "reply with ok" --settings <scratch>/settings.json --output-format stream-json --verbose --include-hook-events`
+(Claude Code 2.1.347, session persistence on).
+
+- Exit 0, result `subtype: success`, `is_error: false`.
+- Two `hook_response` events for `Stop` (the host's global Stop hook and this one), both `exit_code: 0`, `outcome: success`.
+- `<scratch>/log/hook-log.jsonl` holds exactly one line: `hook: context-pressure`, `event: Stop`, `outcome: silent`, `bucket: ok`,
+  `tokens: 59473`, `window: 1000000`, `window_source: payload`, `duration_ms: 3`, `error_class: null`. Real payload, real transcript.
+- `sha256` of `~/.claude/settings.json` identical before and after (the scratch file was the only settings file written).
+- The `hook_response` events carry no command text, so the assignment to this hook rests on the log line (written only by this hook).
