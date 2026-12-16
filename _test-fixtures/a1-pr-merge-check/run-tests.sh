@@ -211,6 +211,16 @@ new_pr c1 0 0; CHK="$WORK/checks-red.json"; mc
 expect "C1 a required check is red on head: exit 1" 1 "$RC"
 expect "C1 reason required_check_red names the check (count 1)" "required_check_red|lint|1" "$(js 'j.reasons[0].reason+"|"+j.reasons[0].check+"|"+j.reasons.length')"
 expect "C1 suites themselves are green (the check alone blocks)" "pass" "$(js 'j.suites.verdict')"
+# an ordinary PR (no flag, no hull): green suites, required checks green, a NOT required job red / pending -> refused, exactly that reason
+printf '[{"name":"checks","bucket":"pass","state":"SUCCESS"},{"name":"fixtures-rest","bucket":"fail","state":"FAILURE"}]\n' > "$WORK/c7-red.json"
+printf '[{"name":"checks","bucket":"pass","state":"SUCCESS"},{"name":"fixtures-rest","bucket":"pending","state":"IN_PROGRESS"}]\n' > "$WORK/c7-pending.json"
+printf '[{"name":"checks","bucket":"pass","state":"SUCCESS"},{"name":"fixtures-rest","bucket":"pass","state":"SUCCESS"}]\n' > "$WORK/c7-green.json"
+new_pr c7 0 0; CHK="$WORK/checks-green.json"; A1_FX_CHECKS_ALL="$WORK/c7-red.json" mc
+expect "C7 ordinary PR, suites + required checks green, a NOT required job red: exit 1, exactly ci_red_hull_pr:fixtures-rest" "1|ci_red_hull_pr:fixtures-rest" "$RC|$(js 'j.reasons.map(r=>r.reason+":"+(r.check||"")).join(",")')"
+A1_FX_CHECKS_ALL="$WORK/c7-pending.json" mc
+expect "C7b ordinary PR, a NOT required job pending: exit 1, exactly ci_pending_hull_pr:fixtures-rest" "1|ci_pending_hull_pr:fixtures-rest" "$RC|$(js 'j.reasons.map(r=>r.reason+":"+(r.check||"")).join(",")')"
+A1_FX_CHECKS_ALL="$WORK/c7-green.json" mc
+expect "C7c ordinary PR, all checks green: exit 0, hull_ci is reported without the flag (total 2)" "0|2" "$RC|$(js 'j.hull_ci.total')"
 CHK="$WORK/checks-pending.json"; mc
 expect "C2 a pending required check blocks (fail closed): exit 1 required_check_pending" "1|required_check_pending" "$RC|$(reasons)"
 CHK="$WORK/checks-cancel.json"; mc
@@ -303,7 +313,7 @@ expect "F3 the merge-check call leaves git status clean (cache and log are git-e
 new_pr i1 0 0; : > "$A1_FX_GH_LOG"; mc
 LOCAL_HEAD="$(g "$P" rev-parse HEAD)"
 expect "I1 head_sha in the report is the local HEAD the merge must pin (--match-head-commit)" "$LOCAL_HEAD" "$(js 'j.head_sha')"
-expect "I1 gh was asked for headRefOid (count 1)" "1" "$(grep -c '^pr view 7 --json headRefOid$' "$A1_FX_GH_LOG" | tr -d ' ')"
+expect "I1 gh was asked for headRefOid (count 2: the guard read and the re-read after the CI read, also without a flag)" "2" "$(grep -c '^pr view 7 --json headRefOid$' "$A1_FX_GH_LOG" | tr -d ' ')"
 OTHER_SHA="$(printf 'a%.0s' $(seq 1 40))"
 export A1_FX_HEAD="$OTHER_SHA"; mc; unset A1_FX_HEAD
 expect "I2 the PR head differs from local HEAD: exit 1, exactly head_mismatch (local_head_differs)" "1|head_mismatch|local_head_differs|1" "$RC|$(reasons)|$(js 'j.reasons[0].cause')|$(js 'j.reasons.length')"

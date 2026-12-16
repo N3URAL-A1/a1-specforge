@@ -113,7 +113,7 @@ function allChecks(pr, cwd) {
 }
 
 /**
- * A hull-changing PR (--known-good-hull) is checked whole and locally, so its CI is no evidence (CI runs the real-hull cases as named SKIPs). It must still
+ * A PR whose CI is no evidence (the local run decides; a hull PR is checked whole and locally, CI runs the real-hull cases as named SKIPs) must still
  * not be red: `gh pr checks --required` sees only the checks the repo lists as required (here only `checks`, `main` has no branch protection), so a red
  * fixtures job went unseen with --no-ci-evidence. Reads ALL checks; none red, none pending, at least one reported (fail closed).
  */
@@ -274,8 +274,9 @@ function mergeCheck(opts) {
     ? { verdict: 'ci_evidence', cache: null, pre_existing_red: [], flaky: [], config_changed: null, suite_removed: null, head_sha: guards.prHead, commands: [], host: null, skipped_on_host: null, hints: ciHostHints(opts.project) }
     : runVerify({ project: opts.project, base: baseRef, noCache: true, lazyBase: true, runner: true, knownGoodHull: opts.knownGoodHull });
   const checks = requiredChecks(opts.pr, opts.project);
-  // A hull PR: its CI is no evidence but must not be red. Read AFTER the local run (like the required checks): right after a push the fixtures jobs are not yet registered.
-  const hullCi = opts.knownGoodHull !== undefined && !ci.used ? hullCiChecks(opts.pr, opts.project) : null;
+  // Whenever the CI is no evidence (the local run decides): the PR's CI must still not be red. ALL checks, read AFTER the local run (like the required checks): right after a push the fixtures jobs are not yet registered.
+  // Not keyed to --known-good-hull: a protection that depends on the caller remembering a flag is none (PR 243 hole, reopened by the review of the first fix).
+  const hullCi = !ci.used ? hullCiChecks(opts.pr, opts.project) : null;
   const headMoved = (ci.used || hullCi !== null) && prHeadSha(opts.pr, opts.project) !== guards.prHead; // TOCTOU: CI was read for a head that is no longer the PR head
   const bugOk = opts.bug !== undefined && bugResolves(opts, baseSha);
   const reasons = [
@@ -285,9 +286,10 @@ function mergeCheck(opts) {
     ...checks.red.map((name) => ({ reason: 'required_check_red', check: name })),
     ...checks.pending.map((name) => ({ reason: 'required_check_pending', check: name })),
     ...(hullCi === null ? [] : [
-      ...hullCi.red.map((name) => ({ reason: 'ci_red_hull_pr', check: name })),
-      ...hullCi.pending.map((name) => ({ reason: 'ci_pending_hull_pr', check: name })),
-      ...(hullCi.total === 0 ? [{ reason: 'ci_missing_hull_pr' }] : []),
+      ...hullCi.red.filter((name) => !checks.red.includes(name)).map((name) => ({ reason: 'ci_red_hull_pr', check: name })), // a required check is named once
+      ...hullCi.pending.filter((name) => !checks.pending.includes(name)).map((name) => ({ reason: 'ci_pending_hull_pr', check: name })),
+      // "no check at all" refuses only for a hull PR (--known-good-hull); a branch without CI keeps the old contract (nothing required: ok)
+      ...(hullCi.total === 0 && opts.knownGoodHull !== undefined ? [{ reason: 'ci_missing_hull_pr' }] : []),
     ]),
     ...flakyBaseReasons(opts.project, baseSha),
     ...pendingOrOverturned(opts.project, baseSha, 'HEAD'),
