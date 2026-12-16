@@ -46,6 +46,7 @@ assert_eq "X1 the fixture origin is restored" "$(git -C "$REPO58" config --get r
 
 # --- X3: byte pins (FR-017). sha256 of the base commit's files (git show of the merge base 7e33164); a change to one of them is a plan violation. ---
 # Updated by spec 042 (wave 0, FR-002): _shared/lib/owner-ask.cjs calls the shared session id helper of owner-text.cjs; its pin is the bytes after that change. Every other line is the base.
+# Updated by backlog 2 (2026-12-16): _shared/lib/owner-audit.cjs gains the event `clear_gate` (the audit line of `owner clear-gate`); the pin is the bytes after that one-word change in EVENTS.
 xp_pin58() { # <file> <sha256> — true when the file exists and has this sha256 (read only)
   local got; got="$(sha256sum "$1" 2>/dev/null | cut -c1-64)"
   [[ -n "$got" && "$got" == "$2" ]]
@@ -56,7 +57,7 @@ PINS58="3487a06f4b20eac83a5e4e779e1a9f40a0ac2ee011a4a7a73f9d8c84b562150f hooks/h
 7518c7f71b3fb3996dbebeba2b7e0871273defab801eb84320fc7dcaae4a77d3 _shared/lib/xprov-hook-rules.cjs
 a281424c0e28472e8d756b85c073cc169f25deb71c291e216225985a3ef3c4c3 _shared/lib/xprov-consent-marker.cjs
 632eb3be62e31cf089cd7b59359481df373bfd30de012dce6630d7ca09fa9430 _shared/lib/owner-ask.cjs
-69184c14c8ed384073699e3700e2557ebfbbd6e0e12a1e0a64a879d28e84f671 _shared/lib/owner-audit.cjs"
+c2d34d2316c43d792231fc8c771edc5f15f7a413c5367a47e096086cd47d3cac _shared/lib/owner-audit.cjs"
 while read -r want58 file58; do
   xp_pin58 "$REPO_ROOT/$file58" "$want58" && ok "X3 $file58 equals its pinned sha256" || bad "X3 $file58 differs from its pinned sha256 ($want58)"
 done <<< "$PINS58"
