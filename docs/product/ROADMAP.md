@@ -618,14 +618,24 @@ features:
   - id: 060-fidelity-classify-subshell-node-test
     milestone: continuous
     title: "test-fidelity classify() recognizes subshell and group forms ((npx vitest run), { ...; }) and node --test as test commands, so a dynamic working-directory or known directory never turns a running test into test-not-in-ci (follow-up of 055, Reinhard MINOR)"
-    status: planned
-    stage: null
+    status: done
+    stage: done
     depends_on:
       - 055-fidelity-unresolved-ci-match
-    started: null
-    finished: null
+    started: 2026-12-16
+    finished: 2026-12-16
     spec_path: project/a1-specforge/spec/055-fidelity-classify-subshell-node-test.md
     plan_path: project/a1-specforge/plans/055-fidelity-classify-subshell-node-test-wave-plan.md
+  - id: 061-fidelity-classify-opener-gaps
+    milestone: continuous
+    title: "test-fidelity opener detection covers function NAME {, coproc (, glued &( and |&( and env/time -p openers, and state.seen is keyed by depth (or dropped invocations count as unresolved), so no cross-run finding-to-hit case remains (follow-up of 060 review, backlog only)"
+    status: planned
+    stage: null
+    depends_on: []
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
 next: 006-specforge-kritis-profile
 ---
 
@@ -712,10 +722,6 @@ None.
 
 ## Changelog
 
-- **2026-12-08** — 044-codex-on-request -> merge — stage transition via `product stage`
-- **2026-12-08** — 044-codex-on-request -> origin-cleanup — stage transition via `product stage`
-- **2026-12-08** — 044-codex-on-request -> done — stage transition via `product stage`
-- **2026-12-08** — 045-specforge-test-guard -> merge — stage transition via `product stage`
 - **2026-12-08** — 045-specforge-test-guard -> origin-cleanup — stage transition via `product stage`
 - **2026-12-08** — 045-specforge-test-guard -> done — stage transition via `product stage`
 - **2026-12-09** — feature '049-owner-questions-via-oskar' added — new feature via `product add-feature`
@@ -812,6 +818,10 @@ None.
 - **2026-12-16** — 033-review-dedupe-verify -> merge — stage transition via `product stage`
 - **2026-12-16** — 033-review-dedupe-verify -> origin-cleanup — stage transition via `product stage`
 - **2026-12-16** — 033-review-dedupe-verify -> done — stage transition via `product stage`
+- **2026-12-16** — 060-fidelity-classify-subshell-node-test -> merge — stage transition via `product stage`
+- **2026-12-16** — 060-fidelity-classify-subshell-node-test -> origin-cleanup — stage transition via `product stage`
+- **2026-12-16** — 060-fidelity-classify-subshell-node-test -> done — stage transition via `product stage`
+- **2026-12-16** — feature '061-fidelity-classify-opener-gaps' added — new feature via `product add-feature`
 
 ## Appendix — migrated details
 
