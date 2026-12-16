@@ -78,6 +78,7 @@ case "$1 $2" in
       *) if [ -n "${A1_FX_ALL_FAIL:-}" ]; then echo "HTTP 502: Bad Gateway" >&2; exit 1; fi ;;
     esac
     [ -n "${A1_FX_CHECKS_ERR:-}" ] && printf '%s\n' "$A1_FX_CHECKS_ERR" >&2
+    case "$*" in *--required*) ;; *) [ -n "${A1_FX_CHECKS_ALL:-}" ] && { cat "$A1_FX_CHECKS_ALL"; exit "${A1_FX_CHECKS_RC:-0}"; } ;; esac
     [ -n "${A1_FX_CHECKS:-}" ] && cat "$A1_FX_CHECKS"
     exit "${A1_FX_CHECKS_RC:-0}" ;;
   *) echo "unexpected gh args: $*" >&2; exit 9 ;;

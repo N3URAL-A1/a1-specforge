@@ -89,6 +89,11 @@ function requiredChecks(pr, cwd) {
     if (NO_REQUIRED_RE.test(r.stderr) && r.stdout.trim() === '') return { red: [], pending: [], total: 0 };
     throw new MergeCheckError('gh_failed', `gh pr checks gave no JSON list (exit ${r.status}): ${r.stderr.trim().slice(0, 200)}`);
   }
+  return classifyChecks(list);
+}
+
+/** { red:[names], pending:[names], total } of a gh check list; an unknown shape fails closed (red). */
+function classifyChecks(list) {
   const name = (c) => (c && typeof c.name === 'string' ? c.name : '(unnamed check)');
   const bucket = (c) => (c && typeof c.bucket === 'string' ? c.bucket : 'fail'); // unknown shape fails closed
   return {
@@ -105,6 +110,17 @@ function allChecks(pr, cwd) {
   if (Array.isArray(list)) return list;
   if (NO_REQUIRED_RE.test(r.stderr) && r.stdout.trim() === '') return null;
   throw new MergeCheckError('gh_failed', `gh pr checks gave no JSON list (exit ${r.status}): ${r.stderr.trim().slice(0, 200)}`);
+}
+
+/**
+ * A hull-changing PR (--known-good-hull) is checked whole and locally, so its CI is no evidence (CI runs the real-hull cases as named SKIPs). It must still
+ * not be red: `gh pr checks --required` sees only the checks the repo lists as required (here only `checks`, `main` has no branch protection), so a red
+ * fixtures job went unseen with --no-ci-evidence. Reads ALL checks; none red, none pending, at least one reported (fail closed).
+ */
+function hullCiChecks(pr, cwd) {
+  const list = allChecks(pr, cwd);
+  if (list === null || list.length === 0) return { red: [], pending: [], total: 0 };
+  return classifyChecks(list);
 }
 
 /** The PR head commit gh reports (headRefOid): the commit a merge would take. */
@@ -254,11 +270,13 @@ function mergeCheck(opts) {
   const baseSha = resolveMergeBase(opts.project, baseRef);
   const guards = guardReasons(opts, baseSha);
   const ci = ciDecision(opts, baseRef, baseSha);
-  const headMoved = ci.used && prHeadSha(opts.pr, opts.project) !== guards.prHead; // TOCTOU: CI was read for a head that is no longer the PR head
   const record = ci.used
     ? { verdict: 'ci_evidence', cache: null, pre_existing_red: [], flaky: [], config_changed: null, suite_removed: null, head_sha: guards.prHead, commands: [], host: null, skipped_on_host: null, hints: ciHostHints(opts.project) }
     : runVerify({ project: opts.project, base: baseRef, noCache: true, lazyBase: true, runner: true, knownGoodHull: opts.knownGoodHull });
   const checks = requiredChecks(opts.pr, opts.project);
+  // A hull PR: its CI is no evidence but must not be red. Read AFTER the local run (like the required checks): right after a push the fixtures jobs are not yet registered.
+  const hullCi = opts.knownGoodHull !== undefined && !ci.used ? hullCiChecks(opts.pr, opts.project) : null;
+  const headMoved = (ci.used || hullCi !== null) && prHeadSha(opts.pr, opts.project) !== guards.prHead; // TOCTOU: CI was read for a head that is no longer the PR head
   const bugOk = opts.bug !== undefined && bugResolves(opts, baseSha);
   const reasons = [
     ...guards.reasons,
@@ -266,6 +284,11 @@ function mergeCheck(opts) {
     ...(ci.used ? ci.reasons : suiteReasons(record, bugOk, opts.bug)),
     ...checks.red.map((name) => ({ reason: 'required_check_red', check: name })),
     ...checks.pending.map((name) => ({ reason: 'required_check_pending', check: name })),
+    ...(hullCi === null ? [] : [
+      ...hullCi.red.map((name) => ({ reason: 'ci_red_hull_pr', check: name })),
+      ...hullCi.pending.map((name) => ({ reason: 'ci_pending_hull_pr', check: name })),
+      ...(hullCi.total === 0 ? [{ reason: 'ci_missing_hull_pr' }] : []),
+    ]),
     ...flakyBaseReasons(opts.project, baseSha),
     ...pendingOrOverturned(opts.project, baseSha, 'HEAD'),
   ];
@@ -282,6 +305,7 @@ function mergeCheck(opts) {
     },
     ci_evidence: { used: ci.used, why: ci.why, checks: ci.checks },
     required_checks: { total: checks.total, red: checks.red.length, pending: checks.pending.length },
+    ...(hullCi === null ? {} : { hull_ci: { total: hullCi.total, red: hullCi.red.length, pending: hullCi.pending.length } }),
     upheld_dispositions: guards.upheld,
     retired_dispositions: guards.retired,
   };

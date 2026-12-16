@@ -95,6 +95,26 @@ mh_bootstrap() {
   expect "MH6c with the known-good hull and an upheld config_change disposition: exit 0" "0|true" "$RC|$(js 'j.ok')"
   mc
   expect "MH6d the disposition alone does not clear it: without a named hull the check stops again" "1|true" "$RC|$(js "j.reasons[0].causes.includes('outer_sandbox_bootstrap_hull')")"
+  # MH6e-i: the CI of a hull PR (--known-good-hull, no CI evidence). `gh pr checks --required` lists only `checks` in this repo (no branch protection), so a red
+  # fixtures job was invisible (PR 243 got ok:true with a red CI). The required list stays green here (A1_FX_CHECKS), the list of ALL checks is the variable one.
+  printf '[{"name":"checks","bucket":"pass","state":"SUCCESS"},{"name":"fixtures-rest","bucket":"fail","state":"FAILURE"},{"name":"locale","bucket":"skipping","state":"SKIPPED"}]\n' > "$WORK/all-red.json"
+  printf '[{"name":"checks","bucket":"pass","state":"SUCCESS"},{"name":"fixtures-rest","bucket":"pending","state":"IN_PROGRESS"}]\n' > "$WORK/all-pending.json"
+  printf '[{"name":"checks","bucket":"pass","state":"SUCCESS"},{"name":"fixtures-rest","bucket":"pass","state":"SUCCESS"},{"name":"locale","bucket":"skipping","state":"SKIPPED"}]\n' > "$WORK/all-green.json"
+  printf '[]\n' > "$WORK/all-empty.json"
+  A1_FX_CHECKS_ALL="$WORK/all-red.json" mc --known-good-hull "$kg/outer-sandbox.sh" --no-ci-evidence
+  expect "MH6e hull PR, required checks green, a NOT required check red: exit 1, reason ci_red_hull_pr names it (and only that)" "1|ci_red_hull_pr:fixtures-rest" "$RC|$(js 'j.reasons.map(r=>r.reason+":"+(r.check||"")).join(",")')"
+  A1_FX_CHECKS_ALL="$WORK/all-pending.json" mc --known-good-hull "$kg/outer-sandbox.sh" --no-ci-evidence
+  expect "MH6f hull PR with a pending check: exit 1, reason ci_pending_hull_pr" "1|ci_pending_hull_pr:fixtures-rest" "$RC|$(js 'j.reasons.map(r=>r.reason+":"+(r.check||"")).join(",")')"
+  A1_FX_CHECKS_ALL="$WORK/all-empty.json" mc --known-good-hull "$kg/outer-sandbox.sh" --no-ci-evidence
+  expect "MH6g hull PR where gh lists no check at all: exit 1, reason ci_missing_hull_pr (fail closed)" "1|ci_missing_hull_pr" "$RC|$(js 'j.reasons.map(r=>r.reason).join(",")')"
+  A1_FX_CHECKS_ALL="$WORK/all-green.json" mc --known-good-hull "$kg/outer-sandbox.sh" --no-ci-evidence
+  expect "MH6h hull PR with all checks green or skipped: exit 0, hull_ci counts reported" "0|true|3|0|0" "$RC|$(js 'j.ok')|$(js 'j.hull_ci.total')|$(js 'j.hull_ci.red')|$(js 'j.hull_ci.pending')"
+  : > "$WORK/headcnt"; A1_FX_HEADCNT="$WORK/headcnt" A1_FX_HEAD2="$(printf '%040d' 1)" A1_FX_CHECKS_ALL="$WORK/all-green.json" mc --known-good-hull "$kg/outer-sandbox.sh" --no-ci-evidence
+  expect "MH6j hull PR whose head moved between the guard read and the CI read: exit 1, reason head_moved" "1|head_moved" "$RC|$(js 'j.reasons.map(r=>r.reason).join(",")')"
+  OUT="$(cd "$P" && A1_FX_CHECKS_ERR="no checks reported on the 'feat' branch" A1_FX_CHECKS_RC=1 A1_GH_BIN="$WORK/bin/gh" A1_FX_CHECKS="" node "$TOOLS" pr merge-check --pr 7 --base main --phase fx-w10 --known-good-hull "$kg/outer-sandbox.sh" --no-ci-evidence 2>"$WORK/err")"; RC=$?
+  expect "MH6k hull PR where gh answers 'no checks reported' (null, not []): exit 1, reason ci_missing_hull_pr" "1|ci_missing_hull_pr" "$RC|$(js 'j.reasons.map(r=>r.reason).join(",")')"
+  A1_FX_CHECKS_ALL="$WORK/all-red.json" mc
+  expect "MH6i control: the same red list without --known-good-hull adds no ci_red_hull_pr (not a hull PR path); exit 1 from the bootstrap reason" "1|false" "$RC|$(js 'j.reasons.some(r=>r.reason==="ci_red_hull_pr")')"
 }
 mh_bootstrap
 
