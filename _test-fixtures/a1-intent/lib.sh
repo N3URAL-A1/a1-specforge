@@ -31,7 +31,7 @@ pid_gone() { [[ -n "${1:-}" && "$1" != 0 ]] || return 0; ! kill -0 "$1" 2>/dev/n
 w_node_child() {
   local c
   for c in $(pgrep -P "$1" 2>/dev/null); do
-    case "$(ps -o args= -p "$c" 2>/dev/null)" in
+    case "$(ps -o args= -p "$c" 2>/dev/null)" in   # candidates are the direct children of the caller's own subshell (pgrep -P "$1"); the text only picks which child; callers signal that pid, never a text match
       *a1-tools-as.cjs*) printf '%s\n' "$c"; return 0 ;;
     esac
   done

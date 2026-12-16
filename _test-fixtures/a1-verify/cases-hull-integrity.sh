@@ -41,7 +41,7 @@ STUB
 hi_proj() { or_proj "$1" '{"required":true}'; stub ok "$2"; g "$P" add -A; g "$P" commit -q -m "command"; hi_tools; HI_MARK="$WORK/hi-mark-$1"; : > "$HI_MARK"; export HI_MARK; }
 hi_msg() { printf '%s' "$OUT" | node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8")); process.stdout.write(String(j.error)+"/"+j.message)' 2>/dev/null; }
 HI_TOKEN="7$(( (RANDOM % 90) + 10 )).$(( RANDOM % 1000 ))"
-hi_procs() { pgrep -f -- "sleep $HI_TOKEN" | wc -l | tr -d ' '; }
+hi_procs() { pgrep -f -- "^sleep ${HI_TOKEN//./\\.}\$" | wc -l | tr -d ' '; }   # the payload itself (exec sleep TOKEN); anchored, so a hull argv that carries the text is not counted (class of the sc7d bug)
 
 hi_exits() {
   hi_proj hi1 'exit 0'
@@ -94,8 +94,9 @@ hi_signal() {
   ( cd "$P" && STUB_MODE=termok exec node "$TOOLS" verify run --project "$P" --phase fx --timeout-ms 60000 >"$WORK/hi8.out" 2>/dev/null ) &
   rp=$!
   while [[ $n -lt 150 && "$(hi_procs)" -lt 1 ]]; do sleep 0.2; n=$((n + 1)); done
+  [[ $n -lt 150 ]] || bad "HI8 setup: the payload was never counted by hi_procs (the leak counters of HI4c/HI5b/HI8b would pass vacuously)"
   sleep 0.5; gp="$(cat "$HI_GPID")"
-  if [[ "$gp" =~ ^[0-9]+$ ]] && tr '\0' ' ' < "/proc/$gp/cmdline" 2>/dev/null | grep -q -- '--group-runner'; then
+  if [[ "$gp" =~ ^[0-9]+$ ]] && tr '\0' ' ' < "/proc/$gp/cmdline" 2>/dev/null | grep -q -- '--group-runner'; then   # gp is the $PPID of the stub hull (HI_GPID); the text check only narrows the signal that goes to that pid
     kill -INT "$gp"; wait "$rp" 2>/dev/null
     [[ "$(wc -l < "$HI_MARK" | tr -d ' ')" = 1 ]] && ok "HI8 SIGINT to the group runner: the hull got SIGTERM first and ran its post-check (no SIGKILL at once)" || bad "HI8 marker: '$(cat "$HI_MARK")'"
   else
