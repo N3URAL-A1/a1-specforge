@@ -97,11 +97,11 @@
 #   fidelity-ci.cjs walkCommand(): no bracket reader, `(cd`/`{` heads unrecognized      -> CI16a-e, CI16f, CI16h, CI16m0 (sub-*, group-*, time-sub, for-do-sub, quoted-close)
 #   fidelity-ci.cjs walkCommand(): unmatched ) / case-arm ) leaves the directory known   -> CI16i, CI16j
 #   mutation of the new code: fidelity-ci-shell.cjs stripClosers() ignores the quoted flag          -> CI16h, CI16m0 quoted-close
-#   mutation of the new code: closeFrames() `)` does not restore the saved directory                -> CI16g, CI16m0 sub-cd-away-guard
-#   mutation of the new code: closeFrames() `}` restores like `)`                                   -> CI16f, CI16m0 group-cd-then
+#   mutation of the new code (review round 3, the cap): the first opener no longer makes the directory unknown -> CI16aj-am, CI16g, CI16f, CI16p, CI16m0 cap-*
+#   mutation of the new code (review round 3): a closer restores the root again (leaveSegment)      -> CI16aj-am, CI16g, CI16f, CI16p, CI16m0 cap-*, rc-*
 #   mutation of the new code: a recognized command inside a frame goes through applyCmd             -> CI16a-c, CI16h, CI16m0 sub-*/group-cd-in
 #   mutation of the new code: scanToken() does not count `$(` depth                                 -> CI16k
-#   mutation of the new code: closeFrames() leaves the directory known after an unmatched closer    -> CI16i, CI16j
+#   mutation of the new code: an unmatched closer (no opener before it) is ignored                  -> CI16ab, CI16p, CI16m0 rb-*, rc-top-arr
 # Spec 055 wave 2 (wrappers, node --test), measured red 2026-12-16 against 86315f8 (102 FAIL; CI16r and the no-test matrix rows are guards, green there):
 #   fidelity-ci.cjs walkCommand(): timeout/xargs/`sh -c`/env/time heads not recognized, node --test unknown -> CI16m-w, CI16m0 (wrapper and node rows)
 #   mutation of the new code: wrapperCmd() drops xargs from the wrapper set                         -> CI16o
@@ -114,7 +114,7 @@
 # Spec 055 wave 3 (guards, order, ci_jobs, hostile): old lib red on CI16y group-cd rows, CI16z, CI16x vocab; the rest are guards, green on both libs:
 #   mutation of the new code: the new reason is unshifted instead of appended (reason order)         -> CI16x2
 #   mutation of the new code: a command in a frame is counted as an invocation (ci_jobs, findings)  -> CI16y
-#   mutation of the new code: the bracket frame cap is removed                                       -> CI16z
+#   mutation of the new code: replayOld() removed (the old reason of an unmatched-closer segment)    -> CI16ac, CI16m0 rb-npm-test-extra
 #   mutation of the new code: leading `!`/`time`/`do` words not skipped before an opener            -> CI16m0 time-sub, for-do-sub, CI16e
 #   mutation of the new code: the quadratic opener loop of readSegment is back (37 s at 80000)       -> CI16z 80000
 #

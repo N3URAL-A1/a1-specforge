@@ -6,11 +6,11 @@
 //   node shell-forms-property.cjs <newLib> <workDir> [oldLib]
 // Without oldLib: every cell must be a finding, except the cells in HIT_OK (a legitimate hit that the old lib also gave).
 // With oldLib (a `git archive origin/main _shared/lib` copy): additionally no cell may go from finding (old) to no finding (new);
-// the cells that go the other way are printed and must equal the union of FR002_SHIFTS, OVERAPPROX_SHIFTS and COUNT_SHIFTS (each with its reason).
+// the cells that go the other way are printed and must equal the union of SHIFT_CLASSES (each class with its reason). finding -> no finding must be 0 with no exception class.
 // Output: one `PASS|FAIL <label>` line per check. Creates directories and files below workDir only and never deletes anything.
 
 const path = require('path');
-const { writeCell, outcomeOf, report, WD, A, B } = require('./shell-forms.cjs');
+const { writeCell, outcomeOf, report, WD, A, B, CAP_FORMS, CAP_FORMS_CRLF } = require('./shell-forms.cjs');
 
 const FILES = [A, B];
 const TEST_PKG = (body) => `{"scripts":{"test":${JSON.stringify(body)}}}\n`;
@@ -106,38 +106,52 @@ const BASE = [
   // `a=(x y)` at the top level: the old lib ran the next command at the root (no finding); the `)` is no closer, so the directory is unknown now.
   I('top-arr', 'arr=(x y); npx vitest run'),
 ];
-const INPUTS = [...BASE, ...generated];
+// Review round 3: comment brackets, mixed quotes, a restore at the closer, an opener after a prefix word (the matrix forms of shell-forms.cjs: run text
+// and package.json script body, plus CRLF script bodies), and more brackets of every class. After the first opener the directory is unknown.
+const ROUND3 = [
+  ...CAP_FORMS.flatMap(([id, run]) => [I(`r3-${id}`, run), I(`r3-script-${id}`, 'npm test', TEST_PKG(run))]),
+  ...CAP_FORMS_CRLF.map(([id, run]) => I(`r3-script-${id}`, 'npm test', TEST_PKG(run))),
+  I('r3-hash-open-only', 'true # (\ncd other\nnpx vitest run'), // no opener: a comment. Bash and the old lib run it in `other`: other/b.test.ts stays a hit (guard)
+  I('r3-comment-open-ml', `# (\ncd other\n# )\n${CMD}`),
+  I('r3-heredoc-open', `cat <<EOF\n(\nEOF\n(cd other)\n${CMD}`),
+  I('r3-case-restore', `case x in a) (cd other) ;; esac\n${CMD}`),
+  I('r3-arr-then-restore', `arr=(x y)\n(cd other)\n${CMD}`),
+  I('r3-procsub-then-restore', `cat <(true)\n(cd other)\n${CMD}`),
+  I('r3-esc-then-restore', `echo \\(\n(cd other)\n${CMD}`),
+  I('r3-nested-restore', `( ( cd a ) ( cd other ) )\n${CMD}`),
+  I('r3-group-restore', `{ { cd other; }; }\n${CMD}`),
+  I('r3-group-then-sub', `{ cd other; }\n(cd tests)\n${CMD}`),
+  I('r3-dollar-quote', `echo $'a\\'(' ; (cd other)\n${CMD}`),
+  I('r3-subst-then-restore', `x=$(pwd); (cd other); ${CMD}`),
+  I('r3-script-two-frames', 'npm test', TEST_PKG(`(cd other); (cd other); ${CMD}`)),
+  I('r3-bare-after-restore', '(cd other)\nnpx vitest run'),
+];
+const INPUTS = [...BASE, ...generated, ...ROUND3];
 
 // Cells (`<id>|known|<file>`) where a hit is right: the old lib gave the hit too. Everything else must be a finding.
-const HIT_OK = new Set([`group-cd-then|known|${B}`]);
-// Cells that go from no finding (old) to a finding (new) on purpose. Every class is fail-closed (the safe direction); the check below is an
-// exact match of the union of the lists (order does not matter), so a new shift needs a line here with its reason.
-//  - FR002_SHIFTS, FR-002: a group `cd` persists, so the command after it no longer runs at the root (group-cd-then, group-cd-in,
-//    sub-group-nested, and the group forms with a case pattern or a cut quote, whose old reading ran the command at the root);
-const FR002_SHIFTS = [
-  `case-in-group|known|${A}`, `case-in-group|known|${B}`, `group-quote-brace|known|${A}`, `group-quote-brace|known|${B}`,
-  `nested-sub-group-case|known|${A}`, `nested-sub-group-case|known|${B}`,
-  `group-cd-then|known|${A}`, `group-cd-in|known|${A}`, `group-cd-in|known|${B}`, `sub-group-nested|known|${A}`, `sub-group-nested|known|${B}`,
+const HIT_OK = new Set([`r3-hash-open-only|known|${B}`]); // a guard: no opener, the cell is a hit before and after the cap
+// Cells that go from no finding (old) to a finding (new) on purpose, review round 3 (the cap). Every class is fail closed (the safe direction); the
+// check below is an exact match of the union of the lists (order does not matter), so a new shift needs an entry here with its reason.
+// `SHIFT_CLASSES`: [reason, { inputId: 'A' | 'B' | 'AB' }]: the known-root cells (tests/a.test.ts, other/b.test.ts) of that input that the old lib passed.
+const BARE_AFTER_FRAME = Object.fromEntries(NONSTRUCT.map((t) => [`${t[0]}-bare`, 'B'])); // a bare runner after a frame: bash and the old lib run it at the root
+const SHIFT_CLASSES = [
+  ['cap: directory unknown from first opener', {
+    'heredoc-lines': 'B', 'multiline-string': 'B', 'nested-heredoc-brace': 'B', 'case-in-group': 'AB', 'group-quote-brace': 'AB', 'nested-sub-group-case': 'AB',
+    'group-cd-then': 'AB', 'group-cd-in': 'AB', 'sub-group-nested': 'AB', 'nested-sub-procsub': 'A', 'group-procsub': 'A', 'sub-group-arr': 'A', 'group-sub-arr': 'A',
+    'func-def': 'A', 'sub-then-unmatched': 'AB', 'sub-then-unmatched-ml': 'A', 'unclosed-sub': 'A', 'unclosed-group': 'A',
+    ...BARE_AFTER_FRAME,
+    'r3-b1-bare': 'B', 'r3-script-b1-bare': 'B', 'r3-heredoc-open': 'A', 'r3-case-restore': 'A', 'r3-arr-then-restore': 'A', 'r3-procsub-then-restore': 'A',
+    'r3-esc-then-restore': 'A', 'r3-nested-restore': 'A', 'r3-group-restore': 'A', 'r3-group-then-sub': 'A', 'r3-dollar-quote': 'A', 'r3-subst-then-restore': 'A',
+    'r3-script-two-frames': 'A', 'r3-bare-after-restore': 'AB',
+    ...Object.fromEntries(['m1-group', 'm1-nested', 'm1-closed-twice', 'm1-prefix-assign', 'm1-sudo', 'm1-exec', 'm1-arith', 'm1-time', 'm1-bang', 'm1-then',
+      'm1-background', 'm1-pipe-amp'].flatMap((id) => [[`r3-${id}`, 'A'], [`r3-script-${id}`, 'A']])),
+  }],
+  ['unmatched closer with no opener before it: directory unknown (the `)` of `arr=(x y)` is no closer; known false finding, bash runs it at the root)', {
+    'top-arr': 'AB',
+  }],
 ];
-//  - OVERAPPROX_SHIFTS, over-approximation, safe direction: heredoc / multi-line string / `}` heredoc inside `( )`. The old lib saw a lone
-//    `cd other` and ran the command in `other`; a `)` there may be heredoc text, so the new lib does not trust it and the run stays unresolved
-//    (bash would in fact run it in `other`).
-const OVERAPPROX_SHIFTS = [`heredoc-lines|known|${B}`, `multiline-string|known|${B}`, `nested-heredoc-brace|known|${B}`];
-//  - COUNT_SHIFTS, review round 2 (the paren count rule and the rule for an unmatched closer): [why, cells].
-const BARE_B = NONSTRUCT.map((t) => `${t[0]}-bare|known|${B}`);
-const COUNT_SHIFTS = [
-  ['a command in a group or an inner frame that the old lib read at the root (FR-001/FR-002: a test command inside a subshell or group fails closed)',
-    ['nested-sub-procsub', 'group-procsub', 'sub-group-arr', 'group-sub-arr', 'func-def'].map((id) => `${id}|known|${A}`)],
-  ['an unmatched `)` at the end of the run: the invocation before it is not trusted (the unmatched closer takes it back)',
-    [`sub-then-unmatched|known|${A}`, `sub-then-unmatched|known|${B}`, `sub-then-unmatched-ml|known|${A}`]],
-  ['an opener never closed (a bash syntax error): the run is distrusted from the opener on (rule c; the old lib ran the command at the root)',
-    [`unclosed-sub|known|${A}`, `unclosed-group|known|${A}`]],
-  ['`arr=(x y)` at the top level: the `)` is no closer, the directory is unknown afterwards (known false-finding source; bash runs it at the root)',
-    [`top-arr|known|${A}`, `top-arr|known|${B}`]],
-  ['a bare runner after a frame whose real closer is glued to a redirection (`)>log`): the lib sees no closer, the runner counts as inside the frame (bash runs it at the root)',
-    BARE_B],
-];
-const ALL_SHIFTS = [...FR002_SHIFTS, ...OVERAPPROX_SHIFTS, ...COUNT_SHIFTS.flatMap(([, cells]) => cells)];
+const cellsOf = (map) => Object.entries(map).flatMap(([id, files]) => [...files].map((f) => `${id}|known|${f === 'A' ? A : B}`));
+const ALL_SHIFTS = SHIFT_CLASSES.flatMap(([, map]) => cellsOf(map));
 
 const isHit = (o) => o.outcome === 'hit';
 
@@ -170,7 +184,7 @@ function oldNewChecks(now, then) {
   return [
     { ok: lost.length === 0, text: `CI16p property old/new: ${cells.length} cells, finding -> no finding: ${lost.length} ${lost.join(' ')}` },
     { ok: JSON.stringify([...gained].sort()) === JSON.stringify([...ALL_SHIFTS].sort()), text: `CI16p property old/new: no finding -> finding: ${gained.length} (listed ${ALL_SHIFTS.length}) ${gained.join(' ')}` },
-    { ok: true, text: `CI16p property shift classes: FR-002 ${FR002_SHIFTS.length}, over-approximation ${OVERAPPROX_SHIFTS.length}, count rule classes ${COUNT_SHIFTS.map(([, c]) => c.length).join('+')}` },
+    { ok: true, text: `CI16p property shift classes: ${SHIFT_CLASSES.map(([why, m]) => `${why} ${cellsOf(m).length}`).join('; ')}` },
   ];
 }
 
@@ -182,5 +196,5 @@ function main(argv) {
   return report(lines);
 }
 
-if (require.main === module) process.exit(main(process.argv));
-module.exports = { INPUTS, HIT_OK, FR002_SHIFTS, OVERAPPROX_SHIFTS, COUNT_SHIFTS, measure };
+if (require.main === module) process.exitCode = main(process.argv); // not process.exit(): a pipe holds 64 KB, an exit would cut the lines
+module.exports = { INPUTS, HIT_OK, SHIFT_CLASSES, measure };

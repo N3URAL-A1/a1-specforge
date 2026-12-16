@@ -38,6 +38,28 @@ function row(id, run, files, known, dynOverride, pkg) {
   return { id, run, files, known, dyn: dynOverride || all(files, un(WD_DETAIL)), pkg };
 }
 
+// A package.json script body (`npm test`): both files unresolved with the unknown-directory text, known root and dynamic working-directory.
+const scriptRow = (id, body) => row(id, 'npm test', [A, B], unk([A, B]), undefined, `${JSON.stringify({ scripts: { test: body } })}\n`);
+const RUN = 'npx vitest run tests/a.test.ts';
+// [id, text]: forms after which the old lib (and bash, for the restoring ones) runs the command at the root or in `other`
+const CAP_FORMS = [
+  ['b1-semi', `true #;(\ncd other\ntrue #;)\n${RUN}`], ['b1-pipe', `true #|(\ncd other\ntrue #|)\n${RUN}`],
+  ['b1-and', `true # && (\ncd other\ntrue # && )\n${RUN}`], ['b1-bare', 'true #;(\ncd other\ntrue #;)\nnpx vitest run'],
+  ['b1-spaced', `true # (\ncd other\ntrue # )\n${RUN}`], ['b1-hash-semi-open', `# ;(\ncd other\n# ;)\n${RUN}`],
+  ['b2-mixed', `echo "'" 'x\n(\n' "'"\ncd other\necho "'" '\n)\n' "'"\n${RUN}`],
+  ['b2-escaped', `echo "a\\"b;(\ncd other\necho "a\\"b;)\n${RUN}`], ['b2-dollar-quote', `echo $'a\\'b;(\ncd other\necho $'a\\'b;)\n${RUN}`],
+  ['m1-ml', `(\ncd other\n)\n${RUN}`], ['m1-one', `(true; cd other)\n${RUN}`], ['m1-and', `(true; cd other) && ${RUN}`],
+  ['m1-group', `{ cd other; }\n${RUN}`], ['m1-nested', `( ( cd other ) )\n${RUN}`], ['m1-closed-twice', `(cd other); (cd other)\n${RUN}`],
+  ['m1-prefix-assign', `X=1 (cd other)\n${RUN}`], ['m1-prefix-assign-ml', `X=1 (\ncd other\n)\n${RUN}`], ['m1-sudo', `sudo (cd other)\n${RUN}`],
+  ['m1-exec', `exec (cd other)\n${RUN}`], ['m1-arith', `((cd other))\n${RUN}`], ['m1-time', `time (cd other)\n${RUN}`], ['m1-bang', `! (cd other)\n${RUN}`],
+  ['m1-then', `if true; then (cd other); fi\n${RUN}`], ['m1-background', `sleep 1 & (cd other)\n${RUN}`], ['m1-background-ml', `sleep 1 &\n(\ncd other\n)\n${RUN}`],
+  ['m1-pipe-amp', `true |& (cd other)\n${RUN}`], ['m1-amp-open-ml', `true & (\ncd other\n)\n${RUN}`],
+];
+// The same bodies with CRLF line ends (package.json only: a workflow block scalar loses the CR).
+const CAP_FORMS_CRLF = [
+  ['m1-ml-crlf', `(\r\ncd other\r\n)\r\n${RUN}`], ['m1-one-crlf', `(true; cd other)\r\n${RUN}`], ['b1-semi-crlf', `true #;(\r\ncd other\r\ntrue #;)\r\n${RUN}`],
+];
+
 const ROWS = [
   row('control', 'npx vitest run', [A], { [A]: hit }),
   row('sub-plain', '(npx vitest run)', [A], { [A]: un(SUB) }),
@@ -47,12 +69,13 @@ const ROWS = [
   row('sub-cd-in-spaced', '( cd tests && npx vitest run )', [A], { [A]: un(SUB) }),
   row('sub-cd-other', '(cd other && npx vitest run)', [A], { [A]: un(SUB) }),
   row('sub-cd-semicolon', '(cd other; npx vitest run)', [A, B], all([A, B], un(SUB))),
-  row('sub-cd-guard', '(cd tests) && npx vitest run', [A], { [A]: hit }),
-  row('sub-cd-away-guard', '(cd other) && npx vitest run', [A], { [A]: hit }),
-  row('group-cd-then', '{ cd other; } && npx vitest run', [A, B], { [A]: miss, [B]: hit }),
+  // FR-002 (cap, review round 3): from the first opener on the directory is unknown, a closer restores nothing. Old lib: hit / hit / miss+hit.
+  row('sub-cd-guard', '(cd tests) && npx vitest run', [A], unk([A])),
+  row('sub-cd-away-guard', '(cd other) && npx vitest run', [A], unk([A])),
+  row('group-cd-then', '{ cd other; } && npx vitest run', [A, B], unk([A, B])),
   row('group-cd-in', '{ cd other; npx vitest run; }', [A, B], all([A, B], un(SUB))),
   row('time-sub', 'time (npx vitest run)', [A], { [A]: un(SUB) }),
-  row('for-do-sub', 'for d in tests; do (cd $d && npx vitest run); done', [A], { [A]: un('cd "$d" is dynamic or outside the repo') }),
+  row('for-do-sub', 'for d in tests; do (cd $d && npx vitest run); done', [A], { [A]: un(SUB) }),
   row('quoted-close', '( cd other; echo ")"; npx vitest run )', [A], { [A]: un(SUB) }),
   row('make-then-sub', 'make check && (npx vitest run)', [A], { [A]: un('unmodelled test command: make') }),
   // Wave 2 (FR-003): wrappers. Exact `<w>` text; the dynamic column keeps the spec 053 text.
@@ -113,7 +136,7 @@ const ROWS = [
   row('ra-case-in-sub-spaced', '( cd other; case "$X" in a) ;; esac; npx vitest run )', [A, B], unk([A, B])),
   row('ra-group-quote-brace', '{ cd other; echo "x; } y"; npx vitest run; }', [A, B], unk([A, B])),
   row('ra-nested-case', '( { cd other; case x in a) ;; esac; npx vitest run; } )', [A, B], unk([A, B])),
-  row('ra-backtick', '(cd other; echo `echo ;) x`; npx vitest run)', [A, B], unk([A, B])),
+  row('ra-backtick', '(cd other; echo `echo ;) x`; npx vitest run)', [A, B], all([A, B], un(SUB))), // the backtick hides the `)`: still inside (text only)
   // Review round 1, BLOCKER B: a command in a segment with an unmatched `)` runs in an unknown directory, the closer is never dropped silently
   row('rb-case-arm', 'case "$RUNNER" in\nvitest)\necho using vitest ;;\nesac', [A], unk([A])),
   row('rb-case-arm-pytest', 'case "$RUNNER" in\npytest)\necho using pytest ;;\nesac', [PY], unk([PY])),
@@ -123,7 +146,7 @@ const ROWS = [
   row('rb-trailing-arg', 'npx vitest run tests/a.test.ts)', [A], unk([A])),
   row('rb-npm-test-extra', 'npm run test )', [A], { [A]: un(EXTRA_ARG) }, undefined, TEST_SCRIPT),
   row('rb-stray-brace', '} npx vitest run', [A], unk([A])),
-  row('rb-double-closer', '( cd other; npx vitest run ) )', [A, B], unk([A, B])),
+  row('rb-double-closer', '( cd other; npx vitest run ) )', [A, B], all([A, B], un(SUB))), // the runner is inside the frame (text only); the extra ) restores nothing
   // Review round 1, minor: `--` and later flags before the -c operand are skipped
   row('bash-c-dashdash', 'bash -c -- "npx vitest run"', [A], { [A]: W('bash -c') }),
   row('bash-c-late-flag', 'bash -c -e "npx vitest run"', [A], { [A]: W('bash -c') }),
@@ -142,16 +165,23 @@ const ROWS = [
     ['rc-group-procsub', '{\ncd other\ncat <(true)\nnpx vitest run tests/a.test.ts\n}'],
     ['rc-sub-then-unmatched', '(cd other); npx vitest run; )'],
     ['rc-top-arr', 'arr=(x y); npx vitest run'],
-    ['rc-unclosed-sub', '( cd other; npx vitest run tests/a.test.ts'], // (c): an opener never closed
-    ['rc-unclosed-group', '{ cd other; npx vitest run tests/a.test.ts'],
-    ['rc-escaped-dollar', '(echo \\$(x); npx vitest run tests/a.test.ts)'],
-  ].map(([id, run]) => row(id, run, [A, B], unk([A, B]))),
+    ['rc-unclosed-sub', '( cd other; npx vitest run tests/a.test.ts', SUB], // an opener never closed: still the subshell/group reason
+    ['rc-unclosed-group', '{ cd other; npx vitest run tests/a.test.ts', SUB],
+    ['rc-escaped-dollar', '(echo \\$(x); npx vitest run tests/a.test.ts)', SUB],
+  ].map(([id, run, text]) => row(id, run, [A, B], text === undefined ? unk([A, B]) : all([A, B], un(text)))),
   row('rc-script-arr', 'npm test', [A, B], unk([A, B]), undefined, '{"scripts":{"test":"(\\ncd other\\narr=( x )\\nnpx vitest run tests/a.test.ts\\n)>log"}}\n'),
   row('rc-script-procsub', 'npm test', [A, B], unk([A, B]), undefined, '{"scripts":{"test":"(cd other; cat <(true); vitest run tests/a.test.ts)"}}\n'),
   // guards: balanced brackets and substitutions are not distrusted (the plain subshell/group reason stays)
   row('rc-guard-arith', '(echo $(( (1+2) )); npx vitest run)', [A], { [A]: un(SUB) }),
   row('rc-guard-subst', '(echo $(echo a); npx vitest run)', [A], { [A]: un(SUB) }),
   row('rc-guard-nested', '( ( npx vitest run ) )', [A], { [A]: un(SUB) }),
+  // Review round 3 (the cap): a comment, a quote or a restore that bash reads differently never lets a command after the first opener run in a
+  // known directory. Reinhard's B1 (comment brackets), B2 (mixed quotes), M1 (restore at the closer), m1 (opener after a prefix word), run text and script body.
+  ...CAP_FORMS.flatMap(([id, run]) => [row(`cap-${id}`, run, [A, B], unk([A, B])), scriptRow(`cap-script-${id}`, run)]),
+  ...CAP_FORMS_CRLF.map(([id, run]) => scriptRow(`cap-script-${id}`, run)),
+  row('cap-bg-opener-ml', 'sleep 1 & (\nnpx vitest run tests/a.test.ts\n)', [A, B], all([A, B], un(SUB))), // an opener after a background `&` caps the run (text only)
+  row('cap-first-opener-sub', 'X=1 (npx vitest run)', [A], { [A]: un(SUB) }), // FR-001 text stays inside the frame
+  row('cap-after-dyn-cd', 'cd "$d"; (cd other); npx vitest run', [A], { [A]: un('cd "$d" is dynamic or outside the repo') }),
 ];
 
 function workflow(run, wd) {
@@ -231,6 +261,6 @@ function main(argv) {
   return report(results.map((c) => ({ ok: sameOutcome(c), text: sameOutcome(c) ? labelOf(c) : `${labelOf(c)} (want ${JSON.stringify(c.want)}, got ${JSON.stringify(c.got)})` })));
 }
 
-if (require.main === module) process.exit(main(process.argv));
+if (require.main === module) process.exitCode = main(process.argv); // not process.exit(): a pipe holds 64 KB, an exit would cut the lines
 const CELLS = ROWS.reduce((n, r) => n + 2 * r.files.length, 0); // rows x files x (known, dyn)
-module.exports = { ROWS, CELLS, runMatrix, sameOutcome, labelOf, writeCell, outcomeOf, report, WD, WD_DETAIL, SUB, A, B };
+module.exports = { ROWS, CELLS, runMatrix, sameOutcome, labelOf, writeCell, outcomeOf, report, WD, WD_DETAIL, SUB, A, B, CAP_FORMS, CAP_FORMS_CRLF };

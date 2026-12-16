@@ -37,17 +37,17 @@ expect "CI16c (npm test): the fixed detail, not a script reason (no script looku
 sf_run '(npx vitest run)' "$SF_WDIR"
 expect "CI16d dynamic working-directory + subshell: spec 053 text byte-identical" "unresolved_ci_match:tests/a.test.ts|$SF_WD" "$(rules_of)|$(sf_detail)"
 sf_run 'for d in tests; do (cd $d && npx vitest run); done'
-expect "CI16e for ... do (cd \$d && ...); done: the first reason is the dynamic cd" "unresolved_ci_match:tests/a.test.ts|cd \"\$d\" is dynamic or outside the repo" "$(rules_of)|$(sf_detail)"
+expect "CI16e for ... do (cd \$d && ...); done: the runner is inside the subshell, the fixed reason (the cd of a frame is not stepped, review round 3)" "unresolved_ci_match:tests/a.test.ts|$SF_SUB" "$(rules_of)|$(sf_detail)"
 
 # CI16f-k  FR-002: directory scope of cd; quoted and substitution brackets are never structural.
 SF_FILES='tests/a.test.ts other/b.test.ts'
 sf_run '{ cd other; } && npx vitest run'
-expect "CI16f group cd persists (old lib: both files pass): only tests/a.test.ts is test-not-in-ci" "test-not-in-ci:tests/a.test.ts" "$(rules_of)"
+expect "CI16f group cd: the directory is unknown after the group (cap; old lib: both files pass): both files unresolved" "unresolved_ci_match:other/b.test.ts|unresolved_ci_match:tests/a.test.ts" "$(rules_of)"
 SF_FILES='tests/a.test.ts'
 sf_run '(cd tests) && npx vitest run'
-expect "CI16g guard: a subshell cd does not leak, vitest runs at the root: no finding" 0 "$RC"
+expect "CI16g a closer restores nothing (cap): the runner after (cd tests) is unresolved, never a hit" "unresolved_ci_match:tests/a.test.ts|command runs after a cd into an unknown directory" "$(rules_of)|$(sf_detail)"
 sf_run '(cd other) && npx vitest run'
-expect "CI16g guard: a subshell cd away from the test directory does not leak either: no finding" 0 "$RC"
+expect "CI16g a closer restores nothing (cap): the runner after (cd other) is unresolved too" "unresolved_ci_match:tests/a.test.ts|command runs after a cd into an unknown directory" "$(rules_of)|$(sf_detail)"
 sf_run '( cd other; echo ")"; npx vitest run )'
 expect "CI16h quoted ) does not close the subshell: fixed detail, never a hit" "unresolved_ci_match:tests/a.test.ts|$SF_SUB" "$(rules_of)|$(sf_detail)"
 sf_run 'true ) && npx vitest run'
@@ -174,10 +174,11 @@ sf_hostile() { # <name> <node expression for the run text> <expected rule|detail
   [[ $((SECONDS - t0)) -lt 20 ]] && ok "CI16z $1 finished in $((SECONDS - t0))s (< 20s)" || bad "CI16z $1 took $((SECONDS - t0))s"
 }
 SF_UNK='unresolved_ci_match:tests/a.test.ts|command runs after a cd into an unknown directory'
-sf_hostile '20000 spaced (' '"( ".repeat(20000) + "npx vitest run"' "$SF_UNK"
-sf_hostile '20000 glued (' '"(".repeat(20000) + " npx vitest run"' "$SF_UNK"
-sf_hostile '20000 spaced {' '"{ ".repeat(20000) + "npx vitest run"' "$SF_UNK"
-sf_hostile '80000 spaced { (linear opener loop; 37 s with the quadratic one)' '"{ ".repeat(80000) + "npx vitest run"' "$SF_UNK"
+SF_INSIDE="unresolved_ci_match:tests/a.test.ts|$SF_SUB"
+sf_hostile '20000 spaced (' '"( ".repeat(20000) + "npx vitest run"' "$SF_INSIDE"
+sf_hostile '20000 glued (' '"(".repeat(20000) + " npx vitest run"' "$SF_INSIDE"
+sf_hostile '20000 spaced {' '"{ ".repeat(20000) + "npx vitest run"' "$SF_INSIDE"
+sf_hostile '80000 spaced { (linear opener loop; 37 s with the quadratic one)' '"{ ".repeat(80000) + "npx vitest run"' "$SF_INSIDE"
 sf_hostile '30000-token xargs line' '"xargs " + "a ".repeat(30000)' 'unresolved_ci_match:tests/a.test.ts|test command behind xargs is not modelled'
 sf_hostile 'bash -c with 30000 $(' '"bash -c \"" + "$(".repeat(30000) + "\""' 'test-not-in-ci:tests/a.test.ts|no workflow-reachable runner glob or ci_globs entry matches this test file'
 sf_hostile '20000 unbalanced )' '") && ".repeat(20000) + "npx vitest run"' "$SF_UNK"
@@ -223,7 +224,8 @@ sf_both 'CI16ae extglob ls @(x), final closer glued to a redirection' $'(\ncd ot
 sf_both 'CI16af bare runner after the frame whose closer is glued to a redirection' $'(\ncd other\narr=( x )\n)>log\nnpx vitest run'
 sf_both 'CI16ag an unmatched ) at the end takes back the runner before it' '(cd other); npx vitest run; )'
 sf_both 'CI16ag array literal at the top level (the ) is no closer)' 'arr=(x y); npx vitest run'
-sf_both 'CI16ag a backslash before a substitution: no frame is trusted' '(echo \$(x); npx vitest run tests/a.test.ts)'
+sf_run '(echo \$(x); npx vitest run tests/a.test.ts)'
+expect "CI16ag a backslash before a substitution: the runner is inside the subshell, the fixed reason" "unresolved_ci_match:other/b.test.ts|unresolved_ci_match:tests/a.test.ts|$SF_SUB" "$(rules_of)|$(sf_detail)"
 sf_script() { # <label> <script body>: `npm test` with that package.json script, known root and dynamic working-directory
   sf_run 'npm test'
   printf '{"scripts":{"test":%s}}\n' "$(node -e 'process.stdout.write(JSON.stringify(process.argv[1]))' "$2")" > "$R/package.json"; head_commit; run_tf
@@ -241,6 +243,34 @@ sf_run '(echo $(( (1+2) )); npx vitest run)'
 expect "CI16ai guard: balanced \$(( )) in a subshell keeps the subshell/group reason" "$SF_SUB" "$(sf_detail)"
 sf_run '(echo $(echo a); npx vitest run)'
 expect "CI16ai guard: a balanced \$( ) in a subshell keeps the subshell/group reason" "$SF_SUB" "$(sf_detail)"
+# CI16aj-am  review round 3 (the cap): from the first subshell or group opener on, the directory is unknown. A closer restores nothing, so a comment,
+# a quote, a case arm or a heredoc that the segment splitter reads differently from bash can no longer turn a finding into a pass.
+SF_FILES='tests/a.test.ts other/b.test.ts'
+SF_CMD='npx vitest run tests/a.test.ts'
+sf_both 'CI16aj B1 comment brackets (;)' $'true #;(\ncd other\ntrue #;)\n'"$SF_CMD"
+sf_both 'CI16aj B1 comment brackets (|)' $'true #|(\ncd other\ntrue #|)\n'"$SF_CMD"
+sf_both 'CI16aj B1 comment brackets (&&)' $'true # && (\ncd other\ntrue # && )\n'"$SF_CMD"
+sf_both 'CI16aj B1 comment brackets, bare runner' $'true #;(\ncd other\ntrue #;)\nnpx vitest run'
+sf_script 'CI16aj B1 as a package.json script body' $'true #;(\ncd other\ntrue #;)\n'"$SF_CMD"
+sf_both 'CI16ak B2 mixed quotes' $'echo "\'" \'x\n(\n\' "\'"\ncd other\necho "\'" \'\n)\n\' "\'"\n'"$SF_CMD"
+sf_both 'CI16ak B2 escaped quote' $'echo "a\\"b;(\ncd other\necho "a\\"b;)\n'"$SF_CMD"
+sf_script 'CI16ak B2 as a package.json script body' $'echo "\'" \'x\n(\n\' "\'"\ncd other\necho "\'" \'\n)\n\' "\'"\n'"$SF_CMD"
+sf_both 'CI16al M1 (cd other) on its own lines, runner after it' $'(\ncd other\n)\n'"$SF_CMD"
+sf_both 'CI16al M1 (true; cd other), runner after it' $'(true; cd other)\n'"$SF_CMD"
+sf_both 'CI16al M1 (true; cd other) && runner' $'(true; cd other) && '"$SF_CMD"
+sf_script 'CI16al M1 as a package.json script body' $'(\ncd other\n)\n'"$SF_CMD"
+sf_script 'CI16al M1 CRLF line ends in a script body' $'(\r\ncd other\r\n)\r\n'"$SF_CMD"
+sf_script 'CI16al M1 `npm test` script with a one-line frame' "(true; cd other) && $SF_CMD"
+sf_both 'CI16am m1 opener after a variable assignment' $'X=1 (cd other)\n'"$SF_CMD"
+sf_both 'CI16am m1 opener after sudo' $'sudo (cd other)\n'"$SF_CMD"
+sf_both 'CI16am m1 opener after exec' $'exec (cd other)\n'"$SF_CMD"
+sf_both 'CI16am m1 double opener' $'((cd other))\n'"$SF_CMD"
+sf_both 'CI16am opener after a background &' $'sleep 1 & (cd other)\n'"$SF_CMD"
+sf_both 'CI16am a group: { cd other; } restores nothing either' $'{ cd other; }\n'"$SF_CMD"
+# guard: a `(` in a comment is no opener, the run keeps today's reading (other/b.test.ts is run in `other`: no finding for it)
+SF_FILES='other/b.test.ts'
+sf_run $'true # (\ncd other\nnpx vitest run'
+expect "CI16an guard: a ( in a comment is no opener, the cd is still resolved" 0 "$RC"
 . "$(dirname "${BASH_SOURCE[0]}")/cases-shell-property.sh"
 
 # CI16m0 / CI16m2 / CI16x vocab / CI16y matrix  the matrix of shell-forms.cjs, one PASS/FAIL line per cell, run against the real lib
