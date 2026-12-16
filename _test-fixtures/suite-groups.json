@@ -22,6 +22,7 @@
       "a1-code-roots/run-tests.sh",
       "a1-code-scope/run-tests.sh",
       "a1-constitution/run-tests.sh",
+      "a1-context-pressure/run-tests.sh",
       "a1-cost/run-tests.sh",
       "a1-dashboard/run-tests.sh",
       "a1-depth-pass/run-tests.sh",
