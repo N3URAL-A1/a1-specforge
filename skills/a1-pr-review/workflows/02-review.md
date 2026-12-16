@@ -178,7 +178,7 @@ A replacement that stays invalid after the one 2.3 retry: RESTORE the `.prev.jso
 
 ### 2.3a Record the verdict
 
-After 2.3e (and 2.3f when it ran) settled, record one verdict for this head (the registered gate `pr-reinhard`). `<head_sha>` is the value 2.1b printed, substituted by the orchestrator like `<BASE_SHA>` in 2.2b; it is never a shell variable, because 2.1b ran in an earlier Bash call. The verdict is `fail` when the final `blocker` array of Reinhard's block (his replacement block when he sent one; an unverified BLOCKER stays in it) is non-empty, else `pass`.
+After 2.3e (and 2.3f when it ran) settled, record one verdict for this head (the registered gate `pr-reinhard`). `<head_sha>` is the value 2.1b printed, substituted by the orchestrator like `<BASE_SHA>` in 2.2b; it is never a shell variable, because 2.1b ran in an earlier Bash call. The verdict is `fail` when the final `blocker` array of Reinhard's block (his replacement block when he sent one; an unverified BLOCKER stays in it) is non-empty or the last 2.3e run reported a `dropped_blockers[]` entry with `source: "reinhard"`, else `pass`.
 
 ```bash
 (cd "<worktree_path>" && node <repo>/_shared/a1-tools.cjs pr review-record --head <head_sha> --verdict <pass|fail> --phase pr-<n>); RC=$?

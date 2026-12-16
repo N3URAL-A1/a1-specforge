@@ -77,6 +77,9 @@ else fail_case "FC8c subagent_type count is $(grep -c 'subagent_type' "$REV") (b
 # FC9: the 2.3a fail rule names the final block (FR-006, FR-007)
 if fc_has "$FC_S23A" 'final `blocker` array' && fc_has "$FC_S23A" 'unverified'; then pass_case "FC9 2.3a: fail when the final blocker array of Reinhard's block is non-empty, an unverified BLOCKER included"
 else fail_case "FC9 2.3a does not name the final block and the unverified BLOCKER"; fi
+# FC9b: a verified BLOCKER Reinhard dropped (2.3e dropped_blockers[], source reinhard) is restored by 2.4, so it makes the verdict fail
+if fc_has "$FC_S23A" 'dropped_blockers[]' && fc_has "$FC_S23A" 'source: "reinhard"' && fc_has "$FC_S23A" 'is `fail` when'; then pass_case "FC9b 2.3a: fail also when the last 2.3e run reported a dropped_blockers[] entry with source reinhard"
+else fail_case "FC9b 2.3a lacks the dropped_blockers[] / source reinhard fail clause"; fi
 
 # FC10: unverified BLOCKERs are BLOCKERs, no step lowers one (FR-006)
 if fc_has "$FC_S26B" 'an unverified BLOCKER counts as a BLOCKER'; then pass_case "FC10a 2.6b: an unverified BLOCKER counts as a BLOCKER in the round record"

@@ -146,11 +146,16 @@ function mergeBlocks(reinhard, samuel) {
 
 const titleKey = (entry) => (typeof entry.title === 'string' ? normalizeLine(entry.title) : '');
 
+// A whole-PR BLOCKER has no valid path: its line is null (equal) or the same integer.
+const sameNullLine = (a, b) => (Number.isInteger(a.line) ? a.line === b.line : !Number.isInteger(b.line));
+
 // Same BLOCKER in two blocks of one reviewer: same normalised path and line and normalised title, or same normalised path
 // and the same non-blank quote (a reviewer who re-words a title or moves a line keeps the quote).
 function sameBlocker(a, b) {
   const pa = pathOf(a);
-  if (pa === null || pa !== pathOf(b)) return false;
+  const pb = pathOf(b);
+  if (pa !== pb) return false;
+  if (pa === null) return sameNullLine(a, b) && titleKey(a) === titleKey(b);
   if (sameLine(a, b) && titleKey(a) === titleKey(b)) return true;
   const ea = evidenceKey(a);
   return ea !== null && ea === evidenceKey(b);

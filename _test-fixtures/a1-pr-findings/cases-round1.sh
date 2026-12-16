@@ -199,3 +199,15 @@ fx_block "$R1_IN/prev-u.json" "{\"summary\":\"p\",\"blocker\":[$U1],\"major\":[]
 W="$(r1_wt 16)"
 r1_pf check "$W" --reinhard "$R1_IN/prev-u.json" --previous-reinhard "$R1_IN/prev-u.json"
 cli_eq "R1-16 kept as is: exit 1 (still unverified), both lists empty" "$CLI_RC/$(jv "$CLI_OUT" 'j.status + "/" + j.dropped_blockers.length + "/" + j.withdrawn_blockers.length')" "1/unverified/0/0"
+
+echo "== R1-16b: a whole-PR BLOCKER (file null, always unverified) compares by line and title"
+N1='{"title":"Whole PR gap","file":null,"line":null,"detail":"d4","evidence":"x"}'
+N2='{"title":"Other whole PR gap","file":null,"line":null,"detail":"d5","evidence":"x"}'
+fx_block "$R1_IN/prev-n.json" "{\"summary\":\"p\",\"blocker\":[$N1],\"major\":[],\"minor\":[]}"
+fx_block "$R1_IN/new-n1.json" "{\"summary\":\"n\",\"blocker\":[$N1],\"major\":[],\"minor\":[]}"
+fx_block "$R1_IN/new-n2.json" "{\"summary\":\"n\",\"blocker\":[$N2],\"major\":[],\"minor\":[]}"
+W="$(r1_wt 16b)"
+r1_pf check "$W" --reinhard "$R1_IN/new-n1.json" --previous-reinhard "$R1_IN/prev-n.json"
+cli_eq "R1-16b file null kept unchanged: neither dropped nor withdrawn" "$(jv "$CLI_OUT" 'j.dropped_blockers.length + "/" + j.withdrawn_blockers.length')" "0/0"
+r1_pf check "$W" --reinhard "$R1_IN/new-n2.json" --previous-reinhard "$R1_IN/prev-n.json"
+cli_eq "R1-16b file null with a different title: withdrawn as before" "$(jv "$CLI_OUT" 'j.dropped_blockers.length + "/" + j.withdrawn_blockers.length')" "0/1"
