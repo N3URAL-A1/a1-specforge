@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-15T22:56:34.213Z",
+  "generated": "2026-12-16T05:15:59.989Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -773,8 +773,8 @@
       ],
       "started": null,
       "finished": null,
-      "spec_path": null,
-      "plan_path": null
+      "spec_path": "project/a1-specforge/spec/055-fidelity-classify-subshell-node-test.md",
+      "plan_path": "project/a1-specforge/plans/055-fidelity-classify-subshell-node-test-wave-plan.md"
     }
   ],
   "next": "006-specforge-kritis-profile",
