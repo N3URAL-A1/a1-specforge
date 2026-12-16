@@ -301,6 +301,8 @@ async function envRows() {
     assert.ok(readSpy(sc).some((e) => e.op === 'load'), 'the spy did not run');
     assert.deepStrictEqual(readSpy(sc).filter((e) => e.write === true), [], 'a write was attempted');
   });
+  // Note (ATK-38, 39, 49c): logDir of these cases points at a folder that does not exist, so the generic "at most 1
+  // log line" assert of atk() is trivially true here; each case asserts the non-writing itself.
   await atk('38', 'the log file is a symlink to a canary file', (sc) => {
     fs.mkdirSync(sc.logDir, { mode: 0o700 });
     fs.chmodSync(sc.logDir, 0o700);
@@ -347,13 +349,16 @@ async function raceRow() {
     const sc = scene('atk-41');
     prefillTo(path.join(sc.logDir, 'hook-log.jsonl'), MIB - 200);
     const runs = await Promise.all(Array.from({ length: 20 }, () => runProc({ entry: HOOK, stdin: STOP, env: sc.env })));
-    runs.forEach((r) => { failOpen(r); assert.strictEqual(r.stdout, ''); });
+    runs.forEach((r) => { failOpen(r); assert.strictEqual(r.stdout, ''); assert.ok(r.ms < MAX_MS, 'took ' + r.ms + ' ms'); });
     assert.deepStrictEqual(fs.readdirSync(sc.logDir).sort(), ['hook-log.jsonl', 'hook-log.jsonl.1']);
+    let hookLines = 0;
     for (const name of ['hook-log.jsonl', 'hook-log.jsonl.1']) {
       const lines = readLog(sc.logDir, name);
       assert.ok(lines.length > 0, name + ' is empty');
       lines.forEach((l) => validLogLine(l, /^(p+|context-pressure)$/));
+      hookLines += lines.filter((l) => l.hook === 'context-pressure').length;
     }
+    assert.ok(hookLines >= 1 && hookLines <= 20, 'context-pressure lines ' + hookLines);
   });
 }
 
@@ -404,9 +409,14 @@ async function logDirRows() {
       assert.strictEqual(lines.length, 1);
       assert.ok(!fs.existsSync(path.join(process.cwd(), relative)), 'a relative dir was created in the cwd');
     });
-  await atk('49c', 'A1_HOOK_LOG_DIR=/dev/null: no log, exit 0', (sc) => ({
+  // logDir points at a folder that does not exist: the generic "at most 1 line" assert is trivially true (see ATK-38).
+  await atk('49c','A1_HOOK_LOG_DIR=/dev/null: no log, exit 0', (sc) => ({
     stdin: stopWith(mkTranscript(sc, 't.jsonl', WARN_TOKENS)), env: { A1_HOOK_LOG_DIR: '/dev/null' }, logDir: path.join(sc.root, 'none'),
-  }), ({ r }) => isWarn({ r }));
+  }), ({ sc, r }) => {
+    isWarn({ r });
+    assert.ok(!fs.existsSync(path.join(sc.root, 'none')), 'a log dir was created');
+    assert.ok(fs.statSync('/dev/null').isCharacterDevice(), '/dev/null is no longer a device');
+  });
   await atk('50', 'hook_event_name is Stop plus the canary: logged as other, skipped', (sc) => ({
     stdin: payload({ event: 'Stop' + CANARY, transcript: mkTranscript(sc, 't.jsonl', WARN_TOKENS), window: WINDOW_1M }),
   }), ({ r, lines }) => {

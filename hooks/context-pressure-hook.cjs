@@ -2,14 +2,20 @@
 // Context-pressure gate (spec 056): an opt-in, advisory Claude Code Stop hook. NOT registered in hooks/hooks.json;
 // activation is the owner's own step (see _shared/hook-runtime.md). Fail-open: exit 0 on every path, one fixed advice
 // line to the user (systemMessage) or nothing, never a blocking key, counters only in the log. All logic is in the libs.
-const { runHook } = require('../_shared/lib/hook-runtime.cjs');
-const { latestUsage, resolveWindow, classify, formatMessage } = require('../_shared/lib/context-pressure.cjs');
+// A lib that is missing or broken (a damaged clone) ends the hook silently with exit 0: nothing is written anywhere.
+let libs = null;
+try {
+  libs = { rt: require('../_shared/lib/hook-runtime.cjs'), cp: require('../_shared/lib/context-pressure.cjs') };
+} catch (_) {
+  libs = null;
+}
 
 const STOP_EVENT = 'Stop';
 const ADVISE_BUCKETS = ['warn', 'high'];
 const UNKNOWN = { bucket: 'unknown', tokens: null, window: null, window_source: null };
 
 function handle(payload) {
+  const { latestUsage, resolveWindow, classify, formatMessage } = libs.cp;
   if (payload.hook_event_name !== STOP_EVENT) return { skipped: true };
   const usage = latestUsage(payload.transcript_path);
   if (!usage.found) return { measure: UNKNOWN };
@@ -21,4 +27,4 @@ function handle(payload) {
   return systemMessage === null ? { measure } : { systemMessage, measure };
 }
 
-runHook({ id: 'context-pressure', handle });
+if (libs !== null) libs.rt.runHook({ id: 'context-pressure', handle });

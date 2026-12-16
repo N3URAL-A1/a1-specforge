@@ -306,6 +306,8 @@ t('GT-REQUIRE-SCAN every require argument is a string literal: fs, path, os (als
   assert.ok(requireArgs(fs.readFileSync(HOOK, 'utf8')).literal.length >= 2, 'the entry requires the two libs');
 });
 
+// A literal text scan only: it misses a token built at run time. The fs spy of the matrix and attack runs (what the
+// process really opens or writes) is the second layer that catches what this scan cannot.
 t('GT-TOKEN-SCAN none of fetch(, WebSocket, import(, process.binding, process.dlopen, createRequire, eval(, new Function, child_process occurs', () => {
   for (const f of LIB_FILES) {
     const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
@@ -318,6 +320,22 @@ t('GT-ENTRY-THIN the entry is a thin wiring file (at most 40 lines) and names th
   const lines = fs.readFileSync(HOOK, 'utf8').split('\n').length;
   assert.ok(lines <= 40, 'lines ' + lines);
   assert.ok(fs.readFileSync(HOOK, 'utf8').includes("id: 'context-pressure'"));
+});
+
+// A clone without (or with broken) _shared/lib/: the requires of the entry must not throw. The copy sits in a scratch
+// tree that has no _shared folder, so the real entry code runs and the first require fails.
+t('GT-LIB-MISSING the entry copied without _shared/lib ends with exit 0, empty stderr and empty stdout', async () => {
+  const sc = scene('nolib');
+  const hooksDir = path.join(sc.root, 'clone', 'hooks');
+  fs.mkdirSync(hooksDir, { recursive: true });
+  const copy = path.join(hooksDir, 'context-pressure-hook.cjs');
+  fs.copyFileSync(HOOK, copy);
+  assert.ok(!fs.existsSync(path.join(sc.root, 'clone', '_shared')), 'the scratch clone has a _shared folder');
+  const file = mkTranscript(path.join(sc.root, 'proj'), 't.jsonl', WARN_TOKENS);
+  const r = await runProc({ entry: copy, stdin: payloadText({ transcript: file, window: WINDOW_1M }), env: sc.env });
+  assert.strictEqual(failOpen(r), null);
+  assert.strictEqual(r.stdout, '');
+  assert.deepStrictEqual(fs.existsSync(sc.logDir) ? fs.readdirSync(sc.logDir) : [], []);
 });
 
 // ---------------------------------------------------------------- registry (FR-017)
@@ -344,6 +362,15 @@ t('GT-GATES-LINT a1-tools gates lint exits 0 with findings []', () => {
 });
 
 // ---------------------------------------------------------------- canary (SC-002)
+const PREFILL_GAP_LINES = 2;
+const HOOK_ID = 'context-pressure';
+const LOG_NAMES = ['hook-log.jsonl.1', 'hook-log.jsonl'];
+
+// The hook lines of the log and of the .1 file, oldest first (the prefill lines carry another hook id).
+function hookLines(logDir) {
+  return LOG_NAMES.map((n) => readLog(logDir, n).filter((l) => l.hook === HOOK_ID));
+}
+
 function countIn(hay, needle) { return hay.split(needle).length - 1; }
 
 function prefillLog(logDir) {
@@ -355,7 +382,9 @@ function prefillLog(logDir) {
   const line = JSON.stringify(Object.assign({}, base, { hook: 'p'.repeat(pad) })) + '\n';
   assert.strictEqual(line.length, lineLen);
   const file = path.join(logDir, 'hook-log.jsonl');
-  fs.writeFileSync(file, line.repeat(MIB / lineLen), { mode: 0o600 });
+  // 1 MiB minus two lines: the early canary runs append to this file, a later run finds it full and rotates it into
+  // .1, so the early hook lines (with whatever they logged) end up in .1 and the .1 scan can really fail.
+  fs.writeFileSync(file, line.repeat(MIB / lineLen - PREFILL_GAP_LINES), { mode: 0o600 });
   fs.chmodSync(file, 0o600);
 }
 
@@ -392,14 +421,19 @@ function leaks(world, needle) {
 
 async function checkCanary() {
   const world = await runCanary();
-  const lines = () => readLog(world.sc.logDir);
-  t('CAN-RUNS the five runs exit 0 with empty stderr; the log was rotated so the .1 file is scanned too', () => {
+  const lines = () => hookLines(world.sc.logDir).flat();
+  t('CAN-RUNS the five runs exit 0 with empty stderr; early hook lines were rotated into .1, later ones are in the log', () => {
     for (const x of world.runs) failOpen(x.r);
-    assert.ok(fs.existsSync(path.join(world.sc.logDir, 'hook-log.jsonl.1')), 'no .1 file');
+    const [old, cur] = hookLines(world.sc.logDir);
+    assert.ok(old.length >= 1, 'the .1 file holds no ' + HOOK_ID + ' line');
+    assert.ok(cur.length >= 1, 'the log holds no ' + HOOK_ID + ' line');
     assert.strictEqual(lines().length, 5);
     assert.deepStrictEqual(lines().map((l) => l.bucket), ['ok', 'warn', 'high', 'unknown', null]);
   });
   t('CAN-CANARY the canary string occurs 0 times in the log, the .1 file, stdout and stderr', () => {
+    const old = fs.readFileSync(path.join(world.sc.logDir, 'hook-log.jsonl.1'), 'utf8');
+    assert.ok(old.includes('"hook":"' + HOOK_ID + '"'), 'the .1 file holds no ' + HOOK_ID + ' line');
+    assert.strictEqual(countIn(old, CANARY), 0, 'canary in .1');
     assert.deepStrictEqual(leaks(world, CANARY), { log: 0, streams: 0 });
   });
   t('CAN-PATH no transcript path occurs in the log, stdout or stderr', () => {

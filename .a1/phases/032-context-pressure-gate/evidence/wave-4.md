@@ -19,8 +19,9 @@ session runs it on the host (open decision 12).
   reason `added: hooks/context-pressure-hook.cjs`). Green after the pin: `1106 passed, 0 failed`.
 
 ## Green
-- `a1-context-pressure`: 282 passed, 0 failed (runtime 47, log 94, measure 43, gate 29, attack 67, runner 2).
-  gate-checks 29 = 6 matrix runs + 4 shared guards (GT-TRANSCRIPT-UNCHANGED, GT-SPY-WRITES, GT-NO-CONTEXT, GT-SPY-NO-NET) + 3 event + 3 shape + 1 repeat
+- `a1-context-pressure`: 327 passed, 0 failed (runtime 82, log 102, measure 44, gate 30, attack 67, runner 2; counts after the review round, which added GT-LIB-MISSING; the 282 of the first
+  Wave 4 run was measured before the runtime and log suites of the merged waves 1-3 were counted in full).
+  gate-checks 29 (before the review round) = 6 matrix runs + 4 shared guards (GT-TRANSCRIPT-UNCHANGED, GT-SPY-WRITES, GT-NO-CONTEXT, GT-SPY-NO-NET) + 3 event + 3 shape + 1 repeat
   + 3 static + 2 registry + 5 canary + 2 timing; attack-checks 67 = ATK-01..50 plus the sub-variants (34a-d, 35a-h, 48a-c, 48d, 49a-c, 31x, 47b);
   ATK-11 runs (the hull is not root).
 - Attack list: all 50 inputs (S01..S18 included) exit 0, empty stderr, stdout empty or one `systemMessage`-only line, at most one valid log line, wall time < 1500 ms.
@@ -65,12 +66,12 @@ session runs it on the host (open decision 12).
   `node --check` ok on the new `.cjs` files. `git diff --quiet 4e175a7 -- hooks/hooks.json`: unchanged, sha256 as above.
 - Full hull run `bash bin/run-suites.sh`: 78 suites, all PASS, 0 FAIL, exit 0, 569 s, `.a1/learnings` and `.a1/phases` unchanged during the run.
 - Sizes: hooks/context-pressure-hook.cjs 24 lines, fs-spy.cjs 118, gate-checks.cjs 465, attack-checks.cjs 433; every function below 50 lines.
-- a1-owner pin: `hooks/context-pressure-hook.cjs` sha256 `96ce909a7e515e8714c9936e1b302f16947af1eba7fb0dcf6a7ab83848c58422` in `consent-base.json`
+- a1-owner pin: `hooks/context-pressure-hook.cjs` sha256 `96ce909a7e515e8714c9936e1b302f16947af1eba7fb0dcf6a7ab83848c58422` (re-pinned in the review round to `b6dd686fb652d1a2f2932f02b019a38f4e68aa2b96f4aa0b6b6207f50318b540`) in `consent-base.json`
   (note sentence "Updated by spec 056"), `ADDED_BY_056` and the count `18 + ADDED_BY_041.length + ADDED_BY_056.length` in `invariants-checks.cjs`. Samuel reviews this diff.
   Any later edit of the hook entry must re-pin.
 
 ## Findings for the main session
-1. Spec defect (needs an owner/main-session decision, spec not edited). US-056-1-S1 and the FR-015 AC say 640 000 tokens at a 1M window is `warn`.
+1. RESOLVED (the spec example US-056-1-S1 is now corrected to 500k in the spec and the plan; "spec not edited" below is outdated). Spec defect found in this wave: US-056-1-S1 and the FR-015 AC say 640 000 tokens at a 1M window is `warn`.
    FR-013 gives high = min(80 % x 1M, 600k) = 600k, and Wave 3 pins 600000 as `high` (MS-BOUND-1M). So 640k is `high`; the "warn, 64% of 1M (640k tokens)"
    line cannot be produced. This wave follows FR-013: GT-S-WARN uses 500k (`warn, 50% of 1M (500k tokens)`), GT-S-S1-640K documents the literal S1 input as
    `high, 64% of 1M (640k tokens)`, GT-S-HIGH keeps 650k. The same holds for 150k without `context_window`: inferred window 200k puts 150k in `warn`
@@ -84,3 +85,20 @@ session runs it on the host (open decision 12).
    A hardening for the runtime lane: `try { ... } finally { exitZero(); }` inside `finish`.
 4. ATK-44 (SIGPIPE) has no mutant that turns it red: Node ignores SIGPIPE by default and the held-open run ends at the watchdog with exit 0 either way.
 5. The scratch cleaner `safe-tmp.cjs` blocks at exit on a FIFO left in a `mkWork` tree: ATK-24 and ATK-25 remove their FIFOs in a `finally`.
+
+## Review round (Samuel + Reinhard on 9d4a0b7: no BLOCKER, no MAJOR)
+Red proof: `git archive 9d4a0b7` + the new test files, one hull call: `a1-context-pressure` 326 passed, 1 failed (GT-LIB-MISSING: exit 1, `Cannot find module`
+stack trace on stderr). Green after the fix: 327 passed, 0 failed.
+1. SEC-1 (MINOR) `hooks/context-pressure-hook.cjs`: the two requires sit in a try/catch; a load failure leaves `libs = null`, the hook does nothing and ends with
+   exit 0, empty stderr, empty stdout (no `process.exit`). 30 lines, ASCII. New case GT-LIB-MISSING (copy of the hook in a scratch tree without `_shared/`).
+   Re-pinned in `consent-base.json`: `b6dd686fb652d1a2f2932f02b019a38f4e68aa2b96f4aa0b6b6207f50318b540`; the pin note names no hash, so it is unchanged. a1-owner 1106 passed.
+2. NIT `consent-base.json`: the space after the colon of the `hooks/hooks.json` line is back; the diff against origin/main shows only the new entry and the note.
+3. MINOR `gate-checks.cjs` canary: `prefillLog` writes 1 MiB minus 2 lines, so runs 1-3 append to the old file and run 4 rotates it into `.1`. CAN-RUNS asserts
+   both files hold `context-pressure` lines and 5 hook lines in total; CAN-CANARY asserts `.1` holds a hook line and zero canary hits. Mutant (runtime copy writes
+   the prompt into the log line of the `ok` run only, which rotates into `.1`): CAN-CANARY RED with "canary in .1".
+4. MINOR `attack-checks.cjs` ATK-41: each run asserts `r.ms < MAX_MS`; the `context-pressure` lines over both files are between 1 and 20 with valid values.
+   Mutant (every log line written twice): ATK-41 RED with "context-pressure lines 40".
+5. NITs: comment at GT-TOKEN-SCAN (literal scan, the fs spy is the second layer); comment at ATK-38 and ATK-49c (`logDir` is a missing folder, the generic
+   "at most 1 line" assert is trivially true, each case asserts non-writing itself); ATK-49c now also asserts no log dir was created and `/dev/null` is still a device.
+6. This evidence: counts, finding 1 and the pin updated.
+Open: the SC-006 live smoke (the main session runs it on the host).
