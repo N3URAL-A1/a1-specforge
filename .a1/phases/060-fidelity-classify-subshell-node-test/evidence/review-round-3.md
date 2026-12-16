@@ -76,3 +76,12 @@ Unicode check: 0 hits. Full run `bash bin/run-suites.sh` (no edit in flight): ex
 > SC-002 - Between the old lib (origin/main) and the fixed lib, the matrix and the property list (205 inputs, known root and dynamic working-directory, run text and package.json script body, 820 cells) have 0 cells that change from a finding to no finding, with no exception class.
 > The cells that change from no finding to a finding are fail closed and listed with a reason in `shell-forms-property.cjs` (exact match): the cap (every command after the first subshell or group opener) and an unmatched closer with no opener before it.
 > The 8 reference repos have 0 fingerprint changes (SC-003).
+
+## Final delta review (Reinhard, f334101): APPROVED, 0 BLOCKER, 0 MAJOR
+
+Measured in the hull: 1177 inputs (205 property inputs + 972 attacks), 4708 cells, 0 finding -> hit within a run; `SHIFT_CLASSES` is not vacuous (a copy that restores at the closer turns it red, 188 cells lost). The spec text (FR-002, SC-002, US-055-2, the traces FR-002-AC1/AC2, D8) was aligned with the cap after this review. Recorded MINORs:
+
+- **Cross-run exceptions to "monotone":** two pathological inputs give old finding -> new hit through state shared across runs, both bash-correct, 0 effect in the 8 repos. (1) `state.seen` with `MAX_DEPTH`: steps `['(true)\nnpm run a1', 'npm run t']` with scripts a1->a2->a3->a4->a5->t, t = `npm run u`, u = `vitest run`: the old lib walks t at depth 6 in step 1 and skips it as seen in step 2 (finding); the new lib caps step 1 and walks t shallow in step 2 (hit; vitest really runs at the root). (2) `MAX_INVOCATIONS`: 500 junk invocations in a capped segment filled the cap in the old lib and dropped the real one. Backlog: key `state.seen` by depth, or count dropped invocations as unresolved.
+- **More false-finding sources:** a comment or argument whose token ends in an unquoted `)` (for example `# unit tests (fast)`) counts as an unmatched closer and makes every later command a finding.
+- **Not capped (pre-existing, same in old and new):** `function f { ...; }` without a call, `coproc (`, glued `&(` and `|&(`, `env (`, `time -p (`; the directory is tracked inside such a frame, the closer is unmatched afterwards, so nothing after the frame passes. Backlog: add `function`, `coproc` and a glued `&(` to the opener detection.
+- **Comparison is evidence, not a CI gate:** `SF_OLD_LIB` is set by no CI job; the finding -> no finding comparison runs only in the evidence runs.
