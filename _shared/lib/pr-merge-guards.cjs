@@ -254,7 +254,7 @@ function headFingerprintText(guard, head) {
   const plain = head.matched.length === 1 && head.matched[0].path === guard.rel && head.matched[0].mode !== SYMLINK && !head.special && !(head.matched[0].text || '').includes('\0');
   // A guard marked `exact` (YAML) hashes its text byte for byte (structured form); the JSON guard keeps the whitespace-normalised plain form and its golden fingerprints.
   if (plain) { const text = head.matched[0].text === null ? '' : head.matched[0].text; return guard.exact ? encodeFields(['text', text]) : text; }
-  if (head.matched.length === 0 && !head.special) return guard.exact ? encodeFields(['text', '']) : '';
+  if (head.matched.length === 0 && !head.special) return guard.exact ? encodeFields(['absent']) : '';   // a deleted YAML file and an empty one are different states (the loader treats them differently)
   return encodeFields(['head', head.special || '', String(head.variantIds.length), ...head.variantIds, String(head.matched.length), ...head.matched.flatMap((t) => [t.path, t.mode, t.text === null ? '' : t.text])]);
 }
 
@@ -297,7 +297,7 @@ function guardState(project, baseSha, guard, trees) {
   const attrFields = attrsChanged ? ['changed', attrs.head] : (attrsUnreadable ? ['unreadable', ''] : null);
   const content = unreadable ? unreadableBlobText(base, head, attrFields) : headFingerprintText(guard, head);
   const fingerprint = D.fingerprintOf(guard.rule, guard.rel, treeUnreadable ? encodeFields(['unreadable-tree']) : (attrFields && !unreadable ? encodeFields(['attrs', content, ...attrFields]) : content));
-  const baseTooLargeOnly = baseEntries === TOO_LARGE && headEntries !== TOO_LARGE;
+  const baseTooLargeOnly = baseEntries === TOO_LARGE && headEntries !== TOO_LARGE && headEntries !== null;
   return { fingerprint, unreadable, tooLarge, baseTooLargeOnly, base, head, special, linkedHead, linkedA1, notClearable, attrsChanged, attrsUnreadable };
 }
 

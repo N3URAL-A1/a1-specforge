@@ -549,3 +549,7 @@ MG_H65="$(cd "$MG_P" && A1_GUARD_LS_MAX_BUFFER=2048 node -e 'const G=require(pro
 expect_has "G65 base-only too large: the hint names the BASE" "$MG_H65" "of the BASE"
 expect "G65 ... and does not tell the PR to remove paths" "0" "$([[ "$MG_H65" == *"remove the surplus paths"* ]] && echo 1 || echo 0)"
 expect_has "G65b head too large keeps the old hint" "$MG_H59" "remove the surplus paths"
+# G66 (review nit): a deleted probes file and an empty one fingerprint differently.
+mg_pr g66a mg_base_yaml; mg_git "$MG_P" rm -q .a1/live-probes.yaml; mg_git "$MG_P" commit -q -m "drop"; MG_FP66A="$(mg_fp_of probes_config_changed)"
+mg_pr g66b mg_base_yaml; : > "$MG_P/.a1/live-probes.yaml"; mg_commit "empty"; MG_FP66B="$(mg_fp_of probes_config_changed)"
+expect "G66 deleted and empty probes file have different fingerprints" "differ" "$([[ "$MG_FP66A" != "$MG_FP66B" && "$MG_FP66A" != none && "$MG_FP66B" != none ]] && echo differ || echo "same:$MG_FP66A:$MG_FP66B")"
