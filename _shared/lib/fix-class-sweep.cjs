@@ -172,16 +172,18 @@ function sweep(project, query) {
   return matches.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
 }
 
-/** Files changed since `base` (committed, staged, unstaged) plus untracked ones. */
 /** A recorded base that is not a commit of this repo (the sweep was recorded against an export of the pre-fix tree) is refused, not a git error. */
+function baseUsable(base) { return typeof base === 'string' && base !== '' && !base.startsWith('-') && !/[\0\s]/.test(base); }
+
 function requireBase(project, base) {
-  let ok = true;
-  try { git(project, ['cat-file', '-e', `${base}^{commit}`]); } catch (_e) { ok = false; }
-  if (!ok) throw refuse('class_sweep_base_missing', `the base ${JSON.stringify(String(base).slice(0, 60))} is not a commit of ${project}; pass an existing ref with --diff-base <ref> (the commit before the fix), never edit class_sweep_base by hand`, { base: String(base).slice(0, 60) });
+  const r = spawnSync('git', ['-C', project, 'cat-file', '-e', `${base}^{commit}`], { shell: false, timeout: GIT_TIMEOUT_MS, stdio: ['ignore', 'ignore', 'pipe'] });
+  if (r.error || r.status === null) throw internal(`git cat-file failed in ${project}: ${r.error ? r.error.message : 'no exit status'}`); // a git that did not answer is not "no such commit"
+  if (r.status !== 0) throw refuse('class_sweep_base_missing', `the base ${JSON.stringify(String(base).slice(0, 60))} is not a commit of ${project}; pass an existing ref with --diff-base <ref> (the commit before the fix), never edit class_sweep_base by hand`, { base: String(base).slice(0, 60) });
 }
 
+/** Files changed since `base` (committed, staged, unstaged) plus untracked ones. */
 function changedFiles(project, base) {
-  if (typeof base !== 'string' || base === '' || base.startsWith('-') || /[\0\s]/.test(base)) return new Set();
+  if (!baseUsable(base)) return new Set();
   requireBase(project, base);
   const diff = git(project, ['diff', '--name-only', '-z', base, '--']).split('\0');
   const fresh = git(project, ['ls-files', '-z', '-o', '--exclude-standard']).split('\0');
@@ -295,6 +297,7 @@ function statusGate(fm, newStatus, bugPath, flags) {
   if (day !== null && day < since) return null; // legacy bug file (FR-027)
   try {
     const q = requireQuery(fm);
+    if (newStatus === 'fixed' && flags && flags['diff-base'] !== undefined && !baseUsable(flags['diff-base'])) throw refuse('class_sweep_base_missing', '--diff-base needs a ref (non-empty, no spaces, not starting with -)');
     if (newStatus === 'fixed') checkFixed(fm, q, path.resolve((flags && flags.project) || process.cwd()), flags && flags['diff-base']);
     return null;
   } catch (e) {

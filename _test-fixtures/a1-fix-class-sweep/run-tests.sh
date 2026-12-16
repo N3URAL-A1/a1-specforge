@@ -345,10 +345,13 @@ expect "F1 the message names the base and the --diff-base way out" "1/1" "$(js '
 expect "F1 the refusal left the status as it was" "reported" "$(fmv 'fm.status')"
 us fixed --enforced-since "$SINCE" --diff-base HEAD
 expect "F2 an explicit --diff-base that exists replaces the stored base: exit 0" "0" "$RC"
+expect "F2 the stored base is NOT rewritten by --diff-base" "$GONE" "$(fmv 'fm.class_sweep_base')"
 expect "F2 the file reached status: fixed" "fixed" "$(fmv 'fm.status')"
 sed -i "s/^status: fixed/status: reported/" "$BUG"
-us fixed --enforced-since "$SINCE" --diff-base "$GONE"
-expect "F3 an explicit --diff-base that does not exist: exit 1 class_sweep_base_missing" "1/class_sweep_base_missing" "$RC/$(js 'j.reason')"
+us fixed --enforced-since "$SINCE" --diff-base bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+expect "F3 an explicit --diff-base that does not exist: exit 1 class_sweep_base_missing, the message names the GIVEN value" "1/class_sweep_base_missing/1" "$RC/$(js 'j.reason')/$(js '/bbbbbbbb/.test(j.message)?1:0')"
+us fixed --enforced-since "$SINCE" --diff-base "-x"
+expect "F3b a --diff-base of bad shape is refused (not silently ignored): exit 1 class_sweep_base_missing" "1/class_sweep_base_missing" "$RC/$(js 'j.reason')"
 sw --verify "$BUG"
 expect "F4 class-sweep --verify with the missing stored base: exit 1 class_sweep_base_missing (same refusal)" "1/class_sweep_base_missing" "$RC/$(js 'j.reason')"
 
