@@ -1,19 +1,18 @@
 'use strict';
-// Fail-open runtime for Claude Code hooks (spec 056-context-pressure-gate, Wave 1 core).
+// Fail-open runtime for Claude Code hooks (spec 056-context-pressure-gate).
 //
 //   const { runHook } = require('../_shared/lib/hook-runtime.cjs');
 //   runHook({ id: 'my-gate', handle: async (payload) => ({ systemMessage: 'one short line' }) });
 //
-// The contract, in one place: the process exits 0 on EVERY path and never throws to its caller. Stdout is empty
-// or exactly one line {"systemMessage":"<text>"} (one line, at most 300 characters); every other key a handler
-// returns is dropped, so this module has no code path that can write a blocking key. Stdin is read
-// asynchronously under a byte cap, a watchdog ends the run when the budget is spent (also when stdin never
-// closes), and an elapsed check after the handler returns catches synchronous overruns the timer cannot preempt.
-// No hook or transcript content is ever logged or printed: only counters and fixed enums leave this module.
-//
-// Requires only node built-ins (fs here; path and os arrive with the log writer). No network, no child process.
+// Contract: the process exits 0 on EVERY path. Stdout is empty or exactly one line {"systemMessage":"<text>"}
+// (at most 300 characters); every other handler key is dropped, so no blocking key can be written. Stdin is read
+// asynchronously under a byte cap; a watchdog and an elapsed check end overruns; A1_HOOKS_DISABLED ends the run
+// before stdin is read. Counter log: at most one line per run, only the fixed LOG_KEYS with typed or enum values;
+// no payload, transcript text, path, cwd, session id or error message is ever logged (errors become an
+// ERROR_CLASSES value); every log failure is swallowed. Details: _shared/hook-runtime.md. Requires fs and path only.
 
 const fs = require('fs');
+const path = require('path');
 
 const DEFAULT_BUDGET_MS = 1000;
 const DEFAULT_MAX_INPUT_BYTES = 2 * 1024 * 1024;
@@ -25,12 +24,32 @@ const LINE_SEPARATOR = 0x2028;
 const PARAGRAPH_SEPARATOR = 0x2029;
 const SPACE = 0x20;
 
+const LOG_VERSION = 1;
+const LOG_FILE_NAME = 'hook-log.jsonl';
+const LOG_HOME_DIR = '.a1-hooks';
+const LOG_ROTATE_BYTES = 1024 * 1024;
+const LOG_MAX_LINE_BYTES = 4096;
+const LOG_DIR_MODE = 0o700;
+const LOG_FILE_MODE = 0o600;
+const DIR_FORBIDDEN_BITS = 0o077;
+const FILE_FORBIDDEN_BITS = 0o177;
+const HOOK_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
 const OUTCOMES = Object.freeze([
   'skipped_event', 'advised', 'silent', 'input_too_large', 'bad_input', 'timeout', 'error', 'disabled',
 ]);
 const ERROR_CLASSES = Object.freeze(['ENOENT', 'EACCES', 'EISDIR', 'ELOOP', 'EMFILE', 'json', 'range', 'other']);
 const CODE_CLASSES = Object.freeze(['ENOENT', 'EACCES', 'EISDIR', 'ELOOP', 'EMFILE']);
 const END_SIGNALS = Object.freeze(['SIGTERM', 'SIGPIPE', 'SIGHUP', 'SIGINT']);
+const EVENTS = Object.freeze([
+  'SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure',
+  'PermissionRequest', 'Notification', 'Stop', 'SubagentStart', 'SubagentStop', 'PreCompact',
+]);
+const BUCKETS = Object.freeze(['ok', 'warn', 'high', 'unknown']);
+const WINDOW_SOURCES = Object.freeze(['payload', 'inferred']);
+const LOG_KEYS = Object.freeze([
+  'v', 'ts', 'hook', 'event', 'outcome', 'bucket', 'tokens', 'window', 'window_source', 'duration_ms', 'error_class',
+]);
 
 // errorClassOf(err) -> one value of ERROR_CLASSES. The error message is never part of the result.
 function errorClassOf(err) {
@@ -66,6 +85,12 @@ function hasControlChar(text) {
 
 function isValidMessage(text) {
   return typeof text === 'string' && text.length <= MAX_MESSAGE_CHARS && !hasControlChar(text);
+}
+
+// A1_HOOKS_DISABLED: comma list of hook ids; each item is trimmed and compared exactly (case-sensitive).
+function isDisabled(id, env) {
+  const raw = env.A1_HOOKS_DISABLED;
+  return typeof raw === 'string' && raw.split(',').some((item) => item.trim() === id);
 }
 
 // readStdin(maxBytes) -> Promise<{ text } | { tooLarge: true }>. Never blocks the event loop.
@@ -115,11 +140,14 @@ function outputOf(result) {
   return { outcome: 'advised', message, measure };
 }
 
-async function execute(config) {
+// `seen` is the one mutable holder of a run: it carries the event name out to the log line.
+async function execute(config, seen) {
+  if (isDisabled(config.id, process.env)) return { outcome: 'disabled' };
   const input = await readStdin(config.maxInputBytes);
   if (input.tooLarge) return { outcome: 'input_too_large' };
   const payload = parsePayload(input.text);
   if (payload === null) return { outcome: 'bad_input' };
+  seen.event = payload.hook_event_name;
   const result = await config.handle(payload);
   if (nowMs() - config.startedAt > config.budgetMs) return { outcome: 'timeout' };
   return outputOf(result);
@@ -133,15 +161,103 @@ function writeStdoutLine(message) {
   }
 }
 
-// Replaced by the counter log writer in Wave 2. Receives counters and enums only.
-function writeLog(_fields) {}
+const asEnum = (list, value) => (typeof value === 'string' && list.includes(value) ? value : null);
+const asNonNegInt = (value) => (Number.isSafeInteger(value) && value >= 0 ? value : null);
+
+// buildLogRecord(fields, date) -> the log object: exactly LOG_KEYS, every value typed or enum, a failing value is null.
+function buildLogRecord(fields, date) {
+  const f = isPlainObject(fields) ? fields : {};
+  const m = isPlainObject(f.measure) ? f.measure : {};
+  const values = {
+    v: LOG_VERSION,
+    ts: date.toISOString(),
+    hook: typeof f.hook === 'string' && HOOK_ID_PATTERN.test(f.hook) ? f.hook : null,
+    event: asEnum(EVENTS, f.event) || 'other',
+    outcome: asEnum(OUTCOMES, f.outcome),
+    bucket: asEnum(BUCKETS, m.bucket),
+    tokens: asNonNegInt(m.tokens),
+    window: positiveInt(m.window, null),
+    window_source: asEnum(WINDOW_SOURCES, m.window_source),
+    duration_ms: asNonNegInt(f.durationMs),
+    error_class: asEnum(ERROR_CLASSES, f.errorClass),
+  };
+  return Object.fromEntries(LOG_KEYS.map((key) => [key, values[key]]));
+}
+
+// The log dir: A1_HOOK_LOG_DIR when absolute, else $HOME/.a1-hooks when HOME is absolute, else none.
+// A1_HOOK_LOG=off disables the log. There is no passwd-home fallback: an unset HOME must not write anywhere.
+function logDirOf(env) {
+  if (env.A1_HOOK_LOG === 'off') return null;
+  const override = env.A1_HOOK_LOG_DIR;
+  if (typeof override === 'string' && path.isAbsolute(override)) return override;
+  const home = env.HOME;
+  if (typeof home === 'string' && path.isAbsolute(home)) return path.join(home, LOG_HOME_DIR);
+  return null;
+}
+
+function lstatOrNull(target) {
+  try {
+    return fs.lstatSync(target);
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return null;
+    throw err;
+  }
+}
+
+function ownedByUs(st) {
+  return typeof process.getuid !== 'function' || st.uid === process.getuid();
+}
+
+function isPrivateFile(st) {
+  return st.isFile() && (st.mode & FILE_FORBIDDEN_BITS) === 0 && ownedByUs(st);
+}
+
+// Creates the dir with 0700 when missing. An existing dir is never changed (no chmod): a symlink, a wider mode or a
+// foreign owner means "do not write".
+function usablePrivateDir(dir) {
+  let st = lstatOrNull(dir);
+  if (st === null) {
+    fs.mkdirSync(dir, { mode: LOG_DIR_MODE });
+    st = fs.lstatSync(dir);
+  }
+  return st.isDirectory() && (st.mode & DIR_FORBIDDEN_BITS) === 0 && ownedByUs(st);
+}
+
+// One rotation: a full log is renamed over <file>.1 (atomic; the old .1 is replaced, never deleted).
+function rotateIfFull(file) {
+  const st = lstatOrNull(file);
+  if (st !== null && isPrivateFile(st) && st.size >= LOG_ROTATE_BYTES) fs.renameSync(file, file + '.1');
+}
+
+function closeQuietly(fd) {
+  try { if (fd !== null) fs.closeSync(fd); } catch (_) { /* the line is written or lost */ }
+}
+
+// writeLogLine(fields, env) -> boolean. fields: { hook, event, outcome, errorClass, measure, durationMs }.
+// Never throws: a failing filesystem, a refused dir or file, or a full disk only means no line.
+function writeLogLine(fields, env) {
+  let fd = null;
+  try {
+    const dir = logDirOf(isPlainObject(env) ? env : process.env);
+    if (dir === null || !usablePrivateDir(dir)) return false;
+    const file = path.join(dir, LOG_FILE_NAME);
+    rotateIfFull(file);
+    const line = JSON.stringify(buildLogRecord(fields, new Date())) + '\n';
+    if (Buffer.byteLength(line) > LOG_MAX_LINE_BYTES) return false;
+    const c = fs.constants;
+    fd = fs.openSync(file, c.O_WRONLY | c.O_APPEND | c.O_CREAT | c.O_NOFOLLOW | c.O_NONBLOCK, LOG_FILE_MODE);
+    if (!isPrivateFile(fs.fstatSync(fd))) return false;
+    fs.writeSync(fd, line);
+    return true;
+  } catch (_) {
+    return false;
+  } finally {
+    closeQuietly(fd);
+  }
+}
 
 function exitZero() {
-  try {
-    process.exit(0);
-  } catch (_) {
-    // nothing left to do: the process is already ending
-  }
+  try { process.exit(0); } catch (_) { /* the process is already ending */ }
 }
 
 // runHook({ id, handle, budgetMs = 1000, maxInputBytes = 2 MiB }): see the header for the contract.
@@ -154,6 +270,7 @@ function runHook(options) {
     maxInputBytes: positiveInt(opts.maxInputBytes, DEFAULT_MAX_INPUT_BYTES),
     startedAt: nowMs(),
   };
+  const seen = { event: null };
   let done = false;
   let watchdog = null;
 
@@ -162,7 +279,10 @@ function runHook(options) {
     done = true;
     clearTimeout(watchdog);
     if (typeof outcome.message === 'string') writeStdoutLine(outcome.message);
-    writeLog({ hook: config.id, outcome: outcome.outcome, errorClass: outcome.errorClass, measure: outcome.measure, durationMs: nowMs() - config.startedAt });
+    writeLogLine({
+      hook: config.id, event: seen.event, outcome: outcome.outcome, errorClass: outcome.errorClass,
+      measure: outcome.measure, durationMs: nowMs() - config.startedAt,
+    }, process.env);
     exitZero();
   };
   const fail = (err) => finish({ outcome: 'error', errorClass: errorClassOf(err) });
@@ -171,7 +291,7 @@ function runHook(options) {
   process.on('unhandledRejection', fail);
   END_SIGNALS.forEach((signal) => process.on(signal, () => finish({ outcome: 'error', errorClass: 'other' })));
   watchdog = setTimeout(() => finish({ outcome: 'timeout' }), config.budgetMs);
-  execute(config).then(finish, fail);
+  execute(config, seen).then(finish, fail);
 }
 
-module.exports = { runHook, OUTCOMES, ERROR_CLASSES, errorClassOf };
+module.exports = { runHook, LOG_KEYS, OUTCOMES, ERROR_CLASSES, EVENTS, errorClassOf, writeLogLine };
