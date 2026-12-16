@@ -591,4 +591,28 @@ t('057: a gate held by a live writer: the record already there answers exists at
   assert.ok(fs.lstatSync(marker), 'the live writer\'s gate was removed by a bystander');
 });
 
+// ---- backlog 3: our own inode is checked at the record after the rename ----
+t('backlog 3: a record replaced right after our rename (a writer that ignored the gate) is not reported as written', () => {
+  const { dir } = scene('b3-replaced');
+  const q = question(); const final = path.join(dir, `q-${q.qid}.json`);
+  const real = fs.renameSync;
+  fs.renameSync = (a, b) => { real(a, b); if (b === final) { const other = `${b}.other`; fs.writeFileSync(other, '{"x":1}\n', { mode: 0o600 }); real(other, b); } };
+  let r; try { r = S.writeQuestion(q); } finally { fs.renameSync = real; }
+  assert.deepStrictEqual(r, { ok: false, reason: 'store_unsafe' });
+});
+t('backlog 3: a link made to our record right after the rename (nlink 2) is not reported as written', () => {
+  const { dir } = scene('b3-link');
+  const q = question(); const final = path.join(dir, `q-${q.qid}.json`);
+  const real = fs.renameSync;
+  fs.renameSync = (a, b) => { real(a, b); if (b === final) fs.linkSync(b, `${b}.extra`); };
+  let r; try { r = S.writeQuestion(q); } finally { fs.renameSync = real; }
+  assert.deepStrictEqual(r, { ok: false, reason: 'store_unsafe' });
+});
+t('backlog 3: the ordinary exclusive and replacing writes still succeed (control)', () => {
+  scene('b3-ok');
+  const q = question();
+  assert.deepStrictEqual(S.writeQuestion(q), { ok: true });
+  assert.deepStrictEqual(S.writePin({ version: 1, id: 'oskar-1', pane_pid: 1, written: '2026-12-09T10:00:00.000Z' }) && { ok: true }, { ok: true });
+});
+
 done();

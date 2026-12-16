@@ -240,4 +240,47 @@ t('a usage error (no qid) writes no audit line', () => {
   assert.deepStrictEqual(auditOf(dir), []);
 });
 
+// ---- backlog 2: a write gate whose creator died ----
+const DEAD_PID = '4294967297';
+const gateOf = (dir, kind, qid, pid) => { const g = path.join(dir, `w-${kind}-${qid}.json`); fs.writeFileSync(g, pid, { mode: 0o600 }); return g; };
+t('status names a gate of a dead writer (gate_stale) and the way out; a live or empty gate is not reported', () => {
+  const { dir, q } = seed('gs-status');
+  assert.strictEqual(owner(['status', q.qid], clock(10)).out, 'open\n');
+  const g = gateOf(dir, 'a', q.qid, DEAD_PID);
+  assert.strictEqual(owner(['status', q.qid], clock(10)).out, `open\ngate_stale=a\ngate_clear=owner clear-gate ${q.qid}\n`);
+  fs.writeFileSync(g, String(process.pid)); assert.strictEqual(owner(['status', q.qid], clock(10)).out, 'open\n');   // a live pid: a writer in flight
+  fs.writeFileSync(g, ''); assert.strictEqual(owner(['status', q.qid], clock(10)).out, 'open\n');                    // empty: its creator is between open and write
+});
+t('clear-gate removes the gate of a dead writer, audits it, and the record can be written again', () => {
+  const { dir, q } = seed('gs-clear');
+  const g = gateOf(dir, 'a', q.qid, DEAD_PID);
+  assert.deepStrictEqual(S.writeAnswer(answerOf(q.qid)), { ok: false, reason: 'busy' });
+  const r = owner(['clear-gate', q.qid], clock(10));
+  assert.strictEqual(r.rc, 0, r.err); assert.strictEqual(r.out, 'cleared=1\n');
+  assert.ok(!fs.existsSync(g));
+  assert.deepStrictEqual(S.writeAnswer(answerOf(q.qid)), { ok: true });
+  assert.ok(fs.readFileSync(path.join(dir, 'owner-audit.jsonl'), 'utf8').includes('"event":"clear_gate"'));
+});
+t('clear-gate never removes the gate of a live writer or an empty one, and answers no_stale_gate', () => {
+  const { dir, q } = seed('gs-live');
+  const g = gateOf(dir, 'a', q.qid, String(process.pid));
+  let r = owner(['clear-gate', q.qid], clock(10)); assert.strictEqual(r.rc, 1); assert.strictEqual(r.out, 'no_stale_gate\n'); assert.ok(fs.existsSync(g));
+  fs.writeFileSync(g, ''); r = owner(['clear-gate', q.qid], clock(10)); assert.strictEqual(r.rc, 1); assert.ok(fs.existsSync(g));
+});
+t('clear-gate touches only the gates of the named question and refuses a bad qid and extra arguments', () => {
+  const { dir, q } = seed('gs-other');
+  const other = newQid(); const og = gateOf(dir, 'q', other, DEAD_PID); const mine = gateOf(dir, 'q', q.qid, DEAD_PID);
+  assert.strictEqual(owner(['clear-gate', q.qid], clock(10)).out, 'cleared=1\n');
+  assert.ok(fs.existsSync(og) && !fs.existsSync(mine));
+  assert.strictEqual(owner(['clear-gate', 'nope'], clock(10)).out, 'bad_qid\n');
+  assert.strictEqual(owner(['clear-gate'], clock(10)).rc, 2); assert.strictEqual(owner(['clear-gate', q.qid, 'x'], clock(10)).rc, 2);
+});
+t('clear-gate does not follow or remove a gate that is a symlink', () => {
+  const { dir, q } = seed('gs-link');
+  const victim = path.join(dir, 'victim.txt'); fs.writeFileSync(victim, 'keep', { mode: 0o600 });
+  const g = path.join(dir, `w-a-${q.qid}.json`); fs.symlinkSync(victim, g);
+  assert.strictEqual(owner(['clear-gate', q.qid], clock(10)).rc, 1);
+  assert.ok(fs.lstatSync(g).isSymbolicLink()); assert.strictEqual(fs.readFileSync(victim, 'utf8'), 'keep');
+});
+
 done();

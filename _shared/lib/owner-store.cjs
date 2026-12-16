@@ -239,6 +239,7 @@ function putFile(dir, name, obj, exclusive) {
   try {
     OH.assertWritable();
     tmp = writeTemp(dir, name, text);
+    const ours = fs.lstatSync(tmp);   // the identity of what we publish: checked at `final` after the rename
     if (exclusive) {
       const g = claimMarker(dir, `w-${name}`);
       if (!g.ok) return g.lost ? afterLostGate(path.join(dir, `w-${name}`), final) : fail('store_unsafe');
@@ -248,6 +249,9 @@ function putFile(dir, name, obj, exclusive) {
     }
     fs.renameSync(tmp, final);
     tmp = undefined;
+    // Backlog 3: the exclusivity is cooperative, so what stands at `final` is checked after the rename: our own inode, one name, a plain file.
+    // Anything else (a writer that ignored the gate replaced it, a link was made to it) is not a record we can vouch for: fail closed.
+    if (!publishedAsOurs(final, ours)) return fail('store_unsafe');
     return { ok: true };
   } catch (e) {
     return fail(e && e.reason ? e.reason : 'store_unsafe');
@@ -255,6 +259,14 @@ function putFile(dir, name, obj, exclusive) {
     if (tmp !== undefined) dropQuietly(tmp, dir);   // any failed write must not leak its temp name
     if (gate !== null) dropQuietly(gate, dir);      // the creator alone removes its gate, after the rename (or on failure)
   }
+}
+
+/** True when `final` is a plain file with the device and inode we published and nlink 1. */
+function publishedAsOurs(final, ours) {
+  try {
+    const st = fs.lstatSync(final);
+    return st.isFile() && st.ino === ours.ino && st.dev === ours.dev && st.nlink === 1;
+  } catch (_e) { return false; }
 }
 
 /** 'absent' | 'exists' (a plain file is there) | 'store_unsafe' (anything else is there, or it cannot be looked at). */
@@ -278,6 +290,53 @@ function afterLostGate(gate, final) {
     if (!alive || waited >= BUSY_WAIT_MS || polls >= MAX_BUSY_POLLS) return fail('busy');
     sleepMs(BUSY_POLL_MS);
   }
+}
+
+const GATE_RE = /^w-([qa])-([0-9a-f]{32})\.json$/;
+
+/**
+ * Backlog 2: write gates `w-<q|a>-<qid>.json` whose creator is gone (a crash between the gate and the rename leaves one: that record cannot be
+ * written again, `busy`). Read-only. A gate counts as stale only when it is a plain file and its owner is dead (ownerAlive: a live pid or an
+ * empty marker is a writer in flight). Returns { ok: true, gates: [{ kind, qid, name }] } or a refusal.
+ */
+function staleGates(qid) {
+  const d = resolveDir(false);
+  if (!d.ok) return d;
+  let names;
+  try { names = fs.readdirSync(d.dir); } catch (_e) { return fail('store_unsafe'); }
+  const gates = [];
+  for (const name of names) {
+    const m = GATE_RE.exec(name);
+    if (m === null || (qid !== undefined && m[2] !== qid)) continue;
+    const full = path.join(d.dir, name);
+    let st;
+    try { st = fs.lstatSync(full); } catch (_e) { continue; }
+    if (st.isFile() && !ownerAlive(full)) gates.push({ kind: m[1], qid: m[2], name });
+  }
+  return { ok: true, gates };
+}
+
+/**
+ * Backlog 2: removes the stale gates of one question on purpose (an operator command, never a write path: a writer still never removes a
+ * gate it did not create). Each gate is checked again right before it is removed; a live or replaced marker stays. { ok: true, cleared: [name] }.
+ */
+function clearStaleGates(qid) {
+  if (!isStr(qid) || !QID_RE.test(qid)) return fail('bad_qid');
+  try { OH.assertWritable(); } catch (e) { return fail(e && e.reason ? e.reason : 'store_unsafe'); }
+  const found = staleGates(qid);
+  if (!found.ok) return found;
+  const d = resolveDir(false);
+  if (!d.ok) return d;
+  const cleared = [];
+  for (const g of found.gates) {
+    const full = path.join(d.dir, g.name);
+    let st;
+    try { st = fs.lstatSync(full); } catch (_e) { continue; }
+    if (!st.isFile() || ownerAlive(full)) continue;
+    dropQuietly(full, d.dir);
+    cleared.push(g.name);
+  }
+  return { ok: true, cleared };
 }
 
 // ---------- validation (pure) ----------
@@ -449,5 +508,5 @@ const newQid = () => crypto.randomBytes(QID_BYTES).toString('hex');
 module.exports = {
   STATES, QID_RE, SHA_RE, FILE_MODE, DIR_MODE,
   stateDir, newQid, writeQuestion, readQuestion, writeAnswer, readAnswer, transition, readPin, writePin,
-  ensureStateDir, fileUnsafe,
+  ensureStateDir, fileUnsafe, staleGates, clearStaleGates,
 };

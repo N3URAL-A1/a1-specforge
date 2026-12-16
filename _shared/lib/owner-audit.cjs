@@ -22,7 +22,7 @@ const store = require('./owner-store.cjs');
 const text = require('./owner-text.cjs');
 
 const FILE_NAME = 'owner-audit.jsonl';
-const EVENTS = Object.freeze(['ask', 'answer', 'verify', 'withdraw', 'refusal', 'pin', 'remind']);
+const EVENTS = Object.freeze(['ask', 'answer', 'verify', 'withdraw', 'refusal', 'pin', 'remind', 'clear_gate']);
 const FIELDS = Object.freeze(['qid', 'event', 'reason', 'source', 'question_sha256']);
 const F = fs.constants;
 
