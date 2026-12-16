@@ -33,8 +33,19 @@ Exports for tests and docs: `runHook`, `LOG_KEYS`, `OUTCOMES`, `ERROR_CLASSES`, 
   Empty input, invalid JSON, a non-object or a missing or non-string `hook_event_name`: the handler is not called (`bad_input`).
 - A watchdog ends the run when the budget is spent, also when stdin never closes (`timeout`). After the handler returns,
   the runtime compares the elapsed time with the budget: a synchronous overrun prints nothing (`timeout`).
-- A handler error ends the run with outcome `error` and one error class of the table below, never the message.
-- Stderr stays empty. A failing stdout write (EPIPE, EBADF) is swallowed and the run still logs one line.
+  The watchdog is an event-loop timer: it cannot preempt synchronous code. A synchronous filesystem stall (the transcript
+  read, the log write on a hung mount) is bounded only by the outer `timeout` of Claude Code (5 seconds in the snippet
+  below), not by the 1 second budget. On an outer timeout the shell is stopped; the node child can keep running until
+  its own watchdog ends it.
+- A handler error ends the run with outcome `error` and one error class of the table below, never the message. A thrown
+  value that throws again when it is inspected (a getter or a Proxy trap) counts as `other`. The final exit 0 also runs
+  when the output or log step throws.
+- Stderr stays empty for every failure after `runHook` has started. A failing stdout write (EPIPE, EBADF) is swallowed
+  and the run still logs one line. Startup failures before `runHook` (a missing module, a syntax error, an unknown node
+  flag) print their message, with source line and absolute path, to stderr. The `|| exit 0` of the snippet hides only the
+  exit code, not stderr.
+- A `systemMessage` with a zero-width or direction character (U+200B-U+200F, U+2028-U+202E, U+2066-U+2069, U+FEFF) or an
+  unpaired surrogate is refused like a control character: nothing is printed, outcome `error`, class `range`.
 
 ## Log schema
 
@@ -61,7 +72,9 @@ Log file:
 - Default `~/.a1-hooks/hook-log.jsonl`, only when `$HOME` is set and absolute. There is no fallback to the account home.
 - The directory is created with mode 0700, the file with 0600, and the file is opened with O_APPEND and without following a
   symlink. One write per line, each line below 4 KiB.
-- An existing directory or file that is a symlink, has wider modes, or belongs to another user is not written to and not changed.
+- An existing directory or file that is a symlink, has wider modes, or belongs to another user is not written to and not
+  changed. A log file with more than one hard link is refused as well (an append would change the other name too). A
+  symlink in a parent component of the log directory is not detected.
 - At 1 MiB the file is renamed to `hook-log.jsonl.1` (an older `.1` is replaced) before the next append: one rotation, no deletion.
   Concurrent runs may lose a line in a rotation race; none blocks.
 - Every log failure (no permission, full disk, read-only HOME, a directory in place of the file) is swallowed. It never changes the
@@ -86,6 +99,7 @@ Log file:
 The hook is never registered by the plugin. To switch it on, add this entry to the `hooks.Stop` list of your own
 `~/.claude/settings.json`. Replace the placeholder with the absolute path of your a1-specforge clone (not the versioned plugin cache).
 The `|| exit 0` and the 5 second timeout keep a broken install from ever blocking a stop.
+`--disable-sigusr1` needs Node 22.14 or newer.
 
 ```json
 {
@@ -95,7 +109,7 @@ The `|| exit 0` and the 5 second timeout keep a broken install from ever blockin
         "hooks": [
           {
             "type": "command",
-            "command": "node /ABSOLUTE/PATH/TO/a1-specforge/hooks/context-pressure-hook.cjs || exit 0",
+            "command": "node --disable-sigusr1 /ABSOLUTE/PATH/TO/a1-specforge/hooks/context-pressure-hook.cjs || exit 0",
             "timeout": 5
           }
         ]
@@ -104,6 +118,16 @@ The `|| exit 0` and the 5 second timeout keep a broken install from ever blockin
   }
 }
 ```
+
+Signals, measured on Node 24:
+
+- `--disable-sigusr1`: without it, a SIGUSR1 sent to the hook process starts the Node inspector on `127.0.0.1:9229`.
+  With it, no inspector starts and SIGUSR1 is ignored (measured: the process kept running to its end). The flag exists
+  from Node 22.14. An older Node refuses to start with the flag (bad option, exit 9): the hook then never runs,
+  `|| exit 0` hides the exit code, and Node's error text still reaches stderr. On such a Node, remove the flag.
+- SIGQUIT is not handled by the runtime and ends the process by signal. The shell of the command absorbs it: `|| exit 0`
+  turns the signal status into exit 0. SIGKILL cannot be handled at all.
+- A signal sent to the shell instead of the node process is not covered by this runtime.
 
 ## Deactivation
 

@@ -128,7 +128,21 @@ const ECLASS_ROWS = [
   ['ELOOP', 'err:ELOOP', 'ELOOP'], ['EMFILE', 'err:EMFILE', 'EMFILE'], ['SyntaxError', 'syntaxerr', 'json'],
   ['RangeError', 'rangeerr', 'range'], ['EPERM', 'err:EPERM', 'other'], ['string-reject', 'rejectstr', 'other'],
   ['null-reject', 'rejectnull', 'other'], ['string-throw', 'throwstr', 'other'], ['ENUM', 'err:EWEIRD', 'other'],
+  ['selfthrow-error', 'selfthrow', 'other'], ['selfthrow-plain', 'selfthrow-plain', 'other'],
+  ['selfthrow-proxy', 'selfthrow-proxy', 'other'], ['selfthrow-reject', 'selfthrow-reject', 'other'],
 ];
+
+// Values whose property access or prototype lookup throws (the value itself or another error).
+function hostileValues() {
+  const withGetter = (target, key, thrown) => Object.defineProperty(target, key, { get() { throw thrown(); } });
+  const e = new Error('m');
+  const o = {};
+  const p = new Proxy({}, { getPrototypeOf() { throw p; }, get() { throw p; } });
+  return [
+    withGetter(e, 'code', () => e), withGetter(new SyntaxError('m'), 'code', () => new Error('x')), withGetter(o, 'code', () => o), p,
+    new Proxy({}, { getPrototypeOf() { throw new Error('x'); } }),
+  ];
+}
 
 async function checkErrorClasses() {
   for (const [name, mode, expected] of ECLASS_ROWS) {
@@ -152,6 +166,9 @@ async function checkErrorClasses() {
     assert.strictEqual(RT.errorClassOf(new SyntaxError('m')), 'json');
     assert.strictEqual(RT.errorClassOf(new RangeError('m')), 'range');
     for (const odd of [null, undefined, 5, 'ENOENT', {}, { code: 5 }, { code: 'EWEIRD' }]) assert.strictEqual(RT.errorClassOf(odd), 'other');
+  });
+  await t('LG-ECLASS-HOSTILE errorClassOf returns other for a value that throws on property access or prototype lookup', async () => {
+    for (const hostile of hostileValues()) assert.strictEqual(RT.errorClassOf(hostile), 'other');
   });
   await t('LG-NO-MESSAGE the error message (canary, argv, env) is in no output channel and no log file', async () => {
     const g = await go('throw', { args: ['throw', CANARY], env: { A1_CANARY: CANARY } });
@@ -327,7 +344,10 @@ async function checkModes() {
     assert.ok(before.equals(fs.readFileSync(path.join(sc.logDir, LOG))), 'file changed');
     assert.strictEqual(modeOf(path.join(sc.logDir, LOG)), 0o644);
   });
-  await t('LG-OFF A1_HOOK_LOG=off writes nothing: no dir, no file, also not under HOME', async () => {
+}
+
+async function checkSwitches() {
+  await t('LG-OFFA1_HOOK_LOG=off writes nothing: no dir, no file, also not under HOME', async () => {
     const g = await go('echo', { env: { A1_HOOK_LOG: 'off' } });
     expectFailOpen(g.r, CALLED);
     assert.ok(!fs.existsSync(g.sc.logDir));
@@ -381,7 +401,40 @@ async function checkSymlinks() {
     expectFailOpen(g.r, CALLED);
     assert.ok(!fs.existsSync(target), 'target was created through the link');
   });
-  await t('LG-DIR-IS-FILE the log dir path is a regular file: untouched, exit 0', async () => {
+}
+
+// A second name for a file is no private log file: the append would also change the other name.
+async function checkHardlinks() {
+  const linked = (label, size) => {
+    const sc = scene(label);
+    fs.mkdirSync(sc.logDir, { mode: 0o700 });
+    fs.chmodSync(sc.logDir, 0o700);
+    const target = path.join(sc.root, 'target.jsonl');
+    prefill(target, size);
+    try { fs.linkSync(target, path.join(sc.logDir, LOG)); } catch (_) { return null; }
+    return { sc, target };
+  };
+  await t('LG-HARDLINK the log file is a hard link to another 0600 file: the other file stays byte-identical, exit 0', async () => {
+    const l = linked('lg-hardlink', 1000);
+    if (l === null) return skip('LG-HARDLINK', 'hard links unavailable');
+    const before = fs.readFileSync(l.target);
+    const g = await go('echo', { sc: l.sc });
+    expectFailOpen(g.r, CALLED);
+    assert.ok(before.equals(fs.readFileSync(l.target)), 'the linked file changed');
+    assert.strictEqual(fs.readFileSync(path.join(l.sc.logDir, LOG)).length, before.length, 'the log name changed');
+  });
+  await t('LG-HARDLINK-FULL a hard-linked log of 1 MiB is not renamed away and not appended to', async () => {
+    const l = linked('lg-hardlink-full', MIB);
+    if (l === null) return skip('LG-HARDLINK-FULL', 'hard links unavailable');
+    const g = await go('echo', { sc: l.sc });
+    expectFailOpen(g.r, CALLED);
+    assert.deepStrictEqual(fs.readdirSync(l.sc.logDir), [LOG]);
+    assert.strictEqual(fs.statSync(l.target).size, MIB);
+  });
+}
+
+async function checkNonLinks() {
+  await t('LG-DIR-IS-FILEthe log dir path is a regular file: untouched, exit 0', async () => {
     const sc = scene('lg-dirfile');
     fs.writeFileSync(sc.logDir, 'plain\n', { mode: 0o600 });
     const g = await go('echo', { sc });
@@ -490,7 +543,10 @@ async function checkBrokenFilesystems() {
     expectFailOpen(g.r, CALLED);
     assert.deepStrictEqual(fs.readdirSync(sc.home), []);
   });
-  await t('LG-ENOSPC every log write fails with ENOSPC: exit 0 through process.exit(0), stdout unchanged, no line', async () => {
+}
+
+async function checkWriteFailures() {
+  await t('LG-ENOSPCevery log write fails with ENOSPC: exit 0 through process.exit(0), stdout unchanged, no line', async () => {
     const g = await go('echo', { spy: 'enospc' });
     expectFailOpen(g.r, CALLED);
     assert.deepStrictEqual(g.log, []);
@@ -549,8 +605,17 @@ async function checkDoc() {
     assert.strictEqual(blocks.length, 1, 'json blocks: ' + blocks.length);
     const entry = JSON.parse(blocks[0][1]).hooks.Stop[0].hooks[0];
     assert.strictEqual(entry.type, 'command');
-    assert.strictEqual(entry.command, 'node /ABSOLUTE/PATH/TO/a1-specforge/hooks/context-pressure-hook.cjs || exit 0');
+    assert.strictEqual(entry.command, 'node --disable-sigusr1 /ABSOLUTE/PATH/TO/a1-specforge/hooks/context-pressure-hook.cjs || exit 0');
     assert.strictEqual(entry.timeout, 5);
+  });
+  await t('DOC-LIMITS the doc states the watchdog limit, the SIGUSR1 inspector, SIGQUIT, the stderr limit and the outer timeout', async () => {
+    const text = docText();
+    const contract = section(text, '## Fail-open contract');
+    assert.ok(/synchronous/i.test(contract) && /outer/i.test(contract) && /timeout/.test(contract), 'watchdog limit');
+    assert.ok(/stderr/.test(contract) && /\|\| exit 0/.test(contract) && /before `runHook`/.test(contract), 'stderr limit');
+    assert.ok(/keep running/.test(contract), 'child keeps running after an outer timeout');
+    const optIn = section(text, '## Opt-in activation');
+    for (const word of ['SIGUSR1', '127.0.0.1:9229', '--disable-sigusr1', '22.14', 'SIGQUIT']) assert.ok(optIn.includes(word), word);
   });
   await t('DOC-DEACTIVATE the deactivation section names removing the entry and A1_HOOKS_DISABLED=context-pressure', async () => {
     const body = section(docText(), '## Deactivation');
@@ -590,9 +655,13 @@ async function main() {
   await checkOutcomes();
   await checkStdoutFailureLogs();
   await checkModes();
+  await checkSwitches();
   await checkSymlinks();
+  await checkHardlinks();
+  await checkNonLinks();
   await checkRotation();
   await checkBrokenFilesystems();
+  await checkWriteFailures();
   await checkCanary();
   await checkDoc();
   summary();

@@ -26,6 +26,24 @@ function secretText() {
   return 'secret ' + (process.env.A1_CANARY || '') + ' ' + (process.argv[3] || '');
 }
 
+// Thrown values whose own property access throws the value again: a classifier that reads them unguarded fails.
+function selfThrowingError() {
+  const e = new Error('SECRETMSG /home/rob/private ' + secretText());
+  Object.defineProperty(e, 'code', { get() { throw e; } });
+  return e;
+}
+
+function selfThrowingPlain() {
+  const o = {};
+  Object.defineProperty(o, 'code', { get() { throw o; } });
+  return o;
+}
+
+function selfThrowingProxy() {
+  const p = new Proxy({}, { getPrototypeOf() { throw p; }, get() { throw p; } });
+  return p;
+}
+
 const HANDLERS = {
   echo: () => ({ systemMessage: 'called' }),
   'block-keys': () => ({ systemMessage: 'x', decision: 'block', hookSpecificOutput: {} }),
@@ -41,6 +59,10 @@ const HANDLERS = {
   rangeerr: () => { throw new RangeError(secretText()); },
   rejectstr: () => Promise.reject(secretText()),
   rejectnull: () => Promise.reject(null),
+  selfthrow: () => { throw selfThrowingError(); },
+  'selfthrow-plain': () => { throw selfThrowingPlain(); },
+  'selfthrow-proxy': () => { throw selfThrowingProxy(); },
+  'selfthrow-reject': () => Promise.reject(selfThrowingError()),
   throwstr: () => { throw secretText(); },
   reject: () => Promise.reject(new Error('boom')),
   spin1500: () => { spin(SPIN_MS); return { systemMessage: 'late' }; },
@@ -51,7 +73,7 @@ const HANDLERS = {
 function pickHandler(mode) {
   if (typeof mode !== 'string') return HANDLERS.echo;
   if (mode.startsWith('ctl:')) {
-    const ch = String.fromCharCode(parseInt(mode.slice(4), 16));
+    const ch = mode.slice(4).split(',').map((h) => String.fromCharCode(parseInt(h, 16))).join('');
     return () => ({ systemMessage: 'a' + ch + 'b' });
   }
   if (mode.startsWith('err:')) {

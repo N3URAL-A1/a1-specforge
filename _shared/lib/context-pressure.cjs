@@ -21,6 +21,7 @@ const HIGH_PCT = 80;
 const HIGH_CAP = 600000;
 const CHUNK_BYTES = 256 * 1024;
 const MAX_TAIL_BYTES = 4 * 1024 * 1024;
+const MAX_PCT_SHOWN = 999;
 const WINDOW_MIN = 1000;
 const WINDOW_MAX = 10000000;
 const WINDOW_SMALL = 200000;
@@ -194,7 +195,7 @@ function formatMessage(input) {
     const window = input.window;
     const advice = bucket === 'warn' ? WARN_ADVICE : bucket === 'high' ? HIGH_ADVICE : null;
     if (advice === null || !validCounts(tokens, window)) return null;
-    const pct = Number(BigInt(tokens) * 100n / BigInt(window));
+    const pct = Math.min(Number(BigInt(tokens) * 100n / BigInt(window)), MAX_PCT_SHOWN);
     const k = Math.round(tokens / 1000);
     return 'a1 context-pressure: ' + bucket + ', ' + pct + '% of ' + windowLabel(window) + ' (' + k + 'k tokens). ' + advice;
   } catch (_) {

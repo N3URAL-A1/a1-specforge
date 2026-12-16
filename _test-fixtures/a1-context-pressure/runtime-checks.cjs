@@ -109,6 +109,46 @@ async function checkHandlerFailures() {
   }
 }
 
+// A thrown value whose property access throws again must not make the error handler throw (Node would exit 7
+// and print the message, the source line and an absolute path to stderr).
+async function checkHostileThrows() {
+  for (const mode of ['selfthrow', 'selfthrow-plain', 'selfthrow-proxy', 'selfthrow-reject']) {
+    await t('RT-' + mode.toUpperCase() + ' a thrown value that throws on access (' + mode + '): exit 0, empty stdout and stderr', async () => {
+      const sc = scene('rt');
+      scenes.push(sc);
+      const r = await runProc({ entry: FIXTURE, args: [mode, 'CANARYARG'], env: sc.env, stdin: STOP });
+      expectFailOpen(r, '');
+      for (const bad of ['SECRETMSG', '/home/', 'CANARYARG', 'hook-runtime']) assert.ok(!r.stdout.includes(bad) && !r.stderr.includes(bad), bad);
+    });
+  }
+}
+
+// A preload that makes clearTimeout (the first call of finish) throw and notes every process.exit call.
+const FINISH_THROW_PRELOAD = [
+  "const fs = require('fs');",
+  "const out = process.env.A1_SPY_OUT;",
+  "globalThis.clearTimeout = () => { throw new Error('clearTimeout failed'); };",
+  "const exit = process.exit;",
+  "process.exit = function (code) { fs.appendFileSync(out, 'exit:' + code + '\\n'); return exit.call(process, code); };",
+].join('\n');
+
+async function checkFinishGuard() {
+  await t('RT-FINISH-GUARD finish throws before its end: the run still ends through process.exit(0) at once', async () => {
+    const sc = scene('rt');
+    scenes.push(sc);
+    const preload = path.join(sc.root, 'finish-throw.cjs');
+    const noteFile = path.join(sc.root, 'exit-notes.txt');
+    fs.writeFileSync(preload, FINISH_THROW_PRELOAD);
+    const env = Object.assign({ A1_SPY_OUT: noteFile }, sc.env);
+    const r = await runProc({ entry: FIXTURE, args: ['echo'], env, stdin: STOP, preload, killAfterMs: 3000 });
+    assert.strictEqual(r.signal, null);
+    assert.strictEqual(r.code, 0);
+    assert.strictEqual(r.stderr, '');
+    assert.strictEqual(fs.readFileSync(noteFile, 'utf8'), 'exit:0\n', 'the run did not end through process.exit(0)');
+    assert.ok(r.ms < 700, 'took ' + r.ms + ' ms: the run waited for the watchdog');
+  });
+}
+
 async function checkOutput() {
   await t('RT-BLOCK-KEYS blocking keys are dropped: stdout is exactly {"systemMessage":"x"} + LF', async () => {
     expectFailOpen(await run('block-keys'), '{"systemMessage":"x"}\n');
@@ -135,6 +175,29 @@ async function checkOutput() {
   for (const [name, code] of Object.entries(codes)) {
     await t('RT-MULTILINE-' + name + ' control character U+' + code.toString(16).padStart(4, '0') + ' prints nothing', async () => {
       expectFailOpen(await run('ctl:' + code.toString(16)), '');
+    });
+  }
+}
+
+// Invisible and direction-changing characters can hide or reorder text in a terminal: the whole class is refused.
+async function checkMessageChars() {
+  const rejected = {
+    'ZWSP-U+200B': '200b', 'ZWNJ-U+200C': '200c', 'ZWJ-U+200D': '200d', 'LRM-U+200E': '200e', 'RLM-U+200F': '200f',
+    'LRE-U+202A': '202a', 'RLE-U+202B': '202b', 'PDF-U+202C': '202c', 'LRO-U+202D': '202d', 'RLO-U+202E': '202e',
+    'LRI-U+2066': '2066', 'RLI-U+2067': '2067', 'FSI-U+2068': '2068', 'PDI-U+2069': '2069', 'BOM-U+FEFF': 'feff',
+    'LONE-HIGH-D800': 'd800', 'LONE-HIGH-DBFF': 'dbff', 'LONE-LOW-DC00': 'dc00', 'LONE-LOW-DFFF': 'dfff',
+    'HIGH-HIGH': 'd83d,d83d', 'LOW-FIRST': 'de00,d83d', 'HIGH-THEN-ZWSP': 'd83d,200b',
+  };
+  for (const [name, hex] of Object.entries(rejected)) {
+    await t('RT-CHAR-' + name + ' a message with this character prints nothing', async () => {
+      expectFailOpen(await run('ctl:' + hex), '');
+    });
+  }
+  const allowed = { 'HAIR-SPACE-U+200A': '200a', 'PER-MILLE-U+2030': '2030', 'U+2065': '2065', 'U+206A': '206a', 'U+FEFE': 'fefe', 'U+D7FF': 'd7ff', 'U+E000': 'e000', 'VALID-PAIR': 'd83d,de00' };
+  for (const [name, hex] of Object.entries(allowed)) {
+    await t('RT-CHAR-OK-' + name + ' a neighbour of the rejected ranges is printed', async () => {
+      const ch = hex.split(',').map((h) => String.fromCharCode(parseInt(h, 16))).join('');
+      expectFailOpen(await run('ctl:' + hex), '{"systemMessage":"a' + ch + 'b"}\n');
     });
   }
 }
@@ -202,7 +265,10 @@ async function main() {
   await checkBadInput();
   await checkTimeouts();
   await checkHandlerFailures();
+  await checkHostileThrows();
+  await checkFinishGuard();
   await checkOutput();
+  await checkMessageChars();
   await checkStdoutFailures();
   await checkStatic();
   await checkNoHomeClaude();

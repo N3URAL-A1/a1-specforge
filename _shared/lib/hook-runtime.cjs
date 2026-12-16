@@ -1,9 +1,7 @@
 'use strict';
-// Fail-open runtime for Claude Code hooks (spec 056-context-pressure-gate).
-//
+// Fail-open runtime for Claude Code hooks (spec 056-context-pressure-gate). Use:
 //   const { runHook } = require('../_shared/lib/hook-runtime.cjs');
 //   runHook({ id: 'my-gate', handle: async (payload) => ({ systemMessage: 'one short line' }) });
-//
 // Contract: the process exits 0 on EVERY path. Stdout is empty or exactly one line {"systemMessage":"<text>"}
 // (at most 300 characters); every other handler key is dropped, so no blocking key can be written. Stdin is read
 // asynchronously under a byte cap; a watchdog and an elapsed check end overruns; A1_HOOKS_DISABLED ends the run
@@ -18,11 +16,11 @@ const DEFAULT_BUDGET_MS = 1000;
 const DEFAULT_MAX_INPUT_BYTES = 2 * 1024 * 1024;
 const MAX_MESSAGE_CHARS = 300;
 const STDOUT_FD = 1;
-const C1_FIRST = 0x7f;
-const C1_LAST = 0x9f;
-const LINE_SEPARATOR = 0x2028;
-const PARAGRAPH_SEPARATOR = 0x2029;
-const SPACE = 0x20;
+// Refused code units (inclusive ranges): C0, DEL and C1; zero-width and direction marks U+200B-U+200F; line and
+// paragraph separators plus bidi embeddings and overrides U+2028-U+202E; bidi isolates U+2066-U+2069; BOM U+FEFF.
+const REJECTED_RANGES = [[0, 0x1f], [0x7f, 0x9f], [0x200b, 0x200f], [0x2028, 0x202e], [0x2066, 0x2069], [0xfeff, 0xfeff]];
+const HIGH_SURROGATES = [0xd800, 0xdbff];
+const LOW_SURROGATES = [0xdc00, 0xdfff];
 
 const LOG_VERSION = 1;
 const LOG_FILE_NAME = 'hook-log.jsonl';
@@ -35,9 +33,8 @@ const DIR_FORBIDDEN_BITS = 0o077;
 const FILE_FORBIDDEN_BITS = 0o177;
 const HOOK_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
-const OUTCOMES = Object.freeze([
-  'skipped_event', 'advised', 'silent', 'input_too_large', 'bad_input', 'timeout', 'error', 'disabled',
-]);
+const OUTCOMES = Object.freeze(['skipped_event', 'advised', 'silent', 'input_too_large', 'bad_input', 'timeout',
+  'error', 'disabled']);
 const ERROR_CLASSES = Object.freeze(['ENOENT', 'EACCES', 'EISDIR', 'ELOOP', 'EMFILE', 'json', 'range', 'other']);
 const CODE_CLASSES = Object.freeze(['ENOENT', 'EACCES', 'EISDIR', 'ELOOP', 'EMFILE']);
 const END_SIGNALS = Object.freeze(['SIGTERM', 'SIGPIPE', 'SIGHUP', 'SIGINT']);
@@ -47,17 +44,18 @@ const EVENTS = Object.freeze([
 ]);
 const BUCKETS = Object.freeze(['ok', 'warn', 'high', 'unknown']);
 const WINDOW_SOURCES = Object.freeze(['payload', 'inferred']);
-const LOG_KEYS = Object.freeze([
-  'v', 'ts', 'hook', 'event', 'outcome', 'bucket', 'tokens', 'window', 'window_source', 'duration_ms', 'error_class',
-]);
+const LOG_KEYS = Object.freeze(['v', 'ts', 'hook', 'event', 'outcome', 'bucket', 'tokens', 'window', 'window_source',
+  'duration_ms', 'error_class']);
 
-// errorClassOf(err) -> one value of ERROR_CLASSES. The error message is never part of the result.
+// errorClassOf(err) -> one value of ERROR_CLASSES, never the message. Guarded: a thrown value may throw again on access.
 function errorClassOf(err) {
-  if (err !== null && typeof err === 'object') {
-    if (typeof err.code === 'string' && CODE_CLASSES.includes(err.code)) return err.code;
-    if (err instanceof SyntaxError) return 'json';
-    if (err instanceof RangeError) return 'range';
-  }
+  try {
+    if (err !== null && typeof err === 'object') {
+      if (typeof err.code === 'string' && CODE_CLASSES.includes(err.code)) return err.code;
+      if (err instanceof SyntaxError) return 'json';
+      if (err instanceof RangeError) return 'range';
+    }
+  } catch (_) { /* a hostile value is no class */ }
   return 'other';
 }
 
@@ -73,18 +71,22 @@ function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-// A control character is any C0 code (line breaks included), DEL, any C1 code, U+2028 and U+2029.
+const inRange = (c, [first, last]) => c >= first && c <= last;
+
+// A rejected character is a control or invisible code of REJECTED_RANGES or an unpaired surrogate.
 // Compared by code unit, so this file needs no escape sequences and no non-ASCII text.
-function hasControlChar(text) {
+function hasRejectedChar(text) {
   for (let i = 0; i < text.length; i += 1) {
     const c = text.charCodeAt(i);
-    if (c < SPACE || (c >= C1_FIRST && c <= C1_LAST) || c === LINE_SEPARATOR || c === PARAGRAPH_SEPARATOR) return true;
+    if (REJECTED_RANGES.some((range) => inRange(c, range))) return true;
+    if (inRange(c, HIGH_SURROGATES) && i + 1 < text.length && inRange(text.charCodeAt(i + 1), LOW_SURROGATES)) i += 1;
+    else if (inRange(c, HIGH_SURROGATES) || inRange(c, LOW_SURROGATES)) return true;
   }
   return false;
 }
 
 function isValidMessage(text) {
-  return typeof text === 'string' && text.length <= MAX_MESSAGE_CHARS && !hasControlChar(text);
+  return typeof text === 'string' && text.length <= MAX_MESSAGE_CHARS && !hasRejectedChar(text);
 }
 
 // A1_HOOKS_DISABLED: comma list of hook ids; each item is trimmed and compared exactly (case-sensitive).
@@ -209,7 +211,7 @@ function ownedByUs(st) {
 }
 
 function isPrivateFile(st) {
-  return st.isFile() && (st.mode & FILE_FORBIDDEN_BITS) === 0 && ownedByUs(st);
+  return st.isFile() && st.nlink === 1 && (st.mode & FILE_FORBIDDEN_BITS) === 0 && ownedByUs(st);
 }
 
 // Creates the dir with 0700 when missing. An existing dir is never changed (no chmod): a symlink, a wider mode or a
@@ -229,9 +231,7 @@ function rotateIfFull(file) {
   if (st !== null && isPrivateFile(st) && st.size >= LOG_ROTATE_BYTES) fs.renameSync(file, file + '.1');
 }
 
-function closeQuietly(fd) {
-  try { if (fd !== null) fs.closeSync(fd); } catch (_) { /* the line is written or lost */ }
-}
+function closeQuietly(fd) { try { if (fd !== null) fs.closeSync(fd); } catch (_) { /* written or lost */ } }
 
 // writeLogLine(fields, env) -> boolean. fields: { hook, event, outcome, errorClass, measure, durationMs }.
 // Never throws: a failing filesystem, a refused dir or file, or a full disk only means no line.
@@ -256,9 +256,7 @@ function writeLogLine(fields, env) {
   }
 }
 
-function exitZero() {
-  try { process.exit(0); } catch (_) { /* the process is already ending */ }
-}
+function exitZero() { try { process.exit(0); } catch (_) { /* the process is already ending */ } }
 
 // runHook({ id, handle, budgetMs = 1000, maxInputBytes = 2 MiB }): see the header for the contract.
 function runHook(options) {
@@ -277,13 +275,16 @@ function runHook(options) {
   const finish = (outcome) => {
     if (done) return;
     done = true;
-    clearTimeout(watchdog);
-    if (typeof outcome.message === 'string') writeStdoutLine(outcome.message);
-    writeLogLine({
-      hook: config.id, event: seen.event, outcome: outcome.outcome, errorClass: outcome.errorClass,
-      measure: outcome.measure, durationMs: nowMs() - config.startedAt,
-    }, process.env);
-    exitZero();
+    try { // whatever throws in here, the exit(0) below still runs
+      clearTimeout(watchdog);
+      if (typeof outcome.message === 'string') writeStdoutLine(outcome.message);
+      writeLogLine({
+        hook: config.id, event: seen.event, outcome: outcome.outcome, errorClass: outcome.errorClass,
+        measure: outcome.measure, durationMs: nowMs() - config.startedAt,
+      }, process.env);
+    } finally {
+      exitZero();
+    }
   };
   const fail = (err) => finish({ outcome: 'error', errorClass: errorClassOf(err) });
 

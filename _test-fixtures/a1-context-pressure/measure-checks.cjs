@@ -361,6 +361,14 @@ t('MS-FORMAT the warn and high templates are exact', () => {
   eq(L.formatMessage({ bucket: 'warn', tokens: 639999, window: 1000000 }), 'a1 context-pressure: warn, 63% of 1M (640k tokens). ' + WARN_ADVICE, 'percent floors');
   eq(L.formatMessage({ bucket: 'warn', tokens: 601, window: 1001 }), 'a1 context-pressure: warn, 60% of 1001 (1k tokens). ' + WARN_ADVICE, 'odd window label');
 });
+t('MS-FORMAT-CLAMP the percentage is clamped to 999', () => {
+  const L = lib();
+  const line = (pct, k) => 'a1 context-pressure: high, ' + pct + '% of 1M (' + k + 'k tokens). ' + HIGH_ADVICE;
+  eq(L.formatMessage({ bucket: 'high', tokens: 9989999, window: 1000000 }), line(998, 9990), '998 stays');
+  eq(L.formatMessage({ bucket: 'high', tokens: 9990000, window: 1000000 }), line(999, 9990), '999 stays');
+  eq(L.formatMessage({ bucket: 'high', tokens: 10000000, window: 1000000 }), line(999, 10000), '1000 is clamped');
+  eq(L.formatMessage({ bucket: 'high', tokens: 9007199254740991, window: 1000000 }), line(999, 9007199254741), 'largest token count');
+});
 t('MS-SWITCH a model switch: payload window 200000 with 300000 tokens is high at 150 percent', () => {
   const L = lib();
   const w = L.resolveWindow({ context_window: { context_window_size: 200000 } }, 300000);
