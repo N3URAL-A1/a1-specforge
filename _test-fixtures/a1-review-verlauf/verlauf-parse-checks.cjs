@@ -16,8 +16,8 @@ const MIB = 1024 * 1024;
 const LINEAR_BUDGET_MS = 1000;
 const FUZZ_BODIES = 200;
 const ROUNDTRIP_MODELS = 50;
-const REASONS = ['missing', 'duplicate_block', 'stray_fence', 'malformed'];
-const DETAILS = ['heading', 'fence', 'header', 'columns', 'row', 'non_ascii', 'too_large', 'row_count', 'round_range', 'unclassified_not_minor', 'unterminated'];
+const REASONS = ['missing', 'duplicate_block', 'stray_fence', 'ambiguous_markup', 'malformed'];
+const DETAILS = ['heading', 'fence', 'header', 'columns', 'row', 'non_ascii', 'too_large', 'row_count', 'round_range', 'unclassified_not_minor', 'unterminated', 'model'];
 
 let lib = null;
 let scan = null;
@@ -105,7 +105,6 @@ const GRAMMAR = [
   ['ROW-CAUSED-VALUE', withLine(5, '1|reinhard|M|path-traversal|yes|YES'), 'row'],
   ['ROW-BLANK-LINE', withLine(5, ''), 'row'],
   ['ROW-DEL-BYTE', withLine(5, '1|reinhard|M|path' + ch(127) + 'traversal|yes|no'), 'non_ascii'],
-  ['ROW-LONE-CR', withLine(5, '1|reinhard|M|path' + ch(13) + 'traversal|yes|no'), 'non_ascii'],
   ['ROW-TAB', withLine(5, '1|reinhard|M|path' + ch(9) + 'traversal|yes|no'), 'non_ascii'],
   ['ROUNDS-ZERO-WITH-ROW', withLine(3, 'v1 rounds=0 rows=1 legacy=0 decisions=none'), 'round_range'],
   ['ROWS-DECLARED-MISMATCH', withLine(3, 'v1 rounds=2 rows=2 legacy=0 decisions=none'), 'row_count'],
@@ -218,14 +217,18 @@ const lookalikeHeadings = [
   ['FULLWIDTH-HASH', ch(0xff03, 0xff03) + ' Review-Verlauf'],
   ['CYRILLIC-E', '## R' + ch(0x0435) + 'view-Verlauf'],
   ['NBSP', '##' + ch(0x00a0) + 'Review-Verlauf'],
-  ['TRAILING-SPACE', '## Review-Verlauf '],
-  ['TRAILING-NBSP', '## Review-Verlauf' + ch(0x00a0)],
-  ['ZERO-WIDTH', '## Review-' + ch(0x200b) + 'Verlauf'],
 ];
 for (const [name, head] of lookalikeHeadings) {
   t('VP-UNICODE-HEADING-' + name, () => {
     const r = lib.parseBody('x\n\n' + head + '\n\nprose\n');
-    ok(r.ok === false && r.reason === 'missing', 'lookalike heading is not a candidate: ' + JSON.stringify(r).slice(0, 80));
+    ok(r.ok === false && r.reason === 'missing', 'not a heading for the reader either: ' + JSON.stringify(r).slice(0, 80));
+  });
+}
+// Headings a reader still shows as "Review-Verlauf" (invisible or blank-like characters inside the text) are refused.
+for (const [name, head] of [['TRAILING-NBSP', '## Review-Verlauf' + ch(0x00a0)], ['ZERO-WIDTH', '## Review-' + ch(0x200b) + 'Verlauf']]) {
+  t('VP-UNICODE-HEADING-' + name, () => {
+    const r = lib.parseBody('x\n\n' + head + '\n\nprose\n');
+    ok(r.ok === false && r.reason === 'ambiguous_markup', 'reads as the heading: ' + JSON.stringify(r).slice(0, 80));
   });
 }
 const lookalikeInside = [

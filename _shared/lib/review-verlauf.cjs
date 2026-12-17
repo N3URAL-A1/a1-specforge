@@ -161,11 +161,21 @@ function parseCandidate(lines, cand) {
   return { ok: true, rounds, legacy, decisions, rows: parsed.rows, blockText };
 }
 
+// The reader (GitHub, CommonMark) may see another document than the scanner models (see the scanner header). A heading
+// lookalike is a candidate the exact grammar does not count; a mark (a construct the scanner does not model) next to a
+// candidate or an `a1-verlauf` fence means the count of blocks is not known. Both refuse; a body without any candidate
+// stays `missing`.
+function isAmbiguous(s) {
+  return s.lookalike || (s.marks.length > 0 && (s.candidates.length > 0 || s.strayFence));
+}
+
 // parseBody(text) -> {ok:true, rounds, legacy, decisions[], rows[], blockText} or {ok:false, reason, detail?}.
-// Never throws; a non-string reads as empty text.
+// reason is missing | duplicate_block | stray_fence | ambiguous_markup | malformed. Never throws; a non-string reads as
+// empty text.
 function parseBody(text) {
   const s = scanBody(text);
   if (!s.ok) return malformed(s.detail);
+  if (isAmbiguous(s)) return rejected('ambiguous_markup');
   if (s.candidates.length > 1) return rejected('duplicate_block');
   if (s.strayFence) return rejected('stray_fence');
   if (s.candidates.length === 0) return rejected('missing');
@@ -217,22 +227,36 @@ function trimTrailingNewlines(text) {
   return text.slice(0, end);
 }
 
-// spliceBody(body, blockText) -> {ok:true, text} with the block replaced (or appended after a blank line when the
-// body has none), or {ok:false, reason, detail?} for a body with two blocks, an orphan fence or a block it cannot
-// replace safely. The output has LF line ends. Nothing of the body is echoed in a refusal.
-function spliceBody(body, blockText) {
-  const s = scanBody(body);
-  if (!s.ok) return malformed(s.detail);
-  if (s.candidates.length > 1) return rejected('duplicate_block');
-  if (s.strayFence) return rejected('stray_fence');
-  const fresh = blockText.endsWith('\n') ? blockText.slice(0, -1) : blockText;
+function spliceText(s, fresh) {
   if (s.candidates.length === 0) {
     const kept = trimTrailingNewlines(s.lines.join('\n'));
-    return { ok: true, text: kept === '' ? fresh + '\n' : kept + '\n\n' + fresh + '\n' };
+    return kept === '' ? fresh + '\n' : kept + '\n\n' + fresh + '\n';
   }
   const { start, end } = s.candidates[0];
-  if (end < 0) return malformed(blockProblem(s.lines, s.candidates[0]) || 'unterminated');
-  return { ok: true, text: [...s.lines.slice(0, start), fresh, ...s.lines.slice(end + 1)].join('\n') };
+  return [...s.lines.slice(0, start), fresh, ...s.lines.slice(end + 1)].join('\n');
+}
+
+// The result must be read back as exactly one candidate, no mark, no lookalike, no stray fence: what the next parse
+// sees is what the splice meant.
+function readsBackAsOneBlock(text) {
+  const v = scanBody(text);
+  return v.ok && v.candidates.length === 1 && v.marks.length === 0 && !v.lookalike && !v.strayFence;
+}
+
+// spliceBody(body, blockText) -> {ok:true, text} with the block replaced (or appended after a blank line when the
+// body has none), or {ok:false, reason, detail?} for a body with two blocks, an orphan fence, any ambiguous markup
+// (also without a candidate: an open comment or fence would hide the appended block) or a block it cannot replace
+// safely. The output has LF line ends. Nothing of the body is echoed in a refusal.
+function spliceBody(body, blockText) {
+  if (typeof blockText !== 'string') return malformed('model');
+  const s = scanBody(body);
+  if (!s.ok) return malformed(s.detail);
+  if (s.lookalike || s.marks.length > 0) return rejected('ambiguous_markup');
+  if (s.candidates.length > 1) return rejected('duplicate_block');
+  if (s.strayFence) return rejected('stray_fence');
+  if (s.candidates.length === 1 && s.candidates[0].end < 0) return malformed(blockProblem(s.lines, s.candidates[0]) || 'unterminated');
+  const text = spliceText(s, blockText.endsWith('\n') ? blockText.slice(0, -1) : blockText);
+  return readsBackAsOneBlock(text) ? { ok: true, text } : rejected('ambiguous_markup');
 }
 
 module.exports = {
