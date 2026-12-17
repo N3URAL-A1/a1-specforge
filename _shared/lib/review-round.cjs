@@ -16,6 +16,9 @@
 // later round exits 1 (`owner_decision_pending`, recorded as refused, not counted) until a decision is
 // recorded. A decision is accepted only while one is pending, so nobody resets the counter in advance.
 // Exit 0 proceed|revise|decided / 1 owner decision required / 2 usage error, missing scope or untrusted log.
+// Lock: the chain read, every check, the rows rename and the gate line (appended by the facade at exit) are one step under
+// the gate-log lock, so parallel calls are serialised. A failure of the exit-time line after the rows were written leaves
+// k stray rows (`stray_tail_lines: k`); cut them (the repair in the rows_untrusted message) and call again.
 
 const { spawnSync } = require('child_process');
 const gateLog = require('./gate-log.cjs');
@@ -189,10 +192,19 @@ const NEXT = Object.freeze({
   decided: 'apply the owner decision (simplify/split: counter reset; accept: continue with the open findings as Known Issues)',
 });
 
-/** @returns {{root: string, records: object[]}} the verified chain of the scope ([] without a log) */
-function readChain(scope) {
+/**
+ * The verified chain of the scope ([] without a log). Every call shape reads the chain, decides and writes its line at exit,
+ * so the gate-log lock is taken before the read and kept until the line is appended (a second call waits, then sees it).
+ * @param {string} scope
+ * @param {boolean} [mustLog] true for `--findings`: the rows file is written before the line, so without a line to pin it
+ *   (no facade hook, skip-root checkout) the call is refused before any write; the other shapes then run without a lock.
+ * @returns {{root: string, records: object[]}}
+ */
+function readChain(scope, mustLog) {
   const ctx = gateLog.gitContext(process.cwd());
   if (!ctx) throw new UsageError('not_a_repo', 'not inside a git work tree');
+  const held = gateLog.holdLockForLog(ctx);
+  if (!held.ok && mustLog) throw new UsageError('log_inactive', 'no gate-log line will be written in this run, so the rows could not be pinned');
   const trusted = gateLog.readTrustedChain(ctx.root, scope);
   if (!trusted.ok && trusted.reason === 'no_log') return { root: ctx.root, records: [] };
   if (!trusted.ok) throw new UsageError('untrusted_log', `gate log of ${scope} does not verify (${trusted.why}); fix or restore it, the round count cannot be trusted`);
@@ -224,7 +236,7 @@ function runFindings(flags, scope) {
   const ctx = gateLog.gitContext(process.cwd());
   if (!ctx) throw new UsageError('not_a_repo', 'not inside a git work tree');
   const findings = intake.readFindings(ctx.root);
-  const { root, records } = readChain(scope);
+  const { root, records } = readChain(scope, true);
   if (findings.head !== flags.findings || worktreeHead(root) !== flags.findings) throw new UsageError('head_mismatch', 'the head argument, findings.json and the worktree HEAD must be the same commit');
   const round = roundRecords(records, 'pr').length + 1;
   const bad = intake.classProblems(round, findings);

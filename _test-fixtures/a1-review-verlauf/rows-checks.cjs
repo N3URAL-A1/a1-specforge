@@ -25,7 +25,9 @@ const frow = (round, ord, sev, cls, caused) => ({ v: 1, t: 'finding', round, key
 const srow = (round, ord, fixed) => ({ v: 1, t: 'sweep', round, key: `${round}.${ord}`, fixed, instances: 2, forms: 1, tests: 1 });
 
 function rowsFile(repo) { return rowsLib().rowsPath(repo, SCOPE); }
-function pinned(sha1) { return [{ gate: 'review-round-limit', rows_sha: sha1 }]; }
+// A real --findings round line (the pin accept-set of review-rows.cjs: gate, verdict/exit, kind pr, three integer counts).
+const roundLine = (sha1) => ({ gate: 'review-round-limit', verdict: 'fail', exit: 1, round_kind: 'pr', round_blockers: 0, round_majors: 1, round_minors: 0, rows_sha: sha1 });
+function pinned(sha1) { return [roundLine(sha1)]; }
 function throwsReason(fn, reason) {
   try { fn(); } catch (e) { assert(e && e.reason === reason, `want reason ${reason}, got ${e && e.reason} (${e && e.message})`); return e; }
   throw new Error(`no throw (wanted ${reason})`);
@@ -68,7 +70,7 @@ t('RW-PIN-LAST the pin is the rows_sha of the LAST record that carries one', () 
   const repo = newRepo('rw-last');
   const s1 = rowsLib().appendRows(repo, SCOPE, [], [frow(1, 1, 'M', 'fail-open')]);
   const s2 = rowsLib().appendRows(repo, SCOPE, pinned(s1), [srow(1, 1, true)]);
-  const chain = [{ gate: 'a', rows_sha: s1 }, { gate: 'b' }, { gate: 'c', rows_sha: s2 }, { gate: 'd' }];
+  const chain = [roundLine(s1), { gate: 'b' }, roundLine(s2), { gate: 'd' }];
   assert(rowsLib().verifyPin(chain, s2).ok === true, 'last pin should verify');
   assert(rowsLib().verifyPin(chain, s1).ok === false, 'an older pin must not verify');
 });

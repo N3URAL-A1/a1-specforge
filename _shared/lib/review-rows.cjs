@@ -5,7 +5,8 @@
 // One JSON object per line, LF, keys in a fixed order, written ONLY as a whole file through tmp-and-rename. The sha256 of
 // the content is pinned by the gate-log record of the call that wrote it (`rows_sha`), so a hand edit, a truncation, a
 // swapped file or a removed log line is detected before anything is appended (`rows_untrusted`). The file is not a source
-// of truth by itself: it is accepted only when its hash equals the pin of the last chain record that carries one, and an
+// of truth by itself: it is accepted only when its hash equals the pin of the last PIN record of the chain (a real round or
+// sweep line of the gates in PIN_SOURCES, never another record that merely carries `rows_sha`), and an
 // absent file equals an empty one (both hash to EMPTY_SHA). Crash window: the rows file is written before the log line
 // (the facade appends it at process exit); a kill in between leaves k extra lines, reported as `stray_tail_lines: k`.
 //
@@ -23,6 +24,7 @@ const RAW_CLASS_MAX = 80;
 const SLUG_MAX = 40;
 const SLUG_MIN = 2;
 const SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const UNCLASSIFIED = 'unclassified';
 const KEY_RE = /^[1-9][0-9]*\.[1-9][0-9]*$/;
 const PRINTABLE_ASCII_RE = /^[\x20-\x7e]*$/;
 const STRAY_SEARCH_MAX = 50;
@@ -52,13 +54,16 @@ function rowsPath(root, scope) {
 /**
  * Slug of a free class string: lower case, runs of other ASCII characters become one `-`, cut to 40 characters, no
  * leading or trailing `-`, at least 2 characters. Non-ASCII (any character outside printable ASCII) and more than 80 raw
- * characters are refused; a missing or blank class is `class_missing`.
+ * characters are refused; a missing or blank class is `class_missing`. The slug `unclassified` is the MINOR default
+ * only (FR-012): for any `sev` other than `m` it is `class_invalid`.
+ * @param {*} raw @param {string} [sev] row severity `B`, `M` or `m`
  * @returns {{ok: true, slug: string} | {ok: false, reason: 'class_missing'|'class_invalid'}}
  */
-function classSlug(raw) {
+function classSlug(raw, sev) {
   if (typeof raw !== 'string' || raw.trim() === '') return { ok: false, reason: 'class_missing' };
   if (raw.length > RAW_CLASS_MAX || !PRINTABLE_ASCII_RE.test(raw)) return { ok: false, reason: 'class_invalid' };
   const slug = raw.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, SLUG_MAX).replace(/-+$/, '');
+  if (slug === UNCLASSIFIED && sev !== 'm') return { ok: false, reason: 'class_invalid' };
   return slug.length >= SLUG_MIN ? { ok: true, slug } : { ok: false, reason: 'class_invalid' };
 }
 
@@ -72,7 +77,7 @@ function validateRow(row) {
   if (row.t === 'finding') {
     const ok = common && sameKeys(row, FINDING_KEYS) && REVIEWERS.includes(row.reviewer) && SEVERITIES.includes(row.sev)
       && typeof row.class === 'string' && row.class.length >= SLUG_MIN && row.class.length <= SLUG_MAX && SLUG_RE.test(row.class)
-      && typeof row.caused === 'boolean';
+      && (row.class !== UNCLASSIFIED || row.sev === 'm') && typeof row.caused === 'boolean';
     return ok ? { ok: true } : { ok: false, reason: 'finding_row_invalid' };
   }
   if (row.t === 'sweep') {
@@ -134,15 +139,40 @@ function readRows(root, scope) {
   return { text, rows: parseRows(text), sha: sha256(text) };
 }
 
+const okVerdictExit = (r) => (r.verdict === 'pass' && r.exit === 0) || (r.verdict === 'fail' && r.exit === 1);
+
+/** A counted `--findings` round of the round gate: the fields a real round writes, not refused, not a decision. */
+function isRoundPin(r) {
+  return r.round_kind === 'pr' && Number.isInteger(r.round_blockers) && Number.isInteger(r.round_majors) && Number.isInteger(r.round_minors)
+    && r.round_state !== 'refused' && typeof r.round_decision !== 'string';
+}
+
+/** A sweep line (Wave 3 writes it): carries the sweep round number. */
+const isSweepPin = (r) => Number.isInteger(r.sweep_round);
+
+// The accept-set of the pin (spec 057 T8, review round 1 SEC-1): gate id -> shape check. A `rows_sha` on any other record
+// (another gate, an error line, a decision, a refused round, a plan round) is never a pin. Residual (T12): the chain is
+// unkeyed, so an actor who rewrites it can also write a well-formed line of these gates; a forged round line is counted
+// as a round, a forged sweep line is not.
+const PIN_SOURCES = Object.freeze({ 'review-round-limit': isRoundPin, 'review-sweep': isSweepPin });
+const PIN_GATES = Object.freeze(Object.keys(PIN_SOURCES));
+
+/** True when the chain record may carry the rows pin. */
+function isPinRecord(r) {
+  if (r === null || typeof r !== 'object' || typeof r.rows_sha !== 'string') return false;
+  const check = Object.prototype.hasOwnProperty.call(PIN_SOURCES, r.gate) ? PIN_SOURCES[r.gate] : null;
+  return check !== null && okVerdictExit(r) && check(r);
+}
+
 /**
- * The pin: `rows_sha` of the LAST chain record that carries one; with none, the empty state.
+ * The pin: `rows_sha` of the LAST pin record (see PIN_SOURCES) of the chain; with none, the empty state.
  * @param {object[]} records verified gate-log records, oldest first
  * @param {string} sha sha256 of the file content (EMPTY_SHA for an absent file)
  * @returns {{ok: boolean, expected: string}}
  */
 function verifyPin(records, sha) {
   let expected = EMPTY_SHA;
-  for (const r of records) if (r && typeof r.rows_sha === 'string') expected = r.rows_sha;
+  for (const r of records) if (isPinRecord(r)) expected = r.rows_sha;
   return { ok: sha === expected, expected };
 }
 
@@ -166,6 +196,8 @@ function assertPinned(root, scope, records) {
   const sha = sha256(text);
   const pin = verifyPin(records, sha);
   if (!pin.ok) {
+    // A tool writes whole files by rename, so a last line without LF is a hand edit, not a crash window.
+    if (text !== '' && !text.endsWith('\n')) throw new RowsError('partial_tail');
     const k = strayTailLines(pin.expected, text);
     throw k === null ? new RowsError('unrecoverable') : new RowsError('stray_tail', k);
   }
@@ -182,7 +214,7 @@ function assertPinned(root, scope, records) {
 function appendRows(root, scope, records, newRows) {
   for (const row of newRows) {
     const v = validateRow(row);
-    if (!v.ok) throw Object.assign(new Error(`row_invalid: ${v.reason}`), { reason: 'row_invalid' });
+    if (!v.ok) throw Object.assign(new Error(`row_invalid: ${v.reason}`), { reason: 'row_invalid', usage: true });
   }
   const { text, sha } = assertPinned(root, scope, records);
   if (newRows.length === 0) return sha; // a clean round: the file is created only when there is a row to write
@@ -195,4 +227,4 @@ function appendRows(root, scope, records, newRows) {
   return sha256(next);
 }
 
-module.exports = { ROWS_NAME, EMPTY_SHA, RowsError, rowsPath, classSlug, validateRow, readRows, readText, parseRows, verifyPin, assertPinned, appendRows, sha256 };
+module.exports = { ROWS_NAME, EMPTY_SHA, PIN_GATES, RowsError, rowsPath, classSlug, validateRow, readRows, readText, parseRows, verifyPin, assertPinned, appendRows, sha256 };

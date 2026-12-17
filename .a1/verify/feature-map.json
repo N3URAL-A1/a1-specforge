@@ -820,9 +820,7 @@
       "title": "a1-tools review",
       "kind": "cli",
       "paths": [
-        "_shared/lib/review-intake.cjs",
-        "_shared/lib/review-round.cjs",
-        "_shared/lib/review-rows.cjs"
+        "_shared/lib/review-round.cjs"
       ],
       "reach": [
         "bash",
@@ -845,6 +843,25 @@
         "stdout": "\"state\":\"revise\"[\\s\\S]*\"rounds_left\":1"
       },
       "timeout_ms": 30000
+    },
+    {
+      "id": "review-findings",
+      "title": "a1-tools review round --findings (rows intake and pinned rows)",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/review-intake.cjs",
+        "_shared/lib/review-rows.cjs"
+      ],
+      "reach": [
+        "bash",
+        "-c",
+        "root=\"$PWD\"; d=\"$(mktemp -d \"$TMPDIR/rf.XXXXXX\")\" && mkdir \"$d/.a1-review\" && cd \"$d\" && git init -q . && git -c user.name=fx -c user.email=fx@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m base && h=\"$(git rev-parse HEAD)\" && printf '{\"schema_version\":2,\"head_sha\":\"%s\",\"blocker\":[],\"major\":[{\"source\":\"reinhard\",\"class\":\"fail-open\"}],\"minor\":[]}' \"$h\" > .a1-review/findings.json && node \"$root/_shared/a1-tools.cjs\" review round --kind pr --findings \"$h\" --phase verify-pilot-findings"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "\"state\":\"revise\"[\\s\\S]*\"findings\":\\[\\{\"key\":\"1\\.1\",\"sev\":\"M\",\"class\":\"fail-open\""
+      },
+      "timeout_ms": 60000
     },
     {
       "id": "run",

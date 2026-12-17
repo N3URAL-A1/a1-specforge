@@ -304,6 +304,38 @@ function lockDirFor(defaultParent) {
   return want;
 }
 
+// The lock a gate command took with holdLockForLog: kept until this process has appended its line (spec 057 review round 1).
+let heldLock = null;
+
+/**
+ * For a gate whose state check, state write and log line must be one step (`review round`: chain read, pin check, rows
+ * rename, line at exit): takes the gate-log lock now. appendGateLine at exit uses this lock and releases it after the
+ * append; the exit handler releases it when no line is written. Refuses (`log_inactive`) when no line will be appended:
+ * no facade hook (intent child, direct call) or a skip-root checkout.
+ * @param {{root: string, commonDir: string}} ctx gitContext of the working directory
+ * @returns {{ok: boolean, reason?: string}}
+ */
+function holdLockForLog(ctx) {
+  if (heldLock !== null) return { ok: true };
+  if (!hookInstalled || hookScope === null || skipRoot(ctx.root)) return { ok: false, reason: 'log_inactive' };
+  heldLock = acquireLock(lockDirFor(ctx.commonDir));
+  return { ok: true };
+}
+
+function takeHeldLock(lockDir) {
+  if (heldLock === null || heldLock.dir !== lockDir) return null;
+  const lock = heldLock;
+  heldLock = null;
+  return lock;
+}
+
+function releaseHeldLock() {
+  if (heldLock === null) return;
+  const lock = heldLock;
+  heldLock = null;
+  releaseLock(lock);
+}
+
 /**
  * Append one record. Never throws away a failure: the caller reports it.
  *
@@ -316,7 +348,8 @@ function appendGateLine(rec) {
   assertContained(rec.root, scope, file);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   assertContained(rec.root, scope, file);
-  const lock = acquireLock(lockDirFor(rec.commonDir || path.dirname(file)));
+  const lockDir = lockDirFor(rec.commonDir || path.dirname(file));
+  const lock = takeHeldLock(lockDir) || acquireLock(lockDir);
   try {
     if (rec.commonDir) ensureExcluded(rec.commonDir); // inside the lock: one writer edits info/exclude at a time (SEC-7)
     const existing = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
@@ -628,6 +661,8 @@ function installGateLog(argv, registryText) {
     pendingExtra = null;
     try { recordRun(gateId, scope, code, dir, { startedAt, durationMs, extra }); } catch (e) {
       process.stderr.write(`gate-log: could not append the line for ${gateId}: ${e.message}\n`);
+    } finally {
+      releaseHeldLock();
     }
   });
   return stripped.argv;
@@ -637,5 +672,5 @@ module.exports = {
   ZERO_HASH, UNSCOPED, EXCLUDE_PATTERN, EXCLUDE_PATTERNS, SCOPE_RE,
   validateScope, verdictForExit, appendGateLine, verifyChain, verifyChainText, matchInvoke, stripPhase,
   installGateLog, readTrustedChain, setRecordExtra, gitContext, ensureExcluded, projectDirOf, stealStaleLock, assertContained,
-  acquireLock, releaseLock, currentScope, logPathFor, readCapped,
+  acquireLock, releaseLock, holdLockForLog, currentScope, logPathFor, readCapped,
 };

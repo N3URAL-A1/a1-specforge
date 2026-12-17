@@ -16,7 +16,10 @@ const { classSlug } = require('./review-rows.cjs');
 const REVIEW_DIR = '.a1-review';
 const FINDINGS_FILE = 'findings.json';
 const MAX_BYTES = 1024 * 1024;
-const MAX_ENTRIES = 200;
+// `pr findings` caps each reviewer block array at 200 (pr-findings-validate MAX_ENTRIES); the merge of the two sources
+// can put every entry of both blocks into one severity, so the merged file holds up to 2 x 200 per severity.
+const SOURCE_ARRAY_MAX = 200;
+const MAX_ENTRIES = 2 * SOURCE_ARRAY_MAX;
 const SCHEMA_VERSION = 2;
 const SOURCES = Object.freeze(['reinhard', 'samuel', 'reinhard+samuel']);
 const SEVERITIES = Object.freeze([['blocker', 'B'], ['major', 'M'], ['minor', 'm']]);
@@ -102,7 +105,7 @@ function numbered(round, findings) {
 /** Slug of one entry: MINOR without class is `unclassified`; BLOCKER and MAJOR need one. */
 function slugOf(sev, entry) {
   if (sev === 'm' && (entry.class === null || entry.class.trim() === '')) return { ok: true, slug: UNCLASSIFIED };
-  return classSlug(entry.class);
+  return classSlug(entry.class, sev);
 }
 
 /** @returns {{key: string, reason: string}[]} problem keys only (never a title or a class text) */
