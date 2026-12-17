@@ -33,6 +33,8 @@ const { envWithoutGitRedirects } = require('./git-env.cjs');
 const ZERO_HASH = '0'.repeat(64);
 const UNSCOPED = '_unscoped';
 const EXCLUDE_PATTERN = '.a1/phases/*/gate-log.jsonl';
+// spec 057: the pinned rows file of the class sweep sits next to the log and is never committed either.
+const EXCLUDE_PATTERNS = Object.freeze([EXCLUDE_PATTERN, '.a1/phases/*/review-rows.jsonl']);
 const LOG_NAME = 'gate-log.jsonl';
 const LOCK_NAME = 'a1-gate-log.lock.d';
 const LOCK_OVERRIDE_ENV = 'A1_GATE_LOG_LOCK_DIR';
@@ -62,6 +64,13 @@ const EXTRA_RULES = Object.freeze({
   // pr-blocker-evidence (pr-findings.cjs, spec 054 FR-013): BLOCKERs the check looked at and how many stayed unverified.
   blockers_checked: (v) => Number.isInteger(v) && v >= 0,
   unverified: (v) => Number.isInteger(v) && v >= 0,
+  // spec 057 (review-rounds class sweep): minors of a --findings round, the sha256 of the pinned rows file, the sweep record.
+  round_minors: (v) => Number.isInteger(v) && v >= 0,
+  rows_sha: (v) => typeof v === 'string' && HEX64_RE.test(v),
+  sweep_round: (v) => Number.isInteger(v) && v >= 0,
+  sweep_findings: (v) => Number.isInteger(v) && v >= 0,
+  sweep_instances: (v) => Number.isInteger(v) && v >= 0,
+  sweep_tests: (v) => Number.isInteger(v) && v >= 0,
 });
 const CORE_KEYS = Object.freeze(['ts', 'gate', 'verdict', 'exit', 'head_sha', 'scope', 'prev', 'started_at', 'duration_ms']);
 const KEY_NOTE_MAX = 40;
@@ -158,14 +167,17 @@ function ensureExcluded(commonDir) {
   const file = path.join(commonDir, 'info', 'exclude');
   let text = '';
   try { text = fs.readFileSync(file, 'utf8'); } catch (_e) { /* created below */ }
-  if (text.split('\n').some((l) => l.trim() === EXCLUDE_PATTERN)) return false;
+  const present = new Set(text.split('\n').map((l) => l.trim()));
+  // Every missing pattern is added: an existing clone holds the first one only, so no early return on it.
+  const missing = EXCLUDE_PATTERNS.filter((p) => !present.has(p));
+  if (missing.length === 0) return false;
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.appendFileSync(file, `${text === '' || text.endsWith('\n') ? '' : '\n'}${EXCLUDE_PATTERN}\n`, 'utf8');
+    fs.appendFileSync(file, `${text === '' || text.endsWith('\n') ? '' : '\n'}${missing.join('\n')}\n`, 'utf8');
   } catch (e) {
     // a read-only common .git (the outer sandbox): keep the gate line, say so once; outer-sandbox.sh adds the pattern outside
     if (e.code !== 'EROFS') throw e;
-    process.stderr.write(`gate-log: ${file} is on a read-only file system; the exclude pattern ${EXCLUDE_PATTERN} was not added (the gate line is kept)\n`);
+    process.stderr.write(`gate-log: ${file} is on a read-only file system; the exclude pattern ${missing.join(', ')} was not added (the gate line is kept)\n`);
     return false;
   }
   return true;
@@ -346,7 +358,8 @@ function shapeProblem(rec) {
   if ('reused' in rec && !EXTRA_RULES.reused(rec.reused)) return 'reused is not a boolean';
   if ('ci_evidence_why' in rec && !EXTRA_RULES.ci_evidence_why(rec.ci_evidence_why)) return 'ci_evidence_why is malformed';
   if ('scanned' in rec && !EXTRA_RULES.scanned(rec.scanned)) return 'scanned is not a non-negative integer';
-  for (const k of ['round_kind', 'round_blockers', 'round_majors', 'round_size', 'round_decision', 'round_state', 'blockers_checked', 'unverified']) {
+  for (const k of ['round_kind', 'round_blockers', 'round_majors', 'round_size', 'round_decision', 'round_state', 'blockers_checked', 'unverified',
+    'round_minors', 'rows_sha', 'sweep_round', 'sweep_findings', 'sweep_instances', 'sweep_tests']) {
     if (k in rec && !EXTRA_RULES[k](rec[k])) return `${k} is malformed`;
   }
   return null;
@@ -621,7 +634,7 @@ function installGateLog(argv, registryText) {
 }
 
 module.exports = {
-  ZERO_HASH, UNSCOPED, EXCLUDE_PATTERN, SCOPE_RE,
+  ZERO_HASH, UNSCOPED, EXCLUDE_PATTERN, EXCLUDE_PATTERNS, SCOPE_RE,
   validateScope, verdictForExit, appendGateLine, verifyChain, verifyChainText, matchInvoke, stripPhase,
   installGateLog, readTrustedChain, setRecordExtra, gitContext, ensureExcluded, projectDirOf, stealStaleLock, assertContained,
   acquireLock, releaseLock, currentScope, logPathFor, readCapped,

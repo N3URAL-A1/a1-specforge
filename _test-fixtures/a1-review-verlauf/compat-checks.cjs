@@ -1,0 +1,103 @@
+'use strict';
+// Wave 1 compatibility goldens CG-01..CG-12: the counts-only, decision and plan-kind calls of `review round` and
+// `historyFrom` behave exactly as at the base commit b599d17. GOLD holds the stdout and exit code of every call,
+// recorded once from the base (git archive) and pinned as literals; the checks never recompute them.
+//
+//   node compat-checks.cjs          (run by run-tests.sh)
+//   A1_RV_RECORD=1 node compat-checks.cjs   prints the recorded JSON instead of checking (used once, against the base)
+
+const { newRepo, cli, t, assert, summary } = require('./gate-lib.cjs');
+
+const P = (...a) => ['review', 'round', ...a];
+const PLAN = (...a) => P('--kind', 'plan', ...a, '--phase', 'p1');
+const PR = (...a) => P('--kind', 'pr', ...a, '--phase', 'pr-1');
+
+const SCENARIOS = [
+  ['CG-01 plan fail round', [PLAN('--blockers', '2', '--majors', '1', '--size', '100')]],
+  ['CG-02 plan second fail stops for the owner', [PLAN('--blockers', '2', '--majors', '1', '--size', '100'), PLAN('--blockers', '1', '--majors', '0', '--size', '110')]],
+  ['CG-03 pending refusal', [PLAN('--blockers', '1', '--majors', '0'), PLAN('--blockers', '1', '--majors', '0'), PLAN('--blockers', '0', '--majors', '0')]],
+  ['CG-04 decision split', [PLAN('--blockers', '1', '--majors', '0'), PLAN('--blockers', '1', '--majors', '0'), PLAN('--decision', 'split')]],
+  ['CG-05 pr pass', [PR('--blockers', '0', '--majors', '0')]],
+  ['CG-06 pr fail revise', [PR('--blockers', '0', '--majors', '2')]],
+  ['CG-07 pr two rounds stop for the owner', [PR('--blockers', '0', '--majors', '2'), PR('--blockers', '1', '--majors', '0')]],
+  ['CG-08 pr accept refused with a BLOCKER', [PR('--blockers', '0', '--majors', '2'), PR('--blockers', '1', '--majors', '0'), PR('--decision', 'accept')]],
+  ['CG-09 plan pass-with-majors', [PLAN('--blockers', '0', '--majors', '3')]],
+  ['CG-10 counts with --minors and a 30 percent growth', [PLAN('--blockers', '1', '--majors', '0', '--minors', '4', '--size', '100'), PLAN('--blockers', '1', '--majors', '0', '--minors', '2', '--size', '130')]],
+  ['CG-11 pr counts-only after a simplify decision', [PR('--blockers', '0', '--majors', '1'), PR('--blockers', '0', '--majors', '1'), PR('--decision', 'simplify'), PR('--blockers', '0', '--majors', '1', '--minors', '2')]],
+];
+
+// A hand-built old chain (counts-only lines, a refused round, a decision, a plan round, a line of another gate).
+const OLD_CHAIN = [
+  { gate: 'review-round-limit', round_kind: 'pr', verdict: 'fail', round_blockers: 0, round_majors: 2 },
+  { gate: 'review-round-limit', round_kind: 'pr', verdict: 'fail', round_blockers: 1, round_majors: 0, round_size: 90 },
+  { gate: 'review-round-limit', round_kind: 'pr', verdict: 'fail', round_blockers: 0, round_majors: 1, round_state: 'refused' },
+  { gate: 'review-round-limit', round_kind: 'pr', verdict: 'pass', round_decision: 'split' },
+  { gate: 'review-round-limit', round_kind: 'plan', verdict: 'pass', round_blockers: 0, round_majors: 0 },
+  { gate: 'review-round-limit', round_kind: 'pr', verdict: 'error', exit: 2 },
+  { gate: 'pr-merge-check', round_kind: 'pr', verdict: 'pass', round_blockers: 5, round_majors: 5 },
+  { gate: 'review-round-limit', round_kind: 'pr', verdict: 'pass', round_blockers: 0, round_majors: 0, round_minors: 3 },
+];
+
+// Recorded once from the base commit (git archive b599d17), stdout verbatim. The `next` texts repeat on purpose.
+const NEXT_REVISE = 'one revision round; the next review checks only the open findings and the changed sections (delta)';
+const NEXT_OWNER = 'stop; ask the owner via AskUserQuestion: simplify, split or accept; record it with --decision';
+const NEXT_DECIDED = 'apply the owner decision (simplify/split: counter reset; accept: continue with the open findings as Known Issues)';
+const NEXT_PENDING = 'stop; no further round before the owner decision is recorded with --decision';
+const NEXT_PROCEED = 'continue; for kind plan, turn every MAJOR into a plan task or a Known Issue (no new audit round)';
+const R_PLAN_FAIL_2_1 = [0, '{"gate":"review-round-limit","kind":"plan","verdict":"fail","blockers":2,"majors":1,"max_rounds_without_pass":2,"ok":true,"state":"revise","rounds_without_pass":1,"rounds_left":1,"split_candidate":false,"growth_pct":0,"scope":"p1","next":"' + NEXT_REVISE + '"}\n'];
+const R_PLAN_FAIL_1_0 = [0, '{"gate":"review-round-limit","kind":"plan","verdict":"fail","blockers":1,"majors":0,"max_rounds_without_pass":2,"ok":true,"state":"revise","rounds_without_pass":1,"rounds_left":1,"split_candidate":false,"growth_pct":null,"scope":"p1","next":"' + NEXT_REVISE + '"}\n'];
+const R_PLAN_STOP = [1, '{"gate":"review-round-limit","kind":"plan","verdict":"fail","blockers":1,"majors":0,"max_rounds_without_pass":2,"ok":false,"state":"owner_decision","rounds_without_pass":2,"rounds_left":0,"split_candidate":false,"growth_pct":null,"scope":"p1","next":"' + NEXT_OWNER + '"}\n'];
+const R_PR_REVISE_0_2 = [0, '{"gate":"review-round-limit","kind":"pr","verdict":"fail","blockers":0,"majors":2,"max_rounds_without_pass":2,"ok":true,"state":"revise","rounds_without_pass":1,"rounds_left":1,"split_candidate":false,"growth_pct":null,"scope":"pr-1","next":"' + NEXT_REVISE + '"}\n'];
+const R_PR_REVISE_0_1 = [0, '{"gate":"review-round-limit","kind":"pr","verdict":"fail","blockers":0,"majors":1,"max_rounds_without_pass":2,"ok":true,"state":"revise","rounds_without_pass":1,"rounds_left":1,"split_candidate":false,"growth_pct":null,"scope":"pr-1","next":"' + NEXT_REVISE + '"}\n'];
+const R_PR_STOP_1_0 = [1, '{"gate":"review-round-limit","kind":"pr","verdict":"fail","blockers":1,"majors":0,"max_rounds_without_pass":2,"ok":false,"state":"owner_decision","rounds_without_pass":2,"rounds_left":0,"split_candidate":false,"growth_pct":null,"scope":"pr-1","next":"' + NEXT_OWNER + '"}\n'];
+const R_DECIDED = (kind, decision, scope) => [0, '{"ok":true,"gate":"review-round-limit","kind":"' + kind + '","state":"decided","decision":"' + decision + '","rounds_without_pass":0,"scope":"' + scope + '","next":"' + NEXT_DECIDED + '"}\n'];
+
+const GOLD = {
+  'CG-01': [R_PLAN_FAIL_2_1],
+  'CG-02': [R_PLAN_FAIL_2_1, [1, '{"gate":"review-round-limit","kind":"plan","verdict":"fail","blockers":1,"majors":0,"max_rounds_without_pass":2,"ok":false,"state":"owner_decision","rounds_without_pass":2,"rounds_left":0,"split_candidate":false,"growth_pct":10,"scope":"p1","next":"' + NEXT_OWNER + '"}\n']],
+  'CG-03': [R_PLAN_FAIL_1_0, R_PLAN_STOP, [1, '{"gate":"review-round-limit","kind":"plan","verdict":"pass","blockers":0,"majors":0,"max_rounds_without_pass":2,"ok":false,"state":"owner_decision_pending","rounds_without_pass":2,"rounds_left":0,"split_candidate":false,"growth_pct":null,"scope":"p1","next":"' + NEXT_PENDING + '"}\n']],
+  'CG-04': [R_PLAN_FAIL_1_0, R_PLAN_STOP, R_DECIDED('plan', 'split', 'p1')],
+  'CG-05': [[0, '{"gate":"review-round-limit","kind":"pr","verdict":"pass","blockers":0,"majors":0,"max_rounds_without_pass":2,"ok":true,"state":"proceed","rounds_without_pass":0,"rounds_left":2,"split_candidate":false,"growth_pct":null,"scope":"pr-1","next":"' + NEXT_PROCEED + '"}\n']],
+  'CG-06': [R_PR_REVISE_0_2],
+  'CG-07': [R_PR_REVISE_0_2, R_PR_STOP_1_0],
+  'CG-08': [R_PR_REVISE_0_2, R_PR_STOP_1_0, [2, '{"ok":false,"reason":"blocker_not_acceptable"}\n']],
+  'CG-09': [[0, '{"gate":"review-round-limit","kind":"plan","verdict":"pass-with-majors","blockers":0,"majors":3,"max_rounds_without_pass":2,"ok":true,"state":"proceed","rounds_without_pass":0,"rounds_left":2,"split_candidate":false,"growth_pct":null,"scope":"p1","next":"' + NEXT_PROCEED + '"}\n']],
+  'CG-10': [[0, '{"gate":"review-round-limit","kind":"plan","verdict":"fail","blockers":1,"majors":0,"max_rounds_without_pass":2,"ok":true,"state":"revise","rounds_without_pass":1,"rounds_left":1,"split_candidate":false,"growth_pct":0,"scope":"p1","next":"' + NEXT_REVISE + '"}\n'],
+    [1, '{"gate":"review-round-limit","kind":"plan","verdict":"fail","blockers":1,"majors":0,"max_rounds_without_pass":2,"ok":false,"state":"owner_decision","rounds_without_pass":2,"rounds_left":0,"split_candidate":true,"growth_pct":30,"scope":"p1","next":"' + NEXT_OWNER + '"}\n']],
+  'CG-11': [R_PR_REVISE_0_1, [1, '{"gate":"review-round-limit","kind":"pr","verdict":"fail","blockers":0,"majors":1,"max_rounds_without_pass":2,"ok":false,"state":"owner_decision","rounds_without_pass":2,"rounds_left":0,"split_candidate":false,"growth_pct":null,"scope":"pr-1","next":"' + NEXT_OWNER + '"}\n'], R_DECIDED('pr', 'simplify', 'pr-1'), R_PR_REVISE_0_1],
+  'CG-12': [
+    { blockers: 0, majors: 2, size: null, refused: false },
+    { blockers: 1, majors: 0, size: 90, refused: false },
+    { blockers: 0, majors: 1, size: null, refused: true },
+    { decision: 'split' },
+    { blockers: 0, majors: 0, size: null, refused: false },
+  ],
+};
+
+function runScenario(calls) {
+  const repo = newRepo('cg');
+  return calls.map((args) => {
+    const r = cli(repo, args);
+    return [r.code, r.out];
+  });
+}
+
+if (process.env.A1_RV_RECORD === '1') {
+  const rec = {};
+  for (const [label, calls] of SCENARIOS) rec[label.slice(0, 5)] = runScenario(calls);
+  rec['CG-12'] = require('../../_shared/lib/review-round.cjs').historyFrom(OLD_CHAIN, 'pr');
+  process.stdout.write(`${JSON.stringify(rec, null, 1)}\n`);
+} else {
+  for (const [label, calls] of SCENARIOS) {
+    t(label, () => {
+      const got = runScenario(calls);
+      const want = GOLD[label.slice(0, 5)];
+      assert(JSON.stringify(got) === JSON.stringify(want), `golden differs:\nwant ${JSON.stringify(want)}\ngot  ${JSON.stringify(got)}`);
+    });
+  }
+  t('CG-12 historyFrom over a hand-built old chain equals the base result', () => {
+    const got = require('../../_shared/lib/review-round.cjs').historyFrom(OLD_CHAIN, 'pr');
+    assert(JSON.stringify(got) === JSON.stringify(GOLD['CG-12']), `want ${JSON.stringify(GOLD['CG-12'])} got ${JSON.stringify(got)}`);
+  });
+  summary();
+}

@@ -81,14 +81,34 @@ function auditVerdict(r, kind) {
 function historyFrom(records, kind) {
   const out = [];
   for (const r of records) {
-    if (r.gate !== GATE || r.round_kind !== kind || r.verdict === 'error') continue;
+    if (!isOwnRecord(r, kind)) continue;
     if (typeof r.round_decision === 'string') out.push({ decision: r.round_decision });
-    else if (Number.isInteger(r.round_blockers) && Number.isInteger(r.round_majors)) {
+    else if (isCountedRound(r)) {
       const size = Number.isInteger(r.round_size) ? r.round_size : null;
       out.push({ blockers: r.round_blockers, majors: r.round_majors, size, refused: r.round_state === 'refused' });
     }
   }
   return out;
+}
+
+/** A record of this gate and kind that is not a usage error. */
+function isOwnRecord(r, kind) {
+  return r.gate === GATE && r.round_kind === kind && r.verdict !== 'error';
+}
+
+/** A round record (integer counts) as opposed to a decision. */
+function isCountedRound(r) {
+  return Number.isInteger(r.round_blockers) && Number.isInteger(r.round_majors);
+}
+
+/**
+ * The raw chain records of the rounds of one kind: gate review-round-limit, verdict not `error`, integer counts and
+ * not refused (a decision, a usage error, a refused round and every other gate are absent). Spec 057 FR-006.
+ * @param {object[]} records verified gate-log records, oldest first
+ * @param {string} kind
+ */
+function roundRecords(records, kind) {
+  return records.filter((r) => isOwnRecord(r, kind) && typeof r.round_decision !== 'string' && isCountedRound(r) && r.round_state !== 'refused');
 }
 
 /**
@@ -217,4 +237,4 @@ function cmdReviewRound(rest) {
   }
 }
 
-module.exports = { cmdReviewRound, evaluateRound, evaluateDecision, historyFrom, GATE, MAX_ROUNDS_WITHOUT_PASS };
+module.exports = { cmdReviewRound, evaluateRound, evaluateDecision, historyFrom, roundRecords, GATE, MAX_ROUNDS_WITHOUT_PASS };

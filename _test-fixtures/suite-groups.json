@@ -59,6 +59,7 @@
       "a1-reservations/run-tests.sh",
       "a1-retro-validate/run-tests.sh",
       "a1-review-round/run-tests.sh",
+      "a1-review-verlauf/run-tests.sh",
       "a1-schema-check/parser/run-parser.sh",
       "a1-schema-check/run-tests.sh",
       "a1-suite-runner/run-tests.sh",
