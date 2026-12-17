@@ -3,7 +3,9 @@
 // from the reader (CommonMark, GitHub)" (FR-012, FR-014, threat T3). Owner decision SIMPLIFY: no Markdown modelling, a COUNT
 // RULE on the raw text (house precedent: spec 055 count rule). The whole text is normalised in one pass; the name
 // `reviewverlauf` (N1) and the name `a1verlauf` (N2) are counted. 0/0 reads `missing`, 1/1 plus the exact lines is parsed,
-// everything else is refused as `ambiguous_markup` (with a fixed hint). Consequence: the reader can never see two blocks.
+// everything else is refused as `ambiguous_markup` (with a fixed hint); 1/1 without the exact block lines is `malformed`
+// `block_lines`. Round 3 (named references, reserved class words): every well-formed named reference `&name;` is dropped by
+// the scanner, a class slug that holds a name is refused (`class_reserved`). Consequence: the reader can never see two blocks.
 //
 // Invariant checked here: for EVERY form, `ok` implies the reader view shows AT MOST ONE block. The reader view is hard-coded
 // per form and cross-checked with markdown-it-py when it is importable (skipped cleanly otherwise). A reader "block" is an H2
@@ -73,6 +75,30 @@ const decoyOnly = (h) => G + '\n' + h + '\n';
 const decoyFenced = (h) => G + '\n' + h + '\n\n' + FORGED;
 const AMB = 'ambiguous_markup';
 
+// Round 3: named references that decode to an invisible character split the names for a scanner that keeps their letters.
+// The 13 forms of the review, each in a decoy heading, in a decoy fence info, and in both (a forged block next to the real one).
+const NAMED_FORMS = ['&NegativeThinSpace;', '&NegativeMediumSpace;', '&NegativeThickSpace;', '&NegativeVeryThinSpace;', '&NoBreak;', '&InvisibleTimes;', '&it;',
+  '&InvisibleComma;', '&ic;', '&ApplyFunction;', '&af;', '&lrm;', '&rlm;'];
+const G0 = ['## Review-Verlauf', '', '```a1-verlauf', 'v1 rounds=0 rows=0 legacy=0 decisions=none', COLUMNS, '```'].join('\n') + '\n';
+const NAMED_CASES = [
+  ...NAMED_FORMS.flatMap((ref) => {
+    const id = ref.replace(/[&;]/g, '');
+    return [
+      ['NAMED-' + id + '-HEADING', G + '\n## Review' + ref + '-Verlauf\n', 1, AMB],
+      ['NAMED-' + id + '-INFO', G + '\n```a1' + ref + '-verlauf\nx\n```\n', 1, AMB],
+      ['NAMED-' + id + '-BOTH', G0 + '\n## Review' + ref + '-Verlauf\n\n```a1' + ref + '-verlauf\nv1 rounds=9\n```\n', 2, AMB],
+    ];
+  }),
+  ['NAMED-MINIMAL-1', G0 + '\n## Review&NoBreak;-Verlauf\n\n```a1&NegativeThinSpace;-verlauf\nv1 rounds=9\n```\n', 2, AMB],
+  ['NAMED-MINIMAL-2', '<!--\n' + G0 + '-->\n## Re&NegativeVeryThinSpace;view-Verlauf\n\n```a1-ver&NegativeVeryThinSpace;lauf\nv1 rounds=9\n```\n', 1, AMB],
+  ['NAMED-LOWER-CASE-NAME', decoyFenced('## Review&nobreak;-Verlauf'), 1, AMB],
+  ['NAMED-LONG-NAME-31', decoyFenced('## Review&a' + 'b'.repeat(30) + ';-Verlauf'), 1, AMB],
+  // numeric reference with ten digits (cap is 32): decoded, the heading name is counted
+  ['DIGIT-CAP-10', G + '\n&#0000000082;eview-Verlauf\n', 1, AMB],
+  // named reference WITHOUT the semicolon: CommonMark does not decode it, the letters stay; accepted residual (browsers decode it in HTML blocks only)
+  ['RESIDUAL-NO-SEMICOLON-HEADING-ONLY', G + '\n## Review&shy-Verlauf\n', 1, 'ok'],
+];
+
 // ---- corpus: [name, body, reader blocks (hard-coded), expected answer under the count rule] ----------------------------
 const CORPUS = [
   // one name each, exact lines: ok. Markup around the block is not modelled; at most one block for the reader.
@@ -132,12 +158,12 @@ const CORPUS = [
   ['LIST-FENCE-DEDENT', G + '\n- a\n  ```\n  x\n' + F, 2, AMB],
   ['LIST-MARKER-FENCE', G + '\n- ```\n  x\n  ```\n\n' + F, 2, AMB],
   ['HEADING-IN-QUOTE', G + '\n' + prefixed(F, '> '), 2, AMB],
-  // one name each but the exact lines are not found: refused
-  ['BOM-BEFORE-BLOCK', ch(0xfeff) + G, 0, AMB],
-  ['CR-ONLY', G.split('\n').join('\r'), 1, AMB],
-  ['HEADING-INDENTED-BLOCK', ' ' + G, 1, AMB],
-  ['OWNED-WINDOW', '## Review-Verlauf\n\nprose\nprose\nprose\n```a1-verlauf\nx\n```\n', 1, AMB],
-  ['QUOTED-BLOCK', prefixed(G, '> '), 1, AMB],
+  // one name each but the exact lines are not found: malformed block_lines (no hint)
+  ['BOM-BEFORE-BLOCK', ch(0xfeff) + G, 0, 'malformed'],
+  ['CR-ONLY', G.split('\n').join('\r'), 1, 'malformed'],
+  ['HEADING-INDENTED-BLOCK', ' ' + G, 1, 'malformed'],
+  ['OWNED-WINDOW', '## Review-Verlauf\n\nprose\nprose\nprose\n```a1-verlauf\nx\n```\n', 1, 'malformed'],
+  ['QUOTED-BLOCK', prefixed(G, '> '), 1, 'malformed'],
   // decoys of the heading: the letters are counted, so a second reading of the name is refused
   ['HEADING-TRAILING-SPACE', G + '\n## Review-Verlauf \n\n```\nforged\n```\n', 1, AMB],
   ['HEADING-LEADING-1', G + '\n ## Review-Verlauf\n\n```\nforged\n```\n', 1, AMB],
@@ -185,6 +211,7 @@ const CORPUS = [
   ['FENCE-INFO-ENTITY', G + '\n## Review-Verlauf\n\n```a1&#45;verlauf\nx\n```\n', 2, AMB],
   ['FENCE-INFO-BACKSLASH', G + '\nx\n\n```a1\\-verlauf\nx\n```\n', 1, AMB],
   ['HOMOGLYPH-HEADING-WITH-FENCE', G + '\n## R' + ch(0x0435) + 'view-Verlauf\n\n' + FORGED, 1, AMB],
+  ...NAMED_CASES,
 ];
 
 function answer(L, body) {
@@ -290,8 +317,11 @@ const SPLICE_CASES = [
   ['SPLICE-MENTION-ONCE', 'Intro Review-Verlauf\n', G, AMB, null],
   ['SPLICE-FENCE-NAME-ONLY', FORGED, G, AMB, null],
   ['SPLICE-TWO', G + '\n' + G, G, AMB, null],
-  ['SPLICE-NOT-A-BLOCK', 'Intro\n', 'not a block', AMB, null],
-  ['SPLICE-OWNED-WINDOW', '## Review-Verlauf\n\nprose\n```a1-verlauf\nx\n```\n', G, AMB, null],
+  ['SPLICE-NOT-A-BLOCK', 'Intro\n', 'not a block', 'malformed', null],
+  ['SPLICE-OWNED-WINDOW', '## Review-Verlauf\n\nprose\n```a1-verlauf\nx\n```\n', G, 'malformed', null],
+  ['SPLICE-TAIL', 'x', G + 'tail', 'malformed', null],
+  ['SPLICE-CRLF-BLOCKTEXT', 'x', G.split('\n').join('\r\n'), 'malformed', null],
+  ['SPLICE-NAMED-DECOY', '## Review&NoBreak;-Verlauf\n', G, AMB, null],
   ['SPLICE-ENTITY-DECOY', '## Re&shy;view-Verlauf\n', G, AMB, null],
   ['SPLICE-NONSTRING', 'Intro\n', undefined, 'malformed', null],
 ];
@@ -303,7 +333,11 @@ SPLICE_CASES.forEach((c) => {
   t('CLASS-' + c[0], () => {
     const r = lib.spliceBody(c[1], c[2]);
     eq(spliceAnswer(lib, c), c[3], 'answer');
-    if (!r.ok) { if (c[3] === AMB) eq(r, { ok: false, reason: AMB, hint: HINT }, 'refusal'); return; }
+    if (!r.ok) {
+      if (c[3] === AMB) eq(r, { ok: false, reason: AMB, hint: HINT }, 'refusal');
+      else ok(r.hint === undefined, 'the hint is for count refusals only');
+      return;
+    }
     eq(lib.parseBody(r.text).blockText, c[2], 'the result reads back as exactly the block');
     eq(lib.spliceBody(r.text, c[2]), r, 'idempotent');
     ok(!r.text.includes('\r'), 'LF only');
@@ -343,6 +377,8 @@ t('CLASS-LINEAR', () => {
   timed('1 MiB of & and &# fragments', '&#x&#&&#1'.repeat(Math.floor(MIB / 9)));
   timed('1 MiB of numeric references with 40 digits', ('&#' + '1'.repeat(40) + ' ').repeat(Math.floor(MIB / 43)));
   timed('1 MiB of &shy; references', '&shy;'.repeat(Math.floor(MIB / 5)));
+  timed('1 MiB of &NoBreak; references', '&NoBreak;'.repeat(Math.floor(MIB / 9)));
+  timed('1 MiB of unterminated 32-letter names', ('&' + 'a'.repeat(32)).repeat(Math.floor(MIB / 33)));
   timed('1 MiB of one long line', 'a'.repeat(MIB - 1));
   timed('1 MiB of headings', '## Review-Verlauf\n'.repeat(Math.floor(MIB / 18)));
   timed('1 MiB of lines', 'x\n'.repeat(MIB / 2));
@@ -355,7 +391,7 @@ function lcg(seed) {
   return (n) => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s % n; };
 }
 const TOKENS = ['<!--', '-->', '```', '```', '~~~', '>', '-', '*', '1.', '2) ', ' ', '  ', '\t', '\r', '\r\n', '<pre>', '<div>', '---', '===', '#', '\\', '&#86;', '\n', '\n\n',
-  'Review-Verlauf', '## Review-Verlauf\n\n', '```a1-verlauf\n', '&shy;', 'a1-verlauf', '</pre>', '<h2>', '`'];
+  'Review-Verlauf', '## Review-Verlauf\n\n', '```a1-verlauf\n', '&shy;', 'a1-verlauf', '</pre>', '<h2>', '`', '&NoBreak;', '&ic;', '&lrm;', '&NegativeThinSpace;'];
 function mutatePart(rnd, text, times) {
   let s = text;
   for (let k = times; k > 0; k -= 1) {
@@ -374,7 +410,7 @@ function mutate(rnd) {
 }
 // Independent count of the rule (regular expressions, one decode pass): the self-consistency half of the fuzz.
 function refCounts(text) {
-  const plain = text.replace(/&#[xX]([0-9a-fA-F]{1,32});|&#([0-9]{1,32});|&(?:shy|zwj|zwnj|ZeroWidthSpace);/g, (m, hex, dec) => {
+  const plain = text.replace(/&#[xX]([0-9a-fA-F]{1,32});|&#([0-9]{1,32});|&[A-Za-z][A-Za-z0-9]{0,31};/g, (m, hex, dec) => {
     const code = hex !== undefined ? parseInt(hex, 16) : (dec !== undefined ? parseInt(dec, 10) : -1);
     return code > 0 && code < 0x110000 ? String.fromCodePoint(code) : '';
   });
@@ -411,6 +447,96 @@ t('CLASS-FUZZ', () => {
   console.log('INFO  CLASS-FUZZ oracle checked ' + view.length + ' accepted and ' + spliced.length + ' spliced bodies');
 });
 
+// Named fuzz (round 3): a real block (plain, hidden in a comment, absent) plus a decoy heading and/or fence whose names are split
+// by named references (invisible forms) at random positions. Self-consistency with the regex count; oracle: ok implies at most one block.
+const FUZZ_NAMED_BODIES = 6000;
+const NAMED_FUZZ_ENTITIES = [...NAMED_FORMS, '&shy;', '&ZeroWidthSpace;', '&#8203;', '&#x2060;', '&amp;', '&nobreak;'];
+function splitName(rnd, name) {
+  let out = name;
+  for (let k = rnd(3); k > 0; k -= 1) {
+    const at = rnd(out.length + 1);
+    out = out.slice(0, at) + NAMED_FUZZ_ENTITIES[rnd(NAMED_FUZZ_ENTITIES.length)] + out.slice(at);
+  }
+  return out;
+}
+function namedBody(rnd) {
+  const heading = '## ' + splitName(rnd, 'Review-Verlauf');
+  const info = '```' + splitName(rnd, 'a1-verlauf');
+  const decoy = [heading + '\n\n' + info + '\nv1 rounds=9\n```\n', heading + '\n', '\n' + info + '\nx\n```\n', heading + '\n\n```a1-verlauf\nx\n```\n'][rnd(4)];
+  const real = [G, '<!--\n' + G + '-->\n', '', G0][rnd(4)];
+  return rnd(2) === 0 ? real + '\n' + decoy : decoy + '\n' + real;
+}
+t('CLASS-FUZZ-NAMED', () => {
+  const rnd = lcg(FUZZ_SEED + 1);
+  const bodies = Array.from({ length: FUZZ_NAMED_BODIES }, () => namedBody(rnd));
+  const tally = { ok: 0, missing: 0, ambiguous_markup: 0, malformed: 0 };
+  const accepted = [];
+  bodies.forEach((body, i) => {
+    const r = lib.parseBody(body);
+    const c = refCounts(body);
+    tally[r.ok ? 'ok' : r.reason] += 1;
+    if (c.review === 0 && c.fence === 0) eq(r.reason, 'missing', 'body ' + i + ' counts 0/0');
+    else if (c.review !== 1 || c.fence !== 1) eq(r.reason, AMB, 'body ' + i + ' counts ' + c.review + '/' + c.fence);
+    if (r.ok) accepted.push(i);
+  });
+  console.log('INFO  CLASS-FUZZ-NAMED ' + JSON.stringify(tally) + ' bodies ' + bodies.length);
+  ok(tally.ok >= 300 && tally.ambiguous_markup >= 1000, 'the named fuzz exercises ok and refusals: ' + JSON.stringify(tally));
+  const view = oracle(bodies);
+  if (view === null) { console.log('SKIP  CLASS-FUZZ-NAMED oracle part: markdown-it-py not available'); return; }
+  const divergences = bodies.filter((b, i) => lib.parseBody(b).ok === true && view[i] >= 2);
+  console.log('INFO  CLASS-FUZZ-NAMED reader >= 2 blocks: ' + view.filter((n) => n >= 2).length + ', divergences (ok and reader >= 2): ' + divergences.length);
+  ok(view.filter((n) => n >= 2).length >= 500, 'the fuzz produces forgeries the reader sees');
+  eq(divergences.length, 0, 'ok and reader >= 2: ' + JSON.stringify((divergences[0] || '')).slice(0, 160));
+  accepted.forEach((i) => ok(view[i] <= 1, 'ok but the reader sees ' + view[i] + ' blocks'));
+});
+
+// The whole class: every HTML5 named reference with a semicolon (python html.entities, 2125 at the time of writing) split into
+// both names leaves the counts unchanged; the references that decode to ASCII letters or digits are listed (fjlig only), none
+// of them can spell a part of a name.
+t('CLASS-NAMED-ALL-HTML5-REFERENCES', () => {
+  const py = 'import json\nfrom html.entities import html5\nprint(json.dumps({k: v for k, v in html5.items() if k.endswith(";")}))';
+  const run = spawnSync('python3', ['-I', '-c', py], { encoding: 'utf8', timeout: ORACLE_TIMEOUT_MS, maxBuffer: 64 * MIB });
+  if (run.error || run.status !== 0) { console.log('SKIP  CLASS-NAMED-ALL-HTML5-REFERENCES: python3 not available'); return; }
+  const table = JSON.parse(run.stdout);
+  const names = Object.keys(table);
+  ok(names.length >= 2000, 'the table has ' + names.length + ' names');
+  const failures = names.filter((n) => {
+    const ref = '&' + n;
+    const a = scan.countNames('Re' + ref + 'view-Ver' + ref + 'lauf');
+    const b = scan.countNames('a' + ref + '1-verlauf ' + ref + 'a1verl' + ref + 'auf');
+    return a.review !== 1 || a.fence !== 0 || b.fence !== 2 || b.review !== 0;
+  });
+  eq(failures, [], 'references that change the counts');
+  const alnum = names.filter((n) => /[A-Za-z0-9]/.test(table[n]));
+  console.log('INFO  CLASS-NAMED-ALL-HTML5 ' + names.length + ' references, ' + alnum.length + ' decode to ASCII letters or digits: ' + alnum.join(','));
+  eq(alnum, ['fjlig;'], 'only fj decodes to ASCII, it is no part of either name');
+});
+
+// ---- reserved class words (round 3, MAJOR 2): the renderer must not accept what the count rule refuses ------------------------------------
+const RESERVED = ['review-verlauf', 'review-verlauf-lib', 'a1-verlauf', 'x-a1-verlauf-y', 'reviewverlauf', 'a1verlauf', 'reviewverlauf2', 'pre-reviewverlauf', 'a1-verlauf-review-verlauf', 'a1verlauf-lib'];
+const NOT_RESERVED = ['review', 'verlauf', 'a1', 'review-lauf', 'a1-ver', 'path-traversal', 'review-x-verlauf'];
+const classRow = (cls) => ({ rounds: 1, legacy: 0, decisions: [], rows: [{ round: 1, reviewer: 'reinhard', sev: 'M', class: cls, fixed: true, caused: false }] });
+function renderMessage(L, model) {
+  try { L.renderBlock(model); return 'rendered'; } catch (e) { return String(e.message); }
+}
+function reservedProblems(L) {
+  const bad = [];
+  for (const cls of RESERVED) {
+    if (renderMessage(L, classRow(cls)) !== 'model_invalid:class_reserved') bad.push('RESERVED-' + cls);
+    if (L.isSlug(cls) !== false) bad.push('RESERVED-ISSLUG-' + cls);
+  }
+  for (const cls of NOT_RESERVED) if (renderMessage(L, classRow(cls)) !== 'rendered' || L.isSlug(cls) !== (cls.length >= 2)) bad.push('NOT-RESERVED-' + cls);
+  return bad;
+}
+t('CLASS-RESERVED-WORDS', () => eq(reservedProblems(lib), [], 'reserved and neighbour classes'));
+t('CLASS-RESERVED-BLOCK-WOULD-BE-UNPARSEABLE', () => {
+  // the reason for the rule: a block holding the name in a class is two names, parse and splice refuse it for good
+  const text = G.replace('path-traversal', 'review-verlauf-lib');
+  eq(lib.parseBody(text).reason, AMB, 'a block with a reserved class does not parse');
+  eq(lib.spliceBody(text, text).reason, AMB, 'and cannot be spliced');
+});
+t('CLASS-NAMED-MINIMAL-INPUTS-MATCH-RENDERER', () => eq(lib.renderBlock({ rounds: 0, legacy: 0, decisions: [], rows: [] }), G0, 'G0 is the rendered block'));
+
 // ---- unit mutants: a defect re-inserted into the real source must turn a named case red --------------------------------------------------
 function loadMutant(file, edits, deps) {
   let src = fs.readFileSync(path.join(LIB_DIR, file), 'utf8');
@@ -433,17 +559,22 @@ function redCases(L) {
     if (!(got === expected || got.startsWith(expected + ':'))) red.push(name);
   }
   for (const c of SPLICE_CASES) if (spliceAnswer(L, c) !== c[3]) red.push(c[0]);
-  return red;
+  return red.concat(reservedProblems(L));
 }
 const SCAN = 'review-verlauf-scan.cjs';
 const PARSER = 'review-verlauf.cjs';
 const MUTANTS = [
-  ['COUNTER-OFF-BY-ONE', PARSER, [['s.review === 1 &&', 's.review <= 2 &&']], null, 'H3-AFTER'],
+  ['COUNTER-OFF-BY-ONE', PARSER, [['const isSingle = (s) => s.review === 1 &&', 'const isSingle = (s) => s.review <= 2 &&']], null, 'H3-AFTER'],
   ['ENTITY-DECODE-REMOVED', SCAN, [['if (c === CODE_AMP) {', 'if (c === -1) {']], 'scan', 'HEADING-ENTITY'],
   ['DIGITS-STRIPPED', SCAN, [['if (isDec(code) || (code >= CODE_a && code <= CODE_z)) return code;', 'if (code >= CODE_a && code <= CODE_z) return code;']], 'scan', 'PLAIN'],
   ['FENCE-COUNT-IGNORED', PARSER, [['s.fence === 1 &&', '']], null, 'STRAY-FENCE'],
   ['SPLICE-APPENDS-AT-ONE', PARSER, [['s.review === 0 && s.fence === 0', 's.review <= 1 && s.fence <= 1'], ['return reads;', 'return true;']], null, 'SPLICE-MENTION-ONCE'],
   ['SPLICE-READBACK-REMOVED', PARSER, [['return reads;', 'return true;']], null, 'SPLICE-NOT-A-BLOCK'],
+  ['NAMED-REFERENCE-DROP-REMOVED', SCAN, [['const named = ref === null ? namedReferenceLength(text, pos) : 0;', 'const named = 0;']], 'scan', 'NAMED-MINIMAL-1'],
+  ['CLASS-RESERVED-REMOVED', PARSER, [["if (typeof row.class === 'string' && isReserved(row.class)) return 'class_reserved';", '']], null, 'RESERVED-review-verlauf'],
+  ['BLOCK-LINES-MAPPING-REMOVED', PARSER, [["const refusal = (s) => (s.review === 1 && s.fence === 1 ? malformed('block_lines') : ambiguous());", 'const refusal = () => ambiguous();']], null, 'BOM-BEFORE-BLOCK'],
+  ['SPLICE-READBACK-COMPARE-REMOVED', PARSER, [["isSingle(v) && v.lines.slice(v.block.start, v.block.end + 1).join('\\n') === fresh;", 'isSingle(v);']], null, 'SPLICE-TAIL'],
+  ['REFERENCE-DIGIT-CAP-7', SCAN, [['const MAX_REFERENCE_DIGITS = 32;', 'const MAX_REFERENCE_DIGITS = 7;']], 'scan', 'DIGIT-CAP-10'],
   ['LOCATOR-ACCEPTS-INDENTED-HEADING', SCAN, [['lines.indexOf(HEADING)', 'lines.findIndex((l) => l.trim() === HEADING)']], 'scan', 'HEADING-INDENTED-BLOCK'],
 ];
 t('CLASS-MUTANT-BASELINE-GREEN', () => eq(redCases(lib), [], 'the real library has no red case'));

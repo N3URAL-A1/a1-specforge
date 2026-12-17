@@ -211,3 +211,79 @@ Tests (tests first, RED against head 405fcae via `git archive` in one hull call,
 - Neighbour suites in the hull: a1-feature-verify 381, a1-gates-lint 117, a1-ci-audit 1161, a1-disposition 397,
   a1-workflow-lint 129, a1-vault-fallback 24, a1-tmp-hygiene 84, `--check-groups` ok (78 suites), lint-tests
   `LINT-RAN files=629 class_count=0 new=0`, lint-prod-rm `findings=0`, unicode check 0 hits.
+
+## Round after simplify (review round 3 findings: Samuel + Reinhard, lane parser, PR #283)
+
+Findings measured in the hull; base head 593c8b5. Two MAJORs and five MINORs fixed in this lane, one hand-over.
+
+### Class sweep (before the fix)
+
+MAJOR 1, class "named reference decodes to an invisible character and splits a name" (`reviewverlauf`, `a1verlauf`), in the
+heading and in the fence info string. Measured with python `html.entities.html5`:
+
+| set | count |
+|---|---|
+| well-formed named references (`&name;`) | 2125 |
+| handled by the scanner before (`&shy; &zwj; &zwnj; &ZeroWidthSpace;`) | 4 |
+| handled now (dropped whole: `&`, name, `;`) | 2125 |
+| decoding to invisible characters only (the review listed 13 of these) | 17 (`af it ic lrm rlm shy zwj zwnj ApplyFunction InvisibleComma InvisibleTimes NegativeMediumSpace NegativeThickSpace NegativeThinSpace NegativeVeryThinSpace NoBreak ZeroWidthSpace`) |
+| decoding to ASCII letters or digits | 1 (`fjlig;` = "fj", no part of either name) |
+| longest name | 30 characters (the rule accepts 1 letter + 31 more) |
+| residual: named references WITHOUT semicolon (legacy names such as `&shy`) | 106; browsers decode them in HTML blocks only, CommonMark does not; they stay letters here |
+
+Counter-tests: 13 forms x {heading decoy, info decoy, both} = 39 corpus cases (`NAMED-<name>-HEADING|INFO|BOTH`), the two minimal
+inputs `NAMED-MINIMAL-1` (both split, next to the real block) and `NAMED-MINIMAL-2` (real block in a comment, only the split decoy visible:
+reader sees the forged block alone), `NAMED-LOWER-CASE-NAME` and `NAMED-LONG-NAME-31`, `DIGIT-CAP-10`, residual
+`RESIDUAL-NO-SEMICOLON-HEADING-ONLY` (ok, reader 1), `SPLICE-NAMED-DECOY`, and `CLASS-NAMED-ALL-HTML5-REFERENCES`, which splits both
+names with each of the 2125 references (counts must stay 1/0 and 0/2). The claim "entities are decoded or dropped" is now true for ALL
+well-formed named references; the residual above is the only named gap. A literal `&reviewverlauf;` (not an entity) is dropped as
+well and not counted; it cannot forge machine data.
+
+MAJOR 2, class "the renderer accepts what the count rule refuses": a class slug that holds a name makes the chain's own block count as
+two names (`parseBody` and `spliceBody` refuse `ambiguous_markup` for good). Sibling forms measured: `review-verlauf-lib`, `a1-verlauf`,
+`x-a1-verlauf-y`, `reviewverlauf`, `a1verlauf`, `reviewverlauf2`, `pre-reviewverlauf`, `a1-verlauf-review-verlauf`, `a1verlauf-lib`,
+`review-verlauf`: 10 forms, all refused now (`class_reserved`). Neighbours that stay valid (7): `review`, `verlauf`, `a1`, `review-lauf`,
+`a1-ver`, `path-traversal`, `review-x-verlauf`. Cross-column joins were checked by reading the grammar: a name cannot be formed across
+cells (digits, `yes`/`no`, `M`/`m`/`B` separate the letters of the neighbours); the round-trip tests render and re-parse.
+Counter-tests: `CLASS-RESERVED-WORDS`, `CLASS-RESERVED-BLOCK-WOULD-BE-UNPARSEABLE`, `VP-ROUNDTRIP-RESERVED`, `CLASS-NAMED-MINIMAL-INPUTS-MATCH-RENDERER`.
+
+### Changes
+
+- Scanner: `namedReferenceLength` drops every `&[A-Za-z][A-Za-z0-9]{0,31};`; header comment updated (claim, residual).
+- Parser: `isSlug` and `rowDetail` refuse reserved class words, `renderBlock` throws `model_invalid:class_reserved`; the reserved words and
+  residuals are documented in the lib header. Caller contract (do NOT implement here): the gate lane (`review round --findings`, class slug
+  intake in the other worktree) must refuse a class slug that holds either name with the same detail `class_reserved` (use `isSlug` or
+  `countNames` 0/0), later; until then a round with such a class makes `renderBlock` throw at the render step.
+- MINOR 3: 1/1 names and no exact block lines: `malformed` detail `block_lines`, no hint (parse and splice); a bad blockText in
+  `spliceBody`: `malformed` detail `model`; the hint `mention_once_use_Verlauf-Block` only for count refusals (0/n, n/0, 2+).
+- MINOR 4: read-back compare pinned: `SPLICE-TAIL` (`splice('x', G + 'tail')`) and `SPLICE-CRLF-BLOCKTEXT` are refused (`malformed/model`).
+- MINOR 5 (accepted residual, no code): a block appended into an open fence or an unclosed comment is accepted; the reader then sees zero
+  blocks, machine data is safe (`SPLICE-OPEN-COMMENT`, `SPLICE-OPEN-FENCE`, `SPLICE-PRE`); named in the lib header.
+- MINOR 6: `DIGIT-CAP-10` (`&#0000000082;eview-Verlauf` is counted) kills the mutant "cap 32 -> 7".
+- MINOR 7: `VP-LINEAR` has a warm-up (30 parse and splice calls like `CLASS-LINEAR`) and a 250 ms budget (measured 7 to 11 ms).
+
+### Hand-over: spec lines that are stale (vault spec NOT edited; for the main session)
+
+File `project/a1-specforge/spec/057-review-rounds-class-sweep.md`:
+- FR-012 (line 172): `rounds` range and the grammar line (rounds 0..99, `legacy=<0..99>` field, `rows`, class slug reserved words).
+- FR-014 (line 174): reasons are now `missing | ambiguous_markup | malformed` (details incl. `block_lines`, `class_reserved` for the renderer); `hint`; the `legacy` field in the JSON; no `duplicate_block`.
+- FR-015 (line 175) and FR-016 (line 176): same reason set; splice refusals are `ambiguous_markup` with hint (count) or `malformed` `block_lines` / `model`; a located block inside a comment is replaced in place (reader sees zero).
+- SC-004 (line 199): the fixture list names `duplicate_block`; two blocks now end in `ambiguous_markup`; hidden blocks (four-backtick fence, tilde, comment) are `ok` with the reader seeing zero.
+- T3 (line 267): `duplicate_block` / `stray_fence` are gone; the mitigation is the count rule (two names or an orphan fence name = `ambiguous_markup`).
+- US-057-4-S1 (line 231): "exit 1 with `duplicate_block` or `missing`" is now `ambiguous_markup` or `missing`.
+- Also the price of the count rule (a PR text mentioning the name elsewhere is refused) belongs in the spec decisions.
+
+### Tests (tests first, RED against 593c8b5 via `git archive` in ONE hull call, then green)
+
+- RED at head: `verlauf-parse-checks.cjs` 110 passed / 13 failed; `verlauf-class-checks.cjs` 131 passed / 58 failed (41 of them the named cases).
+- GREEN: `verlauf-parse-checks.cjs` 123 passed / 0 failed; `verlauf-class-checks.cjs` 190 passed / 0 failed.
+- Reader oracle (markdown-it-py) ran: every hard-coded reader view equals it for all new corpus forms.
+- Fuzz: `CLASS-FUZZ` 6000 bodies (tokens now include named references): ok 3239, ambiguous 1296, malformed 1154, missing 311, oracle: 0
+  accepted bodies with more than one reader block. `CLASS-FUZZ-NAMED` (seed 63, 6000 bodies: real block plain/in comment/absent plus decoy heading
+  and/or fence info split by named references at random positions, 0 to 2 per name): ok 318, ambiguous 4333, malformed 1349; the reader sees
+  >= 2 blocks in 1088 bodies; divergences (ok and reader >= 2): 0; self-consistency with the independent regex count: 0 differences.
+- Mutants (real source with the defect re-inserted, each turns the named case red): NAMED-REFERENCE-DROP-REMOVED -> `NAMED-MINIMAL-1`;
+  CLASS-RESERVED-REMOVED -> `RESERVED-review-verlauf`; BLOCK-LINES-MAPPING-REMOVED -> `BOM-BEFORE-BLOCK`; SPLICE-READBACK-COMPARE-REMOVED
+  (`=== fresh` removed) -> `SPLICE-TAIL`; REFERENCE-DIGIT-CAP-7 -> `DIGIT-CAP-10`; the earlier mutants stay red (COUNTER-OFF-BY-ONE site updated
+  to `isSingle`).
+- Timing (1 MiB, budget 100 ms): `&NoBreak;` x 116508 parse 2.2 / splice 2.5 ms; 32-letter unterminated names 12.0 / 11.4 ms; the earlier cases 3 to 30 ms.

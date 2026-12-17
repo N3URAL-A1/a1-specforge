@@ -10,9 +10,16 @@
 // exact block lines exist: the block is parsed with the grammar below. Anything else: `ambiguous_markup` with the fixed
 // `hint` HINT. The reader can therefore never see two blocks; a block hidden from the reader (comment, pre) means the reader
 // sees zero. PRICE: a PR text that mentions the name anywhere else is refused; write the word as `Verlauf-Block` in prose.
+// Counts 1/1 but the exact block lines are not found: `malformed` with detail `block_lines` (no hint: the author has not
+// mentioned the name twice, the block is mis-shaped). The hint is for count refusals only.
+// RESERVED WORDS: a class slug whose normalised form contains `reviewverlauf` or `a1verlauf` (review-verlauf-lib, a1-verlauf,
+// reviewverlauf, a1verlauf, ... anywhere in the slug) is refused by isSlug and by the renderer with the detail
+// `class_reserved`: the chain's own block would otherwise count as two names and could never be parsed again.
 // Accepted residuals (not fixed): a decoy heading made of non-ASCII look-alikes or split by inline tags is not counted; it
-// cannot forge machine data, the checker compares the block byte for byte with the chain render. Reasons: missing,
-// ambiguous_markup, malformed (duplicate_block and stray_fence are gone: two names are one refusal).
+// cannot forge machine data, the checker compares the block byte for byte with the chain render. Named references without
+// the semicolon (`&shy`) are decoded by browsers in HTML blocks only (see the scanner). An appended block that lands in an
+// open fence or an unclosed comment is accepted: the reader then sees zero blocks, the machine data stays safe.
+// Reasons: missing, ambiguous_markup, malformed (duplicate_block and stray_fence are gone: two names are one refusal).
 //
 //   ## Review-Verlauf
 //
@@ -24,7 +31,7 @@
 //
 // `rounds=0` is the block of a scope with no recorded round (FR-015: "rounds=0 rows=0 legacy=0 decisions=none").
 
-const { scanBody, HEADING, OWNED_FENCE, CLOSE_FENCE } = require('./review-verlauf-scan.cjs');
+const { scanBody, countNames, HEADING, OWNED_FENCE, CLOSE_FENCE } = require('./review-verlauf-scan.cjs');
 
 const HINT = 'mention_once_use_Verlauf-Block';
 
@@ -57,10 +64,15 @@ const malformed = (detail) => rejected('malformed', detail);
 const ambiguous = () => ({ ok: false, reason: 'ambiguous_markup', hint: HINT });
 const isEmpty = (s) => s.review === 0 && s.fence === 0;
 const isSingle = (s) => s.review === 1 && s.fence === 1 && s.block !== null;
+// A non-single scan: 1/1 names without the exact block lines is a grammar problem, any other count is ambiguous.
+const refusal = (s) => (s.review === 1 && s.fence === 1 ? malformed('block_lines') : ambiguous());
 
 // ---- grammar atoms ----------------------------------------------------------------------------------------------
+const isReserved = (s) => { const n = countNames(s); return n.review > 0 || n.fence > 0; };
+
 function isSlug(s) {
   if (typeof s !== 'string' || s.length < SLUG_MIN || s.length > SLUG_MAX) return false;
+  if (isReserved(s)) return false;
   if (s.charCodeAt(0) === CODE_DASH || s.charCodeAt(s.length - 1) === CODE_DASH) return false;
   for (let i = 0; i < s.length; i += 1) {
     const c = s.charCodeAt(i);
@@ -122,6 +134,7 @@ function parseHeader(line) {
 // Rule shared by the parser (strings) and the renderer (typed values). Returns a detail enum or null.
 function rowDetail(row, rounds) {
   if (!Number.isInteger(row.round) || row.round < 1 || row.round > rounds) return 'round_range';
+  if (typeof row.class === 'string' && isReserved(row.class)) return 'class_reserved';
   if (!REVIEWERS.includes(row.reviewer) || !SEVERITIES.includes(row.sev) || !isSlug(row.class)) return 'row';
   if (typeof row.fixed !== 'boolean' || typeof row.caused !== 'boolean') return 'row';
   return row.class === UNCLASSIFIED && row.sev !== 'm' ? 'unclassified_not_minor' : null;
@@ -167,12 +180,12 @@ function parseCandidate(lines, cand) {
 }
 
 // parseBody(text) -> {ok:true, rounds, legacy, decisions[], rows[], blockText} or {ok:false, reason, detail?, hint?}.
-// reason is missing | ambiguous_markup (with hint HINT) | malformed. Never throws; a non-string reads as empty text.
+// reason is missing | ambiguous_markup (with hint HINT, count refusals only) | malformed. Never throws; a non-string reads as empty text.
 function parseBody(text) {
   const s = scanBody(text);
   if (!s.ok) return malformed(s.detail);
   if (isEmpty(s)) return rejected('missing');
-  return isSingle(s) ? parseCandidate(s.lines, s.block) : ambiguous();
+  return isSingle(s) ? parseCandidate(s.lines, s.block) : refusal(s);
 }
 
 // ---- renderer, comparer, splicer --------------------------------------------------------------------------------
@@ -238,16 +251,17 @@ function readsBackAsBlock(text, fresh) {
 
 // spliceBody(body, blockText) -> {ok:true, text} with the located block replaced, or the block appended after a blank
 // line when the body holds neither name; {ok:false, reason, hint?} for any other count (a mention in prose, two blocks,
-// an orphan fence) or a result that does not read back as exactly the block. Idempotent. The output has LF line ends.
+// an orphan fence: ambiguous_markup with the hint; 1/1 without the exact lines: malformed block_lines) or a blockText
+// whose result does not read back as exactly that block (malformed model). Idempotent. The output has LF line ends.
 // Nothing of the body is echoed in a refusal.
 function spliceBody(body, blockText) {
   if (typeof blockText !== 'string') return malformed('model');
   const s = scanBody(body);
   if (!s.ok) return malformed(s.detail);
-  if (!isEmpty(s) && !isSingle(s)) return ambiguous();
+  if (!isEmpty(s) && !isSingle(s)) return refusal(s);
   const fresh = blockText.endsWith('\n') ? blockText.slice(0, -1) : blockText;
   const text = spliceText(s, fresh);
-  return readsBackAsBlock(text, fresh) ? { ok: true, text } : ambiguous();
+  return readsBackAsBlock(text, fresh) ? { ok: true, text } : malformed('model');
 }
 
 module.exports = {

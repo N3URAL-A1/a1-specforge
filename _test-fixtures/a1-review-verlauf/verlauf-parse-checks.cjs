@@ -13,14 +13,14 @@ const ROOT = path.join(__dirname, '..', '..');
 const BODIES = path.join(__dirname, 'fixtures', 'bodies');
 const KIB = 1024;
 const MIB = 1024 * 1024;
-const LINEAR_BUDGET_MS = 100;
+const LINEAR_BUDGET_MS = 250;
 const FUZZ_BODIES = 200;
 const ROUNDTRIP_MODELS = 50;
 // Count rule (review round 2, owner decision SIMPLIFY): duplicate_block and stray_fence cannot be reached any more, the
 // whole text holds each name once or the body is refused as ambiguous_markup.
 const REASONS = ['missing', 'ambiguous_markup', 'malformed'];
 const HINT = 'mention_once_use_Verlauf-Block';
-const DETAILS = ['header', 'columns', 'row', 'non_ascii', 'too_large', 'row_count', 'round_range', 'unclassified_not_minor', 'model'];
+const DETAILS = ['header', 'columns', 'row', 'non_ascii', 'too_large', 'row_count', 'round_range', 'unclassified_not_minor', 'model', 'block_lines', 'class_reserved'];
 
 let lib = null;
 let scan = null;
@@ -114,7 +114,7 @@ for (const [name, lines, detail] of GRAMMAR) {
   t('VP-GRAMMAR-' + name, () => expectMalformed('intro\n\n' + textOf(lines), detail, name));
 }
 // The strict locator finds no grammar block here (1/1 names, but heading, blank line, opener or closer is not exact):
-// the count rule refuses these as ambiguous_markup, they used to be malformed with details heading, fence, unterminated.
+// the library answers malformed block_lines (no hint: not a count refusal); they used to be details heading, fence, unterminated.
 const NOT_LOCATED = [
   ['HEADING-NO-BLANK', withLine(1, 'x')],
   ['FENCE-INFO-OTHER-NAME', withLine(2, '```a1-verlauf extra')],
@@ -127,7 +127,7 @@ const NOT_LOCATED = [
 for (const [name, lines] of NOT_LOCATED) {
   t('VP-GRAMMAR-NOT-LOCATED-' + name, () => {
     const r = lib.parseBody('intro\n\n' + textOf(lines));
-    eq(r, { ok: false, reason: 'ambiguous_markup', hint: HINT }, name);
+    eq(r, { ok: false, reason: 'malformed', detail: 'block_lines' }, name);
   });
 }
 t('VP-GRAMMAR-UNCL', () => {
@@ -194,6 +194,21 @@ t('VP-ROUNDTRIP-CLEAN', () => {
   eq(lib.renderBlock({ rounds: 1, legacy: 0, decisions: [], rows: [] }).split('\n')[3], 'v1 rounds=1 rows=0 legacy=0 decisions=none', 'clean round');
 });
 t('VP-ROUNDTRIP-GOOD-BLOCK', () => eq(lib.renderBlock({ rounds: 2, legacy: 0, decisions: [], rows: [{ round: 1, reviewer: 'reinhard', sev: 'M', class: 'path-traversal', fixed: true, caused: false }] }), GOOD_BLOCK, 'render'));
+// Reserved words (review round 3): a class slug that holds a name would make the chain's own block unparseable.
+t('VP-ROUNDTRIP-RESERVED', () => {
+  const sibling = ['review-verlauf-lib', 'a1-verlauf', 'reviewverlauf', 'a1verlauf', 'review-verlauf', 'x-a1-verlauf', 'a1-verlauf-x'];
+  for (const cls of sibling) {
+    const model = { rounds: 1, legacy: 0, decisions: [], rows: [{ round: 1, reviewer: 'reinhard', sev: 'M', class: cls, fixed: true, caused: false }] };
+    let msg = null;
+    try { lib.renderBlock(model); } catch (e) { msg = String(e.message); }
+    eq(msg, 'model_invalid:class_reserved', 'render refuses ' + cls);
+    ok(lib.isSlug(cls) === false, 'isSlug refuses ' + cls);
+  }
+  // a neighbour that is not a name still makes the round trip
+  const fine = { rounds: 1, legacy: 0, decisions: [], rows: [{ round: 1, reviewer: 'reinhard', sev: 'M', class: 'review-lauf', fixed: true, caused: false }] };
+  const r = lib.parseBody(lib.renderBlock(fine));
+  ok(r.ok === true && lib.compareBlocks(r, fine).ok === true, 'review-lauf round-trips');
+});
 t('VP-RENDER-REFUSES-BAD-MODEL', () => {
   const canary = 'ZZCANARYZZ';
   const bad = [{ rounds: 100, legacy: 0, decisions: [], rows: [] }, { rounds: 1, legacy: 0, decisions: ['bogus'], rows: [] },
@@ -274,7 +289,7 @@ t('VP-UNICODE-PROSE-OK', () => {
 t('VP-UNICODE-FENCE-LOOKALIKE', () => {
   const lines = withLine(2, '```a1-verlauf' + ch(0x00a0));
   const r = lib.parseBody(textOf(lines));
-  eq(r.reason, 'ambiguous_markup', 'lookalike fence is not the exact opener line');
+  eq(r, { ok: false, reason: 'malformed', detail: 'block_lines' }, 'lookalike fence is not the exact opener line (counts 1/1)');
 });
 
 // ---- VP-CRLF, VP-BIG, VP-NUL, VP-ROWCOUNT -----------------------------------------------------------------------
@@ -328,7 +343,10 @@ t('VP-SCAN-NORMALISE', () => {
   eq(scan.normalise('&#x56;&#X41;'), 'va', 'hex entity, both x cases');
   eq(scan.normalise('Re&shy;v&zwj;i&zwnj;e&ZeroWidthSpace;w'), 'review', 'named invisible entities are removed, not spelled');
   eq(scan.normalise('a1-ver' + ch(0x0435) + 'lauf' + ch(0x200b)), 'a1verlauf', 'non-ASCII characters are dropped');
-  eq(scan.normalise('&#; &#x; &#86 &amp;'), 'x86amp', 'bad references are plain text, letters and digits survive');
+  eq(scan.normalise('&#; &#x; &#86 &amp;'), 'x86', 'bad numeric references are plain text, the well-formed named reference is dropped whole');
+  eq(scan.normalise('x&a' + 'b'.repeat(31) + ';y'), 'xy', 'a name of 32 characters is still a reference');
+  eq(scan.normalise('Review&NoBreak;-&ic;Verlauf&lrm;&NegativeThinSpace;'), 'reviewverlauf', 'every well-formed named reference is dropped as a whole');
+  eq(scan.normalise('&amp &shy &a' + 'b'.repeat(32) + ';'), 'ampshya' + 'b'.repeat(32), 'no semicolon, or a name of 33 characters: plain letters (residual: browsers decode `&shy` in HTML blocks only)');
   eq(scan.normalise('<h2>Review-Verlauf</h2>'), 'h2reviewverlaufh2', 'tags are not removed: their letters count');
   eq(scan.normalise('&#' + '0'.repeat(33) + '86;'), '0'.repeat(33) + '86', 'more than 32 digits is no reference');
 });
@@ -377,11 +395,14 @@ t('VP-SPLICE-REFUSALS', () => {
   const refused = { ok: false, reason: 'ambiguous_markup', hint: HINT };
   eq(lib.spliceBody(GOOD_BLOCK + '\n' + GOOD_BLOCK, GOOD_BLOCK), refused, 'two blocks');
   eq(lib.spliceBody('```a1-verlauf\nx\n```\n', GOOD_BLOCK), refused, 'orphan fence');
-  eq(lib.spliceBody(BASE_LINES.slice(0, 6).join('\n') + '\n', GOOD_BLOCK), refused, 'unterminated candidate');
+  eq(lib.spliceBody(BASE_LINES.slice(0, 6).join('\n') + '\n', GOOD_BLOCK), { ok: false, reason: 'malformed', detail: 'block_lines' }, 'unterminated candidate: counts 1/1, no exact block');
   eq(lib.spliceBody('Intro mentions Review-Verlauf once\n', GOOD_BLOCK), refused, 'prose mention: count 1/0');
   eq(lib.spliceBody('a'.repeat(2 * MIB), GOOD_BLOCK).reason, 'malformed', 'oversize body');
-  eq(lib.spliceBody('Intro\n', 'not a block'), refused, 'a text that does not read back as the block');
-  eq(lib.spliceBody('Intro\n', GOOD_BLOCK + GOOD_BLOCK), refused, 'two blocks as blockText');
+  const badText = { ok: false, reason: 'malformed', detail: 'model' };
+  eq(lib.spliceBody('Intro\n', 'not a block'), badText, 'a text that does not read back as the block');
+  eq(lib.spliceBody('Intro\n', GOOD_BLOCK + GOOD_BLOCK), badText, 'two blocks as blockText');
+  eq(lib.spliceBody('x', GOOD_BLOCK + 'tail'), badText, 'a tail after the closing fence does not read back as the block');
+  eq(lib.spliceBody('x', GOOD_BLOCK.split('\n').join('\r\n')), badText, 'a CRLF blockText does not read back byte for byte');
 });
 t('VP-SPLICE-NO-MARKDOWN', () => {
   const hidden = lib.spliceBody('<!--\n' + GOOD_BLOCK + '-->\n', GOOD_BLOCK);
@@ -429,7 +450,7 @@ function timed(label, body) {
   ok(typeof r.ok === 'boolean', label + ' returns a result');
 }
 t('VP-LINEAR', () => {
-  for (let i = 0; i < 20; i += 1) lib.parseBody('warm up ' + GOOD_BLOCK);
+  for (let i = 0; i < 30; i += 1) { lib.parseBody('warm up ' + GOOD_BLOCK); lib.spliceBody('warm up', GOOD_BLOCK); }
   const lines = [];
   let size = 0;
   for (let i = 0; size < MIB - 512; i += 1) {

@@ -3,9 +3,15 @@
 // SIMPLIFY after two review rounds, house precedent: spec 055 count rule). The scanner does NOT model Markdown: no
 // comments, fences, containers, setext, HTML. The reader (GitHub, CommonMark) may see another document than any model
 // of it; a count of names on the raw text cannot diverge from it.
-//   normalise : ONE linear pass over the whole body. Numeric references (&#NN; &#xHH;) and the named references
-//               &shy; &zwj; &zwnj; &ZeroWidthSpace; are decoded; every character that is not an ASCII letter or digit
-//               is dropped; the rest is lower-cased.
+//   normalise : ONE linear pass over the whole body. Numeric references (&#NN; &#xHH;) are decoded; EVERY well-formed
+//               named reference `&name;` (name = a letter and up to 31 letters or digits, then `;`) is dropped as a whole,
+//               the `&`, the name and the `;`: a decoder turns most of them into an invisible character (&NoBreak;
+//               &lrm; &ic; &NegativeThinSpace; ...) or into text that is not ASCII, never into the ASCII letters of the
+//               name, so dropping them counts the names whatever invisible reference splits them (an over-count only
+//               leads to a refusal). Every other character that is not an ASCII letter or digit is dropped; the rest is
+//               lower-cased. RESIDUAL (named, not fixed): a named reference WITHOUT the semicolon (legacy HTML5 names such
+//               as `&shy`) is decoded by browsers in HTML blocks only, not by CommonMark; it stays letters here.
+//               A literal `&reviewverlauf;` (not an entity) is dropped too and is not counted: it cannot forge data.
 //   N1 / N2   : number of `reviewverlauf` / `a1verlauf` in the normalised text (non-overlapping, linear).
 //   locateBlock: the exact lines `## Review-Verlauf` (column 0), one blank line, `` ```a1-verlauf ``, up to the first
 //               line that is exactly three backticks.
@@ -19,7 +25,7 @@ const OWNED_FENCE = '```a1-verlauf';
 const CLOSE_FENCE = '```';
 const NAME_REVIEW = 'reviewverlauf';
 const NAME_FENCE = 'a1verlauf';
-const NAMED_REFERENCES = ['&shy;', '&zwj;', '&zwnj;', '&ZeroWidthSpace;'];
+const NAMED_REFERENCE_TAIL_MAX = 31;
 const MAX_REFERENCE_DIGITS = 32;
 const NUL = String.fromCharCode(0);
 const CODE_AMP = 38;
@@ -49,7 +55,15 @@ function numericReference(text, at) {
   return { code: parseInt(text.slice(from, pos), hex ? 16 : 10), next: pos + 1 };
 }
 
-const namedReferenceLength = (text, at) => (NAMED_REFERENCES.find((name) => text.startsWith(name, at)) || '').length;
+const isAsciiLetter = (c) => (c >= CODE_a && c <= CODE_z) || (c >= CODE_A && c <= CODE_Z);
+
+// `&` at `at`: the length of the well-formed named reference `&name;` there, else 0.
+function namedReferenceLength(text, at) {
+  if (!isAsciiLetter(text.charCodeAt(at + 1))) return 0;
+  let pos = at + 2;
+  while (pos - (at + 2) < NAMED_REFERENCE_TAIL_MAX && (isAsciiLetter(text.charCodeAt(pos)) || isDec(text.charCodeAt(pos)))) pos += 1;
+  return text[pos] === ';' ? pos + 1 - at : 0;
+}
 
 // The lower-case ASCII letter or digit for a code point, else 0.
 function keptCode(code) {
