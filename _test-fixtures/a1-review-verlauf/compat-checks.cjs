@@ -6,7 +6,7 @@
 //   node compat-checks.cjs          (run by run-tests.sh)
 //   A1_RV_RECORD=1 node compat-checks.cjs   prints the recorded JSON instead of checking (used once, against the base)
 
-const { newRepo, cli, t, assert, summary } = require('./gate-lib.cjs');
+const { newRepo, cli, readLog, t, assert, summary } = require('./gate-lib.cjs');
 
 const P = (...a) => ['review', 'round', ...a];
 const PLAN = (...a) => P('--kind', 'plan', ...a, '--phase', 'p1');
@@ -74,25 +74,49 @@ const GOLD = {
   ],
 };
 
+// The key list of every gate-log line the calls wrote (no timestamps, head or hash): the counts-only and decision
+// calls must not grow new extras (round_minors, rows_sha, ...). Recorded from the base like GOLD.
+const K_ROUND = 'gate,verdict,exit,scope,round_kind,round_blockers,round_majors';
+const K_ROUND_SIZE = 'gate,verdict,exit,scope,round_kind,round_blockers,round_majors,round_size';
+const K_REFUSED = 'gate,verdict,exit,scope,round_kind,round_blockers,round_majors,round_state';
+const K_DECISION = 'gate,verdict,exit,scope,round_kind,round_decision';
+const GOLD_KEYS = {
+  'CG-01': [K_ROUND_SIZE],
+  'CG-02': [K_ROUND_SIZE, K_ROUND_SIZE],
+  'CG-03': [K_ROUND, K_ROUND, K_REFUSED],
+  'CG-04': [K_ROUND, K_ROUND, K_DECISION],
+  'CG-05': [K_ROUND],
+  'CG-06': [K_ROUND],
+  'CG-07': [K_ROUND, K_ROUND],
+  'CG-08': [K_ROUND, K_ROUND, 'gate,verdict,exit,scope'],
+  'CG-09': [K_ROUND],
+  'CG-10': [K_ROUND_SIZE, K_ROUND_SIZE],
+  'CG-11': [K_ROUND, K_ROUND, K_DECISION, K_ROUND],
+};
+const TIMING_KEYS = ['ts', 'started_at', 'duration_ms', 'head_sha', 'prev'];
+
 function runScenario(calls) {
   const repo = newRepo('cg');
-  return calls.map((args) => {
+  const res = calls.map((args) => {
     const r = cli(repo, args);
     return [r.code, r.out];
   });
+  const scope = calls[0][calls[0].indexOf('--phase') + 1];
+  const keys = readLog(repo, scope).map((rec) => Object.keys(rec).filter((k) => !TIMING_KEYS.includes(k)).join(','));
+  return { res, keys };
 }
 
 if (process.env.A1_RV_RECORD === '1') {
   const rec = {};
-  for (const [label, calls] of SCENARIOS) rec[label.slice(0, 5)] = runScenario(calls);
-  rec['CG-12'] = require('../../_shared/lib/review-round.cjs').historyFrom(OLD_CHAIN, 'pr');
+  for (const [label, calls] of SCENARIOS) rec[label.slice(0, 5)] = runScenario(calls).keys;
   process.stdout.write(`${JSON.stringify(rec, null, 1)}\n`);
 } else {
   for (const [label, calls] of SCENARIOS) {
     t(label, () => {
       const got = runScenario(calls);
-      const want = GOLD[label.slice(0, 5)];
-      assert(JSON.stringify(got) === JSON.stringify(want), `golden differs:\nwant ${JSON.stringify(want)}\ngot  ${JSON.stringify(got)}`);
+      const id = label.slice(0, 5);
+      assert(JSON.stringify(got.res) === JSON.stringify(GOLD[id]), `golden differs:\nwant ${JSON.stringify(GOLD[id])}\ngot  ${JSON.stringify(got.res)}`);
+      assert(JSON.stringify(got.keys) === JSON.stringify(GOLD_KEYS[id]), `log keys differ: want ${JSON.stringify(GOLD_KEYS[id])} got ${JSON.stringify(got.keys)}`);
     });
   }
   t('CG-12 historyFrom over a hand-built old chain equals the base result', () => {

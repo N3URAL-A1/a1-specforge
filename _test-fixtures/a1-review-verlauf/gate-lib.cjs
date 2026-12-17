@@ -48,6 +48,42 @@ function readLog(repo, scope) {
   return fs.readFileSync(file, 'utf8').split('\n').filter((l) => l !== '').map((l) => JSON.parse(l));
 }
 
+function head(repo) { return git(repo, ['rev-parse', 'HEAD']).out.trim(); }
+
+/** A new empty commit; returns the new HEAD (every --findings round needs a head of its own). */
+function commit(repo) {
+  git(repo, ['commit', '-q', '--allow-empty', '-m', `c${head(repo).slice(0, 8)}`]);
+  return head(repo);
+}
+
+function entryOf(e, i) {
+  return { title: `T${i}`, file: 'a.cjs', line: i + 1, detail: 'd', ...e };
+}
+
+/**
+ * <repo>/.a1-review/findings.json (schema 2) for the repo HEAD: spec = {blocker, major, minor} lists of entry fields
+ * (source defaults to reinhard; keys of the spec override the file head with `head`).
+ */
+function writeFindings(repo, spec) {
+  const dir = path.join(repo, '.a1-review');
+  fs.mkdirSync(dir, { recursive: true });
+  const list = (k) => (spec[k] || []).map((e, i) => entryOf({ source: 'reinhard', ...e }, i));
+  const doc = { schema_version: 2, head_sha: spec.head || head(repo), summary: 's', blocker: list('blocker'), major: list('major'), minor: list('minor'), source_counts: {}, merged_count: 0 };
+  const file = path.join(dir, 'findings.json');
+  fs.writeFileSync(file, spec.raw !== undefined ? spec.raw : JSON.stringify(doc));
+  return file;
+}
+
+/** One reviewer block file below .a1-review for `pr findings` (blocks: {blocker, major, minor} of entries). */
+function writeBlock(repo, name, block) {
+  const dir = path.join(repo, '.a1-review');
+  fs.mkdirSync(dir, { recursive: true });
+  const list = (k) => (block[k] || []).map((e, i) => entryOf(e, i));
+  const file = path.join(dir, name);
+  fs.writeFileSync(file, JSON.stringify({ summary: 's', blocker: list('blocker'), major: list('major'), minor: list('minor') }));
+  return file;
+}
+
 function assert(cond, msg) { if (!cond) throw new Error(msg || 'assertion failed'); }
 
 function t(label, fn) {
@@ -66,4 +102,4 @@ function summary() {
   return { pass, fail };
 }
 
-module.exports = { ROOT, TOOLS, newRepo, git, cli, readLog, assert, t, summary };
+module.exports = { ROOT, TOOLS, newRepo, git, head, commit, cli, readLog, writeFindings, writeBlock, assert, t, summary };

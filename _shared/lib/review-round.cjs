@@ -17,27 +17,35 @@
 // recorded. A decision is accepted only while one is pending, so nobody resets the counter in advance.
 // Exit 0 proceed|revise|decided / 1 owner decision required / 2 usage error, missing scope or untrusted log.
 
+const { spawnSync } = require('child_process');
 const gateLog = require('./gate-log.cjs');
 const { emitExit } = require('./emit-exit.cjs');
+const { envWithoutGitRedirects } = require('./git-env.cjs');
+const rowsLib = require('./review-rows.cjs');
+const intake = require('./review-intake.cjs');
 
 const GATE = 'review-round-limit';
+const HEX40_RE = /^[0-9a-f]{40}$/;
+const GIT_TIMEOUT_MS = 10000;
 const MAX_ROUNDS_WITHOUT_PASS = 2;
 // A plan that grew by more than this share since the first failed round of the streak is a split candidate.
 const GROWTH_SPLIT_THRESHOLD = 0.25;
 const KINDS = Object.freeze(['plan', 'pr']);
 const DECISIONS = Object.freeze(['simplify', 'split', 'accept']);
 const COUNT_MAX = 100000;
-const USAGE = 'a1-tools review round --kind plan|pr (--blockers N --majors N [--minors N] [--size N] | --decision simplify|split|accept) --phase <scope>';
+const USAGE = 'a1-tools review round --kind plan|pr (--blockers N --majors N [--minors N] [--size N] | --findings <head_sha> | --decision simplify|split|accept) --phase <scope>';
 
 class UsageError extends Error {
-  constructor(reason, detail) {
+  constructor(reason, detail, extra) {
     super(detail || reason);
     this.reason = reason;
+    this.usage = true;
+    this.extra = extra || {};
   }
 }
 
 function parseFlags(rest) {
-  const allowed = ['--kind', '--blockers', '--majors', '--minors', '--size', '--decision'];
+  const allowed = ['--kind', '--blockers', '--majors', '--minors', '--size', '--decision', '--findings'];
   const out = {};
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
@@ -181,13 +189,66 @@ const NEXT = Object.freeze({
   decided: 'apply the owner decision (simplify/split: counter reset; accept: continue with the open findings as Known Issues)',
 });
 
-function readHistory(scope, kind) {
+/** @returns {{root: string, records: object[]}} the verified chain of the scope ([] without a log) */
+function readChain(scope) {
   const ctx = gateLog.gitContext(process.cwd());
   if (!ctx) throw new UsageError('not_a_repo', 'not inside a git work tree');
   const trusted = gateLog.readTrustedChain(ctx.root, scope);
-  if (!trusted.ok && trusted.reason === 'no_log') return [];
+  if (!trusted.ok && trusted.reason === 'no_log') return { root: ctx.root, records: [] };
   if (!trusted.ok) throw new UsageError('untrusted_log', `gate log of ${scope} does not verify (${trusted.why}); fix or restore it, the round count cannot be trusted`);
-  return historyFrom(trusted.chain.records, kind);
+  return { root: ctx.root, records: trusted.chain.records };
+}
+
+function readHistory(scope, kind) {
+  return historyFrom(readChain(scope).records, kind);
+}
+
+function worktreeHead(root) {
+  const r = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, shell: false, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, env: envWithoutGitRedirects(process.env) });
+  return r.status === 0 ? String(r.stdout).trim() : null;
+}
+
+/** Usage errors of the `--findings` call shape that need no file: mixed flags, kind, head argument. */
+function checkFindingsFlags(flags) {
+  if (['blockers', 'majors', 'minors', 'decision'].some((k) => k in flags)) throw new UsageError('mixed_call', '--findings takes no counts and no decision');
+  if (flags.kind !== 'pr') throw new UsageError('kind_invalid', '--findings is for --kind pr');
+  if (!HEX40_RE.test(flags.findings)) throw new UsageError('head_mismatch', '--findings needs the 40-hex head sha of the reviewed commit');
+}
+
+/**
+ * `review round --kind pr --findings <head>`: the counts come from findings.json, one pinned row per finding.
+ * Order: flags, file, head, class check, chain and pin, duplicate head, evaluation, pending refusal, rows, log extras.
+ */
+function runFindings(flags, scope) {
+  checkFindingsFlags(flags);
+  const ctx = gateLog.gitContext(process.cwd());
+  if (!ctx) throw new UsageError('not_a_repo', 'not inside a git work tree');
+  const findings = intake.readFindings(ctx.root);
+  const { root, records } = readChain(scope);
+  if (findings.head !== flags.findings || worktreeHead(root) !== flags.findings) throw new UsageError('head_mismatch', 'the head argument, findings.json and the worktree HEAD must be the same commit');
+  const round = roundRecords(records, 'pr').length + 1;
+  const bad = intake.classProblems(round, findings);
+  if (bad.length > 0) throw new UsageError(bad[0].reason, 'a BLOCKER or MAJOR needs a class of 2 to 40 ASCII characters', { keys: bad.filter((b) => b.reason === bad[0].reason).map((b) => b.key) });
+  const pinned = rowsLib.assertPinned(root, scope, records);
+  const last = roundRecords(records, 'pr').pop();
+  if (last && last.head_sha === flags.findings) throw new UsageError('round_already_recorded', 'a round for this head is already recorded in this scope');
+  const cur = { kind: 'pr', blockers: findings.blocker.length, majors: findings.major.length, minors: findings.minor.length, size: count(flags, 'size', false) };
+  const res = evaluateRound(historyFrom(records, 'pr'), cur);
+  const refused = res.state === 'owner_decision_pending';
+  const rows = refused ? [] : intake.buildRows(round, findings);
+  const rowsSha = rows.length === 0 ? pinned.sha : rowsLib.appendRows(root, scope, records, rows);
+  const extra = { round_kind: 'pr', round_blockers: cur.blockers, round_majors: cur.majors, round_minors: cur.minors, rows_sha: rowsSha };
+  if (cur.size !== null) extra.round_size = cur.size;
+  if (refused) extra.round_state = 'refused';
+  gateLog.setRecordExtra(extra);
+  const list = refused ? [] : rows.map((r) => ({ key: r.key, sev: r.sev, class: r.class }));
+  return printRound(res, scope, list);
+}
+
+function printRound(res, scope, findings) {
+  const out = `${JSON.stringify({ ...res, scope, next: NEXT[res.state], ...(findings ? { findings } : {}) })}\n`;
+  const err = res.split_candidate ? `review round: plan grew ${res.growth_pct}% since the first failed round of this streak - split candidate\n` : '';
+  return emitExit(res.ok ? 0 : 1, out, res.ok ? err : `${err}review round: ${res.state} (${res.rounds_without_pass} rounds without a pass in ${scope})\n`);
 }
 
 function run(rest) {
@@ -196,6 +257,7 @@ function run(rest) {
   if (!scope) throw new UsageError('phase_required', '--phase <scope> is required: the round count lives in that scope\'s gate log');
   if (!KINDS.includes(flags.kind)) throw new UsageError('kind_invalid', '--kind must be plan or pr');
   const kind = flags.kind;
+  if (flags.findings !== undefined) return runFindings(flags, scope);
   if (flags.decision !== undefined) {
     if (['blockers', 'majors', 'minors', 'size'].some((k) => k in flags)) throw new UsageError('mixed_call', '--decision takes no counts');
     if (!DECISIONS.includes(flags.decision)) throw new UsageError('decision_invalid', '--decision must be simplify, split or accept');
@@ -231,9 +293,11 @@ function cmdReviewRound(rest) {
   try {
     return run(rest);
   } catch (e) {
-    if (!(e instanceof UsageError) && !(e && e.code === 'A1_INPUT')) throw e;
+    if (!(e && (e.usage === true || e.code === 'A1_INPUT'))) throw e;
     const reason = e.reason || 'usage';
-    return emitExit(2, `${JSON.stringify({ ok: false, reason })}\n`, `review round: ${reason}: ${e.message}\nusage: ${USAGE}\n`);
+    // `keys` (class problems) and `stray_tail_lines` (crash window) are the only details; never any finding text.
+    const detail = { ...(e.extra || {}), ...(e.stray_tail_lines === undefined ? {} : { stray_tail_lines: e.stray_tail_lines }) };
+    return emitExit(2, `${JSON.stringify({ ok: false, reason, ...detail })}\n`, `review round: ${reason}: ${e.message}\nusage: ${USAGE}\n`);
   }
 }
 

@@ -107,7 +107,9 @@ function placed(rItem, sItem) {
   const sStricter = SEVERITIES.indexOf(sItem.severity) < SEVERITIES.indexOf(rItem.severity);
   const win = sStricter ? sItem : rItem;
   const origins = [original(rItem, SRC_R), original(sItem, SRC_S)];
-  const top = stripVerification(Object.assign({}, copyEntry(win.entry), { source: SRC_BOTH }));
+  // caused_by_fix (spec 057 FR-020): true when either source says true, whichever entry wins the severity
+  const caused = rItem.entry.caused_by_fix === true || sItem.entry.caused_by_fix === true ? { caused_by_fix: true } : {};
+  const top = stripVerification(Object.assign({}, copyEntry(win.entry), caused, { source: SRC_BOTH }));
   const entry = win.severity === 'blocker'
     ? Object.assign(top, mergedVerification(origins), { merged_from: origins })
     : Object.assign(top, { merged_from: origins });

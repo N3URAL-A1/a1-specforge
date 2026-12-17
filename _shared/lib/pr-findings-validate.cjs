@@ -59,6 +59,10 @@ function checkClass(entry) {
   return n >= CLASS_MIN_CHARS && n <= CLASS_MAX_CHARS ? null : 'class_length_out_of_range';
 }
 
+function checkCausedByFix(entry) {
+  return !has(entry, 'caused_by_fix') || typeof entry.caused_by_fix === 'boolean' ? null : 'caused_by_fix_not_boolean';
+}
+
 // Field checks in the documented order.
 const FIELD_CHECKS = [
   ['title', checkTitle],
@@ -67,6 +71,7 @@ const FIELD_CHECKS = [
   ['detail', stringChecker('detail', 'detail_not_string')],
   ['evidence', checkEvidence],
   ['class', checkClass],
+  ['caused_by_fix', checkCausedByFix],
 ];
 
 function entryReasons(source, array, index, entry) {

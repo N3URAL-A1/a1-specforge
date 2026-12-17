@@ -50,7 +50,8 @@ function normalizeClass(s) {
 }
 
 // The fields of one reviewer entry (spec 054 FR-001). Everything else a reviewer sends is dropped (review round 1, SEC-1/SEC-3).
-const ENTRY_FIELDS = ['title', 'file', 'line', 'detail', 'evidence', 'class'];
+// `caused_by_fix` (spec 057 FR-020): optional boolean, set by the reviewer when the previous fix caused the finding.
+const ENTRY_FIELDS = ['title', 'file', 'line', 'detail', 'evidence', 'class', 'caused_by_fix'];
 
 /**
  * A NEW plain object holding only the own enumerable `fields` of `entry`, in the order the entry has them. An array value

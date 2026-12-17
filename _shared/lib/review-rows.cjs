@@ -39,6 +39,7 @@ class RowsError extends Error {
   constructor(detail, strayTailLines) {
     super(`rows_untrusted: ${detail}${strayTailLines === undefined ? '' : `; stray_tail_lines: ${strayTailLines}`}`);
     this.reason = 'rows_untrusted';
+    this.usage = true; // exit 2 in the commands
     this.detail = detail;
     if (strayTailLines !== undefined) this.stray_tail_lines = strayTailLines;
   }
@@ -157,6 +158,21 @@ function strayTailLines(expected, text) {
 }
 
 /**
+ * Reads the file and checks it against the chain pin; throws RowsError (with `stray_tail_lines` for a crash-window tail).
+ * @returns {{text: string, sha: string}}
+ */
+function assertPinned(root, scope, records) {
+  const text = readText(root, scope);
+  const sha = sha256(text);
+  const pin = verifyPin(records, sha);
+  if (!pin.ok) {
+    const k = strayTailLines(pin.expected, text);
+    throw k === null ? new RowsError('unrecoverable') : new RowsError('stray_tail', k);
+  }
+  return { text, sha };
+}
+
+/**
  * Checks the file against the chain pin, then replaces it by tmp-and-rename with `newRows` added. Throws RowsError before
  * a single byte is written when the file is not what the chain pinned. Returns the new sha256 (the caller records it as
  * `rows_sha` on the gate line, after this write).
@@ -168,12 +184,8 @@ function appendRows(root, scope, records, newRows) {
     const v = validateRow(row);
     if (!v.ok) throw Object.assign(new Error(`row_invalid: ${v.reason}`), { reason: 'row_invalid' });
   }
-  const text = readText(root, scope);
-  const pin = verifyPin(records, sha256(text));
-  if (!pin.ok) {
-    const k = strayTailLines(pin.expected, text);
-    throw k === null ? new RowsError('unrecoverable') : new RowsError('stray_tail', k);
-  }
+  const { text, sha } = assertPinned(root, scope, records);
+  if (newRows.length === 0) return sha; // a clean round: the file is created only when there is a row to write
   const ctx = gateLog.gitContext(root);
   if (ctx) gateLog.ensureExcluded(ctx.commonDir);
   const next = text + newRows.map((r) => `${JSON.stringify(r)}\n`).join('');
@@ -183,4 +195,4 @@ function appendRows(root, scope, records, newRows) {
   return sha256(next);
 }
 
-module.exports = { ROWS_NAME, EMPTY_SHA, RowsError, rowsPath, classSlug, validateRow, readRows, readText, parseRows, verifyPin, appendRows, sha256 };
+module.exports = { ROWS_NAME, EMPTY_SHA, RowsError, rowsPath, classSlug, validateRow, readRows, readText, parseRows, verifyPin, assertPinned, appendRows, sha256 };

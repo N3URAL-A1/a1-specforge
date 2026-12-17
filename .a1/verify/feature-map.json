@@ -820,7 +820,9 @@
       "title": "a1-tools review",
       "kind": "cli",
       "paths": [
-        "_shared/lib/review-round.cjs"
+        "_shared/lib/review-intake.cjs",
+        "_shared/lib/review-round.cjs",
+        "_shared/lib/review-rows.cjs"
       ],
       "reach": [
         "bash",
