@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-16T18:53:13.187Z",
+  "generated": "2026-12-17T18:01:31.811Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -787,6 +787,18 @@
       "finished": null,
       "spec_path": null,
       "plan_path": null
+    },
+    {
+      "id": "062-review-rounds-class-sweep",
+      "milestone": "continuous",
+      "title": "Review rounds: class sweep before every re-review and a machine-readable Review-Verlauf PR-body block",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [],
+      "started": null,
+      "finished": null,
+      "spec_path": "project/a1-specforge/spec/057-review-rounds-class-sweep.md",
+      "plan_path": "project/a1-specforge/plans/057-review-rounds-class-sweep-wave-plan.md"
     }
   ],
   "next": "006-specforge-kritis-profile",
