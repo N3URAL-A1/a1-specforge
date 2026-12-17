@@ -4,6 +4,16 @@
 // every line is matched exactly; no regular expression, nothing is echoed into a result except enums, integers and
 // slugs that passed the grammar. Requires only the scanner next to it (and nothing from the gate library).
 //
+// COUNT RULE (owner decision SIMPLIFY, review rounds 1 and 2): no Markdown is modelled. The scanner normalises the whole
+// body in one pass (numeric references decoded, everything but ASCII letters and digits dropped, lower case) and counts
+// the names `reviewverlauf` (N1) and `a1verlauf` (N2). N1 = N2 = 0: `missing` (a splice may append). N1 = N2 = 1 and the
+// exact block lines exist: the block is parsed with the grammar below. Anything else: `ambiguous_markup` with the fixed
+// `hint` HINT. The reader can therefore never see two blocks; a block hidden from the reader (comment, pre) means the reader
+// sees zero. PRICE: a PR text that mentions the name anywhere else is refused; write the word as `Verlauf-Block` in prose.
+// Accepted residuals (not fixed): a decoy heading made of non-ASCII look-alikes or split by inline tags is not counted; it
+// cannot forge machine data, the checker compares the block byte for byte with the chain render. Reasons: missing,
+// ambiguous_markup, malformed (duplicate_block and stray_fence are gone: two names are one refusal).
+//
 //   ## Review-Verlauf
 //
 //   ```a1-verlauf
@@ -14,7 +24,9 @@
 //
 // `rounds=0` is the block of a scope with no recorded round (FR-015: "rounds=0 rows=0 legacy=0 decisions=none").
 
-const { scanBody, HEADING, OWNED_FENCE } = require('./review-verlauf-scan.cjs');
+const { scanBody, HEADING, OWNED_FENCE, CLOSE_FENCE } = require('./review-verlauf-scan.cjs');
+
+const HINT = 'mention_once_use_Verlauf-Block';
 
 const MAX_ROWS = 500;
 const MAX_ROUNDS = 99;
@@ -25,7 +37,6 @@ const SLUG_MIN = 2;
 const SLUG_MAX = 40;
 const NUMBER_MAX_DIGITS = 3;
 const COLUMNS = 'round|reviewer|severity|class|fixed|caused_by_fix';
-const CLOSE_FENCE = '```';
 const REVIEWERS = ['reinhard', 'samuel', 'reinhard+samuel'];
 const SEVERITIES = ['B', 'M', 'm'];
 const DECISIONS = ['simplify', 'split', 'accept'];
@@ -43,6 +54,9 @@ const LF = 10;
 
 const rejected = (reason, detail) => (detail ? { ok: false, reason, detail } : { ok: false, reason });
 const malformed = (detail) => rejected('malformed', detail);
+const ambiguous = () => ({ ok: false, reason: 'ambiguous_markup', hint: HINT });
+const isEmpty = (s) => s.review === 0 && s.fence === 0;
+const isSingle = (s) => s.review === 1 && s.fence === 1 && s.block !== null;
 
 // ---- grammar atoms ----------------------------------------------------------------------------------------------
 function isSlug(s) {
@@ -135,20 +149,11 @@ function parseRows(dataLines, rounds) {
 }
 
 // ---- parser -----------------------------------------------------------------------------------------------------
-function blockProblem(lines, cand) {
-  if (lines[cand.start + 1] !== '') return 'heading';
-  if (lines[cand.start + 2] !== OWNED_FENCE) return 'fence';
-  if (cand.end < 0) return 'unterminated';
-  return null;
-}
-
+// `cand` is the exact block found by the strict locator (heading, blank line, owned fence, closing line).
 function parseCandidate(lines, cand) {
-  const early = blockProblem(lines, cand);
-  if (early) return malformed(early);
   const blockText = lines.slice(cand.start, cand.end + 1).join('\n') + '\n';
   if (Buffer.byteLength(blockText, 'utf8') > MAX_BLOCK_BYTES) return malformed('too_large');
   if (!isPrintableAscii(blockText)) return malformed('non_ascii');
-  if (lines[cand.end] !== CLOSE_FENCE) return malformed('fence');
   const inner = lines.slice(cand.start + 3, cand.end);
   const head = parseHeader(inner[0]);
   if (head.detail) return malformed(head.detail);
@@ -161,25 +166,13 @@ function parseCandidate(lines, cand) {
   return { ok: true, rounds, legacy, decisions, rows: parsed.rows, blockText };
 }
 
-// The reader (GitHub, CommonMark) may see another document than the scanner models (see the scanner header). A heading
-// lookalike is a candidate the exact grammar does not count; a mark (a construct the scanner does not model) next to a
-// candidate or an `a1-verlauf` fence means the count of blocks is not known. Both refuse; a body without any candidate
-// stays `missing`.
-function isAmbiguous(s) {
-  return s.lookalike || (s.marks.length > 0 && (s.candidates.length > 0 || s.strayFence));
-}
-
-// parseBody(text) -> {ok:true, rounds, legacy, decisions[], rows[], blockText} or {ok:false, reason, detail?}.
-// reason is missing | duplicate_block | stray_fence | ambiguous_markup | malformed. Never throws; a non-string reads as
-// empty text.
+// parseBody(text) -> {ok:true, rounds, legacy, decisions[], rows[], blockText} or {ok:false, reason, detail?, hint?}.
+// reason is missing | ambiguous_markup (with hint HINT) | malformed. Never throws; a non-string reads as empty text.
 function parseBody(text) {
   const s = scanBody(text);
   if (!s.ok) return malformed(s.detail);
-  if (isAmbiguous(s)) return rejected('ambiguous_markup');
-  if (s.candidates.length > 1) return rejected('duplicate_block');
-  if (s.strayFence) return rejected('stray_fence');
-  if (s.candidates.length === 0) return rejected('missing');
-  return parseCandidate(s.lines, s.candidates[0]);
+  if (isEmpty(s)) return rejected('missing');
+  return isSingle(s) ? parseCandidate(s.lines, s.block) : ambiguous();
 }
 
 // ---- renderer, comparer, splicer --------------------------------------------------------------------------------
@@ -228,38 +221,36 @@ function trimTrailingNewlines(text) {
 }
 
 function spliceText(s, fresh) {
-  if (s.candidates.length === 0) {
+  if (isEmpty(s)) {
     const kept = trimTrailingNewlines(s.lines.join('\n'));
     return kept === '' ? fresh + '\n' : kept + '\n\n' + fresh + '\n';
   }
-  const { start, end } = s.candidates[0];
+  const { start, end } = s.block;
   return [...s.lines.slice(0, start), fresh, ...s.lines.slice(end + 1)].join('\n');
 }
 
-// The result must be read back as exactly one candidate, no mark, no lookalike, no stray fence: what the next parse
-// sees is what the splice meant.
-function readsBackAsOneBlock(text) {
+// The result must read as exactly the 1/1 block that was meant: what the next parse sees is what the splice wrote.
+function readsBackAsBlock(text, fresh) {
   const v = scanBody(text);
-  return v.ok && v.candidates.length === 1 && v.marks.length === 0 && !v.lookalike && !v.strayFence;
+  const reads = v.ok && isSingle(v) && v.lines.slice(v.block.start, v.block.end + 1).join('\n') === fresh;
+  return reads;
 }
 
-// spliceBody(body, blockText) -> {ok:true, text} with the block replaced (or appended after a blank line when the
-// body has none), or {ok:false, reason, detail?} for a body with two blocks, an orphan fence, any ambiguous markup
-// (also without a candidate: an open comment or fence would hide the appended block) or a block it cannot replace
-// safely. The output has LF line ends. Nothing of the body is echoed in a refusal.
+// spliceBody(body, blockText) -> {ok:true, text} with the located block replaced, or the block appended after a blank
+// line when the body holds neither name; {ok:false, reason, hint?} for any other count (a mention in prose, two blocks,
+// an orphan fence) or a result that does not read back as exactly the block. Idempotent. The output has LF line ends.
+// Nothing of the body is echoed in a refusal.
 function spliceBody(body, blockText) {
   if (typeof blockText !== 'string') return malformed('model');
   const s = scanBody(body);
   if (!s.ok) return malformed(s.detail);
-  if (s.lookalike || s.marks.length > 0) return rejected('ambiguous_markup');
-  if (s.candidates.length > 1) return rejected('duplicate_block');
-  if (s.strayFence) return rejected('stray_fence');
-  if (s.candidates.length === 1 && s.candidates[0].end < 0) return malformed(blockProblem(s.lines, s.candidates[0]) || 'unterminated');
-  const text = spliceText(s, blockText.endsWith('\n') ? blockText.slice(0, -1) : blockText);
-  return readsBackAsOneBlock(text) ? { ok: true, text } : rejected('ambiguous_markup');
+  if (!isEmpty(s) && !isSingle(s)) return ambiguous();
+  const fresh = blockText.endsWith('\n') ? blockText.slice(0, -1) : blockText;
+  const text = spliceText(s, fresh);
+  return readsBackAsBlock(text, fresh) ? { ok: true, text } : ambiguous();
 }
 
 module.exports = {
-  renderBlock, parseBody, compareBlocks, spliceBody, isSlug,
+  renderBlock, parseBody, compareBlocks, spliceBody, isSlug, HINT,
   MAX_ROWS, MAX_ROUNDS, MAX_LEGACY, MAX_BLOCK_BYTES, SLUG_MIN, SLUG_MAX, COLUMNS, REVIEWERS, SEVERITIES, DECISIONS, UNCLASSIFIED,
 };
