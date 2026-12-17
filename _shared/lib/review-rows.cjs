@@ -25,6 +25,7 @@ const SLUG_MAX = 40;
 const SLUG_MIN = 2;
 const SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const UNCLASSIFIED = 'unclassified';
+const RESERVED_PARTS = Object.freeze(['reviewverlauf', 'a1verlauf']); // the Review-Verlauf renderer refuses these classes
 const KEY_RE = /^[1-9][0-9]*\.[1-9][0-9]*$/;
 const PRINTABLE_ASCII_RE = /^[\x20-\x7e]*$/;
 const STRAY_SEARCH_MAX = 50;
@@ -55,17 +56,22 @@ function rowsPath(root, scope) {
  * Slug of a free class string: lower case, runs of other ASCII characters become one `-`, cut to 40 characters, no
  * leading or trailing `-`, at least 2 characters. Non-ASCII (any character outside printable ASCII) and more than 80 raw
  * characters are refused; a missing or blank class is `class_missing`. The slug `unclassified` is the MINOR default
- * only (FR-012): for any `sev` other than `m` it is `class_invalid`.
+ * only (FR-012): for any `sev` other than `m` it is `class_invalid`. A final slug that contains `reviewverlauf` or
+ * `a1verlauf` (letters and digits only) is `class_reserved` for every severity.
  * @param {*} raw @param {string} [sev] row severity `B`, `M` or `m`
- * @returns {{ok: true, slug: string} | {ok: false, reason: 'class_missing'|'class_invalid'}}
+ * @returns {{ok: true, slug: string} | {ok: false, reason: 'class_missing'|'class_invalid'|'class_reserved'}}
  */
 function classSlug(raw, sev) {
   if (typeof raw !== 'string' || raw.trim() === '') return { ok: false, reason: 'class_missing' };
   if (raw.length > RAW_CLASS_MAX || !PRINTABLE_ASCII_RE.test(raw)) return { ok: false, reason: 'class_invalid' };
   const slug = raw.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, SLUG_MAX).replace(/-+$/, '');
   if (slug === UNCLASSIFIED && sev !== 'm') return { ok: false, reason: 'class_invalid' };
-  return slug.length >= SLUG_MIN ? { ok: true, slug } : { ok: false, reason: 'class_invalid' };
+  if (slug.length < SLUG_MIN) return { ok: false, reason: 'class_invalid' };
+  return isReserved(slug) ? { ok: false, reason: 'class_reserved' } : { ok: true, slug };
 }
+
+/** True when letters and digits of the slug (lower case, no `-`) contain a name the Review-Verlauf block reserves. */
+const isReserved = (slug) => { const flat = slug.toLowerCase().replace(/[^a-z0-9]/g, ''); return RESERVED_PARTS.some((p) => flat.includes(p)); };
 
 const isCount = (v) => Number.isInteger(v) && v >= 0;
 const sameKeys = (row, keys) => Object.keys(row).join() === keys.join();
@@ -77,7 +83,7 @@ function validateRow(row) {
   if (row.t === 'finding') {
     const ok = common && sameKeys(row, FINDING_KEYS) && REVIEWERS.includes(row.reviewer) && SEVERITIES.includes(row.sev)
       && typeof row.class === 'string' && row.class.length >= SLUG_MIN && row.class.length <= SLUG_MAX && SLUG_RE.test(row.class)
-      && (row.class !== UNCLASSIFIED || row.sev === 'm') && typeof row.caused === 'boolean';
+      && (row.class !== UNCLASSIFIED || row.sev === 'm') && !isReserved(row.class) && typeof row.caused === 'boolean';
     return ok ? { ok: true } : { ok: false, reason: 'finding_row_invalid' };
   }
   if (row.t === 'sweep') {

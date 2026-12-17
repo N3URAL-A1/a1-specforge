@@ -36,6 +36,7 @@ const GROWTH_SPLIT_THRESHOLD = 0.25;
 const KINDS = Object.freeze(['plan', 'pr']);
 const DECISIONS = Object.freeze(['simplify', 'split', 'accept']);
 const COUNT_MAX = 100000;
+const RESERVED_REMEDY = 'rename the class: it may not contain Review-Verlauf or a1-verlauf';
 const USAGE = 'a1-tools review round --kind plan|pr (--blockers N --majors N [--minors N] [--size N] | --findings <head_sha> | --decision simplify|split|accept) --phase <scope>';
 
 class UsageError extends Error {
@@ -240,7 +241,7 @@ function runFindings(flags, scope) {
   if (findings.head !== flags.findings || worktreeHead(root) !== flags.findings) throw new UsageError('head_mismatch', 'the head argument, findings.json and the worktree HEAD must be the same commit');
   const round = roundRecords(records, 'pr').length + 1;
   const bad = intake.classProblems(round, findings);
-  if (bad.length > 0) throw new UsageError(bad[0].reason, 'a BLOCKER or MAJOR needs a class of 2 to 40 ASCII characters', { keys: bad.filter((b) => b.reason === bad[0].reason).map((b) => b.key) });
+  if (bad.length > 0) throw new UsageError(bad[0].reason, bad[0].reason === 'class_reserved' ? RESERVED_REMEDY : 'a BLOCKER or MAJOR needs a class of 2 to 40 ASCII characters', { keys: bad.filter((b) => b.reason === bad[0].reason).map((b) => b.key) });
   const pinned = rowsLib.assertPinned(root, scope, records);
   const last = roundRecords(records, 'pr').pop();
   if (last && last.head_sha === flags.findings) throw new UsageError('round_already_recorded', 'a round for this head is already recorded in this scope');
