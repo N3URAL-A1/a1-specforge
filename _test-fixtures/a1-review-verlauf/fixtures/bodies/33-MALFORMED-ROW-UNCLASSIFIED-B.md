@@ -1,0 +1,7 @@
+## Review-Verlauf
+
+```a1-verlauf
+v1 rounds=2 rows=1 legacy=0 decisions=none
+round|reviewer|severity|class|fixed|caused_by_fix
+1|reinhard|B|unclassified|yes|no
+```

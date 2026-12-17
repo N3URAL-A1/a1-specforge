@@ -797,6 +797,25 @@
       "timeout_ms": 30000
     },
     {
+      "id": "review-verlauf-lib",
+      "title": "Review-Verlauf block grammar, scanner and parser (library, no CLI yet)",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/review-verlauf-scan.cjs",
+        "_shared/lib/review-verlauf.cjs"
+      ],
+      "reach": [
+        "node",
+        "-e",
+        "const v=require('./_shared/lib/review-verlauf.cjs');const t=v.renderBlock({rounds:0,legacy:0,decisions:[],rows:[]});const p=v.parseBody(t);console.log(p.ok===true&&p.rounds===0?'verlauf-roundtrip-ok':'verlauf-roundtrip-bad');process.exit(p.ok===true?0:1)"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "verlauf-roundtrip-ok"
+      },
+      "timeout_ms": 30000
+    },
+    {
       "id": "review",
       "title": "a1-tools review",
       "kind": "cli",
