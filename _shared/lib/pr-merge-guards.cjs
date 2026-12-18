@@ -39,7 +39,7 @@ const CONFIG_GUARDS = [
 ];
 // Files a merge-check run (or the a1-pr-review run before it) writes: the verify cache, the gate log and the review output dir
 // `.a1-review/`. They are git-excluded in a healthy checkout, but a repo that lost the exclude must not block.
-const OWN_OUTPUT = Object.freeze([/^\.a1\/verify-cache(\/|$)/, /^\.a1\/phases\/[^/]+\/gate-log\.jsonl$/, /^\.a1-review(\/|$)/]);
+const OWN_OUTPUT = Object.freeze([/^\.a1\/verify-cache(\/|$)/, /^\.a1\/phases\/[^/]+\/gate-log\.jsonl$/, /^\.a1\/phases\/[^/]+\/review-rows\.jsonl$/, /^\.a1-review(\/|$)/]);
 
 function gitText(project, args) {
   try {

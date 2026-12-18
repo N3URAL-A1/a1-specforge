@@ -370,6 +370,14 @@ expect "I7 the review output .a1-review/ does not make the tree dirty: exit 0, n
 mkdir -p "$P/.a1-reviewer"; printf 'x\n' > "$P/.a1-reviewer/x.md"
 mc
 expect "I7b a look-alike dir (.a1-reviewer/) is still dirty: exit 1 head_mismatch" "1|head_mismatch" "$RC|$(reasons)"
+# I8 (spec 057 review round 1): the pinned rows file of `review round --findings` is the run's own output; a read-only common .git cannot hold its exclude line
+new_pr i8 0 0; : > "$P/.git/info/exclude"; mkdir -p "$P/.a1/phases/pr-1"; printf '{}\n' > "$P/.a1/phases/pr-1/review-rows.jsonl"
+expect "I8 premise: without an exclude line git status lists review-rows.jsonl" "1" "$(g "$P" status --porcelain --untracked-files=all | grep -c -e 'phases/pr-1/review-rows\.jsonl')"
+mc
+expect "I8 the rows file does not make the tree dirty: exit 0, no reasons" "0|0" "$RC|$(js 'j.reasons.length')"
+printf '{}\n' > "$P/.a1/phases/pr-1/review-rows.jsonl.bak"
+mc
+expect "I8b a look-alike file (review-rows.jsonl.bak) is still dirty: exit 1 head_mismatch" "1|head_mismatch" "$RC|$(reasons)"
 export A1_FX_HEAD="not-a-sha"; mc; unset A1_FX_HEAD
 expect "I6 gh gives no usable headRefOid: exit 2 gh_failed (never a silent pass)" "2|gh_failed" "$RC|$(js 'j.error')"
 
