@@ -40,3 +40,39 @@ Base 85a142c (main with Waves 1, 2, 4). Everything ran in the outer hull.
 5. `a1-tools review` unknown-subcommand usage text changed to `review round|sweep ...`; no test pins the old text.
 6. The sweep duty reads the rows file only when the chain holds a rows pin (legacy counts-only scopes never read it).
 7. `intent-sandbox.cjs` entries and the registration check are Wave 6 (plan).
+
+# Follow-ups of PR #284 (second commit of this PR; reviewers' MINORs a-e)
+
+## Class sweep before coding (counts)
+- Class (a), every write that trusts a held gate-log lock: 3 sites through 2 functions. (1) the gate-line append of `appendGateLine` (via `takeHeldLock`), (2) the rows rename of `appendRows` called from `review round --findings`, (3) the same function called from `review sweep`. Other readers of the hold only release it (`releaseHeldLock` -> `releaseLock` already compares the owner token). Guarded now: `takeHeldLock` and `appendRows` both call `assertHeldLockOwned()` (3 of 3 sites).
+- Class (b), every acquire of the gate-log lock: 2 sites. (1) `holdLockForLog` (hold before the chain read), (2) the exit-time fallback `acquireLock` in `appendGateLine` for gates that take no hold. Site 1 now wraps the timeout in `UsageError`-style `log_locked` (exit 2, JSON reason) and sets `holdFailed`; the exit handler then skips the append (site 2 is never reached after a failed hold). Other `acquireLock` users (`machine-retro.cjs`, `run-record.cjs`, `disposition-store.cjs`) lock other directories and are not held across a gate call: out of class.
+- Signals: SIGINT and SIGTERM release the hold and re-raise (`process.once`, then `process.kill(pid, sig)`), cheap and safe. Known limit: SIGKILL and SIGHUP are not caught; the lock then ages out through the existing 30 s steal.
+- Class (d), every consumer of the sweep pin shape: 1 (`PIN_SOURCES['review-sweep']` = `isSweepPin`, used by `isPinRecord` for `verifyPin` and by `owedSweep`). Tightened to what the writer produces: `round_kind: 'pr'`, `sweep_round >= 1`, the three counts integers, verdict `pass` with exit 0, none of `round_blockers`, `round_majors`, `round_minors`, `round_size`, `round_decision`, `round_state`.
+
+## Red proof against d659487 (git archive + the changed/new test files, one hull call)
+- `fix1-checks.cjs`: 12 FAIL (10 FX-PIN-FORGE-sweep-* forms, FX-LOCK-RELEASED, FX-LOCK-RELEASED-LINK), 19 PASS. `fix3-checks.cjs` (new, 8 cases): 7 FAIL, 1 PASS (FX3-NOHOLD-ROWS, the neighbour). The base lacks the `lockDirFor` export that the tests use, so part of that red is the missing export; the behaviour is proven by the mutants below.
+- Two forms are neighbours that already hold on the base (sweep-verdict-exit-mismatch, which `okVerdictExit` rejects, and the real shape in FX-PIN-SOURCES).
+
+## Green
+- `fix1-checks.cjs` + `fix3-checks.cjs`: 0 FAIL, 39 PASS (unmutated scratch copy, F0). `a1-review-verlauf` full run recorded below.
+- FX3-CONTENTION waits one retry period (about 10 s) by design; the case fails above 15 s.
+- In the hull the lock dir is one shared path (`A1_GATE_LOG_LOCK_DIR`): FX3-STOLEN-* remove the foreign lock they leave, so the next case does not wait for it.
+
+## Mutants (scratch copy in the hull, one exact replace each)
+| Mutant | Red labels |
+|---|---|
+| F1 owner check removed in `takeHeldLock` | FX3-STOLEN-LINE (+ FX3-OWNED-LINE, FX3-STOLEN-ROWS through the shared stolen lock) |
+| F2 `assertHeldLockOwned()` removed in `appendRows` | FX3-STOLEN-ROWS |
+| F3 `log_locked` wrap removed (raw timeout error) | FX3-CONTENTION (+ FX3-SIGNAL-SIGTERM through the lock left by the crashed call) |
+| F4 exit-time append not skipped after a failed hold (second 10 s wait) | FX3-CONTENTION (33 s) |
+| F5 signal release removed | FX3-SIGNAL-SIGTERM, FX3-SIGNAL-SIGINT |
+| F6 `releaseHeldLock()` in the `installGateLog` exit handler `finally` removed | FX-LOCK-RELEASED-LINK (+ FX-PIN-FORGE-other-gate, FX-LOG-INACTIVE, FX-UNCLASSIFIED through the leftover lock) |
+| F7 `isSweepPin` back to `Number.isInteger(sweep_round)` | 10 x FX-PIN-FORGE-sweep-* |
+
+## Full verification (once, at the end, hull, after both commits' content; `lint-tests` first showed new=5 `rmsync` findings in the new test files: replaced by `unlinkSync`, `rmTree` and the library's `releaseLock`)
+`bin/run-suites.sh` over 16 suites, all PASS: a1-review-verlauf 513 (448 at the base), a1-review-round 31, a1-pr-findings 275, a1-pr-review 177, a1-gates-lint 117 + 50 + 10, a1-workflow-lint 129, a1-intent 1132, a1-lib-units 2301, a1-exit2-audit 36, a1-cli-output 33, a1-owner 1106 + 132, a1-feature-verify 381, a1-ci-audit 1161, a1-disposition 397, a1-vault-fallback 24, a1-tmp-hygiene 84. `--check-groups`: ok, 79 suites in 2 ci jobs. `lint-tests.sh` new=0, `lint-prod-rm.sh` findings=0, `check-unicode-safety.cjs` 0 hits, `workflow budget` exit 0 (a1-pr-review 1020/1020, a1-execute 1058/1061, no raise), `wave checks 057-review-rounds-class-sweep 3 --diff-base origin/main` ok:true.
+
+## Notes
+- (c) `FX-LOCK-RELEASED` now checks the lock dir the library really uses (`gateLog.lockDirFor`, exported; env override honoured): the old check looked at the default directory only and was vacuous in the hull. The symlinked-scope case is `FX-LOCK-RELEASED-LINK`: the failed line append (scope resolves outside the repo) must still free the lock, and the next call finishes in under 2 s.
+- (e) `readChain` JSDoc: one clause on the lifetime of the hold and on `log_lock_lost` / `log_locked`.
+- Sizes: `gate-log.cjs` 710 lines (was 676), `review-rows.cjs` 245, `fix3-checks.cjs` 114; every function below 50 lines.

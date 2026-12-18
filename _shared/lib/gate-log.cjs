@@ -306,6 +306,7 @@ function lockDirFor(defaultParent) {
 
 // The lock a gate command took with holdLockForLog: kept until this process has appended its line (spec 057 review round 1).
 let heldLock = null;
+let holdFailed = false; // holdLockForLog gave up on a held lock: the exit-time append is skipped (no second 10 s wait)
 
 /**
  * For a gate whose state check, state write and log line must be one step (`review round`: chain read, pin check, rows
@@ -318,15 +319,45 @@ let heldLock = null;
 function holdLockForLog(ctx) {
   if (heldLock !== null) return { ok: true };
   if (!hookInstalled || hookScope === null || skipRoot(ctx.root)) return { ok: false, reason: 'log_inactive' };
-  heldLock = acquireLock(lockDirFor(ctx.commonDir));
+  try {
+    heldLock = acquireLock(lockDirFor(ctx.commonDir));
+  } catch (e) {
+    // The wait already took the full retry time: the exit-time append must not wait a second time (holdFailed).
+    holdFailed = true;
+    throw usageFailure('log_locked', `the gate-log lock is held by another call (${e.message}); retry in a moment`);
+  }
+  releaseOnSignals();
   return { ok: true };
+}
+
+/** A failure the gate commands report as exit 2 with a JSON reason (`usage` is what they test). */
+function usageFailure(reason, message) {
+  return Object.assign(new Error(message), { reason, usage: true, extra: {} });
+}
+
+/**
+ * A hold can outlive LOCK_STALE_MS (a slow call), and then another process may have stolen the lock. Every write that trusts
+ * the hold (the rows rename, the gate line) calls this first: a lock that is no longer ours throws instead of forking the
+ * chain. Without a hold there is nothing to check.
+ */
+function assertHeldLockOwned() {
+  if (heldLock === null) return;
+  if (readOwner(heldLock.dir) !== heldLock.token) throw usageFailure('log_lock_lost', 'the gate-log lock was taken over while this call held it (a hold above 30 s can be stolen); nothing was written, run the call again');
 }
 
 function takeHeldLock(lockDir) {
   if (heldLock === null || heldLock.dir !== lockDir) return null;
+  assertHeldLockOwned();
   const lock = heldLock;
   heldLock = null;
   return lock;
+}
+
+/** SIGINT and SIGTERM release the hold, then die by the same signal (no line is written for an interrupted call). */
+function releaseOnSignals() {
+  for (const sig of ['SIGINT', 'SIGTERM']) {
+    process.once(sig, () => { releaseHeldLock(); process.kill(process.pid, sig); });
+  }
 }
 
 function releaseHeldLock() {
@@ -659,7 +690,10 @@ function installGateLog(argv, registryText) {
     const durationMs = Number((process.hrtime.bigint() - t0) / 1000000n);
     const extra = pendingExtra;
     pendingExtra = null;
-    try { recordRun(gateId, scope, code, dir, { startedAt, durationMs, extra }); } catch (e) {
+    try {
+      if (holdFailed) process.stderr.write(`gate-log: the lock was held by another call, ${gateId} (exit ${code}) was not logged\n`);
+      else recordRun(gateId, scope, code, dir, { startedAt, durationMs, extra });
+    } catch (e) {
       process.stderr.write(`gate-log: could not append the line for ${gateId}: ${e.message}\n`);
     } finally {
       releaseHeldLock();
@@ -672,5 +706,5 @@ module.exports = {
   ZERO_HASH, UNSCOPED, EXCLUDE_PATTERN, EXCLUDE_PATTERNS, SCOPE_RE,
   validateScope, verdictForExit, appendGateLine, verifyChain, verifyChainText, matchInvoke, stripPhase,
   installGateLog, readTrustedChain, setRecordExtra, gitContext, ensureExcluded, projectDirOf, stealStaleLock, assertContained,
-  acquireLock, releaseLock, holdLockForLog, currentScope, logPathFor, readCapped,
+  acquireLock, releaseLock, holdLockForLog, assertHeldLockOwned, lockDirFor, currentScope, logPathFor, readCapped,
 };

@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const { newRepo, cli, head, commit, readLog, writeFindings, ROOT, TOOLS, t, assert, summary } = require('./gate-lib.cjs');
 const { spawnSync } = require('child_process');
+const { rmTree } = require('../lib/safe-tmp.cjs');
 
 const SCOPE = 'pr-1';
 const sha = (text) => crypto.createHash('sha256').update(text, 'utf8').digest('hex');
@@ -42,7 +43,7 @@ function round1(label, spec) {
 function putSweep(repo, n, doc, raw) {
   const file = path.join(repo, '.a1-review', `sweep-${n}.json`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.rmSync(file, { force: true });
+  if (fs.existsSync(file)) fs.unlinkSync(file);
   fs.writeFileSync(file, raw !== undefined ? raw : JSON.stringify(doc));
   return file;
 }
@@ -205,10 +206,10 @@ t('SW-VAL-FILE a missing file, a link, a directory, non-JSON, a non-object top l
   fs.writeFileSync(path.join(repo, 'real.json'), JSON.stringify(goodDoc()));
   fs.symlinkSync(path.join(repo, 'real.json'), path.join(dir, 'sweep-1.json'));
   refusedClean(repo, SW(repo, 1), 'sweep_untrusted');
-  fs.rmSync(path.join(dir, 'sweep-1.json'));
+  fs.unlinkSync(path.join(dir, 'sweep-1.json'));
   fs.mkdirSync(path.join(dir, 'sweep-1.json'));
   refusedClean(repo, SW(repo, 1), 'sweep_untrusted');
-  fs.rmdirSync(path.join(dir, 'sweep-1.json'));
+  rmTree(path.join(dir, 'sweep-1.json'));
   for (const raw of ['{not json', '[]', 'null', JSON.stringify({ entries: {}, fix_diff_rechecked: true }), JSON.stringify({ fix_diff_rechecked: true })]) {
     putSweep(repo, 1, null, raw);
     refusedClean(repo, SW(repo, 1), 'sweep_untrusted');

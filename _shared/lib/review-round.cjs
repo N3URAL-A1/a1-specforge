@@ -238,6 +238,8 @@ const NEXT = Object.freeze({
  * @param {boolean} [mustLog] true for `--findings`: the rows file is written before the line, so without a line to pin it
  *   (no facade hook, skip-root checkout) the call is refused before any write; the other shapes then run without a lock.
  * @returns {{root: string, records: object[]}}
+ * The hold lasts until the exit-time line is appended and may outlive the 30 s steal limit: a write that trusts it must go
+ * through `appendRows` or the line append, which verify the lock is still ours (`log_lock_lost`); a busy lock is `log_locked` (exit 2).
  */
 function readChain(scope, mustLog) {
   const ctx = gateLog.gitContext(process.cwd());
