@@ -48,25 +48,57 @@ function gitText(project, args) {
 }
 
 /**
- * Paths `git status` lists (tracked changes and untracked files), -z parsed; null when git fails (also when the host-side pins are unknown).
+ * Parses the raw output of `git status --porcelain=v1 -z` into entries { xy, paths } (paths = [target] or [target, origin] for a rename/copy,
+ * the R/C may sit in X or Y); null when a record is malformed (a rename without its origin token, a token too short to be a record): an
+ * unreadable status is not a clean one. Pure, so the malformed branches can be driven without git.
+ */
+function parseStatus(raw) {
+  const parts = raw.split('\0');
+  const entries = [];
+  for (let i = 0; i < parts.length; i++) {
+    const entry = parts[i];
+    if (entry.length === 0) continue;   // the trailing NUL leaves one empty token
+    if (entry.length < 4) return null;   // not a status record: an unreadable status is not a clean one
+    const xy = entry.slice(0, 2);
+    const paths = [entry.slice(3)];
+    if (/[RC]/.test(xy)) {   // a rename/copy carries its origin as the NEXT token (X or Y may hold the R/C)
+      i++;
+      if (!parts[i]) return null;   // a rename without its origin cannot be judged
+      paths.push(parts[i]);
+    }
+    entries.push({ xy, paths });
+  }
+  return entries;
+}
+
+/**
+ * Entries { xy, paths } of `git status` (tracked changes and untracked files), -z parsed by parseStatus; null when git fails, when the
+ * host-side pins are unknown or when a record is malformed.
  * Spec 043 FR-007: the same pins as verify-base.cjs hostGit (the status of verify run), because a payload of a hull-less or earlier run may
  * have touched the worktree: attributes are read from the EMPTY tree (a payload-written .gitattributes cannot attach a clean filter), the git
  * dir, common dir and work tree come from the state taken at the first call of this process (a rewritten `.git` file cannot redirect it),
  * no lazy fetch, no optional locks, and submodules are never entered (--ignore-submodules=all). `pr merge-check` takes the pins (hostGitPins) at its start,
  * before any suite runs.
  */
-function statusPaths(project) {
+function statusEntries(project) {
   const out = vb.hostGit(project, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=all']);
-  if (out === null) return null;
-  const parts = out.split('\0');
-  const paths = [];
-  for (let i = 0; i < parts.length; i++) {
-    const entry = parts[i];
-    if (entry.length < 4) continue;
-    paths.push(entry.slice(3));
-    if (entry[0] === 'R' || entry[0] === 'C') i++; // a rename/copy carries its origin as the next token
-  }
-  return paths;
+  return out === null ? null : parseStatus(out);
+}
+
+/** Every path `git status` names (target and origin of a rename/copy); null when git fails. */
+function statusPaths(project) {
+  const entries = statusEntries(project);
+  return entries === null ? null : entries.flatMap((e) => e.paths);
+}
+
+/**
+ * The paths of status entries that are NOT the run's own output. An allow-list applies to the WHOLE entry: a rename/copy is own output only
+ * when its target AND its origin are (a rename of a tracked file onto an own-output path deletes that file from the tree), else every
+ * path of the entry is dirty. `.a1/dispositions.json` has its own reason and is ignored here the same way.
+ */
+function dirtyPathsOf(entries) {
+  const ignorable = (p) => p === D.FILE_GIT || OWN_OUTPUT.some((re) => re.test(p));
+  return entries.filter((e) => !e.paths.every(ignorable)).flatMap((e) => e.paths);
 }
 
 /**
@@ -77,9 +109,9 @@ function statusPaths(project) {
 function headReasons(project, remoteHead) {
   const local = (gitText(project, ['rev-parse', '--verify', 'HEAD^{commit}']) || '').trim();
   if (!SHA_RE.test(local)) return null;
-  const paths = statusPaths(project);
-  if (paths === null) return null;
-  const dirty = paths.filter((p) => p !== D.FILE_GIT && !OWN_OUTPUT.some((re) => re.test(p)));
+  const entries = statusEntries(project);
+  if (entries === null) return null;
+  const dirty = dirtyPathsOf(entries);
   const reasons = [];
   if (local !== remoteHead) reasons.push({ reason: 'head_mismatch', cause: 'local_head_differs', local_head: local, pr_head: remoteHead });
   if (dirty.length > 0) reasons.push({ reason: 'head_mismatch', cause: 'dirty_tree', paths: dirty.slice(0, 20), count: dirty.length });
@@ -364,4 +396,4 @@ function configChangeChecks(project, baseSha, entriesAtHead) {
   return { reasons: CONFIG_GUARDS.flatMap((guard) => configChangeCheck(project, baseSha, entriesAtHead, guard, trees).reasons) };
 }
 
-module.exports = { SHA_RE, headReasons, dispositionsUncommitted, configChangeChecks, configFingerprints, configGuardStates, CONFIG_GUARDS, statusPaths, CONFIG_KIND, CONFIG_RULE, pathKeyOf };
+module.exports = { SHA_RE, headReasons, dispositionsUncommitted, configChangeChecks, configFingerprints, configGuardStates, CONFIG_GUARDS, statusPaths, statusEntries, parseStatus, dirtyPathsOf, CONFIG_KIND, CONFIG_RULE, pathKeyOf };

@@ -378,6 +378,7 @@ expect "I8 the rows file does not make the tree dirty: exit 0, no reasons" "0|0"
 printf '{}\n' > "$P/.a1/phases/pr-1/review-rows.jsonl.bak"
 mc
 expect "I8b a look-alike file (review-rows.jsonl.bak) is still dirty: exit 1 head_mismatch" "1|head_mismatch" "$RC|$(reasons)"
+. "$(dirname "${BASH_SOURCE[0]}")/cases-rename-allowlist.sh"   # I9a..I9m (split out: run-tests.sh stays under 800 lines)
 export A1_FX_HEAD="not-a-sha"; mc; unset A1_FX_HEAD
 expect "I6 gh gives no usable headRefOid: exit 2 gh_failed (never a silent pass)" "2|gh_failed" "$RC|$(js 'j.error')"
 
