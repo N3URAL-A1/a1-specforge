@@ -24,7 +24,7 @@ mg_js() { printf '%s' "$MG_OUT" | node -e 'let s="";process.stdin.on("data",d=>s
 mg_reasons() { mg_js "j.reasons.map(r=>r.reason).sort().join(',')"; }
 mg_dis() { (cd "$MG_P" && HOME="$MG_HOME" node "$TOOLS" disposition "$@" >"$WORK/mg-dis.out" 2>"$WORK/mg-dis.err"); }
 mg_check() {
-  MG_OUT="$(cd "$MG_P" && HOME="$MG_HOME" A1_GH_BIN="$WORK/mg-bin/gh" node "$TOOLS" pr merge-check --pr 7 --base main --phase fx-w3 2>"$WORK/mg-err")"; MG_RC=$?
+  MG_OUT="$(cd "$MG_P" && HOME="$MG_HOME" A1_GH_BIN="$WORK/mg-bin/gh" NODE_OPTIONS="--require=$REPO_ROOT/_test-fixtures/a1-pr-merge-check/clock-pin.cjs" node "$TOOLS" pr merge-check --pr 7 --base main --phase fx-w3 2>"$WORK/mg-err")"; MG_RC=$?
 }
 mg_yaml() { # <host-name> -> a valid probe file naming that host
   printf 'version: 1\nhosts:\n  - name: %s\n    class: staging\nprobes:\n  - id: root\n    kind: http\n    url: https://%s/ok\n    expect:\n      status: 200\n' "$1" "$1"

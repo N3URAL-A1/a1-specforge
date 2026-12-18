@@ -2,7 +2,8 @@
 // Wave 7 checks MC-*: `pr merge-check` and the Review-Verlauf block (spec 057 FR-018, FR-019, FR-025, T11 fail-closed).
 // Every case runs the real `pr merge-check` in a throwaway repo (main with a tiny green suite, branch feat, a real chain built
 // through `review round`), with a stub `gh` (A1_GH_BIN) that answers `pr view --json body,createdAt` from a JSON file the case
-// writes. createdAt values derive from the exported constant (plus or minus one second); no case reads the clock.
+// writes. createdAt values derive from the exported constant (plus or minus one second); no case reads the clock (the CLI runs
+// with the clock-pin preload, the exemption window is tested through the library seam `now`).
 //
 //   node merge-checks.cjs          (run by run-tests.sh)
 
@@ -65,10 +66,13 @@ function prRepo(label, chain) {
   return repo;
 }
 
+// The CLI never passes the library clock (T11). Every CLI case loads the test-side preload that gives verlaufReasons a `now` inside the
+// exemption window, so no case depends on the host clock (SEC-R5-1: without it every pre-epoch case turns red from VERLAUF_EXEMPT_UNTIL on).
+const CLOCK_PIN = path.join(ROOT, '_test-fixtures', 'a1-pr-merge-check', 'clock-pin.cjs');
 const stubEnv = (repo, view, extra) => {
   const file = path.join(path.dirname(repo), 'view.json');
   fs.writeFileSync(file, typeof view === 'string' ? view : JSON.stringify(view));
-  return { A1_GH_BIN: path.join(path.dirname(repo), 'bin', 'gh'), STUB_VIEW_FILE: file, ...(extra || {}) };
+  return { A1_GH_BIN: path.join(path.dirname(repo), 'bin', 'gh'), STUB_VIEW_FILE: file, NODE_OPTIONS: `--require=${CLOCK_PIN}`, ...(extra || {}) };
 };
 
 /** One merge-check; `view` = {body, createdAt} (or raw JSON text); `phase` false = no --phase flag. */
@@ -201,13 +205,27 @@ t('MC-EXEMPT-WINDOW (SEC-3) a PR from before the epoch is exempt only while now 
   assert(later.required === true && later.reasons[0].reason === 'verlauf_missing', `after ${JSON.stringify(later)}`);
   assert(inside.required_from === from && inside.exempt_until === until && later.exempt_until === until, 'report fields');
 });
-t('MC-EXEMPT-CLI the CLI follows the real clock: a pre-epoch PR is exempt inside the window and required after it (no switch by environment)', () => {
+t('MC-EXEMPT-CLI the CLI has no switch by environment: pr-merge-verlauf.cjs reads no environment, and a pre-epoch PR is exempt with the pinned clock (seam)', () => {
   const r = mc(chainRepo(), { body: 'no block', createdAt: before() });
-  const open = Date.now() < Date.parse(lib().VERLAUF_EXEMPT_UNTIL);
-  assert(open ? r.code === 0 && r.report.verlauf.required === false : r.code === 1 && r.names.join() === 'verlauf_missing', `${open} ${r.code} ${r.names}`);
+  assert(r.code === 0 && r.report.verlauf.required === false, `${r.code} ${r.names}`);
   assert(r.report.verlauf.exempt_until === lib().VERLAUF_EXEMPT_UNTIL && r.report.verlauf.required_from === lib().VERLAUF_REQUIRED_FROM, JSON.stringify(r.report.verlauf));
   const src = fs.readFileSync(path.join(LIB, 'pr-merge-verlauf.cjs'), 'utf8');
   assert(!/process\.env/.test(src), 'pr-merge-verlauf.cjs reads the environment');
+  const noPin = mc(chainRepo(), { body: 'no block', createdAt: before() }, { env: { NODE_OPTIONS: '' } });
+  const open = Date.now() < Date.parse(lib().VERLAUF_EXEMPT_UNTIL);
+  assert(open ? noPin.code === 0 : noPin.code === 1, `unpinned CLI follows the real clock (${open}): ${noPin.code}`); // never fails either way: the assertion is branch-complete
+});
+t('MC-NOW-FINITE only a finite number is a clock: NaN, Infinity, strings, null and objects fall back to the real clock (a NaN must not fail open)', () => {
+  const until = Date.parse(lib().VERLAUF_EXEMPT_UNTIL);
+  // A child process whose Date.now() is one day after the window: a non-finite `now` must then be a required PR (the fallback), not exempt.
+  const code = `const L = require(${JSON.stringify(path.join(LIB, 'pr-merge-verlauf.cjs'))}); Date.now = () => ${until + 86400 * SECOND_MS};
+    const out = [NaN, Infinity, -Infinity, '1', null, {}, undefined].map((now) => L.verlaufReasons({ pr: '7', project: process.cwd(), now,
+      runGh: () => ({ status: 0, stdout: JSON.stringify({ body: 'no block', createdAt: '2026-01-01T00:00:00Z' }), stderr: '' }) }).required);
+    process.stdout.write(JSON.stringify(out));`;
+  const r = spawnSync(process.execPath, ['-e', code], { cwd: ROOT, encoding: 'utf8' });
+  assert(r.status === 0 && r.stdout === JSON.stringify([true, true, true, true, true, true, true]), `${r.status} ${r.stdout} ${r.stderr}`.slice(0, 300));
+  assert(viaLib('2026-01-01T00:00:00Z', isoAt(until)).required === true, 'a finite clock at the boundary still counts');
+  assert(viaLib('2026-01-01T00:00:00Z', isoAt(until - SECOND_MS)).required === false, 'a finite clock inside the window still counts');
 });
 t('MC-PHASE-OTHER (SEC-1) --phase is tied to --pr: pr-<n> of the PR is green, the scope of another PR or any other scope is exit 2 phase_pr_mismatch, the value is not echoed', () => {
   const repo = chainRepo();
@@ -222,7 +240,7 @@ t('MC-PHASE-OTHER (SEC-1) --phase is tied to --pr: pr-<n> of the PR is green, th
   const old = mc(repo, { body: 'no block', createdAt: before() }, { phase: 'fx-other' });
   assert(old.code === 0 && old.report.verlauf.required === false, `a PR that is not required is never compared with the scope: ${old.code}`);
 });
-t('MC-PHASE-ARGV the scope of the call is read from the argv when the hook gave none (intent child), and the hook scope wins', () => {
+t('MC-PHASE-ARGV scopeOfCall reads the scope from the argv when the hook gave none (--phase X, --phase=X; null without a flag)', () => {
   const mod = require(path.join(LIB, 'pr-merge-check.cjs'));
   assert(typeof mod.scopeOfCall === 'function', 'scopeOfCall export');
   assert(mod.scopeOfCall(['--pr', '7', '--phase', 'pr-8']) === 'pr-8' && mod.scopeOfCall(['--pr', '7', '--phase=pr-9']) === 'pr-9' && mod.scopeOfCall(['--pr', '7']) === null, 'argv read');

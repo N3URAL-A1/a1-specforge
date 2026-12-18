@@ -12,8 +12,8 @@
 //                     merge-check where the review ran (MC-NOLOG-*).
 // A PR created before the constant is not checked (`verlauf: {required: false}`) only while NOW < VERLAUF_EXEMPT_UNTIL (the epoch plus
 // 30 days, SEC-3): every PR open when the switch merges is older, and the exemption ends so no old PR stays unchecked for good. From
-// exempt_until on EVERY PR is required. The clock is Date.now(); `p.now` (ms) is a seam of the library call that only tests pass, there
-// is no environment switch (T11).
+// exempt_until on EVERY PR is required. The clock is Date.now(); `p.now` (finite ms; NaN and anything else fall back to the clock) is a seam of the library call that only tests pass, there
+// is no environment switch (T11). The host clock is trusted: a wrong clock only moves the END of the exemption, never the duty for a PR created at or after the epoch.
 // The scope of the chain is `pr-<n>` of --pr (SEC-1): a given scope (--phase) that is anything else is `phase_pr_mismatch`, exit 2,
 // for a required PR (a PR that is not required is never compared with a chain).
 // createdAt and body come from `gh pr view --json body,createdAt` only; an unreadable createdAt, a body that is neither text nor
@@ -111,7 +111,7 @@ function compareReasons(parsed, loaded) {
  */
 function verlaufReasons(p) {
   const view = readPrView(p.pr, p.project, p.runGh);
-  const now = typeof p.now === 'number' ? p.now : Date.now();
+  const now = Number.isFinite(p.now) ? p.now : Date.now();
   const head = { required_from: VERLAUF_REQUIRED_FROM, exempt_until: VERLAUF_EXEMPT_UNTIL };
   const required = view.createdMs >= Date.parse(VERLAUF_REQUIRED_FROM) || now >= Date.parse(VERLAUF_EXEMPT_UNTIL);
   if (!required) return { required: false, ...head, reasons: [] };
