@@ -29,7 +29,7 @@ expect "VZ3 an unreadable createdAt is exit 2, never 'not required'" 2 "$RC"
 # SEC-R5-1 counter-test: a clone whose VERLAUF_EXEMPT_UNTIL lies in the past is a host clock after the window. Without the preload the
 # default stub is a required PR (the time bomb, control); with it the suite logic stays green. The full suites are measured in evidence/review-round-6.md.
 VZ_CLONE="$WORK/vz-clone"; a1_fx_rm_tree "${VZ_CLONE:?}"; mkdir -p "$VZ_CLONE"; cp -R "$REPO_ROOT/_shared" "$VZ_CLONE/_shared"
-sed -i "s/^const VERLAUF_EXEMPT_UNTIL = '[0-9T:Z-]*';/const VERLAUF_EXEMPT_UNTIL = '2026-01-02T00:00:00Z';/" "$VZ_CLONE/_shared/lib/pr-merge-verlauf.cjs"
+sed "s/^const VERLAUF_EXEMPT_UNTIL = '[0-9T:Z-]*';/const VERLAUF_EXEMPT_UNTIL = '2026-01-02T00:00:00Z';/" "$VZ_CLONE/_shared/lib/pr-merge-verlauf.cjs" > "$VZ_CLONE/pmv.tmp" && mv "$VZ_CLONE/pmv.tmp" "$VZ_CLONE/_shared/lib/pr-merge-verlauf.cjs"
 expect "VZ5 the clone has the constant in the past (the simulated clock after the window)" "1" "$(grep -c "^const VERLAUF_EXEMPT_UNTIL = '2026-01-02T00:00:00Z';" "$VZ_CLONE/_shared/lib/pr-merge-verlauf.cjs" | tr -d ' ')"
 VZ_SAVE_TOOLS="$TOOLS"; TOOLS="$VZ_CLONE/_shared/a1-tools.cjs"
 new_pr vz5 0 0; NODE_OPTIONS= mc
