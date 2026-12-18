@@ -44,7 +44,7 @@ Count: 14 forms; 11 reachable and exercised in the fixture, 3 covered by reasoni
 | `RD` | staged rename, target deleted in worktree | whole entry (same token layout as `RM`) | by reasoning (same regex branch as RM) |
 | `C ` | staged copy (origin = next token) | whole entry | I9d (real `statusEntries` unit) |
 | `CM` | copy + worktree change | whole entry | by reasoning (same branch) |
-| ` R` / ` C` | Y position R/C (intent-to-add form) | regex tests X and Y | by reasoning; no real git output measured |
+| ` R` / ` C` | Y position R/C (intent-to-add form) | regex tests X and Y | I9l (real status code ` R` measured, git 2.53: `mv src/app.js .a1/phases/p/review-rows.jsonl; git add -N <target>` gives ` R target\0src/app.js\0`) |
 | ` D` | unstaged delete | single path, dirty | I9e |
 | `D ` | staged delete | single path, dirty | I9f |
 | `D` + `??` at an own-output target | tracked deletion next to an untracked own-output file | the `D` entry is judged alone: dirty; `??` filtered as before | I9e, I9f |
@@ -56,6 +56,11 @@ Count: 14 forms; 11 reachable and exercised in the fixture, 3 covered by reasoni
 
 Other paths of the parse: a rename record without its origin token, or a token shorter than 4 characters that is not the trailing empty
 token, now returns `null` (the caller turns it into exit 2, "an unreadable status is not a clean one"). Before, such a token was skipped silently.
+The parse is the pure exported `parseStatus(raw)` (seam under `statusEntries`); I9m asserts null for `R  a\0` and `M\0`, and that valid input
+(rename, Y-position rename, plain entry, empty) still parses. The exit-2 mapping (git_failed) is unchanged.
+I9d is a regression guard, not a red-then-green case: git emits `C` only when the origin is itself modified (then the origin is its own `M`
+entry), so its behavioural assertion passes before the fix; the `statusEntries` unit assertion pins the copy entry.
+Follow-up only (not changed here): `verify-run.cjs` `statusPaths` is a sibling parser of the same porcelain output; it already keeps both paths.
 Names: `-z` output is unquoted; I9k covers a name with space + non-ASCII and a name with a newline.
 
 ## Tests

@@ -48,17 +48,12 @@ function gitText(project, args) {
 }
 
 /**
- * Paths `git status` lists (tracked changes and untracked files), -z parsed; null when git fails (also when the host-side pins are unknown).
- * Spec 043 FR-007: the same pins as verify-base.cjs hostGit (the status of verify run), because a payload of a hull-less or earlier run may
- * have touched the worktree: attributes are read from the EMPTY tree (a payload-written .gitattributes cannot attach a clean filter), the git
- * dir, common dir and work tree come from the state taken at the first call of this process (a rewritten `.git` file cannot redirect it),
- * no lazy fetch, no optional locks, and submodules are never entered (--ignore-submodules=all). `pr merge-check` takes the pins (hostGitPins) at its start,
- * before any suite runs.
+ * Parses the raw output of `git status --porcelain=v1 -z` into entries { xy, paths } (paths = [target] or [target, origin] for a rename/copy,
+ * the R/C may sit in X or Y); null when a record is malformed (a rename without its origin token, a token too short to be a record): an
+ * unreadable status is not a clean one. Pure, so the malformed branches can be driven without git.
  */
-function statusEntries(project) {
-  const out = vb.hostGit(project, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=all']);
-  if (out === null) return null;
-  const parts = out.split('\0');
+function parseStatus(raw) {
+  const parts = raw.split('\0');
   const entries = [];
   for (let i = 0; i < parts.length; i++) {
     const entry = parts[i];
@@ -74,6 +69,20 @@ function statusEntries(project) {
     entries.push({ xy, paths });
   }
   return entries;
+}
+
+/**
+ * Entries { xy, paths } of `git status` (tracked changes and untracked files), -z parsed by parseStatus; null when git fails, when the
+ * host-side pins are unknown or when a record is malformed.
+ * Spec 043 FR-007: the same pins as verify-base.cjs hostGit (the status of verify run), because a payload of a hull-less or earlier run may
+ * have touched the worktree: attributes are read from the EMPTY tree (a payload-written .gitattributes cannot attach a clean filter), the git
+ * dir, common dir and work tree come from the state taken at the first call of this process (a rewritten `.git` file cannot redirect it),
+ * no lazy fetch, no optional locks, and submodules are never entered (--ignore-submodules=all). `pr merge-check` takes the pins (hostGitPins) at its start,
+ * before any suite runs.
+ */
+function statusEntries(project) {
+  const out = vb.hostGit(project, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=all']);
+  return out === null ? null : parseStatus(out);
 }
 
 /** Every path `git status` names (target and origin of a rename/copy); null when git fails. */
@@ -387,4 +396,4 @@ function configChangeChecks(project, baseSha, entriesAtHead) {
   return { reasons: CONFIG_GUARDS.flatMap((guard) => configChangeCheck(project, baseSha, entriesAtHead, guard, trees).reasons) };
 }
 
-module.exports = { SHA_RE, headReasons, dispositionsUncommitted, configChangeChecks, configFingerprints, configGuardStates, CONFIG_GUARDS, statusPaths, statusEntries, dirtyPathsOf, CONFIG_KIND, CONFIG_RULE, pathKeyOf };
+module.exports = { SHA_RE, headReasons, dispositionsUncommitted, configChangeChecks, configFingerprints, configGuardStates, CONFIG_GUARDS, statusPaths, statusEntries, parseStatus, dirtyPathsOf, CONFIG_KIND, CONFIG_RULE, pathKeyOf };
