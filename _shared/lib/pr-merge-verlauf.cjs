@@ -26,9 +26,9 @@ const { loadModel, Refusal } = require('./review-verlauf-cli.cjs');
 
 // One UTC midnight, ISO-8601. Rule at merge time (plan "Order and the enforcement switch"): the first UTC midnight that is at least
 // 6 hours after the moment of the merge, and not before the day the plugin release carries the skills. Rollback: 2099-01-01T00:00:00Z.
-const VERLAUF_REQUIRED_FROM = '2026-12-22T00:00:00Z';
+const VERLAUF_REQUIRED_FROM = '2026-12-19T00:00:00Z';
 // Rule: VERLAUF_REQUIRED_FROM + 30 days exactly, also a UTC midnight (pinned by MC-EPOCH-PIN and MC-EPOCH-WINDOW).
-const VERLAUF_EXEMPT_UNTIL = '2027-01-21T00:00:00Z';
+const VERLAUF_EXEMPT_UNTIL = '2027-01-18T00:00:00Z';
 const VERLAUF_HINT = 'repair: review verlauf splice --kind pr --body-file <body> --out <file> --phase pr-<n>, then gh pr edit <n> --body-file <file>; run pr merge-check where the review ran (its gate log must be in this checkout)';
 const KIND = 'pr';
 
@@ -38,7 +38,7 @@ class VerlaufError extends Error {
 
 const isoOf = (ms) => new Date(ms).toISOString().replace('.000Z', 'Z');
 
-/** ms of an ISO-8601 UTC second-precision timestamp (`2026-12-22T00:00:00Z`), or null for anything else. */
+/** ms of an ISO-8601 UTC second-precision timestamp (`2026-12-19T00:00:00Z`), or null for anything else. */
 function parseCreatedAt(value) {
   if (typeof value !== 'string' || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/.test(value)) return null;
   const ms = Date.parse(value);

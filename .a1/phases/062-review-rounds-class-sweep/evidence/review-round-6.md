@@ -1,6 +1,6 @@
 # Review round 6 (PR 288, fix round 2): SEC-R5-1 time bomb
 
-Finding (Samuel, measured): from `VERLAUF_EXEMPT_UNTIL` (2027-01-21T00:00:00Z) every PR is required, so every fixture whose stub PR is
+Finding (Samuel, measured): from `VERLAUF_EXEMPT_UNTIL` (2027-01-18T00:00:00Z) every PR is required, so every fixture whose stub PR is
 created 2026-01-01 and runs `--phase fx-*` turns red; on main `base_red_unreported` would then block every merge.
 
 ## Approach

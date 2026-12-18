@@ -17,8 +17,8 @@ const lib = () => require(path.join(LIB, 'pr-merge-verlauf.cjs'));
 const PR = 7;
 const SCOPE = `pr-${PR}`;
 const CANARY = 'CNRY77qz';
-const LITERAL_EPOCH = '2026-12-22T00:00:00Z';
-const LITERAL_UNTIL = '2027-01-21T00:00:00Z';
+const LITERAL_EPOCH = '2026-12-19T00:00:00Z';
+const LITERAL_UNTIL = '2027-01-18T00:00:00Z';
 const WINDOW_MS = 30 * 24 * 3600 * 1000;
 const SECOND_MS = 1000;
 const STUB = [
