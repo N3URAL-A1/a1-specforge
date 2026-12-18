@@ -496,7 +496,9 @@ function main() {
     } else if (group === 'review') {
       // review-round-limit gate (a1-evolve 2026-12-03): owns its exit code (0 / 1 owner decision / 2 usage).
       if (sub === 'round') { require(path.join(__dirname, 'lib', 'review-round.cjs')).cmdReviewRound(rest); return; }
-      return emitExit(2, '', `review: unknown subcommand: ${sub || '(none)'}\nusage: a1-tools review round --kind plan|pr --blockers N --majors N --phase <scope>\n`);
+      // review-sweep gate (spec 057): the class sweep of a fix round; `--check` is the exit-code test the workflow uses.
+      if (sub === 'sweep') { require(path.join(__dirname, 'lib', 'review-sweep.cjs')).cmdReviewSweep(rest); return; }
+      return emitExit(2, '', `review: unknown subcommand: ${sub || '(none)'}\nusage: a1-tools review round|sweep --kind plan|pr ... --phase <scope>\n`);
     } else if (group === 'plan') {
       if (sub === 'depth-check') {
         // Lazy require — only paid when `plan depth-check ...` is actually invoked.

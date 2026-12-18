@@ -24,6 +24,15 @@ const rowsOf = (repo) => (rowsText(repo) || '').split('\n').filter((l) => l !== 
 const countedRounds = (repo) => readLog(repo, SCOPE).filter((r) => Number.isInteger(r.round_blockers) && r.round_state !== 'refused').length;
 const nothingRecorded = (repo) => countedRounds(repo) === 0 && rowsText(repo) === null;
 function round1(repo, spec) { writeFindings(repo, spec); return FR(repo, head(repo)); }
+/** Records a valid class sweep for the BLOCKER/MAJOR rows of round n: the duty of spec 057 FR-008 that precedes the next round. */
+function sweepRound(repo, n) {
+  const owed = rowsOf(repo).filter((r) => r.t === 'finding' && r.round === n && (r.sev === 'B' || r.sev === 'M'));
+  const doc = { entries: owed.map((r) => ({ key: r.key, class: r.class, fixed: true, instances: 1, forms: ['f'], counter_tests: 1, probe: 'p' })), fix_diff_rechecked: true };
+  fs.mkdirSync(path.join(repo, '.a1-review'), { recursive: true });
+  fs.writeFileSync(path.join(repo, '.a1-review', `sweep-${n}.json`), JSON.stringify(doc));
+  const r = cli(repo, ['review', 'sweep', '--kind', 'pr', '--round', String(n), '--file', `sweep-${n}.json`, '--phase', SCOPE]);
+  assert(r.code === 0, `sweep of round ${n}: ${r.out}${r.err}`.slice(0, 300));
+}
 function reason(r, code, why) {
   assert(r.code === code, `exit ${r.code} (want ${code}): ${r.out}${r.err}`.slice(0, 400));
   if (why) assert(J(r).reason === why, `reason ${J(r).reason} (want ${why})`);
@@ -190,6 +199,7 @@ t('RD-KEYS stdout findings[] holds key, sev and class only', () => {
 t('RD-STDOUT-ONLY-ENUMS a second round numbers its keys from 2.1 and the log line pins the file', () => {
   const repo = newRepo('rd-round2');
   round1(repo, { major: [{ class: 'a-b' }] });
+  sweepRound(repo, 1);
   commit(repo);
   const r = round1(repo, { major: [{ class: 'c-d' }] });
   assert(r.code === 1 && J(r).findings[0].key === '2.1', r.out);
@@ -212,6 +222,7 @@ t('RD-CLEAN a clean round has the empty-string rows_sha on its line and creates 
 t('RD-PENDING a refused round (decision pending) exits 1 owner_decision_pending, writes no rows', () => {
   const repo = newRepo('rd-pending');
   round1(repo, { major: [{ class: 'a-b' }] });
+  sweepRound(repo, 1);
   commit(repo);
   round1(repo, { major: [{ class: 'a-b' }] });
   const before = rowsText(repo);
@@ -244,6 +255,7 @@ t('RD-DUP-HEAD a second --findings call for the same head exits 2 round_already_
 t('RD-DUP-COUNTSONLY-OK a counts-only call for the same head is still accepted', () => {
   const repo = newRepo('rd-dup-co');
   round1(repo, { major: [{ class: 'a-b' }] });
+  sweepRound(repo, 1);
   const r = CO(repo, 0, 0);
   assert(r.code === 0 && J(r).state === 'proceed', r.out);
 });
@@ -280,6 +292,7 @@ tampered('RD-TAMPER-LOGLINE a broken gate-log chain (a duplicated line) is untru
 t('RD-CRASH-WINDOW rows written but no log line: stray_tail_lines names the tail, the round count is unaffected, cutting it repairs', () => {
   const repo = newRepo('rd-crash');
   round1(repo, { major: [{ class: 'a-b' }] });
+  sweepRound(repo, 1);
   const good = rowsText(repo);
   fs.appendFileSync(rowsFile(repo), `${JSON.stringify({ v: 1, t: 'finding', round: 2, key: '2.1', reviewer: 'reinhard', sev: 'M', class: 'c-d', caused: false })}\n`);
   commit(repo);
@@ -289,13 +302,14 @@ t('RD-CRASH-WINDOW rows written but no log line: stray_tail_lines names the tail
   assert(J(r).stray_tail_lines === 1 && countedRounds(repo) === 1, r.out);
   fs.writeFileSync(rowsFile(repo), good);
   assert(FR(repo, head(repo)).code === 1, 'the repaired call was refused');
-  assert(rowsOf(repo).length === 2 && countedRounds(repo) === 2, 'round 2 not recorded after the repair');
+  assert(rowsOf(repo).length === 3 && countedRounds(repo) === 2, 'round 2 not recorded after the repair'); // finding, sweep, finding
 });
 
 t('RD-CRASH-WRITEFAIL a failed rows write leaves no pin on the log line, so the retry succeeds (skipped as root)', () => {
   if (typeof process.getuid === 'function' && process.getuid() === 0) return;
   const repo = newRepo('rd-wfail');
   round1(repo, { major: [{ class: 'a-b' }] });
+  sweepRound(repo, 1);
   commit(repo);
   writeFindings(repo, { major: [{ class: 'c-d' }] });
   const dir = path.join(repo, '.a1', 'phases', SCOPE);

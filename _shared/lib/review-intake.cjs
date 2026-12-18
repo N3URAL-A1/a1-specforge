@@ -36,30 +36,37 @@ class IntakeError extends Error {
 
 const untrusted = (why) => new IntakeError('findings_untrusted', `findings.json is not trusted (${why})`);
 
-/** Raw text of <root>/.a1-review/findings.json: lstat of the directory and the file, O_NOFOLLOW, same inode, regular, size cap. */
-function readText(root) {
+/**
+ * Raw text of <root>/.a1-review/<name>: lstat of the directory and the file, O_NOFOLLOW, same inode, regular, size cap.
+ * Shared by the findings reader and the sweep reader (review-sweep.cjs); `fail(why)` builds the error of the caller.
+ * @param {string} root @param {string} name file name inside .a1-review (the caller checked it) @param {number} maxBytes
+ * @param {(why: string) => Error} fail
+ */
+function readReviewText(root, name, maxBytes, fail) {
   const dir = path.join(root, REVIEW_DIR);
-  const file = path.join(dir, FINDINGS_FILE);
+  const file = path.join(dir, name);
   let dst;
   let st;
-  try { dst = fs.lstatSync(dir); } catch (_e) { throw untrusted('review directory missing'); }
-  if (dst.isSymbolicLink() || !dst.isDirectory()) throw untrusted('review directory is a link or not a directory');
-  try { st = fs.lstatSync(file); } catch (_e) { throw untrusted('file missing'); }
-  if (!st.isFile()) throw untrusted('not a regular file');
-  if (st.size > MAX_BYTES) throw untrusted('too large');
+  try { dst = fs.lstatSync(dir); } catch (_e) { throw fail('review directory missing'); }
+  if (dst.isSymbolicLink() || !dst.isDirectory()) throw fail('review directory is a link or not a directory');
+  try { st = fs.lstatSync(file); } catch (_e) { throw fail('file missing'); }
+  if (!st.isFile()) throw fail('not a regular file');
+  if (st.size > maxBytes) throw fail('too large');
   let fd;
   try {
     fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0));
     const fst = fs.fstatSync(fd);
-    if (!fst.isFile() || fst.ino !== st.ino || fst.dev !== st.dev || fst.size > MAX_BYTES) throw untrusted('changed while opening');
+    if (!fst.isFile() || fst.ino !== st.ino || fst.dev !== st.dev || fst.size > maxBytes) throw fail('changed while opening');
     return fs.readFileSync(fd, 'utf8');
   } catch (e) {
     if (e instanceof IntakeError) throw e;
-    throw untrusted('unreadable');
+    throw fail('unreadable');
   } finally {
     if (fd !== undefined) fs.closeSync(fd);
   }
 }
+
+const readText = (root) => readReviewText(root, FINDINGS_FILE, MAX_BYTES, untrusted);
 
 /** A NEW object with the three fields the rows need, or throws. */
 function copyEntry(entry) {
@@ -127,4 +134,4 @@ function buildRows(round, findings) {
   });
 }
 
-module.exports = { IntakeError, readFindings, classProblems, buildRows, SEVERITIES };
+module.exports = { IntakeError, readReviewText, readFindings, classProblems, buildRows, SEVERITIES };

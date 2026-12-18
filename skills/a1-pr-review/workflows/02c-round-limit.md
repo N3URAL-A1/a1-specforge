@@ -1,15 +1,37 @@
 <!-- load: conditional trigger=review round -->
 # Phase 2c: Fix round and round limit
 
-Loaded by `02-review.md` 2.6b when `review round --kind pr` returns `state` `revise` (exit 0) or exit 1.
-The count is cumulative per PR in the worktree's `pr-<n>` gate log (gate `review-round-limit`).
+Loaded by `02-review.md` 2.6b when `review round --kind pr` returns `state` `revise` (exit 0) or exit 1 (`owner_decision`,
+`owner_decision_pending`, `sweep_required`). The count is cumulative per PR in the worktree's `pr-<n>` gate log (gate `review-round-limit`).
 
-## Fix round (state `revise`)
+## Fix round (state `revise`, or `sweep_required`)
+
+Do these steps in this order. The class sweep is the gate: without it recorded, `review round` exits 1 `sweep_required` and no
+re-review is spawned.
+
+1. Fix every BLOCKER and MAJOR finding of the round; before each fix list the whole class (sibling forms, the same field or path in the diff and in the touched code).
+2. Write the sweep file `.a1-review/sweep-<n>.json` (n = the round just reviewed) in the worktree: `entries` with one object per BLOCKER and MAJOR key (`key`, `class` as in `findings.json`, `fixed`, `instances`, `forms` as 1 to 20 short labels, `counter_tests` at least the number of forms, `probe` as ASCII text, never executed) and `fix_diff_rechecked: true`. A finding not fixed carries `key`, `class` and `fixed: false` only.
+3. Record it with `review sweep --file` (call 1 below). Exit 2 names the rule and the keys: fix the file, call again.
+4. Run `review sweep --check` (call 2 below) and continue only on exit 0 (`sweep_complete`); exit 1 means a sweep is still owed.
+5. Spawn the delta re-review with the briefs below, then record the round again (2.6b).
+
+```bash
+(cd "<worktree_path>" && node <repo>/_shared/a1-tools.cjs review sweep --file sweep-<n>.json --kind pr --round <n> --phase pr-<n>); RC=$?
+echo "review sweep exit=$RC"
+```
+
+```bash
+(cd "<worktree_path>" && node <repo>/_shared/a1-tools.cjs review sweep --check --kind pr --phase pr-<n>); RC=$?
+echo "review sweep --check exit=$RC"
+```
 
 The re-review is a **delta review**: the brief names the open BLOCKER and MAJOR findings of the previous round
 and the fix range; Reinhard (and Samuel, when 2.2b ran) checks those findings and the fix diff only, not the
 unchanged PR diff again. A new finding outside the fix diff is at most MINOR, marked `out-of-delta`. The rest of
-2.6b (probes, callers of a changed predicate, class sweep) applies to the fix diff. Then record the round again.
+2.6b (probes, callers of a changed predicate) applies to the fix diff. Each brief adds the sweep and one question:
+
+- Brief to Reinhard: the sweep summary (counts and keys, the path of the sweep file `.a1-review/sweep-<n>.json`, no pasted text); re-run the class probe against the fix diff; answer "Did the fix itself create a new fail-open path?"; set `caused_by_fix` on every finding the previous fix caused.
+- Brief to Samuel (only when 2.2b ran): the same sweep summary and sweep file path; re-run the class probe against the fix diff; answer "Did the fix itself create a new fail-open path?"; set `caused_by_fix` on every finding the previous fix caused.
 
 ## Round limit reached (exit 1)
 

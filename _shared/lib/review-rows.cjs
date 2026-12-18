@@ -233,4 +233,4 @@ function appendRows(root, scope, records, newRows) {
   return sha256(next);
 }
 
-module.exports = { ROWS_NAME, EMPTY_SHA, PIN_GATES, RowsError, rowsPath, classSlug, validateRow, readRows, readText, parseRows, verifyPin, assertPinned, appendRows, sha256 };
+module.exports = { ROWS_NAME, EMPTY_SHA, PIN_GATES, RowsError, rowsPath, classSlug, validateRow, readRows, readText, parseRows, verifyPin, isPinRecord, assertPinned, appendRows, sha256 };

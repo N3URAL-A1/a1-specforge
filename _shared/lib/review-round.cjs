@@ -15,7 +15,10 @@
 // The second round without a pass since the last pass or owner decision exits 1 (`owner_decision`); every
 // later round exits 1 (`owner_decision_pending`, recorded as refused, not counted) until a decision is
 // recorded. A decision is accepted only while one is pending, so nobody resets the counter in advance.
-// Exit 0 proceed|revise|decided / 1 owner decision required / 2 usage error, missing scope or untrusted log.
+// Class sweep duty (kind pr, spec 057 FR-008): after a counted round with a BLOCKER or MAJOR finding row, no new round is
+// recorded (either call shape: exit 1 `sweep_required`, no row, nothing counted) until `review sweep` recorded the sweep for
+// that round (review-sweep.cjs) or an owner decision followed; `owner_decision_pending` is evaluated first.
+// Exit 0 proceed|revise|decided / 1 owner decision or sweep required / 2 usage error, missing scope or untrusted log.
 // Lock: the chain read, every check, the rows rename and the gate line (appended by the facade at exit) are one step under
 // the gate-log lock, so parallel calls are serialised. A failure of the exit-time line after the rows were written leaves
 // k stray rows (`stray_tail_lines: k`); cut them (the repair in the rows_untrusted message) and call again.
@@ -28,6 +31,7 @@ const rowsLib = require('./review-rows.cjs');
 const intake = require('./review-intake.cjs');
 
 const GATE = 'review-round-limit';
+const SWEEP_GATE = 'review-sweep';
 const HEX40_RE = /^[0-9a-f]{40}$/;
 const GIT_TIMEOUT_MS = 10000;
 const MAX_ROUNDS_WITHOUT_PASS = 2;
@@ -185,7 +189,41 @@ function evaluateDecision(history, kind, decision) {
   return { ok: true, gate: GATE, kind, state: 'decided', decision, rounds_without_pass: 0 };
 }
 
+/**
+ * The class sweep owed by the last counted pr round (spec 057 FR-008): that round has a BLOCKER or MAJOR finding row and no
+ * sweep line of this gate pair for it and no owner decision came after it. A scope whose rounds carry no rows (counts-only
+ * calls) never owes one. Pure; `records` are verified chain records, `rows` the parsed pinned rows file.
+ * @param {object[]} records @param {object[]} rows
+ * @returns {{owed: boolean, complete: boolean, round: number, keys: string[]}}
+ */
+function owedSweep(records, rows) {
+  const rounds = roundRecords(records, 'pr');
+  const none = { owed: false, complete: false, round: rounds.length, keys: [] };
+  if (rounds.length === 0) return none;
+  const n = rounds.length;
+  const keys = rows.filter((r) => r.t === 'finding' && r.round === n && (r.sev === 'B' || r.sev === 'M')).map((r) => r.key);
+  if (keys.length === 0) return none;
+  const after = records.slice(records.indexOf(rounds[n - 1]) + 1);
+  const swept = after.some((r) => rowsLib.isPinRecord(r) && r.gate === SWEEP_GATE && r.sweep_round === n);
+  const decided = after.some((r) => isOwnRecord(r, 'pr') && typeof r.round_decision === 'string');
+  return { owed: !swept && !decided, complete: swept, round: n, keys };
+}
+
+/** owedSweep over the chain: the rows file is read (and pin-checked) only when the chain holds a rows pin. `text` = rows text already read. */
+function owedFromChain(root, scope, records, text) {
+  if (!records.some((r) => rowsLib.isPinRecord(r))) return { owed: false, complete: false, round: roundRecords(records, 'pr').length, keys: [] };
+  const rows = rowsLib.parseRows(text === undefined ? rowsLib.assertPinned(root, scope, records).text : text);
+  return owedSweep(records, rows);
+}
+
+/** Exit 1 `sweep_required`: nothing is written, nothing counted. */
+function printSweepRequired(owed, scope) {
+  const res = { ok: false, gate: GATE, kind: 'pr', state: 'sweep_required', round: owed.round, keys: owed.keys, scope, next: NEXT.sweep_required };
+  return emitExit(1, `${JSON.stringify(res)}\n`, `review round: sweep_required (round ${owed.round} owes the class sweep for ${owed.keys.join(', ')}; record it with review sweep)\n`);
+}
+
 const NEXT = Object.freeze({
+  sweep_required: 'stop; write the class sweep file sweep-<round>.json for the keys named, record it with review sweep, then call review round again',
   proceed: 'continue; for kind plan, turn every MAJOR into a plan task or a Known Issue (no new audit round)',
   revise: 'one revision round; the next review checks only the open findings and the changed sections (delta)',
   owner_decision: 'stop; ask the owner via AskUserQuestion: simplify, split or accept; record it with --decision',
@@ -248,6 +286,10 @@ function runFindings(flags, scope) {
   const cur = { kind: 'pr', blockers: findings.blocker.length, majors: findings.major.length, minors: findings.minor.length, size: count(flags, 'size', false) };
   const res = evaluateRound(historyFrom(records, 'pr'), cur);
   const refused = res.state === 'owner_decision_pending';
+  if (!refused) { // the pending refusal comes first (spec 057 FR-008), then the sweep duty
+    const owed = owedFromChain(root, scope, records, pinned.text);
+    if (owed.owed) return printSweepRequired(owed, scope);
+  }
   const rows = refused ? [] : intake.buildRows(round, findings);
   const rowsSha = rows.length === 0 ? pinned.sha : rowsLib.appendRows(root, scope, records, rows);
   const extra = { round_kind: 'pr', round_blockers: cur.blockers, round_majors: cur.majors, round_minors: cur.minors, rows_sha: rowsSha };
@@ -284,6 +326,11 @@ function run(rest) {
     gateLog.setRecordExtra({ round_kind: kind, round_decision: flags.decision });
     return emitExit(0, `${JSON.stringify({ ...res, scope, next: NEXT.decided })}\n`, '');
   }
+  return runCounts(flags, scope, kind);
+}
+
+/** `review round --kind plan|pr --blockers N --majors N [--minors N] [--size N]`: the counts-only call shape. */
+function runCounts(flags, scope, kind) {
   const cur = {
     kind,
     blockers: count(flags, 'blockers', true),
@@ -291,7 +338,12 @@ function run(rest) {
     minors: count(flags, 'minors', false),
     size: count(flags, 'size', false),
   };
-  const res = evaluateRound(readHistory(scope, kind), cur);
+  const { root, records } = readChain(scope);
+  const res = evaluateRound(historyFrom(records, kind), cur);
+  if (kind === 'pr' && res.state !== 'owner_decision_pending') {
+    const owed = owedFromChain(root, scope, records);
+    if (owed.owed) return printSweepRequired(owed, scope);
+  }
   const extra = { round_kind: kind, round_blockers: cur.blockers, round_majors: cur.majors };
   if (cur.size !== null) extra.round_size = cur.size;
   if (res.state === 'owner_decision_pending') extra.round_state = 'refused';
@@ -301,17 +353,26 @@ function run(rest) {
   return emitExit(res.ok ? 0 : 1, out, res.ok ? err : `${err}review round: ${res.state} (${res.rounds_without_pass} rounds without a pass in ${scope})\n`);
 }
 
+/**
+ * Exit 2 for a usage-class error (UsageError, IntakeError, RowsError, lock errors, `A1_INPUT`); any other error is rethrown.
+ * `keys` (class and sweep problems) and `stray_tail_lines` (crash window) are the only details; never any finding text.
+ */
+function reportUsage(e, usage, label) {
+  if (!(e && (e.usage === true || e.code === 'A1_INPUT'))) throw e;
+  const reason = e.reason || 'usage';
+  const detail = { ...(e.extra || {}), ...(e.stray_tail_lines === undefined ? {} : { stray_tail_lines: e.stray_tail_lines }) };
+  return emitExit(2, `${JSON.stringify({ ok: false, reason, ...detail })}\n`, `${label}: ${reason}: ${e.message}\nusage: ${usage}\n`);
+}
+
 /** @param {string[]} rest */
 function cmdReviewRound(rest) {
   try {
     return run(rest);
   } catch (e) {
-    if (!(e && (e.usage === true || e.code === 'A1_INPUT'))) throw e;
-    const reason = e.reason || 'usage';
-    // `keys` (class problems) and `stray_tail_lines` (crash window) are the only details; never any finding text.
-    const detail = { ...(e.extra || {}), ...(e.stray_tail_lines === undefined ? {} : { stray_tail_lines: e.stray_tail_lines }) };
-    return emitExit(2, `${JSON.stringify({ ok: false, reason, ...detail })}\n`, `review round: ${reason}: ${e.message}\nusage: ${USAGE}\n`);
+    return reportUsage(e, USAGE, 'review round');
   }
 }
 
-module.exports = { cmdReviewRound, evaluateRound, evaluateDecision, historyFrom, roundRecords, GATE, MAX_ROUNDS_WITHOUT_PASS };
+module.exports = {
+  cmdReviewRound, evaluateRound, evaluateDecision, historyFrom, roundRecords, owedSweep, owedFromChain, readChain, reportUsage, UsageError, GATE, SWEEP_GATE, MAX_ROUNDS_WITHOUT_PASS,
+};
