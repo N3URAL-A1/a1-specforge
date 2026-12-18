@@ -864,6 +864,24 @@
       "timeout_ms": 60000
     },
     {
+      "id": "review-sweep",
+      "title": "a1-tools review sweep --check (class sweep gate, exit-code test)",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/review-sweep.cjs"
+      ],
+      "reach": [
+        "bash",
+        "-c",
+        "root=\"$PWD\"; d=\"$(mktemp -d \"$TMPDIR/rs.XXXXXX\")\" && cd \"$d\" && git init -q . && git -c user.name=fx -c user.email=fx@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m base && node \"$root/_shared/a1-tools.cjs\" review sweep --check --kind pr --phase verify-pilot-sweep"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "\"gate\":\"review-sweep\"[\\s\\S]*\"state\":\"no_sweep_owed\""
+      },
+      "timeout_ms": 60000
+    },
+    {
       "id": "run",
       "title": "a1-tools run",
       "kind": "cli",

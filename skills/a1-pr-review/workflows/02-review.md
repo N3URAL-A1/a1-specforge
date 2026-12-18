@@ -292,7 +292,7 @@ Name each BLOCKER that stayed unverified (title, file:line, reasons); `pr findin
 
 **Round record (gate `review-round-limit`)** after every review round, with both reviewers' counts (a pr round passes only with 0 BLOCKER and 0 MAJOR; the count is cumulative per PR). The counts are those of the written `findings.json`: an unverified BLOCKER counts as a BLOCKER:
 ```bash
-(cd "<worktree_path>" && node <repo>/_shared/a1-tools.cjs review round --kind pr --blockers <blockers> --majors <majors> --minors <minors> --phase pr-<n>); RC=$?
+(cd "<worktree_path>" && node <repo>/_shared/a1-tools.cjs review round --kind pr --findings <head_sha> --phase pr-<n>); RC=$?  # legacy counts-only form: review round --kind pr --blockers <blockers> --majors <majors> --minors <minors> --phase pr-<n>
 echo "review round exit=$RC"
 ```
 Exit 0 `proceed`: go on to 2.6 / Phase 3. Exit 0 `revise` or exit 1: load `02c-round-limit.md` (delta re-review, owner decision); exit 2: fix the call or the gate log.
@@ -302,7 +302,7 @@ re-runs every probe and red-before test of the earlier rounds against the new he
 shared predicate, not only the path of the finding. A fix the reviewer suggested is tested like any other fix.
 A fix commit makes a new head, so 2.1b exits 1 and Reinhard runs again.
 An empty fix hand-back or a "flaky / pre-existing" claim: Gate 0 in `a1-new-feature/workflows/05-implement.md` applies first.
-Before fixing a finding, enumerate the same field/path class (grep) and fix the class, not the instance.
+Before fixing a finding, list its whole class and fix the class, not the instance: the class sweep step of `02c-round-limit.md` is a gate.
 Second round on the same symptom: stop patching; the author writes down the state model (which value each path or view
 holds, and when it changes), the reviewer checks the model, then one fix replaces the patches. If the symptom is a spec question, take it to the spec owner instead.
 

@@ -42,6 +42,25 @@ function forge(repo, f) {
 
 // --- class A: the pin comes from a real round record only -----------------------------------------------------
 const COUNTS = { round_kind: 'pr', round_blockers: 0, round_majors: 2, round_minors: 0 };
+const SWEEP = { round_kind: 'pr', sweep_round: 1, sweep_findings: 2, sweep_instances: 2, sweep_tests: 2 }; // what `review sweep` writes
+const without = (o, k) => Object.fromEntries(Object.entries(o).filter(([n]) => n !== k));
+/** Forged pin lines of gate review-sweep that miss one property of the real shape. */
+function sweepForms() {
+  const line = (extra, over) => ({ gate: 'review-sweep', verdict: 'pass', exit: 0, extra, ...(over || {}) });
+  return [
+    ['sweep-no-kind', line(without(SWEEP, 'round_kind'))],
+    ['sweep-kind-plan', line({ ...SWEEP, round_kind: 'plan' })],
+    ['sweep-round-zero', line({ ...SWEEP, sweep_round: 0 })],
+    ['sweep-no-findings', line(without(SWEEP, 'sweep_findings'))],
+    ['sweep-no-instances', line(without(SWEEP, 'sweep_instances'))],
+    ['sweep-no-tests', line(without(SWEEP, 'sweep_tests'))],
+    ['sweep-verdict-fail', line(SWEEP, { verdict: 'fail', exit: 1 })],
+    ['sweep-verdict-exit-mismatch', line(SWEEP, { verdict: 'pass', exit: 1 })],
+    ['sweep-with-counts', line({ ...SWEEP, round_blockers: 0, round_majors: 2 })],
+    ['sweep-with-decision', line({ ...SWEEP, round_decision: 'accept' })],
+    ['sweep-refused', line({ ...SWEEP, round_state: 'refused' })],
+  ];
+}
 const FORMS = [
   ['other-gate', { gate: 'any-gate', verdict: 'pass', exit: 0, extra: {} }],
   ['verdict-error', { gate: 'review-round-limit', verdict: 'error', exit: 2, extra: COUNTS }],
@@ -51,6 +70,8 @@ const FORMS = [
   ['no-counts', { gate: 'review-round-limit', verdict: 'pass', exit: 0, extra: { round_kind: 'pr' } }],
   ['no-minors', { gate: 'review-round-limit', verdict: 'fail', exit: 1, extra: { round_kind: 'pr', round_blockers: 0, round_majors: 2 } }],
   ['verdict-exit-mismatch', { gate: 'review-round-limit', verdict: 'pass', exit: 1, extra: COUNTS }],
+  // spec 057 Wave 3: the sweep writer exists, so a pin line of gate review-sweep must have the full shape it writes
+  ...sweepForms(),
 ];
 for (const [name, form] of FORMS) {
   t(`FX-PIN-FORGE-${name} a re-pin line of this form does not move the pin: rows_untrusted, rounds and history unchanged`, () => {
@@ -72,7 +93,7 @@ for (const [name, form] of FORMS) {
 t('FX-PIN-SOURCES verifyPin accepts a real round line and a sweep line only; the accept-set is a constant', () => {
   const lib = rowsLib();
   const round = { gate: 'review-round-limit', verdict: 'fail', exit: 1, ...COUNTS, rows_sha: sha('a\n') };
-  const sweep = { gate: 'review-sweep', verdict: 'pass', exit: 0, sweep_round: 1, rows_sha: sha('b\n') };
+  const sweep = { gate: 'review-sweep', verdict: 'pass', exit: 0, ...SWEEP, rows_sha: sha('b\n') };
   assert(lib.verifyPin([round], sha('a\n')).ok && lib.verifyPin([round, sweep], sha('b\n')).ok, 'real lines are accepted');
   assert(lib.verifyPin([round, { ...sweep, verdict: 'error', exit: 2 }], sha('a\n')).ok, 'an error line is skipped, the older pin stays');
   assert(lib.verifyPin([round, { ...sweep, sweep_round: undefined }], sha('a\n')).ok, 'a sweep line without sweep_round is skipped');
@@ -127,14 +148,30 @@ t('FX-LOCK-DECISION two parallel --decision calls: one is decided, the other fin
   assert(readLog(repo, SCOPE).filter((r) => r.round_decision === 'split').length === 1, 'decision lines');
 });
 
-t('FX-LOCK-RELEASED the lock is free after a call: the next call needs no stale-lock wait', () => {
+const lockDirOf = (repo) => gateLog().lockDirFor(gateLog().gitContext(repo).commonDir); // the directory the library really uses (env override honoured)
+const FAST_NEXT_CALL_MS = 2000; // a lock left behind costs one retry period (10 s)
+
+t('FX-LOCK-RELEASED the lock is free after a call (the real lock dir, env override honoured): the next call needs no stale-lock wait', () => {
   const repo = newRepo('fx-lock-free');
   writeFindings(repo, GOOD());
-  const t0 = Date.now();
   assert(FR(repo, head(repo)).code === 0, 'round 1');
-  const ctx = gateLog().gitContext(repo);
-  assert(!fs.existsSync(path.join(ctx.commonDir, 'a1-gate-log.lock.d')), 'the lock directory is still there');
-  assert(Date.now() - t0 < 20000, 'slow');
+  assert(!fs.existsSync(lockDirOf(repo)), `the lock directory ${lockDirOf(repo)} is still there`);
+});
+
+t('FX-LOCK-RELEASED-LINK a call whose line cannot be appended (scope is a symlink out of the repo) still frees the lock: the next call is fast', () => {
+  const repo = newRepo('fx-lock-link');
+  const outside = path.join(path.dirname(repo), 'outside');
+  fs.mkdirSync(outside);
+  fs.mkdirSync(path.join(repo, '.a1', 'phases'), { recursive: true });
+  fs.symlinkSync(outside, path.join(repo, '.a1', 'phases', SCOPE));
+  writeFindings(repo, GOOD());
+  const bad = FR(repo, head(repo));
+  assert(bad.code === 2 && J(bad).reason === 'untrusted_log', `setup: exit ${bad.code} ${bad.out}${bad.err}`.slice(0, 300));
+  assert(!fs.existsSync(lockDirOf(repo)), 'the lock directory is still there after the failed append');
+  const t0 = Date.now();
+  const next = cli(repo, ['review', 'round', '--kind', 'plan', '--blockers', '0', '--majors', '0', '--phase', 'pr-2']);
+  const ms = Date.now() - t0;
+  assert(next.code === 0 && ms < FAST_NEXT_CALL_MS, `the next call took ${ms} ms (exit ${next.code}): it waited for a lock that was never released`);
 });
 
 // --- minors ------------------------------------------------------------------------------------------------------

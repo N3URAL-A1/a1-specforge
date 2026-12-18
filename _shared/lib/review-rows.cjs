@@ -153,8 +153,16 @@ function isRoundPin(r) {
     && r.round_state !== 'refused' && typeof r.round_decision !== 'string';
 }
 
-/** A sweep line (Wave 3 writes it): carries the sweep round number. */
-const isSweepPin = (r) => Number.isInteger(r.sweep_round);
+const SWEEP_COUNT_KEYS = Object.freeze(['sweep_findings', 'sweep_instances', 'sweep_tests']);
+const ROUND_ONLY_KEYS = Object.freeze(['round_blockers', 'round_majors', 'round_minors', 'round_size', 'round_decision', 'round_state']);
+
+/**
+ * A sweep line as `review sweep` writes it (review-sweep.cjs): kind pr, a sweep round of at least 1, the three integer counts,
+ * a pass with exit 0, and none of the properties of a round or decision line. A line that misses one of them is not a pin.
+ */
+const isSweepPin = (r) => r.round_kind === 'pr' && Number.isInteger(r.sweep_round) && r.sweep_round >= 1
+  && SWEEP_COUNT_KEYS.every((k) => Number.isInteger(r[k]) && r[k] >= 0)
+  && r.verdict === 'pass' && r.exit === 0 && ROUND_ONLY_KEYS.every((k) => !(k in r));
 
 // The accept-set of the pin (spec 057 T8, review round 1 SEC-1): gate id -> shape check. A `rows_sha` on any other record
 // (another gate, an error line, a decision, a refused round, a plan round) is never a pin. Residual (T12): the chain is
@@ -222,6 +230,7 @@ function appendRows(root, scope, records, newRows) {
     const v = validateRow(row);
     if (!v.ok) throw Object.assign(new Error(`row_invalid: ${v.reason}`), { reason: 'row_invalid', usage: true });
   }
+  gateLog.assertHeldLockOwned(); // a hold above 30 s may have been stolen: no rename under a lock that is no longer ours
   const { text, sha } = assertPinned(root, scope, records);
   if (newRows.length === 0) return sha; // a clean round: the file is created only when there is a row to write
   const ctx = gateLog.gitContext(root);
@@ -233,4 +242,4 @@ function appendRows(root, scope, records, newRows) {
   return sha256(next);
 }
 
-module.exports = { ROWS_NAME, EMPTY_SHA, PIN_GATES, RowsError, rowsPath, classSlug, validateRow, readRows, readText, parseRows, verifyPin, assertPinned, appendRows, sha256 };
+module.exports = { ROWS_NAME, EMPTY_SHA, PIN_GATES, RowsError, rowsPath, classSlug, validateRow, readRows, readText, parseRows, verifyPin, isPinRecord, assertPinned, appendRows, sha256 };
