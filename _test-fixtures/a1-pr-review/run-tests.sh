@@ -262,18 +262,19 @@ HAND="$(awk '/^## Hand-offs/{f=1} f' "$SK/a1-pr-review/SKILL.md")"
 RR_POS="$(node -e 'const t=require("fs").readFileSync(process.argv[1],"utf8");const i=(re)=>t.search(re);const r=i(/^1\. Retros, each with/m),b=i(/^node .*run record /m),w=i(/^\d\. `a1-worktree` exit `discard`/m);process.stdout.write(r>0&&r<b&&b<w?"ok":"bad:"+[r,b,w].join(","))' "$MRG")"
 if [ "$RR_POS" = "ok" ]; then pass_case "run record block sits after the retros step and before the worktree exit step"; else fail_case "run record block position: $RR_POS (want retros < run record < worktree exit)"; fi
 # spec 027 FR-026 (Task 9.2): the feature close block F sits between the run record and the live probes: 7 blocks, DCMGRFP; spec 027 slice 5 adds the retro decision block T: 8 blocks, DCMGTRFP.
-if [ "$(bj 'b.length')" = "8" ]; then pass_case "05-merge.md has exactly 8 fenced bash blocks (count, incl. the retro decision block T and the feature close block F)"; else fail_case "05-merge.md fenced bash blocks: $(bj 'b.length') (want 8)"; fi
-order="$(bj 'b.map(x=>/prose_required/.test(x)?"T":/disposition review/.test(x)?"D":/product validate --spec-status --require-vault/.test(x)?"C":/pr merge-check/.test(x)?"M":/^gh pr merge /m.test(x)?"G":/run record/.test(x)?"R":/probe run/.test(x)?"P":/feature close/.test(x)?"F":"?").join("")')"
-if [ "$order" = "DCMGTRFP" ]; then pass_case "block order: disposition review, coherence (--require-vault), merge-check, gh pr merge, retro decision (T), run record, feature close (F), live probes"; else fail_case "05-merge.md block order is '$order' (want DCMGTRFP)"; fi
-if [ "$(bj 'b.filter(x=>/gh pr merge/.test(x)).length')" = "1" ] && [ "$(bj 'b.findIndex(x=>/gh pr merge/.test(x))')" = "3" ]; then
-  pass_case "no gh pr merge before the three checks: exactly one merge command, in the fourth block (the probe block follows it)"
-else fail_case "gh pr merge appears outside the fourth fenced block"; fi
-if [ "$(bj 'b[3].trim()')" = "gh pr merge <n> --squash --match-head-commit <head_sha>" ]; then pass_case "the merge block is exactly the canonical form the hook allows, with the head pin (only command, no other flags)"
-else fail_case "merge block is not the byte-exact canonical form: $(bj 'JSON.stringify(b[3])')"; fi
-if [ "$(bj 'b.slice(0,3).filter(x=>/RC=\$\?/.test(x)&&/-ne 0/.test(x)&&/exit "\$RC"/.test(x)).length')" = "3" ]; then pass_case "each check block tests its exit code explicitly and stops on non-zero (count 3)"
+# spec 057 FR-023 (Wave 6): step 5.2b adds the Review-Verlauf repair block V between the coherence check and the merge check: 9 blocks, DCVMGTRFP. V is a repair, not a gate.
+if [ "$(bj 'b.length')" = "9" ]; then pass_case "05-merge.md has exactly 9 fenced bash blocks (count, incl. the Review-Verlauf repair block V, the retro decision block T and the feature close block F)"; else fail_case "05-merge.md fenced bash blocks: $(bj 'b.length') (want 9)"; fi
+order="$(bj 'b.map(x=>/prose_required/.test(x)?"T":/disposition review/.test(x)?"D":/product validate --spec-status --require-vault/.test(x)?"C":/review verlauf check/.test(x)?"V":/pr merge-check/.test(x)?"M":/^gh pr merge /m.test(x)?"G":/run record/.test(x)?"R":/probe run/.test(x)?"P":/feature close/.test(x)?"F":"?").join("")')"
+if [ "$order" = "DCVMGTRFP" ]; then pass_case "block order: disposition review, coherence (--require-vault), Review-Verlauf repair (V), merge-check, gh pr merge, retro decision (T), run record, feature close (F), live probes"; else fail_case "05-merge.md block order is '$order' (want DCVMGTRFP)"; fi
+if [ "$(bj 'b.filter(x=>/gh pr merge/.test(x)).length')" = "1" ] && [ "$(bj 'b.findIndex(x=>/gh pr merge/.test(x))')" = "4" ]; then
+  pass_case "no gh pr merge before the three checks: exactly one merge command, in the fifth block (after the repair block V; the probe block follows it)"
+else fail_case "gh pr merge appears outside the fifth fenced block"; fi
+if [ "$(bj 'b[4].trim()')" = "gh pr merge <n> --squash --match-head-commit <head_sha>" ]; then pass_case "the merge block is exactly the canonical form the hook allows, with the head pin (only command, no other flags)"
+else fail_case "merge block is not the byte-exact canonical form: $(bj 'JSON.stringify(b[4])')"; fi
+if [ "$(bj 'b.filter(x=>!/review verlauf/.test(x)).slice(0,3).filter(x=>/RC=\$\?/.test(x)&&/-ne 0/.test(x)&&/exit "\$RC"/.test(x)).length')" = "3" ]; then pass_case "each check block tests its exit code explicitly and stops on non-zero (count 3; the repair block V is no check)"
 else fail_case "a check block does not test \$? and exit"; fi
-# Wave 13: `disposition review` (block 0) is not a registry gate and exits 2 on --phase; the two registry gates (blocks 1, 2) carry it.
-if [ "$(bj 'b.slice(1,3).filter(x=>/--phase pr-<n>/.test(x)).length')" = "2" ] && [ "$(bj 'b.slice(0,1).filter(x=>/disposition review /.test(x)&&!/--phase/.test(x)).length')" = "1" ]; then pass_case "coherence and merge-check calls pass --phase pr-<n> (count 2); disposition review passes none (the command rejects it)"; else fail_case "05-merge.md: a registry call lacks --phase pr-<n> or disposition review passes --phase"; fi
+# Wave 13: `disposition review` (block 0) is not a registry gate and exits 2 on --phase; the two registry gates (the coherence and merge-check blocks) carry it.
+if [ "$(bj 'b.filter(x=>!/review verlauf/.test(x)).slice(1,3).filter(x=>/--phase pr-<n>/.test(x)).length')" = "2" ] && [ "$(bj 'b.slice(0,1).filter(x=>/disposition review /.test(x)&&!/--phase/.test(x)).length')" = "1" ]; then pass_case "coherence and merge-check calls pass --phase pr-<n> (count 2); disposition review passes none (the command rejects it)"; else fail_case "05-merge.md: a registry call lacks --phase pr-<n> or disposition review passes --phase"; fi
 if printf '%s' "$HAND" | grep -q 'workflows/05-merge.md'; then pass_case "SKILL.md Hand-offs points to workflows/05-merge.md"
 else fail_case "SKILL.md Hand-offs does not point to 05-merge.md"; fi
 if [ "$(printf '%s' "$HAND" | grep -c 'gh pr merge')" = "1" ]; then pass_case "the Hand-offs prose carries no second merge sequence (one gh pr merge mention, the pointer; count)"
@@ -308,7 +309,7 @@ if [ "$(wc -l < "$AGT")" -le 260 ]; then pass_case "Reinhard agent file stays sh
 #   02-review.md: the commit+push block removed from 2.3b                         : 2.3b commit+push case
 if [ "$(bj 'b[0].includes("git commit -m") && b[0].includes("-- .a1/dispositions.json") && b[0].includes("git push") && b[0].indexOf("disposition review") < b[0].indexOf("git commit") && b[0].indexOf("git commit") < b[0].indexOf("git push")')" = "true" ]; then pass_case "05-merge 5.1 commits .a1/dispositions.json (explicit path) and pushes, after the review call"
 else fail_case "05-merge 5.1 block lacks the ordered review, commit (-- .a1/dispositions.json), push sequence"; fi
-if [ "$(bj 'b[3].includes("--match-head-commit <head_sha>")')" = "true" ] && grep -q 'head_sha' "$MRG"; then pass_case "05-merge 5.4 pins the merge to the head_sha that merge-check reported"
+if [ "$(bj 'b[4].includes("--match-head-commit <head_sha>")')" = "true" ] && grep -q 'head_sha' "$MRG"; then pass_case "05-merge 5.4 pins the merge to the head_sha that merge-check reported"
 else fail_case "05-merge 5.4 does not pass --match-head-commit <head_sha>"; fi
 if [ "$(rbj 'b.filter(x=>/git commit -m/.test(x)&&/-- \.a1\/dispositions\.json/.test(x)&&/git push/.test(x)).length')" = "1" ]; then pass_case "02-review 2.3b has one commit+push block for .a1/dispositions.json (count)"
 else fail_case "02-review 2.3b lacks the commit+push block for the dispositions file"; fi
