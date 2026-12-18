@@ -98,7 +98,7 @@ const LEAN_HELP = `  a1-tools pr review-record --head <sha> --verdict <pass|fail
                   BLOCKER and MAJOR key of the last round once each, class echoed, fixed, instances, forms, counter_tests
                   at least the forms, probe, fix_diff_rechecked) and records one sweep row per entry. Exit 0 recorded;
                   exit 2 with {reason, keys} (missing_key, unknown_key, duplicate_key, class_mismatch, ...,
-                  sweep_not_owed, sweep_already_recorded, json_duplicate_key, rows_untrusted, untrusted_log); never any text of the file.
+                  sweep_not_owed, sweep_already_recorded, json_duplicate_key, rows_untrusted, rows_without_pin, untrusted_log); never any text of the file.
                   Only the last round owes a sweep: a round that is no longer the last is sweep_not_owed (FR-010).
   a1-tools review sweep --check --kind pr --phase <scope>
                   Exit 0 sweep_complete or no_sweep_owed, 1 sweep_required (round and owed keys), 2 usage or an untrusted
@@ -119,7 +119,7 @@ const LEAN_HELP = `  a1-tools pr review-record --head <sha> --verdict <pass|fail
                   and nothing is written. parse prints the grammar fields of the block. More than 500 rows is exit 1
                   too_many_rows. Exit 2: unknown_subcommand, unknown_flag, missing_value, duplicate_flag, kind_invalid,
                   phase_required, body_file_required, body_file_untrusted (a link, a non-regular file), out_required,
-                  out_invalid, model_invalid (a value the grammar cannot carry, with detail), rows_untrusted, no_log_with_rows, untrusted_log,
+                  out_invalid, model_invalid (a value the grammar cannot carry, with detail), rows_untrusted, rows_without_pin (rows, no pin line: log deleted or first round crashed), untrusted_log,
                   not_a_repo, internal_error. Never any text of a body, a finding or a sweep file; a body that reads null
                   is empty. Write the word as Verlauf-Block in prose: a PR text that names the block twice is refused.
 

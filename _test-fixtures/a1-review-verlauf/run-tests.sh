@@ -4,8 +4,7 @@
 #
 # Each *-checks.cjs file of this directory is a self-contained node test; this runner executes them in LC_ALL=C order and
 # counts their PASS / FAIL / SKIP lines. gate-lib.cjs is a helper, not a check file. Large inputs are generated at run
-# time inside the scratch tree; nothing above 1 MB is committed. At least one check file must exist (Wave 7 pins the
-# exact list).
+# time inside the scratch tree; nothing above 1 MB is committed. The exact list of check files is pinned below (Wave 7).
 set -u
 
 SUITE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -22,16 +21,23 @@ mkdir -p "$WORK/home" "$WORK/tmp" || exit 2
 export HOME="$WORK/home"
 export TMPDIR="$WORK/tmp"
 
+# The exact list of check files (LC_ALL=C order). A file on disk that is not listed, or a listed file that is missing, is a FAIL:
+# a check file nobody registered would silently not run, a deleted one would silently shrink the suite.
+EXPECTED_FILES="compat-checks.cjs fix1-checks.cjs fix2-checks.cjs fix3-checks.cjs fix4-checks.cjs merge-checks.cjs pin-checks.cjs round-checks.cjs rows-checks.cjs sweep-checks.cjs verlauf-class-checks.cjs verlauf-cli-checks.cjs verlauf-parse-checks.cjs wiring-checks.cjs"
 files=()
+for name in $EXPECTED_FILES; do
+  [[ -f "$SUITE_DIR/$name" ]] && files+=("$SUITE_DIR/$name")
+done
+on_disk=""
 for f in "$SUITE_DIR"/*-checks.cjs; do
-  [[ -f "$f" ]] && files+=("$f")
+  [[ -f "$f" ]] && on_disk="${on_disk:+$on_disk }$(basename "$f")"
 done
 
-if [[ ${#files[@]} -ge 1 ]]; then
-  echo "PASS  RV-CHECK-FILES ${#files[@]} check file(s) found"
+if [[ "$on_disk" == "$EXPECTED_FILES" ]]; then
+  echo "PASS  RV-CHECK-FILES ${#files[@]} check file(s), the exact list"
   pass=$((pass + 1))
 else
-  echo "FAIL  RV-CHECK-FILES no *-checks.cjs file in $SUITE_DIR"
+  echo "FAIL  RV-CHECK-FILES on disk [$on_disk] differs from the pinned list [$EXPECTED_FILES]"
   fail=$((fail + 1))
 fi
 

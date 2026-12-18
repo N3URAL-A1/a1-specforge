@@ -19,8 +19,7 @@ Rules:
   perf > docs > test > chore > ci), scope = branch slug.
 - Length < 70 chars. Cut + ellipsis if longer.
 
-Format: `<type>(<scope>): <description>` where `<description>` is
-derived from the first commit's subject after the type.
+Format: `<type>(<scope>): <description>` where `<description>` is derived from the first commit's subject after the type.
 
 ### 3.2 Build PR body
 
@@ -59,14 +58,10 @@ Reason and paths only, never a secret value.>
 - [ ] <any explicit Acceptance Criteria from phase_history, if available>
 ```
 
-BLOCKER findings are NEVER in the PR body. If the user chose to proceed
-despite blockers, add a single line under Summary:
+BLOCKER findings are NEVER in the PR body. If the user chose to proceed despite blockers, add a single line under Summary:
 > "Note: <N> BLOCKER findings were acknowledged and deferred."
 
-MINOR findings go into a SEPARATE file
-`<worktree>/.a1-review/inline-comments.md` (one bullet per minor,
-formatted as `- <file>:<line> — <title>: <detail>`). They are not part
-of the PR body.
+MINOR findings go into a SEPARATE file `<worktree>/.a1-review/inline-comments.md` (one bullet per minor, formatted as `- <file>:<line> — <title>: <detail>`). They are not part of the PR body.
 
 ### 3.2a CI cost guard section
 
@@ -127,7 +122,12 @@ TITLE: <pr-title>
 <pr-body>
 ```
 
-Atomic write (tmp + rename), then `(cd "<worktree>" && node <repo>/_shared/a1-tools.cjs review verlauf check --kind pr --pr-body-file "<worktree>/.a1-review/pr-draft.md" --phase pr-<n>)`: exit 1 `ambiguous_markup` means a pasted title or bullet names the block, rename it `Verlauf-Block`.
+Atomic write (tmp + rename). Then check the PR body only (the text after the first `---` line, in a temp file; the `TITLE:` line is no body):
+```bash
+B="<worktree>/.a1-review/pr-body-check.md"; sed '1,/^---$/d' "<worktree>/.a1-review/pr-draft.md" > "$B"
+(cd "<worktree>" && node <repo>/_shared/a1-tools.cjs review verlauf check --kind pr --pr-body-file "$B" --phase pr-<n>); echo "review verlauf check exit=$?"
+```
+Exit 0 with `"verifiable":true`: continue. Exit 0 with `"verifiable":false`: no review round in this checkout: merge-check will refuse (run the draft where the review ran); STOP. Exit 1 `ambiguous_markup`: a pasted bullet names the block, rename it `Verlauf-Block` and write again. Any other exit 1, or exit 2: stop the draft.
 
 Also write `<worktree>/.a1-review/inline-comments.md` if MINOR findings
 exist.

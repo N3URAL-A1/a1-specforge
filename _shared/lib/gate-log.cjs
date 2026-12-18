@@ -644,7 +644,7 @@ function recordRun(gateId, scope, exitCode, dir, timing) {
   // Fixture-only: the suites of the tools' own checkout export A1_GATE_LOG_SKIP_ROOT so their gate calls do
   // not append to that checkout's log. Silent (a1-fix parses 2>&1). A skipped run is invisible to retro
   // validate and the run record (it could mask a later fail after an earlier pass), which is why skipRoot()
-  // confines it to the tools' own checkout. pr merge-check does not read the gate log.
+  // confines it to the tools' own checkout. pr merge-check reads the gate log of its scope only for the Review-Verlauf block, so a skipped run is invisible there too.
   if (skipRoot(ctx.root)) return;
   if (scope === UNSCOPED) {
     process.stderr.write(`gate-log: no --phase given, line goes to .a1/phases/${UNSCOPED}/${LOG_NAME} (pass --phase <scope> at every call site)\n`);

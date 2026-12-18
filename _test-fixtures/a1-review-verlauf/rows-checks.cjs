@@ -63,7 +63,8 @@ t('RW-PIN-TAMPER one changed byte makes the next append throw rows_untrusted, fi
 t('RW-PIN-UNPINNED a non-empty file with no pinning chain record is refused', () => {
   const repo = newRepo('rw-unpinned');
   rowsLib().appendRows(repo, SCOPE, [], [frow(1, 1, 'M', 'fail-open')]);
-  throwsReason(() => rowsLib().appendRows(repo, SCOPE, [], [frow(2, 1, 'M', 'fail-open')]), 'rows_untrusted');
+  // no pin record in the chain at all: the shared reason of assertPinned (spec 057 follow-up f4), not a stray tail
+  throwsReason(() => rowsLib().appendRows(repo, SCOPE, [], [frow(2, 1, 'M', 'fail-open')]), 'rows_without_pin');
 });
 
 t('RW-PIN-LAST the pin is the rows_sha of the LAST record that carries one', () => {

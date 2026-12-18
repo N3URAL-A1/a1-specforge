@@ -32,12 +32,17 @@ node -e '
 ' > "$PERF_BLOCK"
 
 perf_now_ms() { node -e 'process.stdout.write(String(Date.now()))'; }
-start_ms="$(perf_now_ms)"
-PERF_STAGED="$(cli_stage "$PERF_WT" "$PERF_BLOCK")"
-cli_run pf --check --worktree "$PERF_WT" --head "$PERF_HEAD" --base "$PERF_BASE" --reinhard "$PERF_STAGED"
-end_ms="$(perf_now_ms)"
-# The end stamp includes one extra node start (about 40 ms): the figure is a slight overestimate.
-PERF_MS=$(( end_ms - start_ms ))
+# One wall-clock sample is exposed to a scheduler slice under load: the MIN of three samples is the figure (the pattern of
+# a1-review-verlauf/timing.cjs). The end stamp includes one extra node start (about 40 ms): each sample is a slight overestimate.
+PERF_MS=""
+for _sample in 1 2 3; do
+  start_ms="$(perf_now_ms)"
+  PERF_STAGED="$(cli_stage "$PERF_WT" "$PERF_BLOCK")"
+  cli_run pf --check --worktree "$PERF_WT" --head "$PERF_HEAD" --base "$PERF_BASE" --reinhard "$PERF_STAGED"
+  end_ms="$(perf_now_ms)"
+  sample_ms=$(( end_ms - start_ms ))
+  if [[ -z "$PERF_MS" || "$sample_ms" -lt "$PERF_MS" ]]; then PERF_MS="$sample_ms"; fi
+done
 echo "  P1 measured: ${PERF_MS} ms for $(jv "$CLI_OUT" 'j.blockers_checked') BLOCKERs"
 cli_eq "P1 200 BLOCKERs checked, all verified" "$CLI_RC/$(jv "$CLI_OUT" 'j.blockers_checked + "/" + j.unverified')" "0/200/0"
 if [[ "$PERF_MS" -lt "$PERF_LIMIT_MS" ]]; then pass_case "P1 ${PERF_MS} ms < ${PERF_LIMIT_MS} ms"; else fail_case "P1 ${PERF_MS} ms >= ${PERF_LIMIT_MS} ms"; fi

@@ -25,6 +25,7 @@ const { resolveMergeBase, flakyBaseGrown } = vb;
 const { pendingOrOverturned, reviewIntegrity, retiredBetween, entriesAt, DispositionError } = require('./disposition-store.cjs');
 const G = require('./pr-merge-guards.cjs');
 const CE = require('./pr-ci-evidence.cjs');
+const PV = require('./pr-merge-verlauf.cjs');
 
 const KNOWN_FLAGS = { pr: 'string', base: 'string', bug: 'string', project: 'string', slug: 'string', 'no-ci-evidence': 'bool', 'known-good-hull': 'string' };
 const MAX_ARG_LENGTH = 4096;
@@ -240,6 +241,23 @@ function guardReasons(opts, baseSha) {
   };
 }
 
+/** The --phase of the call: the hook's scope, else the argv itself (an intent child has no hook scope); null when the call has none. */
+function scopeOfCall(argv) {
+  const hook = require('./gate-log.cjs').currentScope();
+  if (hook) return hook;
+  try { return require('./gate-log.cjs').stripPhase(argv).scope; } catch (e) { throw new MergeCheckError('usage', '--phase is not a valid scope'); }
+}
+
+/** Spec 057 FR-018: the Review-Verlauf block of the PR body against the gate record; a gh failure, an unreadable createdAt or an untrusted chain is exit 2. */
+function verlaufCheck(opts) {
+  try {
+    return PV.verlaufReasons({ pr: opts.pr, project: opts.project, runGh, scope: scopeOfCall(process.argv.slice(2)) });
+  } catch (e) {
+    if (e instanceof PV.VerlaufError) throw new MergeCheckError(e.reason, e.message);
+    throw e;
+  }
+}
+
 /** Does any command of the HEAD plan have a counting reporter (kind other than none)? An unresolvable plan counts as yes. */
 function headPlanCounts(project, rawCfg) {
   try { return resolveCommands(project, rawCfg, gitSource(project, 'HEAD')).commands.some((c) => c.kind !== 'none'); } catch (_e) { return true; }
@@ -280,6 +298,8 @@ function mergeCheck(opts) {
   const baseRef = resolveBaseRef(opts);
   const baseSha = resolveMergeBase(opts.project, baseRef);
   const guards = guardReasons(opts, baseSha);
+  const verlaufRes = verlaufCheck(opts); // cheap and early; the reasons join the report at the end, so a red block is also named on stderr now (m1)
+  if (verlaufRes.reasons.length > 0) process.stderr.write(`pr merge-check: review verlauf not green: ${verlaufRes.reasons.map((x) => x.reason).join(',')}\n`);
   const ci = ciDecision(opts, baseRef, baseSha);
   const record = ci.used
     ? { verdict: 'ci_evidence', cache: null, pre_existing_red: [], flaky: [], config_changed: null, suite_removed: null, head_sha: guards.prHead, commands: [], host: null, skipped_on_host: null, hints: ciHostHints(opts.project) }
@@ -292,6 +312,7 @@ function mergeCheck(opts) {
   const bugOk = opts.bug !== undefined && bugResolves(opts, baseSha);
   const reasons = [
     ...guards.reasons,
+    ...verlaufRes.reasons,
     ...(headMoved ? [{ reason: 'head_moved', was: guards.prHead }] : []),
     ...(ci.used ? ci.reasons : suiteReasons(record, bugOk, opts.bug)),
     ...checks.red.map((name) => ({ reason: 'required_check_red', check: name })),
@@ -317,6 +338,7 @@ function mergeCheck(opts) {
       ...(record.env_red && record.env_red.length > 0 ? { env_red: record.env_red } : {}), ...(record.warnings && record.warnings.length > 0 ? { warnings: record.warnings } : {}),
     },
     ci_evidence: { used: ci.used, why: ci.why, checks: ci.checks },
+    verlauf: { required: verlaufRes.required, required_from: verlaufRes.required_from, exempt_until: verlaufRes.exempt_until },
     required_checks: { total: checks.total, red: checks.red.length, pending: checks.pending.length },
     ...(hullCi === null ? {} : { hull_ci: { total: hullCi.total, red: hullCi.red.length, pending: hullCi.pending.length } }),
     upheld_dispositions: guards.upheld,
@@ -340,4 +362,4 @@ function cmdPrMergeCheck(_sub, rest) {
   return emitExit(result.exit, `${JSON.stringify(result.report)}\n`, '');
 }
 
-module.exports = { cmdPrMergeCheck, mergeCheck, requiredChecks, bugResolves, MergeCheckError };
+module.exports = { cmdPrMergeCheck, mergeCheck, scopeOfCall, requiredChecks, bugResolves, MergeCheckError };

@@ -170,7 +170,8 @@ t('VC-TAMPER-LOG a removed log line exits 2 (untrusted_log or rows_untrusted)', 
   const repo2 = chain('vc-tlog2', 'M');
   fs.writeFileSync(logFile(repo2), '');
   const r2 = V(repo2, 'render', ['--kind', 'pr']);
-  assert(r2.code === 2 && ['untrusted_log', 'rows_untrusted'].includes(J(r2).reason), `${r2.code} ${r2.out}`.slice(0, 200));
+  // an emptied log holds no pin record: the rows are the "no pin" class, one shared reason (assertPinned)
+  assert(r2.code === 2 && J(r2).reason === 'rows_without_pin', `${r2.code} ${r2.out}`.slice(0, 200));
 });
 t('VC-NOLOG-RENDER a scope with no gate log renders the all-zero block', () => {
   const a = renderOut(newRepo('vc-nolog'));
@@ -187,7 +188,7 @@ t('VC-NOLOG-NONZERO no gate log: any other block exits 1 unverifiable_mismatch; 
   const repo = newRepo('vc-nolog3');
   const f = body(repo, 'b.md', other);
   const r = V(repo, 'check', ['--kind', 'pr', '--pr-body-file', f]);
-  assert(r.code === 1 && J(r).reason === 'unverifiable_mismatch', `${r.code} ${r.out}`.slice(0, 200));
+  assert(r.code === 1 && J(r).reason === 'unverifiable_mismatch' && J(r).verifiable === false, `${r.code} ${r.out}`.slice(0, 200));
   const r2 = V(repo, 'check', ['--kind', 'pr', '--pr-body-file', body(repo, 'c.md', 'no block here')]);
   assert(r2.code === 1 && J(r2).reason === 'missing', `${r2.code} ${r2.out}`.slice(0, 200));
 });
@@ -197,7 +198,7 @@ t('VC-NOLOG-SPLICE no gate log: splice refuses (no_gate_log) and writes nothing,
   const r = V(repo, 'splice', ['--kind', 'pr', '--body-file', body(repo, 'b.md', 'x'), '--out', out]);
   assert(r.code === 1 && J(r).reason === 'no_gate_log' && !fs.existsSync(out), `${r.code} ${r.out}`.slice(0, 200));
 });
-t('VC-NOLOG-WITH-ROWS rows without a gate log: render, check and splice exit 2 no_log_with_rows (not rows_untrusted), nothing is cut or written', () => {
+t('VC-NOLOG-WITH-ROWS rows without a gate log: render, check and splice exit 2 rows_without_pin (the shared assertPinned reason; not rows_untrusted), nothing is cut or written', () => {
   const repo = chain('vc-nlr', 'MSC');
   const before = read(rowsFile(repo));
   assert(before !== null && before !== '', 'setup: rows');
@@ -206,8 +207,8 @@ t('VC-NOLOG-WITH-ROWS rows without a gate log: render, check and splice exit 2 n
   const calls = [['render', ['--kind', 'pr']], ['check', ['--kind', 'pr', '--pr-body-file', f]], ['splice', ['--kind', 'pr', '--body-file', f, '--out', outIn(repo, 'o.md')]]];
   for (const [sub, args] of calls) {
     const r = V(repo, sub, args);
-    assert(r.code === 2 && J(r).reason === 'no_log_with_rows' && J(r).stray_tail_lines === undefined, `${sub}: ${r.code} ${r.out}`.slice(0, 200));
-    assert(/restore the gate log/.test(r.err) && !/rows_untrusted/.test(r.err), `${sub} stderr: ${r.err}`.slice(0, 300));
+    assert(r.code === 2 && J(r).reason === 'rows_without_pin' && J(r).stray_tail_lines === undefined, `${sub}: ${r.code} ${r.out}`.slice(0, 200));
+    assert(/log deleted: delete the rows to restart/.test(r.err) && !/rows_untrusted/.test(r.err), `${sub} stderr: ${r.err}`.slice(0, 300));
   }
   assert(read(rowsFile(repo)) === before, 'the rows file was changed');
   assert(!fs.existsSync(outIn(repo, 'o.md')), 'splice wrote a file');

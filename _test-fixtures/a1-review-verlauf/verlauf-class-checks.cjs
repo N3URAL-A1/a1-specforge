@@ -385,7 +385,7 @@ t('CLASS-LINEAR', () => {
 });
 // The budget machinery goes red for a quadratic blow-up: a marks copy per item (the defect of round 2 input C) costs seconds.
 t('CLASS-LINEAR-MUTANT a quadratic marks copy goes over the budget, a linear pass stays under it', () => {
-  const N = 70000;
+  const N = 35000; // quadratic: about 2 s per call, still four times the budget; 70000 cost 8.7 s per call
   const quadratic = () => { let marks = []; for (let i = 0; i < N; i += 1) { marks = marks.slice(); marks.push(i); } return marks.length; };
   const linear = () => { const marks = []; for (let i = 0; i < N; i += 1) marks.push(i); return marks.length; };
   ok(minMs(quadratic, 1) >= LINEAR_BUDGET_MS, 'the quadratic mutant stayed under the budget: the budget cannot catch the defect');

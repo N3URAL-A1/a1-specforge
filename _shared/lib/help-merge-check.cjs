@@ -50,6 +50,15 @@ const MERGE_CHECK_HELP = `  a1-tools pr merge-check --pr <n> [--base <ref>] [--b
                   ignores env_red. When the base has no .a1/verify.json the suite cause is verify_config_first (suites.config_changed.hint: commit an upheld config_change
                   disposition for config_changed.fingerprint, 05-merge.md 5.3); all other config changes keep verify_config_changed.
                   base_red_unreported carries hint "re-run with --bug <fix-report-id> on the first run".
+                  Review-Verlauf (spec 057 FR-018, read right after the pinning guards): the PR body (gh pr view --json body,createdAt) must hold exactly one
+                  block equal to the one rendered from the gate record (scope --phase, else pr-<n>) when the PR was created at or after the constant
+                  VERLAUF_REQUIRED_FROM in pr-merge-verlauf.cjs (a UTC midnight, no switch by environment); an older PR is not checked only while now is before
+                  VERLAUF_EXEMPT_UNTIL (the constant plus 30 days; from then on every PR is required); report verlauf {required, required_from, exempt_until}.
+                  --phase, when given for a required PR, must be exactly pr-<n> of --pr, else exit 2 phase_pr_mismatch. A red block is also named on stderr
+                  (one fixed line, enum names only) as soon as it is read. Reasons, each with a fixed hint line (the repair command) and enums only, never body text: verlauf_missing (no block),
+                  verlauf_invalid (detail malformed|ambiguous_markup|too_many_rows, cause), verlauf_mismatch (field rounds|legacy|decisions|rows, or detail
+                  unverifiable_mismatch: no gate log, or a log without a review round in this checkout, also for the all-zero block; run the merge-check where the
+                  review ran). An unreadable createdAt, a gh failure or an untrusted chain is exit 2. The host clock is trusted: a wrong clock only moves the end of the exemption, never the duty for a PR created at or after the constant.
                   needs_hull {reason, commands[], hint} (spec 047): a command without a wrapper or per-command hull exited 98 (a sandbox guard refused to run) while the checker has no A1_OUTER_SANDBOX=1; commands[] holds the sorted unique ids and the hint says to start the check through _shared/bin/outer-sandbox.sh (A1_OUTER_GH=1 A1_OUTER_NETWORK=1 bash <a1-specforge>/_shared/bin/outer-sandbox.sh <worktree> --ro-path <a1-specforge> -- node <a1-specforge>/_shared/a1-tools.cjs pr merge-check --pr <n>; own, reviewed code only, because A1_OUTER_GH=1 exposes the gh token to the suites). Exit 1; it is never cleared by --bug, env_red or a disposition, and its ids never appear in suite_red_on_head failed[] or causes, base_red_unreported or bug_unresolved.
                   --bug <id>: a test red on head AND base needs an a1-fix report (frontmatter type: bug-report, bug_slug, status) in the
                   vault (project/<slug>/fixes/<id>.md) or committed at the base (.a1/fixes/<id>.md); a report the branch adds does not count.
