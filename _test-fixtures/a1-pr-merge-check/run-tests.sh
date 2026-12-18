@@ -378,6 +378,51 @@ expect "I8 the rows file does not make the tree dirty: exit 0, no reasons" "0|0"
 printf '{}\n' > "$P/.a1/phases/pr-1/review-rows.jsonl.bak"
 mc
 expect "I8b a look-alike file (review-rows.jsonl.bak) is still dirty: exit 1 head_mismatch" "1|head_mismatch" "$RC|$(reasons)"
+# I9 (fix merge-guards-rename-origin-hidden, review SEC-R2-1): the own-output allow-list applies to the WHOLE status entry. A rename/copy is
+# own output only when target AND origin are; a rename of a tracked file onto an own-output path deletes it from the tree and stays dirty.
+I9_ODD_NAME=$'src/a b \xc3\xa9.js'; I9_NL_NAME=$'src/n\nl.js'
+i9_repo() { # new_pr plus tracked files: src/b.js, odd names, a tracked own-output gate-log (the legit-rename origin); no exclude lines
+  new_pr "$1" 0 0; mkdir -p "$P/.a1/phases/p" "$P/.a1/phases/q" "$P/.a1/phases/r" "$P/.a1/verify-cache" "$P/.a1-review"
+  printf 'b\n' > "$P/src/b.js"; printf 'odd\n' > "$P/$I9_ODD_NAME"; printf 'nl\n' > "$P/$I9_NL_NAME"; printf '{}\n' > "$P/.a1/phases/p/gate-log.jsonl"
+  g "$P" add -A; g "$P" add -f .a1/phases/p/gate-log.jsonl; g "$P" commit -q -m i9; : > "$P/.git/info/exclude"
+}
+i9_codes() { g "$P" status --porcelain --untracked-files=all | cut -c1-2 | tr '\n' ','; }
+i9_dirty() { js 'j.reasons.filter(r=>r.cause==="dirty_tree").map(r=>r.paths.slice().sort().join("|")).join(";")'; }
+i9_has() { js "j.reasons.some(r=>r.cause==='dirty_tree'&&r.paths.some(p=>$1))"; }
+i9_repo i9a; mkdir -p "$P/.a1/phases/p"
+g "$P" mv src/app.js .a1/phases/p/review-rows.jsonl; g "$P" mv src/b.js .a1/phases/q/gate-log.jsonl; mc
+expect "I9a premise: two staged renames (R ,R ,)" "R ,R ," "$(i9_codes)"
+expect "I9a minimal input: two renames out of src/ onto own-output paths: exit 1 head_mismatch, origins AND targets named" "1|head_mismatch|.a1/phases/p/review-rows.jsonl|.a1/phases/q/gate-log.jsonl|src/app.js|src/b.js" "$RC|$(reasons)|$(i9_dirty)"
+for T in .a1/verify-cache/x.json .a1/phases/r/gate-log.jsonl .a1/phases/r/review-rows.jsonl .a1-review/x.md; do
+  i9_repo i9b; g "$P" mv src/b.js "$T"; mc
+  expect "I9b rename src/b.js onto own-output target $T: exit 1, origin src/b.js dirty" "1|true" "$RC|$(i9_has 'p==="src/b.js"')"
+done
+i9_repo i9c; g "$P" mv src/app.js .a1/phases/p/review-rows.jsonl; printf 'more\n' >> "$P/.a1/phases/p/review-rows.jsonl"; mc
+expect "I9c premise: rename plus worktree modification (RM)" "RM," "$(i9_codes)"
+expect "I9c RM onto an own-output path: exit 1, origin src/app.js dirty" "1|true" "$RC|$(i9_has 'p==="src/app.js"')"
+i9_repo i9d; g "$P" config status.renames copies; cp "$P/src/app.js" "$P/.a1/phases/q/review-rows.jsonl"; printf 'module.exports = 9;\n' > "$P/src/app.js"; g "$P" add -A -f .a1/phases/q/review-rows.jsonl src/app.js; PRE="$(i9_codes)"; mc
+expect "I9d premise: the status lists a copy and the modified origin (C ,M ,)" "C ,M ," "$PRE"
+expect "I9d copy of a modified file onto an own-output path: exit 1, origin src/app.js dirty" "1|true" "$RC|$(i9_has 'p==="src/app.js"')"
+expect "I9d the real statusEntries keeps target AND origin of the copy entry" "C |.a1/phases/q/review-rows.jsonl,src/app.js" "$(cd "$P" && node -e 'const G=require(process.argv[1]);const e=G.statusEntries(process.argv[2]).find(x=>x.xy[0]==="C");console.log(e.xy+"|"+e.paths.join(","))' "$REPO_ROOT/_shared/lib/pr-merge-guards.cjs" "$P")"
+i9_repo i9e; rm "$P/src/app.js"; printf '{}\n' > "$P/.a1/phases/p/review-rows.jsonl"; PRE="$(i9_codes)"; mc
+expect "I9e premise: unstaged delete plus an untracked own-output file ( D,??,)" " D,??," "$PRE"
+expect "I9e a tracked file deleted next to an untracked own-output file stays dirty: exit 1, src/app.js named" "1|true" "$RC|$(i9_has 'p==="src/app.js"')"
+i9_repo i9f; g "$P" rm -q src/app.js; printf '{}\n' > "$P/.a1/phases/r/review-rows.jsonl"; PRE="$(i9_codes)"; mc
+expect "I9f premise: staged delete plus an untracked own-output file (D ,??,)" "D ,??," "$PRE"
+expect "I9f staged delete next to an untracked own-output file stays dirty: exit 1, src/app.js named" "1|true" "$RC|$(i9_has 'p==="src/app.js"')"
+i9_repo i9g; rm "$P/src/app.js"; ln -s src/b.js "$P/src/app.js"; mc
+expect "I9g premise: type change ( T,)" " T," "$(i9_codes)"
+expect "I9g type change of a tracked file is dirty: exit 1, src/app.js named" "1|true" "$RC|$(i9_has 'p==="src/app.js"')"
+i9_repo i9h; S1="$(g "$P" rev-parse HEAD:src/app.js)"; S3="$(printf 'theirs\n' | g "$P" hash-object -w --stdin)"
+printf '0 0000000000000000000000000000000000000000\tsrc/app.js\n100644 %s 1\tsrc/app.js\n100644 %s 2\tsrc/app.js\n100644 %s 3\tsrc/app.js\n' "$S1" "$S1" "$S3" | g "$P" update-index --index-info; mc
+expect "I9h premise: unmerged entry (UU,)" "UU," "$(i9_codes)"
+expect "I9h an unmerged path is dirty: exit 1, src/app.js named" "1|true" "$RC|$(i9_has 'p==="src/app.js"')"
+i9_repo i9i; g "$P" mv .a1/phases/p/gate-log.jsonl .a1/phases/q/review-rows.jsonl; mc
+expect "I9i legit: a rename from one own-output path to another stays clean: exit 0, no reasons" "0|0" "$RC|$(js 'j.reasons.length')"
+i9_repo i9j; g "$P" mv .a1/phases/p/gate-log.jsonl src/moved.js; mc
+expect "I9j a rename from own output to a non-own path is dirty at the target: exit 1, src/moved.js named" "1|true" "$RC|$(i9_has 'p==="src/moved.js"')"
+i9_repo i9k; g "$P" mv "$I9_ODD_NAME" .a1/verify-cache/odd.json; g "$P" mv "$I9_NL_NAME" .a1-review/nl.md; mc
+expect "I9k renames out of a name with a space plus non-ASCII and out of a name with a newline: exit 1, both origins named" "1|true|true" "$RC|$(i9_has 'p.startsWith("src/a b ")')|$(i9_has 'p.startsWith("src/n")')"
 export A1_FX_HEAD="not-a-sha"; mc; unset A1_FX_HEAD
 expect "I6 gh gives no usable headRefOid: exit 2 gh_failed (never a silent pass)" "2|gh_failed" "$RC|$(js 'j.error')"
 
