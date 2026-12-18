@@ -10,6 +10,7 @@ case "$1 $2" in
   "pr view")
     case "$*" in
       *headRefOid*) printf '{"headRefOid":"%s"}\n' "$(git rev-parse HEAD)"; exit 0 ;;
+      *createdAt*) printf '{"body":"","createdAt":"2026-01-01T00:00:00Z"}\n'; exit 0 ;; # spec 057 Wave 7: a PR from before VERLAUF_REQUIRED_FROM
       *) printf '{"baseRefName":"main"}\n'; exit 0 ;;
     esac ;;
   "pr checks") printf '[{"name":"test","bucket":"pass","state":"SUCCESS"}]\n'; exit 0 ;;

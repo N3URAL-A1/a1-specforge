@@ -70,6 +70,8 @@ case "$1 $2" in
       *headRefOid*)
         if [ -n "${A1_FX_HEAD2:-}" ]; then n=$(wc -l < "${A1_FX_HEADCNT:?}"); echo x >> "$A1_FX_HEADCNT"; [ "$n" -ge 1 ] && { printf '{"headRefOid":"%s"}\n' "$A1_FX_HEAD2"; exit 0; }; fi
         printf '{"headRefOid":"%s"}\n' "${A1_FX_HEAD:-$(git rev-parse HEAD)}"; exit 0 ;;
+      *createdAt*) # spec 057 Wave 7: `pr view --json body,createdAt`; a PR from before VERLAUF_REQUIRED_FROM unless A1_FX_PR_CREATED says otherwise
+        node -e 'const fs=require("fs");const f=process.env.A1_FX_PR_BODY_FILE;process.stdout.write(JSON.stringify({body:f?fs.readFileSync(f,"utf8"):"",createdAt:process.env.A1_FX_PR_CREATED||"2026-01-01T00:00:00Z"})+"\n")'; exit 0 ;;
       *) printf '{"baseRefName":"main"}\n'; exit 0 ;;
     esac ;;
   "pr checks")
@@ -754,6 +756,7 @@ expect "CEW4 every record of CEW1-3 has an integer duration_ms" "true|true|true"
 . "$(dirname "${BASH_SOURCE[0]}")/cases-hull.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/cases-retired.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/cases-needs-hull.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/cases-verlauf.sh"
 
 echo "a1-pr-merge-check: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]

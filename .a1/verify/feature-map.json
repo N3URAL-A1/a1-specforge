@@ -583,6 +583,7 @@
         "_shared/lib/pr-findings.cjs",
         "_shared/lib/pr-merge-check.cjs",
         "_shared/lib/pr-merge-guards.cjs",
+        "_shared/lib/pr-merge-verlauf.cjs",
         "_shared/lib/pr.cjs"
       ],
       "load_only": [
