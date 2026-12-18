@@ -69,7 +69,7 @@ function refusedClean(repo, r, reason, keys) {
 }
 
 // --- FR-008: the sweep duty ---------------------------------------------------------------------------------------
-t('SW-DUTY-1 after a --findings round with open B/M both call shapes exit 1 sweep_required: no row, no round counted', () => {
+t('SW-DUTY-1 after a --findings round with open B/M the findings shape exits 1 sweep_required (no row, no round counted); the counts shape is refused findings_required', () => {
   const repo = round1('sw-duty1');
   const rows = rowsText(repo);
   commit(repo);
@@ -77,7 +77,7 @@ t('SW-DUTY-1 after a --findings round with open B/M both call shapes exit 1 swee
   const a = FR(repo, head(repo));
   assert(a.code === 1 && J(a).state === 'sweep_required' && J(a).round === 1 && JSON.stringify(J(a).keys) === '["1.1","1.2","1.3"]', `findings shape: ${a.out}${a.err}`.slice(0, 300));
   const b = CO(repo, 0, 0);
-  assert(b.code === 1 && J(b).state === 'sweep_required', `counts shape: ${b.out}${b.err}`.slice(0, 300));
+  assert(b.code === 2 && J(b).reason === 'findings_required', `counts shape: ${b.out}${b.err}`.slice(0, 300));
   assert(rowsText(repo) === rows && countedRounds(repo) === 1, 'a row or a round was written');
 });
 
@@ -96,7 +96,7 @@ t('SW-DUTY-ORDER owner_decision_pending is evaluated before sweep_required', () 
   assert(r3.code === 1 && J(r3).state === 'owner_decision_pending', `want pending first, got ${r3.out}`.slice(0, 200));
   assert(rowsText(repo) === rows, 'a refused round wrote rows');
   const c3 = CO(repo, 0, 1);
-  assert(c3.code === 1 && J(c3).state === 'owner_decision_pending', `counts shape: ${c3.out}`.slice(0, 200));
+  assert(c3.code === 2 && J(c3).reason === 'findings_required', `counts shape: ${c3.out}`.slice(0, 200));
 });
 
 t('SW-DUTY-DECISION a recorded owner decision ends the duty; no sweep is demanded for the next round', () => {
@@ -110,7 +110,9 @@ t('SW-DUTY-DECISION a recorded owner decision ends the duty; no sweep is demande
   assert(d.code === 0, `decision: ${d.out}${d.err}`.slice(0, 200));
   const chk = CHECK(repo);
   assert(chk.code === 0 && J(chk).state === 'no_sweep_owed', `check after decision: ${chk.out}`.slice(0, 200));
-  const r3 = CO(repo, 0, 0);
+  commit(repo);
+  writeFindings(repo, { minor: [{}] });
+  const r3 = FR(repo, head(repo));
   assert(r3.code === 0 && J(r3).state === 'proceed', `round 3: ${r3.out}${r3.err}`.slice(0, 200));
 });
 
@@ -158,6 +160,9 @@ const RULES = [
   ['PROBE-LONG', 'probe_invalid', ['1.1'], (d) => withE(d, 0, { probe: 'p'.repeat(201) })],
   ['PROBE-ASCII', 'probe_invalid', ['1.1'], (d) => withE(d, 0, { probe: `caf${U(233)}` })],
   ['RECHECK', 'fix_diff_not_rechecked', [], (d) => without2(d, 'fix_diff_rechecked')],
+  ['TESTS-STRING', 'counter_tests_invalid', ['1.1'], (d) => withE(d, 0, { counter_tests: '3' })],
+  ['TESTS-NEGATIVE', 'counter_tests_invalid', ['1.1'], (d) => withE(d, 0, { counter_tests: -1 })],
+  ['RECHECK-TYPE-UNFIXED', 'fix_diff_not_rechecked', [], (d) => ({ entries: d.entries.map((e) => ({ key: e.key, class: e.class, fixed: false })), fix_diff_rechecked: 'yes' })],
   ['RECHECK-FALSE', 'fix_diff_not_rechecked', [], (d) => ({ ...d, fix_diff_rechecked: false })],
   ['TOP-EXTRA', 'unknown_field', ['extra'], (d) => ({ ...d, extra: 1 })],
   ['ENTRY-EXTRA', 'unknown_field', ['note'], (d) => withE(d, 0, { note: 'x' })],

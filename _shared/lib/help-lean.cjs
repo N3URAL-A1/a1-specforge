@@ -89,15 +89,17 @@ const LEAN_HELP = `  a1-tools pr review-record --head <sha> --verdict <pass|fail
   a1-tools review round --kind pr --findings <head_sha> --phase <scope>
                   Spec 057. Counts and one pinned row per finding come from <git root>/.a1-review/findings.json (schema 2,
                   head equal to <head_sha> and to HEAD); rows live in .a1/phases/<scope>/review-rows.jsonl, pinned by
-                  \`rows_sha\` on the gate line. After a round with a BLOCKER or MAJOR row both call shapes exit 1
+                  \`rows_sha\` on the gate line. After a round with a BLOCKER or MAJOR row this call exits 1
                   \`sweep_required\` (no row, nothing counted) until \`review sweep\` recorded the sweep or an owner decision
-                  followed; owner_decision_pending is evaluated first.
+                  followed; owner_decision_pending is evaluated first. Once a scope holds rows, the counts-only form for
+                  kind pr exits 2 \`findings_required\` (it would record a round without rows); legacy scopes keep it.
   a1-tools review sweep --kind pr --round <n> --file sweep-<n>.json --phase <scope>
                   Gate review-sweep. Validates <git root>/.a1-review/sweep-<n>.json (at most 64 KiB; entries for every
                   BLOCKER and MAJOR key of the last round once each, class echoed, fixed, instances, forms, counter_tests
                   at least the forms, probe, fix_diff_rechecked) and records one sweep row per entry. Exit 0 recorded;
                   exit 2 with {reason, keys} (missing_key, unknown_key, duplicate_key, class_mismatch, ...,
-                  sweep_not_owed, sweep_already_recorded, rows_untrusted, untrusted_log); never any text of the file.
+                  sweep_not_owed, sweep_already_recorded, json_duplicate_key, rows_untrusted, untrusted_log); never any text of the file.
+                  Only the last round owes a sweep: a round that is no longer the last is sweep_not_owed (FR-010).
   a1-tools review sweep --check --kind pr --phase <scope>
                   Exit 0 sweep_complete or no_sweep_owed, 1 sweep_required (round and owed keys), 2 usage or an untrusted
                   gate log or rows file. Writes and logs nothing; the workflow runs it before the re-review spawn.

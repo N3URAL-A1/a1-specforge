@@ -252,12 +252,14 @@ t('RD-DUP-HEAD a second --findings call for the same head exits 2 round_already_
   reason(r, 2, 'round_already_recorded');
   assert(rowsText(repo) === before && countedRounds(repo) === 1, 'rows or round count changed');
 });
-t('RD-DUP-COUNTSONLY-OK a counts-only call for the same head is still accepted', () => {
+t('RD-DUP-COUNTSONLY-REFUSED a counts-only call in a scope with rows is refused findings_required (it recorded no rows, so it would hide a round from the sweep duty)', () => {
   const repo = newRepo('rd-dup-co');
   round1(repo, { major: [{ class: 'a-b' }] });
   sweepRound(repo, 1);
+  const before = countedRounds(repo);
   const r = CO(repo, 0, 0);
-  assert(r.code === 0 && J(r).state === 'proceed', r.out);
+  reason(r, 2, 'findings_required');
+  assert(countedRounds(repo) === before, 'a round was counted');
 });
 
 // --- tampering and the crash window -------------------------------------------------------------------------

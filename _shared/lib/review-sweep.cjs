@@ -136,7 +136,10 @@ function buildSweepRows(round, entries) {
 function readSweepFile(root, name) {
   const untrusted = (why) => new intake.IntakeError('sweep_untrusted', `the sweep file is not trusted (${why})`);
   const text = intake.readReviewText(root, name, MAX_BYTES, untrusted);
-  try { return JSON.parse(text); } catch (_e) { throw untrusted('not JSON'); }
+  let doc;
+  try { doc = JSON.parse(text); } catch (_e) { throw untrusted('not JSON'); }
+  if (intake.duplicateKey(text)) throw intake.duplicateKeyError();
+  return doc;
 }
 
 function parseFlags(rest) {

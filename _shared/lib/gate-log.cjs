@@ -216,7 +216,9 @@ function stealStaleLock(lockDir, observed) {
   return false;
 }
 
-/** @returns {{dir: string, token: string}} the held lock; throws after ~10 s without getting it */
+const LOCK_TIMEOUT_CODE = 'A1_LOCK_TIMEOUT';
+
+/** @returns {{dir: string, token: string}} the held lock; throws (code A1_LOCK_TIMEOUT) after ~10 s without getting it */
 function acquireLock(lockDir) {
   for (let attempt = 0; attempt < LOCK_RETRIES; attempt++) {
     try {
@@ -230,7 +232,7 @@ function acquireLock(lockDir) {
       sleepSyncMs(LOCK_RETRY_DELAY_MS);
     }
   }
-  throw new Error(`could not lock ${lockDir} after ${LOCK_RETRIES} attempts`);
+  throw Object.assign(new Error(`could not lock ${lockDir} after ${LOCK_RETRIES} attempts`), { code: LOCK_TIMEOUT_CODE });
 }
 
 /** Releases only a lock this acquisition still owns (a stolen one is somebody else's now). */
@@ -306,7 +308,7 @@ function lockDirFor(defaultParent) {
 
 // The lock a gate command took with holdLockForLog: kept until this process has appended its line (spec 057 review round 1).
 let heldLock = null;
-let holdFailed = false; // holdLockForLog gave up on a held lock: the exit-time append is skipped (no second 10 s wait)
+let holdFailed = null; // holdLockForLog gave up ('busy' = timeout, 'error' = other): the exit-time append is skipped (no second 10 s wait)
 
 /**
  * For a gate whose state check, state write and log line must be one step (`review round`: chain read, pin check, rows
@@ -323,8 +325,10 @@ function holdLockForLog(ctx) {
     heldLock = acquireLock(lockDirFor(ctx.commonDir));
   } catch (e) {
     // The wait already took the full retry time: the exit-time append must not wait a second time (holdFailed).
-    holdFailed = true;
-    throw usageFailure('log_locked', `the gate-log lock is held by another call (${e.message}); retry in a moment`);
+    holdFailed = e && e.code === LOCK_TIMEOUT_CODE ? 'busy' : 'error';
+    if (holdFailed === 'busy') throw usageFailure('log_locked', `the gate-log lock is held by another call (${e.message}); retry in a moment`);
+    // Any other error (permissions, a missing directory) is not a busy lock: name the error code only, never a path.
+    throw usageFailure('log_lock_error', `the gate-log lock could not be taken (${e && e.code ? e.code : 'error'}); check the permissions of the git directory`);
   }
   releaseOnSignals();
   return { ok: true };
@@ -691,7 +695,7 @@ function installGateLog(argv, registryText) {
     const extra = pendingExtra;
     pendingExtra = null;
     try {
-      if (holdFailed) process.stderr.write(`gate-log: the lock was held by another call, ${gateId} (exit ${code}) was not logged\n`);
+      if (holdFailed) process.stderr.write(`gate-log: ${holdFailed === 'busy' ? 'the lock was held by another call' : 'the lock could not be taken'}, ${gateId} (exit ${code}) was not logged\n`);
       else recordRun(gateId, scope, code, dir, { startedAt, durationMs, extra });
     } catch (e) {
       process.stderr.write(`gate-log: could not append the line for ${gateId}: ${e.message}\n`);

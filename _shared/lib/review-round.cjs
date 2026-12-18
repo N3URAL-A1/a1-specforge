@@ -331,7 +331,13 @@ function run(rest) {
   return runCounts(flags, scope, kind);
 }
 
-/** `review round --kind plan|pr --blockers N --majors N [--minors N] [--size N]`: the counts-only call shape. */
+const COUNTS_AFTER_ROWS_REMEDY = 'this scope records rounds with --findings; use review round --kind pr --findings <head_sha>';
+
+/**
+ * `review round --kind plan|pr --blockers N --majors N [--minors N] [--size N]`: the counts-only call shape. A pr round
+ * without rows would hide its findings from the class sweep duty, so once the chain holds a rows pin (spec 057 T12) the
+ * call is refused `findings_required`; legacy scopes without any pin keep the form.
+ */
 function runCounts(flags, scope, kind) {
   const cur = {
     kind,
@@ -341,6 +347,7 @@ function runCounts(flags, scope, kind) {
     size: count(flags, 'size', false),
   };
   const { root, records } = readChain(scope);
+  if (kind === 'pr' && records.some((r) => rowsLib.isPinRecord(r))) throw new UsageError('findings_required', COUNTS_AFTER_ROWS_REMEDY);
   const res = evaluateRound(historyFrom(records, kind), cur);
   if (kind === 'pr' && res.state !== 'owner_decision_pending') {
     const owed = owedFromChain(root, scope, records);

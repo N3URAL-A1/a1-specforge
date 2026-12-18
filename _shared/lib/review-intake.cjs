@@ -34,6 +34,56 @@ class IntakeError extends Error {
   }
 }
 
+const DUPLICATE_KEY_REASON = 'json_duplicate_key';
+const duplicateKeyError = () => new IntakeError(DUPLICATE_KEY_REASON, 'the JSON file repeats an object key (the key name is not echoed)');
+
+/** Decoded text of a JSON string body that holds a backslash (the caller knows the text parsed, so this only decodes). */
+function decodeKey(raw) {
+  try { return JSON.parse(`"${raw}"`); } catch (_e) { return raw; }
+}
+
+/**
+ * True when some object of the JSON text repeats a key. `JSON.parse` keeps the last value and hides the repeat, so a
+ * file could show a reviewer one value and the reader another. One linear pass, one key set per open object; keys are
+ * compared after decoding escapes (`"a"` equals `"\u0061"`), `__proto__` is a plain key. Meant for text that
+ * `JSON.parse` already accepted; on any other text it still ends after one pass.
+ * @param {string} text @returns {boolean}
+ */
+function duplicateKey(text) {
+  const open = []; // a Set per open object, null per open array
+  let expectKey = false;
+  const n = text.length;
+  let i = 0;
+  while (i < n) {
+    const c = text.charCodeAt(i);
+    if (c === 34) { // a string: skip to its closing quote
+      let j = i + 1;
+      while (j < n) {
+        const d = text.charCodeAt(j);
+        if (d === 92) j += 2;
+        else if (d === 34) break;
+        else j += 1;
+      }
+      if (expectKey) {
+        const raw = text.slice(i + 1, j);
+        const key = raw.indexOf('\\') < 0 ? raw : decodeKey(raw);
+        const seen = open[open.length - 1];
+        if (seen.has(key)) return true;
+        seen.add(key);
+        expectKey = false;
+      }
+      i = j + 1;
+      continue;
+    }
+    if (c === 123) { open.push(new Set()); expectKey = true; } // {
+    else if (c === 91) { open.push(null); expectKey = false; } // [
+    else if (c === 125 || c === 93) { open.pop(); expectKey = false; } // } ]
+    else if (c === 44) expectKey = open.length > 0 && open[open.length - 1] !== null; // ,
+    i += 1;
+  }
+  return false;
+}
+
 const untrusted = (why) => new IntakeError('findings_untrusted', `findings.json is not trusted (${why})`);
 
 /**
@@ -83,11 +133,10 @@ function copyEntry(entry) {
 
 /** @returns {{head: string, blocker: object[], major: object[], minor: object[]}} */
 function readFindings(root) {
+  const text = readText(root);
   let doc;
-  try { doc = JSON.parse(readText(root)); } catch (e) {
-    if (e instanceof IntakeError) throw e;
-    throw untrusted('not JSON');
-  }
+  try { doc = JSON.parse(text); } catch (_e) { throw untrusted('not JSON'); }
+  if (duplicateKey(text)) throw duplicateKeyError();
   if (doc === null || typeof doc !== 'object' || Array.isArray(doc)) throw untrusted('not an object');
   if (doc.schema_version !== SCHEMA_VERSION) throw untrusted('schema_version');
   if (typeof doc.head_sha !== 'string') throw untrusted('head_sha');
@@ -134,4 +183,4 @@ function buildRows(round, findings) {
   });
 }
 
-module.exports = { IntakeError, readReviewText, readFindings, classProblems, buildRows, SEVERITIES };
+module.exports = { IntakeError, readReviewText, readFindings, duplicateKey, duplicateKeyError, classProblems, buildRows, SEVERITIES };
