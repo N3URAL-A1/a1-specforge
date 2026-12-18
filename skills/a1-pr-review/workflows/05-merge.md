@@ -48,7 +48,7 @@ if [ "$RC" -ne 0 ]; then echo "STOP: product validate exit=$RC, no merge. Exit 1
 
 A review round after the PR was opened leaves the block of the PR body stale. This step is a repair, not a gate: it reads the PR body, checks it against the gate record and,
 only on exit 1, replaces the block with the rendered one and edits the PR body once. The body goes through a temp file and `--body-file`, never inline. An exit 2, a failed `gh pr view`
-or a refused splice (two names, a block that cannot be located) edits nothing and is named in the merge report; a `verifiable:false` check (no gate log in this checkout) is named as `unverified`; a failed re-view after a good edit reads "repaired, re-check skipped"; the block is never typed by hand.
+or a refused splice (two names, a block that cannot be located) edits nothing and is named in the merge report; a `verifiable:false` check (no gate log in this checkout; exit 0, or exit 1 `unverifiable_mismatch`) is named as `unverified` and never repaired; a failed re-view after a good edit reads "repaired, re-check skipped"; the block is never typed by hand.
 
 ```bash
 VB="$(mktemp "${TMPDIR:-/tmp}/verlauf-body.XXXXXX")" || VB=""
@@ -56,7 +56,7 @@ if [ -z "$VB" ] || [ ! -f "$VB" ]; then echo "Review-Verlauf repair skipped (no 
   if gh pr view <n> --json body -q .body > "$VB"; then
     VOUT="$(cd "<worktree_path>" && node <repo>/_shared/a1-tools.cjs review verlauf check --pr-body-file "$VB" --kind pr --phase pr-<n>)"; RC=$?
     echo "review verlauf check exit=$RC $VOUT"
-    case "$VOUT" in *'"verifiable":false'*) echo "Review-Verlauf block unverified (no gate log in this checkout): name it in the merge report";; esac
+    case "$VOUT" in *'"verifiable":false'*) echo "Review-Verlauf block unverified (no gate log in this checkout): name it in the merge report"; RC=0;; esac
     if [ "$RC" -eq 1 ]; then
       (cd "<worktree_path>" && node <repo>/_shared/a1-tools.cjs review verlauf splice --body-file "$VB" --out "<worktree_path>/.a1-review/pr-body-verlauf.md" --kind pr --phase pr-<n>); RC=$?; echo "review verlauf splice exit=$RC"
       if [ "$RC" -ne 0 ] || ! gh pr edit <n> --body-file "<worktree_path>/.a1-review/pr-body-verlauf.md"; then echo "Review-Verlauf block not repaired"

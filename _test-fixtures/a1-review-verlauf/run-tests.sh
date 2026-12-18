@@ -23,7 +23,7 @@ export TMPDIR="$WORK/tmp"
 
 # The exact list of check files (LC_ALL=C order). A file on disk that is not listed, or a listed file that is missing, is a FAIL:
 # a check file nobody registered would silently not run, a deleted one would silently shrink the suite.
-EXPECTED_FILES="compat-checks.cjs fix1-checks.cjs fix2-checks.cjs fix3-checks.cjs fix4-checks.cjs merge-checks.cjs round-checks.cjs rows-checks.cjs sweep-checks.cjs verlauf-class-checks.cjs verlauf-cli-checks.cjs verlauf-parse-checks.cjs wiring-checks.cjs"
+EXPECTED_FILES="compat-checks.cjs fix1-checks.cjs fix2-checks.cjs fix3-checks.cjs fix4-checks.cjs merge-checks.cjs pin-checks.cjs round-checks.cjs rows-checks.cjs sweep-checks.cjs verlauf-class-checks.cjs verlauf-cli-checks.cjs verlauf-parse-checks.cjs wiring-checks.cjs"
 files=()
 for name in $EXPECTED_FILES; do
   [[ -f "$SUITE_DIR/$name" ]] && files+=("$SUITE_DIR/$name")

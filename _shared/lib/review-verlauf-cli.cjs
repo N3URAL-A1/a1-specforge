@@ -111,11 +111,7 @@ const decisionsOf = (records, kind) => records
 /** The model of a scope: rounds and legacy from the chain, decisions in order, rows from the pinned file. */
 function loadModel(root, scope, kind) {
   const { records, noLog } = loadChain(root, scope);
-  // Rows without a gate log: the chain pins nothing, so assertPinned would call the file "stray rows" and the documented repair
-  // (cut the stray rows) would destroy the only evidence. Refuse first, with a reason that says to restore the log.
-  if (noLog && rowsLib.readText(root, scope) !== '') {
-    throw usage('no_log_with_rows', 'the rows file has content but the gate log is missing; restore the gate log, do not cut rows');
-  }
+  // Rows without a pin record (a deleted gate log included) are refused by assertPinned itself: one reason, `rows_without_pin`.
   const pinned = rowsLib.assertPinned(root, scope, records);
   const rounds = roundLib.roundRecords(records, kind);
   const model = {
@@ -218,7 +214,7 @@ function runCheck(flags, scope, root) {
   if (!parsed.ok) return parserRefusal('check', parsed);
   if (noLog) {
     if (parsed.blockText === renderModel(ZERO_MODEL)) return ok({ state: 'unverified', verifiable: false });
-    return emitExit(1, `${JSON.stringify({ ok: false, reason: 'unverifiable_mismatch' })}\n`, 'review verlauf check: unverifiable_mismatch (no gate log in this checkout: only the all-zero block can pass)\n');
+    return emitExit(1, `${JSON.stringify({ ok: false, reason: 'unverifiable_mismatch', verifiable: false })}\n`, 'review verlauf check: unverifiable_mismatch (no gate log in this checkout: only the all-zero block can pass)\n');
   }
   const cmp = verlauf.compareBlocks(parsed, model);
   if (cmp.ok) return ok({ state: 'verified', verifiable: true, rounds: model.rounds, rows: model.rows.length });

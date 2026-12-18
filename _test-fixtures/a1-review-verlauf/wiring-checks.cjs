@@ -157,6 +157,44 @@ t('WR-MERGE-UNVERIFIED a check with verifiable:false (no gate log) prints the un
   const ok = mergeRun('wr-uv2', staleBody());
   assert(!/unverified/.test(ok.out), 'a verified repair must not print unverified');
 });
+t('WR-MERGE-UNVERIFIED-NONZERO no gate log and a non-zero block: check exit 1 unverifiable_mismatch carries verifiable:false, so 5.2b reports unverified, runs no splice, edits nothing, never says "not repaired"', () => {
+  const nonzero = `intro\n\n${verlauf.renderBlock({ rounds: 1, legacy: 0, decisions: [], rows: [] })}\noutro\n`;
+  const m = mergeRun('wr-uv3', nonzero, {}, true);
+  assert(m.res.status === 0 && m.edits === 0 && /check exit=1 /.test(m.out) && /unverified \(no gate log/.test(m.out), `${m.res.status} edits ${m.edits}: ${m.out}`.slice(0, 400));
+  assert(!/not repaired/.test(m.out) && !/splice exit/.test(m.out) && /"verifiable":false/.test(m.out), m.out.slice(0, 400));
+});
+
+// WR-DRAFT-CHECK: the call text of step 3.4 is run against a draft whose TITLE names the block.
+const draftCheck = () => section(DRAFT, '### 3.4', '### 3.5');
+function draftRun(label, draftText, which) {
+  const repo = newRepo(label);
+  commit(repo);
+  writeFindings(repo, {});
+  assert(cli(repo, ['review', 'round', '--kind', 'pr', '--findings', head(repo), '--phase', SCOPE]).code === 0, 'round');
+  fs.mkdirSync(path.join(repo, '.a1-review'), { recursive: true });
+  const draft = path.join(repo, '.a1-review', 'pr-draft.md');
+  fs.writeFileSync(draft, draftText(cli(repo, ['review', 'verlauf', 'render', '--kind', 'pr', '--phase', SCOPE]).out));
+  const script = fences(draftCheck()).find((b) => b.lang === 'bash').body.split('<repo>').join(ROOT).split('<worktree>').join(repo).split('<n>').join(String(PR));
+  const res = spawnSync('bash', ['-c', which === undefined ? script : which(script, draft)], { cwd: repo, encoding: 'utf8', timeout: 120000, env: { ...process.env, HOME: path.join(path.dirname(repo), 'home') } });
+  return { out: `${res.stdout}${res.stderr}`, status: res.status };
+}
+const draftOf = (title, extra) => (block) => `TITLE: ${title}\n\n---\n\n## Summary\n\n- x ${extra || ''}\n\n${block}\n## Test Plan\n\n- [ ] CI\n`;
+t('WR-DRAFT-CHECK step 3.4 checks only the body part: a draft whose title names the block passes (exit 0), the same call on the whole file would not', () => {
+  const title = 'fix(x): repair the Review-Verlauf block';
+  const m = draftRun('wr-dc1', draftOf(title));
+  assert(/review verlauf check exit=0/.test(m.out) && /"ok":true/.test(m.out), m.out.slice(0, 400));
+  const whole = draftRun('wr-dc2', draftOf(title), (_s, draft) => `node ${TOOLS} review verlauf check --kind pr --pr-body-file ${draft} --phase ${SCOPE}; echo "review verlauf check exit=$?"`);
+  assert(/exit=1/.test(whole.out) && /ambiguous_markup/.test(whole.out), `the whole file must be ambiguous: ${whole.out}`.slice(0, 300));
+});
+t('WR-DRAFT-CHECK-BODY a body that names the block a second time gives exit 1 ambiguous_markup; the step names an action for every exit code', () => {
+  const m = draftRun('wr-dc3', draftOf('fix(x): y', 'the Review-Verlauf block'));
+  assert(/review verlauf check exit=1/.test(m.out) && /ambiguous_markup/.test(m.out), m.out.slice(0, 400));
+  const step = draftCheck();
+  assert(/Exit 0: continue \(also with `verifiable:false`\)/.test(step), 'exit 0 action');
+  assert(/Exit 1 `ambiguous_markup`: .*rename it `Verlauf-Block`/.test(step), 'exit 1 ambiguous_markup action');
+  assert(/Any other exit 1, or exit 2: stop the draft/.test(step), 'other exits action');
+  assert(count(step, 'a1-tools.cjs review verlauf check') === 1 && !/pr-body-file "<worktree>\/\.a1-review\/pr-draft\.md"/.test(step), 'the whole draft file must not be the body file');
+});
 
 // ---- FR-022: execute skill ----------------------------------------------------------------------------------------
 t('WR-EXEC-BRIEF the brief template holds a review-fix block after the Project path line that names keys, findings.json, the class sweep, counter-tests and sweep-<round>.json', () => {

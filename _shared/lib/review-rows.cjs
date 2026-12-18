@@ -201,13 +201,25 @@ function strayTailLines(expected, text) {
   return null;
 }
 
+// The one reason for rows that no pin record of the chain covers. Two causes look the same from here (log deleted, or a crash
+// before the first round line reached the log), and the repairs are opposite, so the fixed text names both. Exit 2.
+const NO_PIN_TEXT = 'the rows file has content but no round or sweep line of the gate log pins it; log deleted: delete the rows to restart (or restore the gate log); crash on the first round: cut the stray rows from the file';
+
+/** Error of the rows without a pin record: reason `rows_without_pin`, exit 2 in the commands, a fixed message (no file text). */
+function noPinError() {
+  return Object.assign(new Error(NO_PIN_TEXT), { reason: 'rows_without_pin', usage: true });
+}
+
 /**
  * Reads the file and checks it against the chain pin; throws RowsError (with `stray_tail_lines` for a crash-window tail).
+ * A non-empty file with NO pin record in the chain (log deleted, no pin line, crash on the first round, counts-only rounds only)
+ * is `rows_without_pin` for every caller: there is no pinned content to be a tail of.
  * @returns {{text: string, sha: string}}
  */
 function assertPinned(root, scope, records) {
   const text = readText(root, scope);
   const sha = sha256(text);
+  if (text !== '' && !records.some(isPinRecord)) throw noPinError();
   const pin = verifyPin(records, sha);
   if (!pin.ok) {
     // A tool writes whole files by rename, so a last line without LF is a hand edit, not a crash window.
@@ -242,4 +254,4 @@ function appendRows(root, scope, records, newRows) {
   return sha256(next);
 }
 
-module.exports = { ROWS_NAME, EMPTY_SHA, PIN_GATES, RowsError, rowsPath, classSlug, validateRow, readRows, readText, parseRows, verifyPin, isPinRecord, assertPinned, appendRows, sha256 };
+module.exports = { ROWS_NAME, EMPTY_SHA, PIN_GATES, RowsError, rowsPath, classSlug, validateRow, readRows, readText, parseRows, verifyPin, isPinRecord, assertPinned, appendRows, sha256, NO_PIN_TEXT };

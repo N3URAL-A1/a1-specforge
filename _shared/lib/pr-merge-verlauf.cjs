@@ -94,7 +94,8 @@ function compareReasons(parsed, loaded) {
     throw new VerlaufError('model_invalid', `the chain holds a value the Review-Verlauf grammar cannot carry (${m[1]})`);
   }
   if (!cmp.ok) return [reason('verlauf_mismatch', { field: cmp.field })];
-  return [];
+  // A log without a review round verifies nothing: the all-zero block is not evidence (a merge-check line of an earlier run is such a log).
+  return model.rounds === 0 ? [reason('verlauf_mismatch', { detail: 'unverifiable_mismatch' })] : [];
 }
 
 /**

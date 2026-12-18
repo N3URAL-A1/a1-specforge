@@ -184,7 +184,7 @@ t('MC-NOLOG-NONZERO no gate log in this checkout and a non-zero block: verlauf_m
 });
 t('MC-NOLOG-ZERO no gate log and the all-zero block (verifiable false) is not a pass for a required PR: also unverifiable_mismatch, also on a second run', () => {
   const repo = prRepo('mc-nolog2', false);
-  for (let i = 0; i < 1; i += 1) { // the first run writes its own merge-check line to the scope: a log that holds no review round must not turn into a pass
+  for (let i = 0; i < 2; i += 1) { // the first run writes its own merge-check line to the scope: a log that holds no review round must not turn into a pass
     const r = mc(repo, { body: bodyWith(ZERO_BLOCK), createdAt: after() });
     assert(r.code === 1 && r.names.join() === 'verlauf_mismatch' && r.verlauf[0].detail === 'unverifiable_mismatch', `run ${i}: ${r.code} ${JSON.stringify(r.verlauf)}`);
   }
