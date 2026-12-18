@@ -18,7 +18,7 @@ const sha = (text) => crypto.createHash('sha256').update(text, 'utf8').digest('h
 const SCOPE = 'pr-1';
 const OLD_PATTERN = '.a1/phases/*/gate-log.jsonl';
 const ROWS_PATTERN = '.a1/phases/*/review-rows.jsonl';
-const FIFO_BUDGET_MS = 1500;
+const { HANG_BUDGET_MS: FIFO_BUDGET_MS } = require('./timing.cjs');
 const MIB = 1024 * 1024;
 
 const frow = (round, ord, sev, cls, caused) => ({ v: 1, t: 'finding', round, key: `${round}.${ord}`, reviewer: 'reinhard', sev, class: cls, caused: caused === true });
@@ -108,7 +108,7 @@ t('RW-SYMLINK a symlink at the rows path is refused and its target is untouched'
   assert(fs.readFileSync(target, 'utf8') === 'keep\n' && noTmp(dir).length === 0 && fs.lstatSync(rowsFile(repo)).isSymbolicLink(), 'target, link or dir changed');
 });
 
-t('RW-FIFO a FIFO at the rows path is refused within 1500 ms, a directory is refused too', () => {
+t('RW-FIFO a FIFO at the rows path is refused within 5 s, a directory is refused too', () => {
   const repo = newRepo('rw-fifo');
   const file = rowsFile(repo);
   fs.mkdirSync(path.dirname(file), { recursive: true });

@@ -119,7 +119,7 @@ const LEAN_HELP = `  a1-tools pr review-record --head <sha> --verdict <pass|fail
                   and nothing is written. parse prints the grammar fields of the block. More than 500 rows is exit 1
                   too_many_rows. Exit 2: unknown_subcommand, unknown_flag, missing_value, duplicate_flag, kind_invalid,
                   phase_required, body_file_required, body_file_untrusted (a link, a non-regular file), out_required,
-                  out_invalid, model_invalid (a value the grammar cannot carry, with detail), rows_untrusted, untrusted_log,
+                  out_invalid, model_invalid (a value the grammar cannot carry, with detail), rows_untrusted, no_log_with_rows, untrusted_log,
                   not_a_repo, internal_error. Never any text of a body, a finding or a sweep file; a body that reads null
                   is empty. Write the word as Verlauf-Block in prose: a PR text that names the block twice is refused.
 

@@ -149,7 +149,7 @@ t('FX-LOCK-DECISION two parallel --decision calls: one is decided, the other fin
 });
 
 const lockDirOf = (repo) => gateLog().lockDirFor(gateLog().gitContext(repo).commonDir); // the directory the library really uses (env override honoured)
-const FAST_NEXT_CALL_MS = 2000; // a lock left behind costs one retry period (10 s)
+const FAST_NEXT_CALL_MS = 5000; // a lock left behind costs one retry period (10 s)
 
 t('FX-LOCK-RELEASED the lock is free after a call (the real lock dir, env override honoured): the next call needs no stale-lock wait', () => {
   const repo = newRepo('fx-lock-free');

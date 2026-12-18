@@ -13,7 +13,7 @@ const ROOT = path.join(__dirname, '..', '..');
 const BODIES = path.join(__dirname, 'fixtures', 'bodies');
 const KIB = 1024;
 const MIB = 1024 * 1024;
-const LINEAR_BUDGET_MS = 250;
+const { LINEAR_BUDGET_MS, minMs } = require('./timing.cjs');
 const FUZZ_BODIES = 200;
 const ROUNDTRIP_MODELS = 50;
 // Count rule (review round 2, owner decision SIMPLIFY): duplicate_block and stray_fence cannot be reached any more, the
@@ -441,12 +441,11 @@ t('VP-FUZZ', () => {
 });
 function timed(label, body) {
   ok(Buffer.byteLength(body) <= MIB, label + ': the adversarial body must be within the 1 MiB read cap, else the cap answers and nothing is timed');
-  const t0 = Date.now();
-  const r = lib.parseBody(body);
-  const ms = Date.now() - t0;
+  let r = null;
+  const ms = minMs(() => { r = lib.parseBody(body); }).toFixed(1);
   ok(r.detail !== 'too_large', label + ' was refused by the cap');
   console.log('INFO  VP-LINEAR ' + label + ' ' + ms + ' ms, bytes ' + body.length);
-  ok(ms < LINEAR_BUDGET_MS, label + ' took ' + ms + ' ms');
+  ok(Number(ms) < LINEAR_BUDGET_MS, label + ' took ' + ms + ' ms (min of 3)');
   ok(typeof r.ok === 'boolean', label + ' returns a result');
 }
 t('VP-LINEAR', () => {

@@ -891,11 +891,11 @@
       "reach": [
         "bash",
         "-c",
-        "root=\"$PWD\"; d=\"$(mktemp -d \"$TMPDIR/rv.XXXXXX\")\" && cd \"$d\" && git init -q . && git -c user.name=fx -c user.email=fx@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m base && node \"$root/_shared/a1-tools.cjs\" review verlauf render --kind pr --phase verify-pilot-verlauf"
+        "root=\"$PWD\"; d=\"$(mktemp -d \"$TMPDIR/rv.XXXXXX\")\" && cd \"$d\" && git init -q . && git -c user.name=fx -c user.email=fx@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m base && node \"$root/_shared/a1-tools.cjs\" review round --kind pr --blockers 0 --majors 0 --phase verify-pilot-verlauf >/dev/null && node \"$root/_shared/a1-tools.cjs\" review verlauf render --kind pr --phase verify-pilot-verlauf"
       ],
       "expect": {
         "exit": 0,
-        "stdout": "## Review-Verlauf[\\s\\S]*v1 rounds=0 rows=0 legacy=0 decisions=none"
+        "stdout": "## Review-Verlauf[\\s\\S]*v1 rounds=1 rows=0 legacy=1 decisions=none"
       },
       "timeout_ms": 60000
     },

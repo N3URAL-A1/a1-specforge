@@ -18,7 +18,7 @@ const verlauf = require(path.join(LIB, 'review-verlauf.cjs'));
 
 const SCOPE = 'pr-1';
 // A blocked read of a FIFO would last until the 60 s CLI timeout; the budget leaves room for a node start under suite load.
-const FIFO_BUDGET_MS = 20000;
+const { HANG_BUDGET_MS: FIFO_BUDGET_MS } = require('./timing.cjs');
 const CANARY = 'CNRY91x';
 const ZERO = 'v1 rounds=0 rows=0 legacy=0 decisions=none';
 const J = (r) => JSON.parse(r.out.split('\n')[0]);
@@ -196,6 +196,58 @@ t('VC-NOLOG-SPLICE no gate log: splice refuses (no_gate_log) and writes nothing,
   const out = outIn(repo, 'o.md');
   const r = V(repo, 'splice', ['--kind', 'pr', '--body-file', body(repo, 'b.md', 'x'), '--out', out]);
   assert(r.code === 1 && J(r).reason === 'no_gate_log' && !fs.existsSync(out), `${r.code} ${r.out}`.slice(0, 200));
+});
+t('VC-NOLOG-WITH-ROWS rows without a gate log: render, check and splice exit 2 no_log_with_rows (not rows_untrusted), nothing is cut or written', () => {
+  const repo = chain('vc-nlr', 'MSC');
+  const before = read(rowsFile(repo));
+  assert(before !== null && before !== '', 'setup: rows');
+  fs.unlinkSync(logFile(repo));
+  const f = body(repo, 'b.md', 'x');
+  const calls = [['render', ['--kind', 'pr']], ['check', ['--kind', 'pr', '--pr-body-file', f]], ['splice', ['--kind', 'pr', '--body-file', f, '--out', outIn(repo, 'o.md')]]];
+  for (const [sub, args] of calls) {
+    const r = V(repo, sub, args);
+    assert(r.code === 2 && J(r).reason === 'no_log_with_rows' && J(r).stray_tail_lines === undefined, `${sub}: ${r.code} ${r.out}`.slice(0, 200));
+    assert(/restore the gate log/.test(r.err) && !/rows_untrusted/.test(r.err), `${sub} stderr: ${r.err}`.slice(0, 300));
+  }
+  assert(read(rowsFile(repo)) === before, 'the rows file was changed');
+  assert(!fs.existsSync(outIn(repo, 'o.md')), 'splice wrote a file');
+});
+t('VC-NOLOG-ROWS-EMPTY an empty rows file without a gate log still renders the all-zero block', () => {
+  const repo = newRepo('vc-nlr2');
+  fs.mkdirSync(path.dirname(rowsFile(repo)), { recursive: true });
+  fs.writeFileSync(rowsFile(repo), '');
+  assert(renderOut(repo).includes(`${ZERO}\n`), 'zero block');
+});
+t('VC-MSG-NO-DOUBLE-PREFIX a tampered rows file reports "rows_untrusted:" once on stderr', () => {
+  const repo = chain('vc-dbl', 'MSC');
+  fs.writeFileSync(rowsFile(repo), read(rowsFile(repo)).replace('fail-open', 'fail-opem'));
+  const r = V(repo, 'render', ['--kind', 'pr']);
+  assert(r.code === 2 && /review verlauf: rows_untrusted: [a-z_]/.test(r.err) && !/rows_untrusted: rows_untrusted/.test(r.err), r.err.slice(0, 300));
+});
+t('VC-REFUSED-WRITES-NOTHING a refused splice (no_gate_log, body_file_untrusted) does not create .a1-review/', () => {
+  const nolog = newRepo('vc-w0');
+  const r1 = V(nolog, 'splice', ['--kind', 'pr', '--body-file', body(nolog, 'b.md', 'x'), '--out', outIn(nolog, 'o.md')]);
+  assert(r1.code === 1 && J(r1).reason === 'no_gate_log' && !fs.existsSync(path.join(nolog, '.a1-review')), `${r1.code} ${r1.out}`.slice(0, 200));
+  const repo = chain('vc-w1', 'C');
+  const rdir = path.join(repo, '.a1-review');
+  fs.renameSync(rdir, path.join(path.dirname(repo), 'moved-a1-review')); // the chain left the directory behind: put it out of the way
+  const r2 = V(repo, 'splice', ['--kind', 'pr', '--body-file', path.join(path.dirname(repo), 'missing.md'), '--out', outIn(repo, 'o.md')]);
+  assert(r2.code === 2 && J(r2).reason === 'body_file_untrusted' && !fs.existsSync(path.join(repo, '.a1-review')), `${r2.code} ${r2.out}`.slice(0, 200));
+});
+t('VC-BODY-FILE-INODE the inode and device re-check after open refuses a file that changed between lstat and open', () => {
+  const repo = chain('vc-ino', 'C');
+  const f = body(repo, 'ino.md', 'x');
+  const { readBodyFile } = require(path.join(LIB, 'review-verlauf-cli.cjs'));
+  assert(readBodyFile(f).text === 'x', 'control: the unpatched read works');
+  for (const field of ['ino', 'dev']) {
+    const real = fs.fstatSync;
+    fs.fstatSync = (fd) => { const st = real(fd); return { isFile: () => st.isFile(), size: st.size, ino: st.ino, dev: st.dev, [field]: st[field] + 1 }; };
+    try {
+      let reason = null;
+      try { readBodyFile(f); } catch (e) { reason = e.reason; }
+      assert(reason === 'body_file_untrusted', `${field}: ${reason}`);
+    } finally { fs.fstatSync = real; }
+  }
 });
 
 // ---- FR-015 check ------------------------------------------------------------------------------------------------

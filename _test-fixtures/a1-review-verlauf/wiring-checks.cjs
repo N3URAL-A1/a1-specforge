@@ -45,7 +45,7 @@ t('WR-DRAFT-STEP 03-draft.md has step 3.2b between 3.2a and 3.3 with one fenced 
   assert(DRAFT.indexOf('### 3.2a') < DRAFT.indexOf('### 3.2b') && DRAFT.indexOf('### 3.2b') < DRAFT.indexOf('### 3.3'), 'order');
   const blocks = fences(draftStep()).filter((b) => b.lang === 'bash');
   assert(blocks.length === 1, `bash blocks ${blocks.length}`);
-  assert(blocks[0].body.includes('review verlauf render --kind pr --phase pr-<n> --out <worktree>/.a1-review/verlauf-block.md'), 'call text');
+  assert(blocks[0].body.includes('review verlauf render --kind pr --phase pr-<n> --out "<worktree>/.a1-review/verlauf-block.md"'), 'call text');
 });
 t('WR-DRAFT-VERBATIM the step says the file content is inserted verbatim between Review Findings and CI cost guard, never retyped', () => {
   const s = draftStep();
@@ -89,19 +89,21 @@ const STUB_GH = [
   '#!/usr/bin/env bash',
   'echo "$*" >> "$STUB_LOG"',
   'case "$1 $2" in',
-  '  "pr view") [ -n "${STUB_FAIL_VIEW:-}" ] && exit 1; cat "$STUB_BODY" ;;',
-  '  "pr edit") while [ $# -gt 0 ]; do if [ "$1" = "--body-file" ]; then cp "$2" "$STUB_BODY"; echo EDITED >> "$STUB_LOG"; fi; shift; done ;;',
+  '  "pr view") [ -n "${STUB_FAIL_VIEW:-}" ] && exit 1; [ -n "${STUB_FAIL_VIEW_AFTER_EDIT:-}" ] && grep -q EDITED "$STUB_LOG" && exit 1; cat "$STUB_BODY" ;;',
+  '  "pr edit") [ -n "${STUB_FAIL_EDIT:-}" ] && exit 1; while [ $# -gt 0 ]; do if [ "$1" = "--body-file" ]; then cp "$2" "$STUB_BODY"; echo EDITED >> "$STUB_LOG"; fi; shift; done ;;',
   '  *) exit 3 ;;',
   'esac',
   '',
 ].join('\n');
 
-function mergeRun(label, bodyText, env) {
+function mergeRun(label, bodyText, env, noChain) {
   const repo = newRepo(label);
-  commit(repo);
-  writeFindings(repo, {});
-  const r = cli(repo, ['review', 'round', '--kind', 'pr', '--findings', head(repo), '--phase', SCOPE]);
-  assert(r.code === 0, `round ${r.out}${r.err}`.slice(0, 200));
+  if (!noChain) {
+    commit(repo);
+    writeFindings(repo, {});
+    const r = cli(repo, ['review', 'round', '--kind', 'pr', '--findings', head(repo), '--phase', SCOPE]);
+    assert(r.code === 0, `round ${r.out}${r.err}`.slice(0, 200));
+  }
   const dir = path.dirname(repo);
   fs.mkdirSync(path.join(dir, 'bin'));
   fs.writeFileSync(path.join(dir, 'bin', 'gh'), STUB_GH, { mode: 0o755 });
@@ -140,6 +142,20 @@ t('WR-MERGE-REFUSED a body with two blocks is not repaired (splice refuses, no g
   assert(m.edits === 0 && /splice exit=1/.test(m.out), `edits ${m.edits}: ${m.out}`.slice(0, 300));
   const v = mergeRun('wr-view', staleBody(), { STUB_FAIL_VIEW: '1' });
   assert(v.edits === 0 && v.stored === staleBody() && /skipped/.test(v.out), `edits ${v.edits}: ${v.out}`.slice(0, 300));
+});
+t('WR-MERGE-RECHECK-SKIPPED the edit succeeded and only the re-view failed: repaired, re-check skipped, never "not repaired"', () => {
+  const m = mergeRun('wr-rv', staleBody(), { STUB_FAIL_VIEW_AFTER_EDIT: '1' });
+  assert(m.edits === 1 && /repaired, re-check skipped \(gh pr view failed\)/.test(m.out) && !/not repaired/.test(m.out) && !/re-check exit/.test(m.out), `edits ${m.edits}: ${m.out}`.slice(0, 400));
+});
+t('WR-MERGE-EDIT-FAILED a failed gh pr edit reads "not repaired" and skips the re-view', () => {
+  const m = mergeRun('wr-ef', staleBody(), { STUB_FAIL_EDIT: '1' });
+  assert(m.edits === 0 && /not repaired/.test(m.out) && !/re-check/.test(m.out) && count(m.log, 'pr view') === 1, `edits ${m.edits}: ${m.out} ${m.log}`.slice(0, 400));
+});
+t('WR-MERGE-UNVERIFIED a check with verifiable:false (no gate log) prints the unverified line for the merge report and edits nothing', () => {
+  const m = mergeRun('wr-uv', staleBody(), {}, true);
+  assert(m.res.status === 0 && m.edits === 0 && /check exit=0 /.test(m.out) && /unverified \(no gate log/.test(m.out), `${m.res.status} edits ${m.edits}: ${m.out}`.slice(0, 400));
+  const ok = mergeRun('wr-uv2', staleBody());
+  assert(!/unverified/.test(ok.out), 'a verified repair must not print unverified');
 });
 
 // ---- FR-022: execute skill ----------------------------------------------------------------------------------------

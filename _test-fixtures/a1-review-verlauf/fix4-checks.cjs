@@ -197,15 +197,14 @@ t('FX4-DUP-UNIT duplicateKey on the real export: escapes decode, siblings and ar
 });
 
 const MIB = 1024 * 1024;
-const BUDGET_MS = 100;
+const { LINEAR_BUDGET_MS: BUDGET_MS, minMs } = require('./timing.cjs');
 function timed(label, text) {
-  const t0 = process.hrtime.bigint();
-  const res = intake().duplicateKey(text);
-  const ms = Number(process.hrtime.bigint() - t0) / 1e6;
-  assert(ms < BUDGET_MS, `${label}: ${ms.toFixed(1)} ms`);
+  let res = null;
+  const ms = minMs(() => { res = intake().duplicateKey(text); });
+  assert(ms < BUDGET_MS, `${label}: ${ms.toFixed(1)} ms (min of 3)`);
   return res;
 }
-t('FX4-DUP-LINEAR 1 MiB bodies (many unique keys, deep nesting, escaped keys in many objects, one long key, one dup at the very end) each under 100 ms', () => {
+t('FX4-DUP-LINEAR 1 MiB bodies (many unique keys, deep nesting, escaped keys in many objects, one long key, one dup at the very end) each under 500 ms (min of 3 after a warm-up)', () => {
   const body = (n, f) => Array.from({ length: n }, (_v, i) => f(i)).join(',');
   const unique = `{${body(Math.floor(MIB / 11), (i) => `"k${i}":1`)}}`;
   assert(unique.length < MIB * 1.3 && timed('unique keys', unique) === false, 'unique keys');

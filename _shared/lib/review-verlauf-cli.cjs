@@ -111,6 +111,11 @@ const decisionsOf = (records, kind) => records
 /** The model of a scope: rounds and legacy from the chain, decisions in order, rows from the pinned file. */
 function loadModel(root, scope, kind) {
   const { records, noLog } = loadChain(root, scope);
+  // Rows without a gate log: the chain pins nothing, so assertPinned would call the file "stray rows" and the documented repair
+  // (cut the stray rows) would destroy the only evidence. Refuse first, with a reason that says to restore the log.
+  if (noLog && rowsLib.readText(root, scope) !== '') {
+    throw usage('no_log_with_rows', 'the rows file has content but the gate log is missing; restore the gate log, do not cut rows');
+  }
   const pinned = rowsLib.assertPinned(root, scope, records);
   const rounds = roundLib.roundRecords(records, kind);
   const model = {
@@ -227,10 +232,10 @@ function runParse(flags) {
 }
 
 function runSplice(flags, scope, root) {
-  const out = resolveOut(root, flags.out);
   const { model, noLog } = loadModel(root, scope, flags.kind);
   if (noLog) throw new Refusal('no_gate_log');
   const file = readBodyFile(flags['body-file']);
+  const out = resolveOut(root, flags.out); // last: resolveOut creates <git root>/.a1-review/, a refused call writes nothing
   const result = file.oversize ? OVERSIZE : verlauf.spliceBody(file.text, renderModel(model));
   if (!result.ok) return parserRefusal('splice', result);
   writeViaTmp(out, result.text);
@@ -263,4 +268,4 @@ function cmdReviewVerlauf(rest) {
   }
 }
 
-module.exports = { cmdReviewVerlauf, loadModel, sortedRows, modelRows, Refusal };
+module.exports = { cmdReviewVerlauf, loadModel, readBodyFile, sortedRows, modelRows, Refusal };
