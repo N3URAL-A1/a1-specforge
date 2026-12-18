@@ -171,7 +171,7 @@ t('VC-TAMPER-LOG a removed log line exits 2 (untrusted_log or rows_untrusted)', 
   fs.writeFileSync(logFile(repo2), '');
   const r2 = V(repo2, 'render', ['--kind', 'pr']);
   // an emptied log holds no pin record: the rows are the "no pin" class, one shared reason (assertPinned)
-  assert(r2.code === 2 && ['untrusted_log', 'rows_untrusted', 'rows_without_pin'].includes(J(r2).reason), `${r2.code} ${r2.out}`.slice(0, 200));
+  assert(r2.code === 2 && J(r2).reason === 'rows_without_pin', `${r2.code} ${r2.out}`.slice(0, 200));
 });
 t('VC-NOLOG-RENDER a scope with no gate log renders the all-zero block', () => {
   const a = renderOut(newRepo('vc-nolog'));

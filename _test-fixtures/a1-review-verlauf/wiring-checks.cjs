@@ -190,7 +190,9 @@ t('WR-DRAFT-CHECK-BODY a body that names the block a second time gives exit 1 am
   const m = draftRun('wr-dc3', draftOf('fix(x): y', 'the Review-Verlauf block'));
   assert(/review verlauf check exit=1/.test(m.out) && /ambiguous_markup/.test(m.out), m.out.slice(0, 400));
   const step = draftCheck();
-  assert(/Exit 0: continue \(also with `verifiable:false`\)/.test(step), 'exit 0 action');
+  assert(/Exit 0 with `"verifiable":true`: continue\./.test(step), 'exit 0 verified action');
+  assert(/Exit 0 with `"verifiable":false`: no review round in this checkout: merge-check will refuse \(run the draft where the review ran\); STOP\./.test(step), 'exit 0 unverifiable action');
+  assert(!/also with `verifiable:false`/.test(step), 'the old continue line');
   assert(/Exit 1 `ambiguous_markup`: .*rename it `Verlauf-Block`/.test(step), 'exit 1 ambiguous_markup action');
   assert(/Any other exit 1, or exit 2: stop the draft/.test(step), 'other exits action');
   assert(count(step, 'a1-tools.cjs review verlauf check') === 1 && !/pr-body-file "<worktree>\/\.a1-review\/pr-draft\.md"/.test(step), 'the whole draft file must not be the body file');

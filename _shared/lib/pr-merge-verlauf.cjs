@@ -10,7 +10,12 @@
 //                     checkout (detail unverifiable_mismatch): no gate log, or a log that holds no review round. Nothing is
 //                     verifiable there, so a required PR is red for every block, the all-zero block included: run the
 //                     merge-check where the review ran (MC-NOLOG-*).
-// A PR created before the constant is not checked (`verlauf: {required: false}`): every PR open when the switch merges is older.
+// A PR created before the constant is not checked (`verlauf: {required: false}`) only while NOW < VERLAUF_EXEMPT_UNTIL (the epoch plus
+// 30 days, SEC-3): every PR open when the switch merges is older, and the exemption ends so no old PR stays unchecked for good. From
+// exempt_until on EVERY PR is required. The clock is Date.now(); `p.now` (ms) is a seam of the library call that only tests pass, there
+// is no environment switch (T11).
+// The scope of the chain is `pr-<n>` of --pr (SEC-1): a given scope (--phase) that is anything else is `phase_pr_mismatch`, exit 2,
+// for a required PR (a PR that is not required is never compared with a chain).
 // createdAt and body come from `gh pr view --json body,createdAt` only; an unreadable createdAt, a body that is neither text nor
 // null and a gh failure are exit 2 (VerlaufError, turned into a MergeCheckError by the caller). A reason carries enums and the
 // constant hint, never a line of the body. There is no switch by environment, on purpose (T11).
@@ -22,6 +27,8 @@ const { loadModel, Refusal } = require('./review-verlauf-cli.cjs');
 // One UTC midnight, ISO-8601. Rule at merge time (plan "Order and the enforcement switch"): the first UTC midnight that is at least
 // 6 hours after the moment of the merge, and not before the day the plugin release carries the skills. Rollback: 2099-01-01T00:00:00Z.
 const VERLAUF_REQUIRED_FROM = '2026-12-22T00:00:00Z';
+// Rule: VERLAUF_REQUIRED_FROM + 30 days exactly, also a UTC midnight (pinned by MC-EPOCH-PIN and MC-EPOCH-WINDOW).
+const VERLAUF_EXEMPT_UNTIL = '2027-01-21T00:00:00Z';
 const VERLAUF_HINT = 'repair: review verlauf splice --kind pr --body-file <body> --out <file> --phase pr-<n>, then gh pr edit <n> --body-file <file>; run pr merge-check where the review ran (its gate log must be in this checkout)';
 const KIND = 'pr';
 
@@ -99,17 +106,20 @@ function compareReasons(parsed, loaded) {
 }
 
 /**
- * @param {{pr: string, project: string, runGh: Function}} p
- * @returns {{required: boolean, required_from: string, reasons: object[]}}
+ * @param {{pr: string, project: string, runGh: Function, scope?: string|null, now?: number}} p scope: the --phase of the call (null: none); now: test seam
+ * @returns {{required: boolean, required_from: string, exempt_until: string, reasons: object[]}}
  */
 function verlaufReasons(p) {
   const view = readPrView(p.pr, p.project, p.runGh);
-  const required = view.createdMs >= Date.parse(VERLAUF_REQUIRED_FROM);
-  if (!required) return { required: false, required_from: VERLAUF_REQUIRED_FROM, reasons: [] };
+  const now = typeof p.now === 'number' ? p.now : Date.now();
+  const head = { required_from: VERLAUF_REQUIRED_FROM, exempt_until: VERLAUF_EXEMPT_UNTIL };
+  const required = view.createdMs >= Date.parse(VERLAUF_REQUIRED_FROM) || now >= Date.parse(VERLAUF_EXEMPT_UNTIL);
+  if (!required) return { required: false, ...head, reasons: [] };
+  const want = `pr-${p.pr}`;
+  if (p.scope !== undefined && p.scope !== null && p.scope !== want) throw new VerlaufError('phase_pr_mismatch', '--phase must be pr-<n> of the --pr value (the gate record of that PR)');
   const parsed = verlauf.parseBody(view.body);
-  if (!parsed.ok) return { required: true, required_from: VERLAUF_REQUIRED_FROM, reasons: parseReasons(parsed) };
-  const scope = gateLog.currentScope() || `pr-${p.pr}`;
-  return { required: true, required_from: VERLAUF_REQUIRED_FROM, reasons: compareReasons(parsed, loadScopeModel(p.project, scope)) };
+  if (!parsed.ok) return { required: true, ...head, reasons: parseReasons(parsed) };
+  return { required: true, ...head, reasons: compareReasons(parsed, loadScopeModel(p.project, want)) };
 }
 
-module.exports = { VERLAUF_REQUIRED_FROM, VERLAUF_HINT, VerlaufError, readPrView, verlaufReasons, parseCreatedAt };
+module.exports = { VERLAUF_REQUIRED_FROM, VERLAUF_EXEMPT_UNTIL, VERLAUF_HINT, VerlaufError, readPrView, verlaufReasons, parseCreatedAt };

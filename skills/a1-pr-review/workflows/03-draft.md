@@ -127,7 +127,7 @@ Atomic write (tmp + rename). Then check the PR body only (the text after the fir
 B="<worktree>/.a1-review/pr-body-check.md"; sed '1,/^---$/d' "<worktree>/.a1-review/pr-draft.md" > "$B"
 (cd "<worktree>" && node <repo>/_shared/a1-tools.cjs review verlauf check --kind pr --pr-body-file "$B" --phase pr-<n>); echo "review verlauf check exit=$?"
 ```
-Exit 0: continue (also with `verifiable:false`). Exit 1 `ambiguous_markup`: a pasted bullet names the block, rename it `Verlauf-Block` and write again. Any other exit 1, or exit 2: stop the draft.
+Exit 0 with `"verifiable":true`: continue. Exit 0 with `"verifiable":false`: no review round in this checkout: merge-check will refuse (run the draft where the review ran); STOP. Exit 1 `ambiguous_markup`: a pasted bullet names the block, rename it `Verlauf-Block` and write again. Any other exit 1, or exit 2: stop the draft.
 
 Also write `<worktree>/.a1-review/inline-comments.md` if MINOR findings
 exist.

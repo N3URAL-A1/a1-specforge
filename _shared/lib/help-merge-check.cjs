@@ -52,8 +52,10 @@ const MERGE_CHECK_HELP = `  a1-tools pr merge-check --pr <n> [--base <ref>] [--b
                   base_red_unreported carries hint "re-run with --bug <fix-report-id> on the first run".
                   Review-Verlauf (spec 057 FR-018, read right after the pinning guards): the PR body (gh pr view --json body,createdAt) must hold exactly one
                   block equal to the one rendered from the gate record (scope --phase, else pr-<n>) when the PR was created at or after the constant
-                  VERLAUF_REQUIRED_FROM in pr-merge-verlauf.cjs (a UTC midnight, no switch by environment); an older PR is not checked (report verlauf {required,
-                  required_from}). Reasons, each with a fixed hint line (the repair command) and enums only, never body text: verlauf_missing (no block),
+                  VERLAUF_REQUIRED_FROM in pr-merge-verlauf.cjs (a UTC midnight, no switch by environment); an older PR is not checked only while now is before
+                  VERLAUF_EXEMPT_UNTIL (the constant plus 30 days; from then on every PR is required); report verlauf {required, required_from, exempt_until}.
+                  --phase, when given for a required PR, must be exactly pr-<n> of --pr, else exit 2 phase_pr_mismatch. A red block is also named on stderr
+                  (one fixed line, enum names only) as soon as it is read. Reasons, each with a fixed hint line (the repair command) and enums only, never body text: verlauf_missing (no block),
                   verlauf_invalid (detail malformed|ambiguous_markup|too_many_rows, cause), verlauf_mismatch (field rounds|legacy|decisions|rows, or detail
                   unverifiable_mismatch: no gate log, or a log without a review round in this checkout, also for the all-zero block; run the merge-check where the
                   review ran). An unreadable createdAt, a gh failure or an untrusted chain is exit 2.

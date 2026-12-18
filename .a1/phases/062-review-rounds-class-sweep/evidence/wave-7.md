@@ -66,5 +66,9 @@ Transient: one run of `a1-review-verlauf` inside a parallel 5-suite batch had on
 ## FR-025 path check
 `MC-PATHS` runs `git diff --name-only $(git merge-base HEAD origin/main)` plus untracked files: none of `outer-sandbox*`, `.github/`, `.a1/dispositions.json`, `.a1/fidelity.json`, `.a1/xprov.json`, `.a1/verify.json`, `rm-guard.cjs`, `_test-fixtures/lib/*`, `hooks/hooks.json`, `.claude-plugin/` (no plugin version file); the feature lib files hold no `codex` text. No Codex call was made. `.a1/verify/feature-map.json` (not `.a1/verify.json`) changed by one path line.
 
+## Threats added in review round 5 (PR #288)
+- T13 scope substitution: `--phase` was never tied to `--pr`, so `pr merge-check --pr 8 --phase pr-7` judged the PR 8 body against the chain of PR 7 (measured exit 0 by Samuel, SEC-1). Mitigation: for a required PR a given scope other than exactly `pr-<n>` is exit 2 `phase_pr_mismatch` (fixed message, value not echoed); MC-PHASE-OTHER, mutants M1 to M3 in `review-round-5.md`.
+- T14 open-ended exemption: PRs from before the epoch stayed unchecked for good (SEC-3). Mitigation: `VERLAUF_EXEMPT_UNTIL` = epoch + 30 days; from then on every PR is required; no environment switch, test seam is a library argument only; MC-EPOCH-WINDOW, MC-EXEMPT-WINDOW.
+
 ## Not done by design
 No push, no PR, no merge, no plugin release, no change of the epoch, no edit of the vault spec.

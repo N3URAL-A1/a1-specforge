@@ -9,7 +9,7 @@ new_pr vz1 0 0; mc
 expect "VZ1 the default stub is a PR from before the constant: not checked, exit 0" "0|false|$VZ_EPOCH" "$RC|$(js 'j.verlauf.required')|$(js 'j.verlauf.required_from')"
 
 printf 'no block here\n' > "$WORK/vz-body.md"
-new_pr vz2 0 0; A1_FX_PR_CREATED="$VZ_AFTER" A1_FX_PR_BODY_FILE="$WORK/vz-body.md" mc
+new_pr vz2 0 0; A1_FX_PR_CREATED="$VZ_AFTER" A1_FX_PR_BODY_FILE="$WORK/vz-body.md" mc --phase pr-7
 expect "VZ2 a PR created after the constant without a block: exit 1, verlauf_missing only" "1|verlauf_missing" "$RC|$(reasons)"
 expect "VZ2 the reason carries a fixed hint and no line of the body (count)" "1|0" "$(js 'j.reasons[0].hint.includes("review verlauf splice") ? 1 : 0')|$(printf '%s%s' "$OUT" "$ERR" | grep -c 'no block here')"
 

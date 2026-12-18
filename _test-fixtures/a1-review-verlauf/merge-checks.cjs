@@ -17,6 +17,8 @@ const PR = 7;
 const SCOPE = `pr-${PR}`;
 const CANARY = 'CNRY77qz';
 const LITERAL_EPOCH = '2026-12-22T00:00:00Z';
+const LITERAL_UNTIL = '2027-01-21T00:00:00Z';
+const WINDOW_MS = 30 * 24 * 3600 * 1000;
 const SECOND_MS = 1000;
 const STUB = [
   '#!/usr/bin/env bash',
@@ -72,7 +74,7 @@ const stubEnv = (repo, view, extra) => {
 /** One merge-check; `view` = {body, createdAt} (or raw JSON text); `phase` false = no --phase flag. */
 function mc(repo, view, opts) {
   const o = opts || {};
-  const args = ['pr', 'merge-check', '--pr', String(PR), '--base', 'main', '--no-ci-evidence', ...(o.phase === false ? [] : ['--phase', o.phase || SCOPE])];
+  const args = ['pr', 'merge-check', '--pr', String(o.pr || PR), '--base', 'main', '--no-ci-evidence', ...(o.phase === false ? [] : ['--phase', o.phase || SCOPE])];
   const r = cli(repo, args, stubEnv(repo, view, o.env));
   let report = null;
   try { report = JSON.parse(r.out.split('\n')[0]); } catch (_e) { report = null; }
@@ -171,6 +173,68 @@ t('MC-EPOCH-PIN the constant is one UTC midnight in ISO form, parses, is later t
   assert(Number.isFinite(ms) && isoAt(ms) === c, 'does not round-trip');
   assert(ms > Date.parse('2026-12-17T23:59:59Z'), 'not later than 2026-12-17T23:59:59Z');
   assert(c === LITERAL_EPOCH, `literal ${c}`);
+  assert(lib().VERLAUF_EXEMPT_UNTIL === isoAt(ms + WINDOW_MS), 'exempt_until is the epoch plus 30 days exactly');
+});
+t('MC-EPOCH-WINDOW (SEC-3) the exemption ends: VERLAUF_EXEMPT_UNTIL is one UTC midnight, exactly 30 days after VERLAUF_REQUIRED_FROM, with its literal value', () => {
+  const from = lib().VERLAUF_REQUIRED_FROM;
+  const until = lib().VERLAUF_EXEMPT_UNTIL;
+  assert(typeof until === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}T00:00:00Z$/.test(until), String(until));
+  assert(isoAt(Date.parse(until)) === until, 'does not round-trip');
+  assert(Date.parse(until) - Date.parse(from) === WINDOW_MS, `window ${Date.parse(until) - Date.parse(from)}`);
+  assert(until === LITERAL_UNTIL, `literal ${until}`);
+});
+/** The library call with a fake gh and an injected clock (the seam only tests use). */
+const viaLib = (createdAt, nowIso, extra) => lib().verlaufReasons({
+  pr: String(PR), project: ROOT, now: Date.parse(nowIso), ...(extra || {}),
+  runGh: () => ({ status: 0, stdout: JSON.stringify({ body: 'no block', createdAt }), stderr: '' }),
+});
+t('MC-EXEMPT-WINDOW (SEC-3) a PR from before the epoch is exempt only while now < exempt_until; at the boundary and after, it is required', () => {
+  const from = lib().VERLAUF_REQUIRED_FROM;
+  const until = lib().VERLAUF_EXEMPT_UNTIL;
+  const old = '2026-01-01T00:00:00Z';
+  const inside = viaLib(old, isoAt(Date.parse(until) - SECOND_MS));
+  assert(inside.required === false && inside.reasons.length === 0, `inside ${JSON.stringify(inside)}`);
+  assert(viaLib(old, from).required === false, 'at the epoch itself the window is open');
+  const atUntil = viaLib(old, until);
+  assert(atUntil.required === true && atUntil.reasons[0].reason === 'verlauf_missing', `at until ${JSON.stringify(atUntil)}`);
+  const later = viaLib(old, isoAt(Date.parse(until) + 86400 * SECOND_MS));
+  assert(later.required === true && later.reasons[0].reason === 'verlauf_missing', `after ${JSON.stringify(later)}`);
+  assert(inside.required_from === from && inside.exempt_until === until && later.exempt_until === until, 'report fields');
+});
+t('MC-EXEMPT-CLI the CLI follows the real clock: a pre-epoch PR is exempt inside the window and required after it (no switch by environment)', () => {
+  const r = mc(chainRepo(), { body: 'no block', createdAt: before() });
+  const open = Date.now() < Date.parse(lib().VERLAUF_EXEMPT_UNTIL);
+  assert(open ? r.code === 0 && r.report.verlauf.required === false : r.code === 1 && r.names.join() === 'verlauf_missing', `${open} ${r.code} ${r.names}`);
+  assert(r.report.verlauf.exempt_until === lib().VERLAUF_EXEMPT_UNTIL && r.report.verlauf.required_from === lib().VERLAUF_REQUIRED_FROM, JSON.stringify(r.report.verlauf));
+  const src = fs.readFileSync(path.join(LIB, 'pr-merge-verlauf.cjs'), 'utf8');
+  assert(!/process\.env/.test(src), 'pr-merge-verlauf.cjs reads the environment');
+});
+t('MC-PHASE-OTHER (SEC-1) --phase is tied to --pr: pr-<n> of the PR is green, the scope of another PR or any other scope is exit 2 phase_pr_mismatch, the value is not echoed', () => {
+  const repo = chainRepo();
+  const good = mc(repo, { body: bodyWith(render(repo)), createdAt: after() }, { phase: SCOPE });
+  assert(good.code === 0 && good.names.length === 0, `matching: ${good.code} ${good.names} ${good.err}`.slice(0, 300));
+  for (const [pr, phase] of [[8, SCOPE], [PR, 'pr-8'], [PR, 'fx-other'], [PR, 'pr-07'], [PR, 'pr-70']]) {
+    const r = mc(repo, { body: bodyWith(render(repo)), createdAt: after() }, { pr, phase });
+    assert(r.code === 2, `--pr ${pr} --phase ${phase}: exit ${r.code} ${r.out}`.slice(0, 300));
+    assert(JSON.parse(r.out.split('\n')[0]).error === 'phase_pr_mismatch', r.out.slice(0, 200));
+    assert(!`${r.out}${r.err}`.includes(phase) || phase === SCOPE, `value echoed for ${phase}`);
+  }
+  const old = mc(repo, { body: 'no block', createdAt: before() }, { phase: 'fx-other' });
+  assert(old.code === 0 && old.report.verlauf.required === false, `a PR that is not required is never compared with the scope: ${old.code}`);
+});
+t('MC-PHASE-ARGV the scope of the call is read from the argv when the hook gave none (intent child), and the hook scope wins', () => {
+  const mod = require(path.join(LIB, 'pr-merge-check.cjs'));
+  assert(typeof mod.scopeOfCall === 'function', 'scopeOfCall export');
+  assert(mod.scopeOfCall(['--pr', '7', '--phase', 'pr-8']) === 'pr-8' && mod.scopeOfCall(['--pr', '7', '--phase=pr-9']) === 'pr-9' && mod.scopeOfCall(['--pr', '7']) === null, 'argv read');
+});
+t('MC-EARLY-LINE (m1) a Review-Verlauf reason writes ONE fixed stderr line with the enum names only, stdout stays the JSON report; a green run writes none', () => {
+  const repo = chainRepo();
+  const bad = mc(repo, { body: `${CANARY} no block`, createdAt: after() });
+  const lines = bad.err.split('\n').filter((l) => /review verlauf/.test(l));
+  assert(lines.length === 1 && lines[0] === 'pr merge-check: review verlauf not green: verlauf_missing', JSON.stringify(lines));
+  assert(!bad.err.includes(CANARY) && bad.report !== null && bad.names.join() === 'verlauf_missing', 'stdout or canary');
+  const ok = mc(repo, { body: bodyWith(render(repo)), createdAt: after() });
+  assert(!/review verlauf/.test(ok.err), ok.err.slice(0, 200));
 });
 t('MC-HINT the hint is a constant line without body text', () => {
   const h = lib().VERLAUF_HINT;
@@ -205,7 +269,7 @@ t('MC-HELP help and the registry row name the three reasons and the date rule', 
   const help = fs.readFileSync(path.join(LIB, 'help-merge-check.cjs'), 'utf8');
   const reg = fs.readFileSync(path.join(ROOT, '_shared', 'gates-registry.md'), 'utf8').split('\n').find((l) => l.startsWith('| `pr-merge-check` |')) || '';
   for (const [what, text] of [['help', help], ['registry', reg]]) {
-    for (const w of ['verlauf_missing', 'verlauf_invalid', 'verlauf_mismatch', 'VERLAUF_REQUIRED_FROM']) assert(text.split(w).length - 1 === 1, `${what}: ${w} count ${text.split(w).length - 1}`);
+    for (const w of ['verlauf_missing', 'verlauf_invalid', 'verlauf_mismatch', 'VERLAUF_REQUIRED_FROM', 'VERLAUF_EXEMPT_UNTIL', 'phase_pr_mismatch']) assert(text.split(w).length - 1 === 1, `${what}: ${w} count ${text.split(w).length - 1}`);
   }
 });
 t('MC-RUNNER the runner of the suite pins the exact check-file list', () => {
