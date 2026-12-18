@@ -103,6 +103,25 @@ const LEAN_HELP = `  a1-tools pr review-record --head <sha> --verdict <pass|fail
   a1-tools review sweep --check --kind pr --phase <scope>
                   Exit 0 sweep_complete or no_sweep_owed, 1 sweep_required (round and owed keys), 2 usage or an untrusted
                   gate log or rows file. Writes and logs nothing; the workflow runs it before the re-review spawn.
+  a1-tools review verlauf render --kind pr [--out <file>] --phase <scope>
+  a1-tools review verlauf check --kind pr --pr-body-file <file> --phase <scope>
+  a1-tools review verlauf splice --kind pr --body-file <in> --out <file> --phase <scope>
+  a1-tools review verlauf parse --pr-body-file <file>
+                  Spec 057. The Review-Verlauf block of a PR body, rendered only from the trusted gate-log chain and the
+                  pinned rows file (a changed byte or a removed log line is exit 2 rows_untrusted or untrusted_log). No lock,
+                  no gate-log line. render prints the block (or writes it with --out); --out is a plain file name directly
+                  inside <git root>/.a1-review/ (else exit 2 out_invalid). check exits 0 only when the block of the body equals
+                  the rendered block byte for byte; exit 1 {reason: missing, ambiguous_markup (hint), malformed (detail),
+                  mismatch (field rounds|legacy|decisions|rows), unverifiable_mismatch}. With no gate log in this checkout
+                  nothing can be verified: render prints the all-zero block, check is green (verifiable false) only for that
+                  block, splice refuses (exit 1 no_gate_log). splice puts the rendered block in place of the located block, or
+                  appends it after a blank line, into --out; two names or an orphan fence name is exit 1 ambiguous_markup
+                  and nothing is written. parse prints the grammar fields of the block. More than 500 rows is exit 1
+                  too_many_rows. Exit 2: unknown_subcommand, unknown_flag, missing_value, duplicate_flag, kind_invalid,
+                  phase_required, body_file_required, body_file_untrusted (a link, a non-regular file), out_required,
+                  out_invalid, model_invalid (a value the grammar cannot carry, with detail), rows_untrusted, no_log_with_rows, untrusted_log,
+                  not_a_repo, internal_error. Never any text of a body, a finding or a sweep file; a body that reads null
+                  is empty. Write the word as Verlauf-Block in prose: a PR text that names the block twice is refused.
 
   Input-hash reuse (spec 027 FR-020): \`checklist run <slug>/<feature> --only 9,10,11\`, \`lane-split check\` and
                   \`fix class-sweep --verify\` reuse the last pass when the input hash is unchanged. The key covers the

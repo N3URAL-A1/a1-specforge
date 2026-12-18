@@ -370,7 +370,7 @@ function reportUsage(e, usage, label) {
   if (!(e && (e.usage === true || e.code === 'A1_INPUT'))) throw e;
   const reason = e.reason || 'usage';
   const detail = { ...(e.extra || {}), ...(e.stray_tail_lines === undefined ? {} : { stray_tail_lines: e.stray_tail_lines }) };
-  return emitExit(2, `${JSON.stringify({ ok: false, reason, ...detail })}\n`, `${label}: ${reason}: ${e.message}\nusage: ${usage}\n`);
+  return emitExit(2, `${JSON.stringify({ ok: false, reason, ...detail })}\n`, `${label}: ${reason}: ${e.message.startsWith(`${reason}: `) ? e.message.slice(reason.length + 2) : e.message}\nusage: ${usage}\n`);
 }
 
 /** @param {string[]} rest */

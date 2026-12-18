@@ -11,7 +11,7 @@ const { newRepo, cli, head, commit, readLog, writeFindings, writeBlock, t, asser
 
 const SCOPE = 'pr-1';
 const CANARY = 'A1-CANARY-7f3a9c';
-const FIFO_BUDGET_MS = 1500;
+const { HANG_BUDGET_MS: FIFO_BUDGET_MS } = require('./timing.cjs');
 const EMPTY_SHA = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
 const U = (...cp) => String.fromCharCode(...cp);
 
@@ -77,7 +77,7 @@ t('RD-PATH-DIRECTORY a directory at findings.json is refused', () => {
   fs.mkdirSync(path.join(repo, '.a1-review', 'findings.json'), { recursive: true });
   reason(FR(repo, head(repo)), 2, 'findings_untrusted');
 });
-t('RD-PATH-FIFO a FIFO at findings.json is refused within 1500 ms', () => {
+t('RD-PATH-FIFO a FIFO at findings.json is refused within 5 s', () => {
   const repo = newRepo('rd-path-fifo');
   fs.mkdirSync(path.join(repo, '.a1-review'));
   const file = path.join(repo, '.a1-review', 'findings.json');
@@ -85,7 +85,7 @@ t('RD-PATH-FIFO a FIFO at findings.json is refused within 1500 ms', () => {
   try {
     const t0 = Date.now();
     const r = FR(repo, head(repo));
-    assert(Date.now() - t0 < FIFO_BUDGET_MS * 4, 'the refusal hung');
+    assert(Date.now() - t0 < FIFO_BUDGET_MS, 'the refusal hung');
     reason(r, 2, 'findings_untrusted');
   } finally { fs.unlinkSync(file); }
 });

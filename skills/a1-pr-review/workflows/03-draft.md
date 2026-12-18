@@ -41,14 +41,16 @@ Reinhard reviewed this branch. <X> BLOCKER, <Y> MAJOR, <Z> MINOR.
 
 ### Known Issues (MAJOR)
 
-<one bullet per MAJOR finding: title — file:line. Detail in a quote block.>
+<one bullet per MAJOR finding: title — file:line. Detail in a quote block. A title that names the block is written as `Verlauf-Block`.>
 
 <If MAJOR list is empty, omit this section entirely.>
 
 ### Security review (Samuel) (omit when Samuel did not run in Phase 2)
 
-<One bullet per Samuel finding: title - file:line, with its severity. If Samuel found nothing: "Samuel reviewed the security-surface diff: no findings."
+<One bullet per Samuel finding: title - file:line, with its severity (a mention of the block: `Verlauf-Block`). If Samuel found nothing: "Samuel reviewed the security-surface diff: no findings."
 Reason and paths only, never a secret value.>
+
+<Review-Verlauf section (step 3.2b): the content of .a1-review/verlauf-block.md, verbatim>
 
 ## Test Plan
 
@@ -90,7 +92,19 @@ console.log("Waived: " + ((j.counts || {}).waived || 0));' "$CI_JSON"
 fi
 ```
 
-Add `## CI cost guard` plus the printed lines to the PR body after `## Review Findings`. Continue to 3.3 in every case.
+Add `## CI cost guard` plus the printed lines to the PR body after the Review-Verlauf section (step 3.2b), which follows `## Review Findings`. Continue to 3.3 in every case.
+
+### 3.2b Review-Verlauf section
+
+The section comes from the gate record of this PR (the chain and the pinned rows of scope `pr-<n>`), never from memory. The call writes the
+file with the heading `## Review-Verlauf` and the data block. Insert the file content verbatim as the section `## Review-Verlauf` between `## Review Findings` and `## CI cost guard`:
+never retyped, never edited, never summarised. In every other place of the PR text write the word as `Verlauf-Block`: a text that names the block a second time is refused by the check.
+A non-zero exit (2 = untrusted log or rows file, 1 = more than 500 rows) stops the draft: report the exit, never type the block by hand.
+
+```bash
+(cd "<worktree>" && node <repo>/_shared/a1-tools.cjs review verlauf render --kind pr --phase pr-<n> --out "<worktree>/.a1-review/verlauf-block.md"); RC=$?
+echo "review verlauf render exit=$RC"
+```
 
 ### 3.3 Use CLI to assemble
 
@@ -113,7 +127,7 @@ TITLE: <pr-title>
 <pr-body>
 ```
 
-Atomic write (tmp + rename).
+Atomic write (tmp + rename), then `(cd "<worktree>" && node <repo>/_shared/a1-tools.cjs review verlauf check --kind pr --pr-body-file "<worktree>/.a1-review/pr-draft.md" --phase pr-<n>)`: exit 1 `ambiguous_markup` means a pasted title or bullet names the block, rename it `Verlauf-Block`.
 
 Also write `<worktree>/.a1-review/inline-comments.md` if MINOR findings
 exist.

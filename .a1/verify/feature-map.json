@@ -882,6 +882,24 @@
       "timeout_ms": 60000
     },
     {
+      "id": "review-verlauf-cli",
+      "title": "a1-tools review verlauf render (Review-Verlauf block from the trusted chain)",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/review-verlauf-cli.cjs"
+      ],
+      "reach": [
+        "bash",
+        "-c",
+        "root=\"$PWD\"; d=\"$(mktemp -d \"$TMPDIR/rv.XXXXXX\")\" && cd \"$d\" && git init -q . && git -c user.name=fx -c user.email=fx@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m base && node \"$root/_shared/a1-tools.cjs\" review round --kind pr --blockers 0 --majors 0 --phase verify-pilot-verlauf >/dev/null && node \"$root/_shared/a1-tools.cjs\" review verlauf render --kind pr --phase verify-pilot-verlauf"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "## Review-Verlauf[\\s\\S]*v1 rounds=1 rows=0 legacy=1 decisions=none"
+      },
+      "timeout_ms": 60000
+    },
+    {
       "id": "run",
       "title": "a1-tools run",
       "kind": "cli",

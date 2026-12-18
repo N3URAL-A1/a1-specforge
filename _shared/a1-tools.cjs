@@ -498,7 +498,9 @@ function main() {
       if (sub === 'round') { require(path.join(__dirname, 'lib', 'review-round.cjs')).cmdReviewRound(rest); return; }
       // review-sweep gate (spec 057): the class sweep of a fix round; `--check` is the exit-code test the workflow uses.
       if (sub === 'sweep') { require(path.join(__dirname, 'lib', 'review-sweep.cjs')).cmdReviewSweep(rest); return; }
-      return emitExit(2, '', `review: unknown subcommand: ${sub || '(none)'}\nusage: a1-tools review round|sweep --kind plan|pr ... --phase <scope>\n`);
+      // Review-Verlauf block of the PR body (spec 057): read-only over the trusted chain, no gate-log line; see review-verlauf-cli.cjs.
+      if (sub === 'verlauf') { require(path.join(__dirname, 'lib', 'review-verlauf-cli.cjs')).cmdReviewVerlauf(rest); return; }
+      return emitExit(2, '', `review: unknown subcommand: ${sub || '(none)'}\nusage: a1-tools review round|sweep|verlauf --kind plan|pr ... --phase <scope>\n`);
     } else if (group === 'plan') {
       if (sub === 'depth-check') {
         // Lazy require — only paid when `plan depth-check ...` is actually invoked.

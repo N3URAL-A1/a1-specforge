@@ -289,7 +289,10 @@ const VERIFY_MAP = 'Phase-6 report-only step (spec 033 FR-013) that runs once ow
 // review-round-limit: the count is read back from the gate log, which an intent child never appends (Q20), and exit 1 needs an owner
 // answer in chat; a headless plan run keeps the per-run 2-cycle limit of 04-audit.md instead.
 const REVIEW_ROUND = 'counts rounds in the phase gate log, which an intent child never appends (spec 017 Q20), and its exit 1 needs an owner answer in chat; a headless plan run keeps the per-run 2-cycle limit';
-const VERIFY_FEATURE = 'runs the feature-map entries as non-git processes with the owner env (spec 033 FR-004); runs owner-side (SEC-5, as verify run)';
+// review sweep (spec 057 FR-024): records the class sweep of a review-fix round as pinned rows and a gate-log line, which an intent child never writes
+// (Q20), and its exit 1 `sweep_required` needs an owner or orchestrator step; 02-execute.md names it, so H7a needs this record.
+const REVIEW_SWEEP = 'appends a gate-log line and records pinned rows in the phase gate log, which an intent child never writes (spec 017 Q20), and its exit 1 needs an owner or orchestrator step; runs owner-side after a review-fix wave';
+const VERIFY_FEATURE ='runs the feature-map entries as non-git processes with the owner env (spec 033 FR-004); runs owner-side (SEC-5, as verify run)';
 // a1-evolve 2026-12-03: 06-verify runs `phantom check` on the wave plan as a report-only step; kept off the child allowlist like verify map.
 const PHANTOM_CHECK = 'Phase-6 report-only check of ticked wave-plan tasks against git (warning-level, always exit 0); runs owner-side before done so the sandbox surface does not grow';
 const NEW_FEATURE_EXCLUDED = Object.freeze({
@@ -311,7 +314,7 @@ const INTENT_CHILD_EXCLUSIONS = Object.freeze({
   'continue-feature': NEW_FEATURE_EXCLUDED,
   plan: Object.freeze({ ...DISPOSITIONS, 'dashboard build': DASHBOARD, 'retro validate': OUTSIDE_STORE, 'review round': REVIEW_ROUND, 'vault sync': VAULT_WIDE, 'xprov consent': XPROV_CONSENT, 'xprov design-targets': XPROV_DESIGN_TARGETS, 'xprov dispose': XPROV_DISPOSE, 'xprov gate': XPROV, 'xprov permit-check': XPROV_CONSENT, 'xprov recommend': XPROV_RECOMMEND, 'xprov waive': XPROV }),
   execute: Object.freeze({
-    ...DISPOSITIONS, 'cost run': TRANSCRIPTS, 'dashboard build': DASHBOARD, 'retro validate': OUTSIDE_STORE, 'vault sync': VAULT_WIDE, 'verify run': SPAWNS_PROCESSES, 'wave checks': WAVE_CHECKS, 'feature close': FEATURE_CLOSE,
+    ...DISPOSITIONS, 'cost run': TRANSCRIPTS, 'dashboard build': DASHBOARD, 'retro validate': OUTSIDE_STORE, 'review sweep': REVIEW_SWEEP, 'vault sync': VAULT_WIDE, 'verify run': SPAWNS_PROCESSES, 'wave checks': WAVE_CHECKS, 'feature close': FEATURE_CLOSE,
     'xprov consent': XPROV_CONSENT, 'xprov design-targets': XPROV_DESIGN_TARGETS, 'xprov dispose': XPROV_DISPOSE, 'xprov gate': XPROV, 'xprov load-check': XPROV_STORE, 'xprov permit-check': XPROV_CONSENT, 'xprov recommend': XPROV_RECOMMEND, 'xprov waive': XPROV,
   }),
   fix: Object.freeze({

@@ -105,6 +105,10 @@ Execute Wave <N> of the plan.
 **Wave:** <N>
 **Phase dir:** .a1/phases/<phase_name>/
 **Project path:** $WORK_PATH
+<review-fix wave only>
+**Review fix:** fix the findings named by key `<round>.<ordinal>` in `.a1-review/findings.json`. Also deliver the class sweep (every sibling form of each BLOCKER and MAJOR class, found by a probe loop),
+one counter-test per form, and `.a1-review/sweep-<round>.json` (shape: the help of `a1-tools review sweep`).
+</review-fix wave only>
 <lane runs only>
 **Lane:** <lane-id> — write status to STATUS-<lane-id>.md, and expect only this
 lane's earlier waves in the git history.
@@ -144,6 +148,9 @@ demanded commit proof and was clean, so this gate is cheap and it works.
 
 **Hand-back claims.** An empty hand-back, or a "flaky / pre-existing / green alone" claim: run the checks in
 `a1-new-feature/workflows/05-implement.md` Gate 0 before accepting (only when the claim occurs).
+
+**Review-fix wave.** A wave briefed with the `<review-fix wave only>` block is not complete until the orchestrator (owner side) has run `a1-tools review sweep` and it exited 0.
+The executor's report does not count. Verify the sweep step by count: one entry in `sweep-<round>.json` for every BLOCKER and MAJOR key of that round.
 
 **Audit auto-close (FR-022):** if the project has `docs/product/audits/*.md`,
 check each new wave commit message for the explicit closing convention before

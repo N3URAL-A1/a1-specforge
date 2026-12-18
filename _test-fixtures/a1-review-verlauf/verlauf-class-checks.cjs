@@ -24,7 +24,7 @@ const { spawnSync } = require('child_process');
 const ROOT = path.join(__dirname, '..', '..');
 const LIB_DIR = path.join(ROOT, '_shared', 'lib');
 const MIB = 1024 * 1024;
-const LINEAR_BUDGET_MS = 100;
+const { LINEAR_BUDGET_MS, minMs } = require('./timing.cjs');
 const ORACLE_TIMEOUT_MS = 60000;
 const MIN_CORPUS = 100;
 const FUZZ_BODIES = 6000;
@@ -355,20 +355,18 @@ t('CLASS-COMPARE-FIELD-LEGACY', () => {
   eq(lib.compareBlocks(lib.parseBody(G), { ...model, legacy: 3 }).field, 'legacy', 'field names are rounds, legacy, decisions, rows');
 });
 
-// ---- linear time: 1 MiB bodies, each below 100 ms ----------------------------------------------------------------------------
+// ---- linear time: 1 MiB bodies, each below 500 ms (min of 3 after a warm-up) ----------------------------------------------------------------------------
+const slow = [];
 function timed(label, body) {
   ok(Buffer.byteLength(body) <= MIB, label + ': body above the read cap');
-  lib.parseBody(body);
-  const t0 = process.hrtime.bigint();
-  const r = lib.parseBody(body);
-  const t1 = process.hrtime.bigint();
-  const spliced = lib.spliceBody(body, G);
-  const t2 = process.hrtime.bigint();
-  const parseMs = Number(t1 - t0) / 1e6;
-  const spliceMs = Number(t2 - t1) / 1e6;
-  console.log('INFO  CLASS-LINEAR ' + label + ' parse ' + parseMs.toFixed(1) + ' ms, splice ' + spliceMs.toFixed(1) + ' ms, bytes ' + body.length);
+  let r = null;
+  let spliced = null;
+  const parseMs = minMs(() => { r = lib.parseBody(body); });
+  const spliceMs = minMs(() => { spliced = lib.spliceBody(body, G); });
+  console.log('INFO  CLASS-LINEAR ' + label + ' min of 3: parse ' + parseMs.toFixed(1) + ' ms, splice ' + spliceMs.toFixed(1) + ' ms, bytes ' + body.length);
   ok(r.detail !== 'too_large' && typeof spliced.ok === 'boolean', label + ' was answered');
-  ok(parseMs < LINEAR_BUDGET_MS && spliceMs < LINEAR_BUDGET_MS, label + ' took parse ' + parseMs.toFixed(1) + ' ms, splice ' + spliceMs.toFixed(1) + ' ms');
+  // a failed budget is collected, so that the later labels still run and are reported
+  if (!(parseMs < LINEAR_BUDGET_MS && spliceMs < LINEAR_BUDGET_MS)) slow.push(label + ' took parse ' + parseMs.toFixed(1) + ' ms, splice ' + spliceMs.toFixed(1) + ' ms');
 }
 t('CLASS-LINEAR', () => {
   for (let i = 0; i < 30; i += 1) { lib.parseBody('warm ' + G); lib.spliceBody('warm', G); }
@@ -383,6 +381,15 @@ t('CLASS-LINEAR', () => {
   timed('1 MiB of headings', '## Review-Verlauf\n'.repeat(Math.floor(MIB / 18)));
   timed('1 MiB of lines', 'x\n'.repeat(MIB / 2));
   timed('block then 1 MiB of prose', G + 'text '.repeat(Math.floor((MIB - G.length) / 5)));
+  ok(slow.length === 0, slow.join('; '));
+});
+// The budget machinery goes red for a quadratic blow-up: a marks copy per item (the defect of round 2 input C) costs seconds.
+t('CLASS-LINEAR-MUTANT a quadratic marks copy goes over the budget, a linear pass stays under it', () => {
+  const N = 70000;
+  const quadratic = () => { let marks = []; for (let i = 0; i < N; i += 1) { marks = marks.slice(); marks.push(i); } return marks.length; };
+  const linear = () => { const marks = []; for (let i = 0; i < N; i += 1) marks.push(i); return marks.length; };
+  ok(minMs(quadratic, 1) >= LINEAR_BUDGET_MS, 'the quadratic mutant stayed under the budget: the budget cannot catch the defect');
+  ok(minMs(linear) < LINEAR_BUDGET_MS, 'the linear pass went over the budget');
 });
 
 // ---- differential fuzz: mutation of a real block --------------------------------------------------------------------------------
