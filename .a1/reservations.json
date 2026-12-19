@@ -1,3 +1,26 @@
 {
-  "reservations": []
+  "reservations": [
+    {
+      "type": "code_scope",
+      "paths": [
+        "_shared/lib/destructive-scan.cjs",
+        "_shared/lib/verify-destructive.cjs",
+        "_shared/lib/verify-run.cjs",
+        "_shared/lib/verify-cli.cjs",
+        "_shared/lib/help-verify.cjs",
+        "_shared/lib/pr-merge-check.cjs",
+        "_shared/gates-registry.md",
+        "skills/a1-pr-review/workflows/05-merge.md",
+        "skills/a1-verify/SKILL.md",
+        "_test-fixtures/a1-pr-merge-check/check-destructive-scan.cjs",
+        "_test-fixtures/a1-pr-merge-check/cases-destructive-gate.sh",
+        "_test-fixtures/a1-pr-merge-check/cases-destructive-doc.sh",
+        "_test-fixtures/a1-pr-merge-check/cases-needs-hull.sh",
+        ".a1/phases/058-destructive-test-sandbox-gate/"
+      ],
+      "by": "065-destructive-test-sandbox-gate",
+      "at": "2026-12-19T23:03:09.543Z",
+      "stage": "started"
+    }
+  ]
 }

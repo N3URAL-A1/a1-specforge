@@ -666,6 +666,16 @@ features:
     finished: null
     spec_path: null
     plan_path: null
+  - id: 065-destructive-test-sandbox-gate
+    milestone: continuous
+    title: "Destructive-test sandbox gate: bare runs of unguarded destructive test code are refused before anything is spawned (Part C of the test-isolation split)"
+    status: planned
+    stage: null
+    depends_on: []
+    started: null
+    finished: null
+    spec_path: project/a1-specforge/spec/058-destructive-test-sandbox-gate.md
+    plan_path: project/a1-specforge/plans/058-destructive-test-sandbox-gate-wave-plan.md
 next: 006-specforge-kritis-profile
 ---
 
@@ -752,8 +762,6 @@ None.
 
 ## Changelog
 
-- **2026-12-09** — 050-suite-time-rule-and-runner-red -> origin-cleanup — stage transition via `product stage`
-- **2026-12-09** — 050-suite-time-rule-and-runner-red -> done — stage transition via `product stage`
 - **2026-12-09** — feature.md created for '050-suite-time-rule-and-runner-red' — formal spec/plan attached via `product feature-init`
 - **2026-12-09** — feature '051-codex-consent-via-oskar' added — new feature via `product add-feature`
 - **2026-12-09** — 051-codex-consent-via-oskar -> merge — stage transition via `product stage`
@@ -852,6 +860,8 @@ None.
 - **2026-12-19** — 062-review-rounds-class-sweep -> done — stage transition via `product stage`
 - **2026-12-19** — feature '063-gates-lint-fixture-lock-cleanup-flake' added — fixtures-rest failed once on PR 291 (run https://github.com/N3URAL-A1/a1-specforge/actions/runs/50504173614, job 155833863240): FAIL harness (tmp.sh) a1_fx_rm_tree: .../gates-lint.*/lockrepo/.git/a1-gate-log.lock.d could not be removed. Green on rerun, diff touched only reservations and product docs. Find why the lock dir is still held or recreated at cleanup (a gate-log lock owner still running?), make cleanup deterministic, add a test. A flaky suite costs every merge a round.
 - **2026-12-19** — feature '064-feature-close-started-from-claim' added — Found by Reinhard in the review of PR 291: for a feature that ran without product stage started, feature close writes started = close date. Take started from the code_scope claim (at) or the first changelog line (feature-init).
+- **2026-12-19** — feature '065-destructive-test-sandbox-gate' added — new feature via `product add-feature`
+- **2026-12-19** — feature.md created for '065-destructive-test-sandbox-gate' — formal spec/plan attached via `product feature-init`
 
 ## Appendix — migrated details
 

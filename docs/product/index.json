@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-19T16:31:04.874Z",
+  "generated": "2026-12-19T23:03:09.500Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -823,6 +823,18 @@
       "finished": null,
       "spec_path": null,
       "plan_path": null
+    },
+    {
+      "id": "065-destructive-test-sandbox-gate",
+      "milestone": "continuous",
+      "title": "Destructive-test sandbox gate: bare runs of unguarded destructive test code are refused before anything is spawned (Part C of the test-isolation split)",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [],
+      "started": null,
+      "finished": null,
+      "spec_path": "project/a1-specforge/spec/058-destructive-test-sandbox-gate.md",
+      "plan_path": "project/a1-specforge/plans/058-destructive-test-sandbox-gate-wave-plan.md"
     }
   ],
   "next": "006-specforge-kritis-profile",

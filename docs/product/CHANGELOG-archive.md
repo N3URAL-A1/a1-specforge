@@ -214,3 +214,5 @@ Rotated entries beyond the 100-entry ROADMAP.md Changelog window (append-only, o
 - **2026-12-09** — 050-suite-time-rule-and-runner-red -> review — stage transition via `product stage`
 - **2026-12-09** — 050-suite-time-rule-and-runner-red -> verify — stage transition via `product stage`
 - **2026-12-09** — 050-suite-time-rule-and-runner-red -> merge — stage transition via `product stage`
+- **2026-12-09** — 050-suite-time-rule-and-runner-red -> origin-cleanup — stage transition via `product stage`
+- **2026-12-09** — 050-suite-time-rule-and-runner-red -> done — stage transition via `product stage`
