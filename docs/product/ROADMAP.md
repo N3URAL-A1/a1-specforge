@@ -646,6 +646,26 @@ features:
     finished: 2026-12-19
     spec_path: project/a1-specforge/spec/057-review-rounds-class-sweep.md
     plan_path: project/a1-specforge/plans/057-review-rounds-class-sweep-wave-plan.md
+  - id: 063-gates-lint-fixture-lock-cleanup-flake
+    milestone: continuous
+    title: "a1-gates-lint fixture cleanup flake: a1_fx_rm_tree cannot remove the lock dir"
+    status: planned
+    stage: null
+    depends_on: []
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
+  - id: 064-feature-close-started-from-claim
+    milestone: continuous
+    title: "feature close fills an empty started with the close date instead of the claim date"
+    status: planned
+    stage: null
+    depends_on: []
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
 next: 006-specforge-kritis-profile
 ---
 
@@ -732,8 +752,6 @@ None.
 
 ## Changelog
 
-- **2026-12-09** — 050-suite-time-rule-and-runner-red -> verify — stage transition via `product stage`
-- **2026-12-09** — 050-suite-time-rule-and-runner-red -> merge — stage transition via `product stage`
 - **2026-12-09** — 050-suite-time-rule-and-runner-red -> origin-cleanup — stage transition via `product stage`
 - **2026-12-09** — 050-suite-time-rule-and-runner-red -> done — stage transition via `product stage`
 - **2026-12-09** — feature.md created for '050-suite-time-rule-and-runner-red' — formal spec/plan attached via `product feature-init`
@@ -832,6 +850,8 @@ None.
 - **2026-12-19** — 062-review-rounds-class-sweep -> merge — stage transition via `product stage`
 - **2026-12-19** — 062-review-rounds-class-sweep -> origin-cleanup — stage transition via `product stage`
 - **2026-12-19** — 062-review-rounds-class-sweep -> done — stage transition via `product stage`
+- **2026-12-19** — feature '063-gates-lint-fixture-lock-cleanup-flake' added — fixtures-rest failed once on PR 291 (run https://github.com/N3URAL-A1/a1-specforge/actions/runs/50504173614, job 155833863240): FAIL harness (tmp.sh) a1_fx_rm_tree: .../gates-lint.*/lockrepo/.git/a1-gate-log.lock.d could not be removed. Green on rerun, diff touched only reservations and product docs. Find why the lock dir is still held or recreated at cleanup (a gate-log lock owner still running?), make cleanup deterministic, add a test. A flaky suite costs every merge a round.
+- **2026-12-19** — feature '064-feature-close-started-from-claim' added — Found by Reinhard in the review of PR 291: for a feature that ran without product stage started, feature close writes started = close date. Take started from the code_scope claim (at) or the first changelog line (feature-init).
 
 ## Appendix — migrated details
 
