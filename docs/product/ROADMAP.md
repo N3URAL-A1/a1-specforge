@@ -646,6 +646,16 @@ features:
     finished: 2026-12-19
     spec_path: project/a1-specforge/spec/057-review-rounds-class-sweep.md
     plan_path: project/a1-specforge/plans/057-review-rounds-class-sweep-wave-plan.md
+  - id: 063-destructive-test-sandbox-gate
+    milestone: continuous
+    title: "Destructive-test sandbox gate: bare runs of unguarded destructive test code are refused before anything is spawned (Part C of the test-isolation split)"
+    status: planned
+    stage: null
+    depends_on: []
+    started: null
+    finished: null
+    spec_path: project/a1-specforge/spec/058-destructive-test-sandbox-gate.md
+    plan_path: project/a1-specforge/plans/058-destructive-test-sandbox-gate-wave-plan.md
 next: 006-specforge-kritis-profile
 ---
 
@@ -732,8 +742,6 @@ None.
 
 ## Changelog
 
-- **2026-12-09** — 050-suite-time-rule-and-runner-red -> verify — stage transition via `product stage`
-- **2026-12-09** — 050-suite-time-rule-and-runner-red -> merge — stage transition via `product stage`
 - **2026-12-09** — 050-suite-time-rule-and-runner-red -> origin-cleanup — stage transition via `product stage`
 - **2026-12-09** — 050-suite-time-rule-and-runner-red -> done — stage transition via `product stage`
 - **2026-12-09** — feature.md created for '050-suite-time-rule-and-runner-red' — formal spec/plan attached via `product feature-init`
@@ -832,6 +840,8 @@ None.
 - **2026-12-19** — 062-review-rounds-class-sweep -> merge — stage transition via `product stage`
 - **2026-12-19** — 062-review-rounds-class-sweep -> origin-cleanup — stage transition via `product stage`
 - **2026-12-19** — 062-review-rounds-class-sweep -> done — stage transition via `product stage`
+- **2026-12-19** — feature '063-destructive-test-sandbox-gate' added — new feature via `product add-feature`
+- **2026-12-19** — feature.md created for '063-destructive-test-sandbox-gate' — formal spec/plan attached via `product feature-init`
 
 ## Appendix — migrated details
 
