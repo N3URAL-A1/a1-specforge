@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-19T15:19:33.335Z",
+  "generated": "2026-12-19T16:31:04.874Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -799,6 +799,30 @@
       "finished": "2026-12-19",
       "spec_path": "project/a1-specforge/spec/057-review-rounds-class-sweep.md",
       "plan_path": "project/a1-specforge/plans/057-review-rounds-class-sweep-wave-plan.md"
+    },
+    {
+      "id": "063-gates-lint-fixture-lock-cleanup-flake",
+      "milestone": "continuous",
+      "title": "a1-gates-lint fixture cleanup flake: a1_fx_rm_tree cannot remove the lock dir",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [],
+      "started": null,
+      "finished": null,
+      "spec_path": null,
+      "plan_path": null
+    },
+    {
+      "id": "064-feature-close-started-from-claim",
+      "milestone": "continuous",
+      "title": "feature close fills an empty started with the close date instead of the claim date",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [],
+      "started": null,
+      "finished": null,
+      "spec_path": null,
+      "plan_path": null
     }
   ],
   "next": "006-specforge-kritis-profile",
