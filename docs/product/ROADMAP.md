@@ -4,7 +4,7 @@ type: roadmap
 project: a1-specforge
 title: "a1-specforge — Roadmap"
 status: active
-updated: 2026-12-17
+updated: 2026-12-19
 source: "migrated from docs/roadmap.md v3.0 (2026-07-10)"
 milestones:
   - id: m0-repo-extract
@@ -639,11 +639,11 @@ features:
   - id: 062-review-rounds-class-sweep
     milestone: continuous
     title: "Review rounds: class sweep before every re-review and a machine-readable Review-Verlauf PR-body block"
-    status: planned
-    stage: null
+    status: done
+    stage: done
     depends_on: []
-    started: null
-    finished: null
+    started: 2026-12-19
+    finished: 2026-12-19
     spec_path: project/a1-specforge/spec/057-review-rounds-class-sweep.md
     plan_path: project/a1-specforge/plans/057-review-rounds-class-sweep-wave-plan.md
 next: 006-specforge-kritis-profile
@@ -732,9 +732,6 @@ None.
 
 ## Changelog
 
-- **2026-12-09** — 049-owner-questions-via-oskar -> done — stage transition via `product stage`
-- **2026-12-09** — 050-suite-time-rule-and-runner-red -> complete — stage transition via `product stage`
-- **2026-12-09** — 050-suite-time-rule-and-runner-red -> review — stage transition via `product stage`
 - **2026-12-09** — 050-suite-time-rule-and-runner-red -> verify — stage transition via `product stage`
 - **2026-12-09** — 050-suite-time-rule-and-runner-red -> merge — stage transition via `product stage`
 - **2026-12-09** — 050-suite-time-rule-and-runner-red -> origin-cleanup — stage transition via `product stage`
@@ -832,6 +829,9 @@ None.
 - **2026-12-17** — feature '062-review-rounds-class-sweep' added — new feature via `product add-feature`
 - **2026-12-17** — feature.md created for '062-review-rounds-class-sweep' — formal spec/plan attached via `product feature-init`
 - **2026-12-17** — feature.md created for '062-review-rounds-class-sweep' — formal spec/plan attached via `product feature-init`
+- **2026-12-19** — 062-review-rounds-class-sweep -> merge — stage transition via `product stage`
+- **2026-12-19** — 062-review-rounds-class-sweep -> origin-cleanup — stage transition via `product stage`
+- **2026-12-19** — 062-review-rounds-class-sweep -> done — stage transition via `product stage`
 
 ## Appendix — migrated details
 
