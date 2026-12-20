@@ -51,4 +51,333 @@ dg_mutant "W1-m3 bootstrap skip removed" verify-destructive.cjs "if (sel.bootstr
 dg_mutant "W1-m4 active forced false" verify-destructive.cjs "const active = cmds.some((c) => bare(c, env));" "const active = false;" "DG-U4" "DG-U4"
 dg_mutant "W1-m5 size check removed" destructive-scan.cjs "if (ent.size > MAX_FILE_BYTES) {" "if (false) {" "DS-F2" "DS-F2"
 
+# ============================================================================================================================
+# Wave 2: wiring in runVerify, the refusal reason, the preflight `verify destructive-check`, integration and parity cases (FR-002, FR-006,
+# FR-007, FR-010, FR-012). Uses the helpers of run-tests.sh, cases-needs-hull.sh (nh_env, nh_verify_raw), cases-wrapper.sh (mw_base_ok, mw_logs),
+# cases-bootstrap.sh (mb_base, mb_add_wrapper, mb_logs), cases-hull.sh (mh_tools, mh_pr, mh_hook) and the ci_evidence scene (cihook, ce, ran).
+# Every call sets the checker env explicitly (bare: A1_OUTER_SANDBOX unset, hull: =1) through dg_call; a bare `mc` is not allowed here.
+# Labels: DG1..DG13, DG-BARE, DG-HELP, DG-USAGE, P1..P9; mutant arms W2-m0..m7 at the end. Each fixture holds inert payload built by dg_payload
+# from fragments (PD-9), in a file under tests/ of a fixture repo that nothing sources or executes; the suite there is a one-line `exit 0`.
+# RED-PROOF (Wave 2): see .a1/phases/065-destructive-test-sandbox-gate/evidence/wave-2.md (run against `git archive origin/main`, A1_FX_TOOLS seam).
+# ============================================================================================================================
+DG_RM='r''m'; DG_MK='mk''temp'
+dg_payload() {
+  case "$1" in
+    rm-rf-var) printf '%s -rf "$T"\n' "$DG_RM" ;;
+    mktemp-d) printf 'd=$(%s -d)\n' "$DG_MK" ;;
+    *) echo "dg_payload: no payload for $1" >&2; exit 2 ;;
+  esac
+}
+dg_put_bad() { mkdir -p "$1/tests" || exit 2; { echo '#!/usr/bin/env bash'; dg_payload rm-rf-var; } > "$1/tests/lib.sh"; }
+dg_put_good() { mkdir -p "$1/tests" || exit 2; { echo '#!/usr/bin/env bash'; echo 'a1_fx_rm_tree "${T:?}"'; } > "$1/tests/lib.sh"; }
+# BASE_HOOKs of new_pr (the file is committed on main)
+dg_h_bad() { dg_put_bad "$1"; }
+dg_h_good() { dg_put_good "$1"; }
+dg_h_wrap_bad() { mw_base_ok "$1"; dg_put_bad "$1"; }
+dg_h_boot_bad() { mb_base "$1"; dg_put_bad "$1"; }
+dg_h_ci_bad() { cihook "$1"; dg_put_bad "$1"; }
+dg_h_seed_bad() { seed_fixes "$1"; dg_put_bad "$1"; }
+dg_h_seed_good() { seed_fixes "$1"; dg_put_good "$1"; }
+dg_h_destr() { printf '{"destructive_tests":true,"commands":[{"id":"unit","argv":["bash","suite.sh"]}]}\n' > "$1/.a1/verify.json"; dg_put_bad "$1"; }
+# head-side edits of $P (one more commit on feat)
+dg_head_add() { dg_put_bad "$P"; g "$P" add -A; g "$P" commit -q -m "head adds the lib"; }
+dg_head_drop() { g "$P" rm -q tests/lib.sh; g "$P" commit -q -m "head drops the lib"; }
+dg_head_symlink() { local b; b="$(printf 'x' | g "$P" hash-object -w --stdin)"; g "$P" update-index --add --cacheinfo "120000,$b,tests/link.sh"; g "$P" commit -q -m "head adds a symlink entry"; }
+dg_head_big() { mkdir -p "$P/tests"; { echo '#!/usr/bin/env bash'; head -c 1048600 /dev/zero | tr '\0' '#'; echo; } > "$P/tests/big.sh"; g "$P" add -A; g "$P" commit -q -m "head adds a big file"; }
+dg_hook_head_bad() { dg_put_bad "$P"; }
+
+# dg_call <bare|hull> <fn> [args]: the call with a private spawn log and lock dir; OUT, RC, ERR as set by the fn. TMPDIR is NOT changed (the
+# outer hull's rm-guard derives its roots from it); the a1-verify-* dirs of TMPDIR are counted before and after instead (dg_state).
+DG_N=0
+dg_vdirs() { ls -A "${TMPDIR:-/tmp}" 2>/dev/null | grep -c '^a1-verify-' | tr -d ' '; }
+dg_call() {
+  local mode="$1" had_l=0 had_s=0 old_l="" old_s=""; shift
+  DG_N=$((DG_N + 1)); DG_SPAWN="$WORK/dg-spawn-$DG_N"; DG_LOCK="$WORK/dg-lock-$DG_N"; DG_VDIRS0="$(dg_vdirs)"
+  : > "$DG_SPAWN"
+  if [[ -v A1_VERIFY_LOCK_DIR ]]; then had_l=1; old_l="$A1_VERIFY_LOCK_DIR"; fi
+  if [[ -v A1_VERIFY_SPAWN_LOG ]]; then had_s=1; old_s="$A1_VERIFY_SPAWN_LOG"; fi
+  export A1_VERIFY_SPAWN_LOG="$DG_SPAWN" A1_VERIFY_LOCK_DIR="${DG_LOCK_OVERRIDE:-$DG_LOCK}"   # DG_LOCK_OVERRIDE: a case that needs a lock dir of its own (DG1b)
+  nh_env "$mode" "$@"; local rc=$?
+  if (( had_l )); then export A1_VERIFY_LOCK_DIR="$old_l"; else unset A1_VERIFY_LOCK_DIR; fi
+  if (( had_s )); then export A1_VERIFY_SPAWN_LOG="$old_s"; else unset A1_VERIFY_SPAWN_LOG; fi
+  return "$rc"
+}
+dg_mc() { local m="$1"; shift; dg_call "$m" mc "$@"; }
+dg_vr() { local m="$1"; shift; dg_call "$m" nh_verify_raw "$@"; }
+dg_pre_raw() { OUT="$(cd "$P" && node "$TOOLS" verify destructive-check --project "$P" "$@" 2>"$WORK/err")"; RC=$?; ERR="$(cat "$WORK/err")"; }
+dg_pre_ci_raw() { OUT="$(cd "$P" && env -u A1_GH_BIN PATH="$WORK/bin:$PATH" A1_FX_CHECKS="$WORK/ci-green.json" node "$TOOLS" verify destructive-check --project "$P" "$@" 2>"$WORK/err")"; RC=$?; ERR="$(cat "$WORK/err")"; }
+dg_pre() { local m="$1"; shift; dg_call "$m" dg_pre_raw "$@"; }
+# nothing started: spawn log lines | lock dir entries | new a1-verify-* dirs in TMPDIR | verify-cache entries of the project
+dg_state() {
+  local c=0; [[ -d "$P/.a1/verify-cache" ]] && c="$(ls -A "$P/.a1/verify-cache" | wc -l | tr -d ' ')"
+  printf '%s|%s|%s|%s' "$(wc -l < "$DG_SPAWN" | tr -d ' ')" "$(ls -A "$DG_LOCK" 2>/dev/null | wc -l | tr -d ' ')" "$(( $(dg_vdirs) - DG_VDIRS0 ))" "$c"
+}
+dg_refused() { js "j.error==='destructive_tests_bare'"; }
+dg_msg() { js 'j.message' 2>/dev/null || true; }
+dg_norm() { printf '%s' "$1" | node "$REPO_ROOT/_test-fixtures/a1-feature-verify/normalize-run.cjs"; }
+DG_HINT='start through the hull (A1_OUTER_SANDBOX=1, e.g. ai-harness testlib/hull-merge-check.sh)'
+
+# W2-m0: a copy of _shared whose runVerify has the gate call removed (the reference of every "byte-identical" case, FR-007)
+dg_patch() { # <file> <needle> <replacement> [<needle> <replacement> ...]: each needle must occur exactly once, else exit 3
+  node -e '
+    const fs = require("fs"); const [f, ...pairs] = process.argv.slice(1); let s = fs.readFileSync(f, "utf8");
+    for (let i = 0; i < pairs.length; i += 2) { const n = s.split(pairs[i]).length - 1; if (n !== 1) { console.error("needle found " + n + " times (want exactly 1): " + pairs[i]); process.exit(3); } s = s.replace(pairs[i], () => pairs[i + 1]); }
+    fs.writeFileSync(f, s);' "$@"
+}
+DG_GATE_CALL='const destructive = vdest.destructiveGate(dgPlan, sel, process.env, { isBareRun });'
+mk_workdir DG_M0DIR dg-m0; cp -R "$REPO_ROOT/_shared" "$DG_M0DIR/_shared" || exit 2
+DG_M0_OK="$(dg_patch "$DG_M0DIR/_shared/lib/verify-run.cjs" "$DG_GATE_CALL" 'const destructive = { active: false, refuse: false };' 2>&1 && echo ok)"
+DG_M0="$DG_M0DIR/_shared/a1-tools.cjs"
+# dg_same <label> <bare|hull> <fn> [args]: the call against the real tree and against the no-gate copy: same exit code, same normalized stdout
+dg_same() {
+  local label="$1" mode="$2" o1 r1 o2 r2; shift 2
+  dg_call "$mode" "$@"; o1="$OUT"; r1="$RC"
+  TOOLS="$DG_M0" dg_call "$mode" "$@"; o2="$OUT"; r2="$RC"
+  expect "$label: exit code equals the no-gate copy" "$r2" "$r1"
+  expect "$label: normalized stdout equals the no-gate copy (not empty)" "$(dg_norm "$o2")" "$(dg_norm "$o1")"
+  expect "$label: the stdout is a JSON object" "object" "$(printf '%s' "$o1" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(typeof JSON.parse(s))}catch(e){console.log("not json")}})')"
+}
+expect "DG0 premise: the W2-m0 reference copy applied its needle exactly once" "ok" "$DG_M0_OK"
+
+dg_case_1() {
+  BASE_HOOK=dg_h_bad new_pr dg1 0 0; dg_head_drop; dg_mc bare
+  expect "DG1 base unguarded, head fixed, bare merge-check: exit 2, error destructive_tests_bare" "2|destructive_tests_bare" "$RC|$(js 'j.error')"
+  expect "DG1 the message names side base, file:line:rule, the total, the exact hull hint; no side head, the reason prefix is not repeated" "unguarded destructive test code would run outside a sandbox; side base: tests/lib.sh:2:rm-rf-var; 1 finding(s), 0 unscannable; $DG_HINT" "$(dg_msg)"
+  expect "DG1 nothing started: spawn log, lock dir, a1-verify tmp dir and verify cache are empty" "0|0|0|0" "$(dg_state)"
+  expect "DG1 stderr names the reason once" "1" "$(printf '%s' "$ERR" | grep -o 'destructive_tests_bare' | wc -l | tr -d ' ')"
+  DG_LOCK_OVERRIDE="$WORK/no-such-parent/lk" dg_mc bare
+  expect "DG1b placement: with an unusable lock dir the refusal is still destructive_tests_bare (the gate runs before acquireVerifyLock, lock_unusable never comes first)" "2|destructive_tests_bare" "$RC|$(js 'j.error')"
+}
+dg_case_1
+dg_case_2() {
+  new_pr dg2 0 0; dg_head_add; dg_mc bare
+  expect "DG2 head only unguarded (base clean), bare merge-check: exit 2, destructive_tests_bare" "2|destructive_tests_bare" "$RC|$(js 'j.error')"
+  expect "DG2 the message names side head and no side base" "unguarded destructive test code would run outside a sandbox; side head: tests/lib.sh:2:rm-rf-var; 1 finding(s), 0 unscannable; $DG_HINT" "$(dg_msg)"
+  expect "DG2 nothing started" "0|0|0|0" "$(dg_state)"
+}
+dg_case_2
+dg_case_3() { # a plan whose commands run through the per-command hull is never bare (stub hull as in cases-hull.sh)
+  local keep="$TOOLS"
+  mh_tools "${NH_SRC_DIR:-$REPO_ROOT/_shared}"; MH_BASE_HULL=none
+  MH_CFG='{"outer_sandbox":{"required":true},"commands":[{"id":"unit","argv":["bash","suite.sh"]},{"id":"marker","argv":["bash","bin/mark.sh"]}]}'
+  mh_pr dg3 dg_hook_head_bad; dg_mc bare
+  expect "DG3 per-command hull plan, unguarded head, checker bare: no destructive_tests_bare, exit 0 ok" "false|0|true" "$(dg_refused)|$RC|$(js 'j.ok')"
+  expect "DG3 premise: the commands went through the hull (ARGV lines, count at least 1)" "yes" "$([[ "$(grep -c '^ARGV' "$A1_FX_HULL_LOG")" -ge 1 ]] && echo yes || echo no)"
+  TOOLS="$keep"
+}
+dg_case_3
+dg_case_3b() { # A1_OUTER_SANDBOX=1 set by a plain process (no hull): trusted like spec 047, a documented known limit
+  BASE_HOOK=dg_h_bad new_pr dg3b 0 0; dg_same "DG3b A1_OUTER_SANDBOX=1 alone (no hull), unguarded base and head" hull mc
+  dg_call hull mc
+  expect "DG3b the flag alone passes the gate (known limit, FR-007): no destructive_tests_bare, exit 0" "false|0" "$(dg_refused)|$RC"
+}
+dg_case_3b
+dg_case_4() {
+  BASE_HOOK=dg_h_good new_pr dg4 0 0; dg_same "DG4 guarded fixture, bare merge-check" bare mc
+  expect "DG4 not refused, exit 0" "false|0" "$(dg_refused)|$RC"
+}
+dg_case_4
+dg_case_5() {
+  mw_logs dg5; BASE_HOOK=dg_h_wrap_bad new_pr dg5 0 0; dg_same "DG5 wrapper on every command, unguarded base and head, bare" bare mc
+  expect "DG5 not refused, exit 0" "false|0" "$(dg_refused)|$RC"
+}
+dg_case_5
+dg_case_6() { # bootstrap: the base declares no wrapper, the head adds one and drops the unguarded lib (all head commands wrapped)
+  mb_logs dg6; BASE_HOOK=dg_h_boot_bad new_pr dg6 0 0; dg_put_good "$P"; mb_add_wrapper
+  dg_same "DG6 bootstrap (unguarded base, guarded wrapped head), bare" bare mc
+  expect "DG6 not refused; the base side was skipped by the bootstrap rule" "false|base_skipped_bootstrap" "$(dg_refused)|$(js 'j.suites.base_side')"
+}
+dg_case_6
+dg_case_7() { # verify run without --base: the live work tree counts (untracked, not ignored)
+  new_pr dg7 0 0; dg_put_bad "$P"; dg_vr bare
+  expect "DG7 untracked unguarded file under tests/, no --base, bare: exit 2, destructive_tests_bare, side head" "2|destructive_tests_bare|side head: tests/lib.sh:2:rm-rf-var" "$RC|$(js 'j.error')|$(dg_msg | grep -qF 'side head: tests/lib.sh:2:rm-rf-var' && echo 'side head: tests/lib.sh:2:rm-rf-var' || echo no)"
+  expect "DG7 nothing started" "0|0|0" "$(dg_state | cut -d'|' -f1-3)"
+  dg_put_good "$P"; dg_vr bare
+  expect "DG7 the live file fixed (HEAD has no lib): not refused, exit 0" "false|0" "$(dg_refused)|$RC"
+}
+dg_case_7
+dg_case_8() { # a result-cache hit still passes the gate: the gate sits before the cache lookup
+  new_pr dg8 0 0; dg_head_add; dg_vr hull --base main
+  expect "DG8 first run hulled (gate inactive), cache on: exit 0, cache.head miss" "0|miss" "$RC|$(js 'j.cache.head')"
+  dg_vr bare --base main
+  expect "DG8 second run bare, same sha: refused with destructive_tests_bare (exit 2), the cache entry was not served" "2|destructive_tests_bare" "$RC|$(js 'j.error')"
+  dg_vr hull --base main
+  expect "DG8 control: hulled again, same sha: cache.head hit (the entry exists, the refusal is the gate)" "0|hit" "$RC|$(js 'j.cache.head')"
+}
+dg_case_8
+dg_case_9() {
+  new_pr dg9a 0 0; dg_head_symlink; dg_vr bare --base main --no-cache
+  expect "DG9a symlink entry in the head tree through verify run: exit 2, destructive_tests_bare, names the path, one unscannable" "2|destructive_tests_bare|true|true" "$RC|$(js 'j.error')|$(dg_msg | grep -qF 'tests/link.sh:unscannable(' && echo true || echo false)|$(dg_msg | grep -qF '0 finding(s), 1 unscannable' && echo true || echo false)"
+  expect "DG9a nothing started" "0|0|0" "$(dg_state | cut -d'|' -f1-3)"
+  new_pr dg9b 0 0; dg_head_big; dg_vr bare --base main --no-cache
+  expect "DG9b file over 1 MiB: exit 2, destructive_tests_bare, names the path" "2|destructive_tests_bare|true" "$RC|$(js 'j.error')|$(dg_msg | grep -qF 'tests/big.sh:unscannable(' && echo true || echo false)"
+  BASE_HOOK=dg_h_good new_pr dg9c 0 0
+  A1_DESTRUCTIVE_SCAN_FAULT=tests/lib.sh dg_vr bare --base main --no-cache
+  expect "DG9c forced scanner fault on one path: exit 2, destructive_tests_bare, names the path" "2|destructive_tests_bare|true" "$RC|$(js 'j.error')|$(dg_msg | grep -qF 'tests/lib.sh:unscannable(' && echo true || echo false)"
+  dg_vr bare --base main --no-cache
+  expect "DG9c control: the same fixture without the fault passes (exit 0)" "false|0" "$(dg_refused)|$RC"
+}
+dg_case_9
+dg_case_10() { # the ci_evidence path spawns nothing and scans nothing: the fault seam would refuse if the reader ran
+  BASE_HOOK=dg_h_ci_bad new_pr dg10 0 0
+  A1_DESTRUCTIVE_SCAN_FAULT=tests/lib.sh dg_call bare ce "$WORK/ci-green.json"
+  expect "DG10 ci_evidence used (all checks green), unguarded base and head, bare, fault seam armed: exit 0, used true, no command ran" "0|true|no|false" "$RC|$(js 'j.ci_evidence.used')|$(ran)|$(dg_refused)"
+  A1_DESTRUCTIVE_SCAN_FAULT=tests/lib.sh dg_call bare ce "$WORK/ci-green.json" --no-ci-evidence
+  expect "DG10 premise: the forced local run (--no-ci-evidence) on the same scene is refused (the reader does run there)" "2|destructive_tests_bare" "$RC|$(js 'j.error')"
+}
+dg_case_10
+dg_case_11() { # --bug does not clear the refusal; it still clears a plain shared red (control)
+  BASE_HOOK=dg_h_seed_good new_pr dg11c 1 1; dg_mc bare --bug "$NH_BUG"
+  expect "DG11 control: a guarded fixture, red on both sides, --bug resolving: exit 0 (--bug clears the shared red)" "0|false" "$RC|$(dg_refused)"
+  BASE_HOOK=dg_h_seed_bad new_pr dg11 1 1; dg_mc bare --bug "$NH_BUG"
+  expect "DG11 the same with an unguarded lib: --bug does not clear it: exit 2, destructive_tests_bare" "2|destructive_tests_bare" "$RC|$(js 'j.error')"
+}
+dg_case_11
+dg_case_12() { # placement: wrapper_required still wins (the gate runs after the asserts) and nothing started
+  BASE_HOOK=dg_h_destr new_pr dg12 0 0; dg_mc bare
+  expect "DG12 destructive_tests true without a wrapper plus an unguarded lib: exit 2, error wrapper_required (not destructive_tests_bare)" "2|wrapper_required" "$RC|$(js 'j.error')"
+  expect "DG12 nothing started" "0|0|0|0" "$(dg_state)"
+}
+dg_case_12
+dg_case_13() { # a project without a git commit has no tree to read: it runs as before (a1-verify TC2b), the preflight says why nothing was scanned
+  P="$WORK/dg13"; a1_fx_rm_tree "${P:?}"; mkdir -p "$P/.a1" "$P/tests"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$P/suite.sh"; printf '{"commands":[{"id":"unit","argv":["bash","suite.sh"]}]}\n' > "$P/.a1/verify.json"; dg_put_bad "$P"
+  dg_vr bare --no-cache
+  expect "DG13 no git repository, unguarded test lib, bare verify run: not refused, exit 0, verdict pass" "false|0|pass" "$(dg_refused)|$RC|$(js 'j.verdict')"
+  dg_pre bare
+  expect "DG13 the preflight: active, nothing scanned (why no_git), exit 0" "0|true|false|no_git" "$RC|$(js 'j.active')|$(js 'j.would_refuse')|$(js 'j.sides.head.why')"
+}
+dg_case_13
+
+# DG-BARE: the gate has ONE bare-ness decision; the fallback copy in verify-destructive.cjs equals the real isBareRun on every arm
+dg_case_bare() {
+  local got
+  got="$(node -e '
+    const root = require("path").dirname(process.argv[1]);
+    const run = require(root + "/lib/verify-run.cjs"); const vd = require(root + "/lib/verify-destructive.cjs");
+    const cmds = [{}, { wrapper: { argv: ["w"] } }, { hull: { bin: "h" } }, { wrapper: { argv: ["w"] }, hull: { bin: "h" } }];
+    const envs = [{}, { A1_OUTER_SANDBOX: "1" }, { A1_OUTER_SANDBOX: "0" }, { A1_OUTER_SANDBOX: "" }, { A1_OUTER_SANDBOX: "true" }];
+    const bad = []; let n = 0;
+    for (const c of cmds) for (const e of envs) { n += 1; if (typeof run.isBareRun !== "function") { bad.push("isBareRun is not exported"); continue; } if (run.isBareRun(c, e) !== vd.localIsBareRun(c, e)) bad.push(JSON.stringify([c, e])); }
+    console.log(n + "|" + bad.join(";"));' "$TOOLS" 2>&1)"
+  expect "DG-BARE isBareRun is exported by verify-run.cjs and the fallback of verify-destructive.cjs equals it on 20 cmd/env arms" "20|" "$got"
+}
+dg_case_bare
+dg_case_help() {
+  local vh usage
+  vh="$(nh_doc_text "$(cd "$(dirname "$TOOLS")/.." && pwd)" help-verify.cjs VERIFY_HELP)"
+  usage="$(cd "$WORK" && node "$TOOLS" verify 2>&1 >/dev/null)"
+  has() { grep -qF -- "$2" <<<"$1" && echo yes || echo no; }
+  expect "DG-HELP VERIFY_HELP names the subcommand, the reason, the hull hint, --pr, the flag limit and the gitlink limit" "yes|yes|yes|yes|yes|yes" "$(has "$vh" 'verify destructive-check')|$(has "$vh" 'destructive_tests_bare')|$(has "$vh" "$DG_HINT")|$(has "$vh" '--pr <n>')|$(has "$vh" 'the flag is a declaration, not proof')|$(has "$vh" 'gitlink')"
+  expect "DG-USAGE the usage string of cmdVerify names the subcommand with its flags" "yes" "$(has "$usage" 'verify destructive-check [--base <ref>] [--project <dir>] [--pr <n>]')"
+}
+dg_case_help
+
+# ---------- P1..P9: the preflight against the real run ----------
+dg_case_p1() {
+  BASE_HOOK=dg_h_bad new_pr dgp1 0 0; dg_head_drop; dg_pre bare --base main
+  expect "P1 bare, unguarded base: the preflight exits 1, would_refuse true, the base finding is listed" "1|true|tests/lib.sh:2:rm-rf-var" "$RC|$(js 'j.would_refuse')|$(js "j.sides.base.findings.map(f=>f.path+':'+f.line+':'+f.rule).join()")"
+  expect "P1 the preflight started nothing (spawn log, lock dir, tmp dir, cache)" "0|0|0|0" "$(dg_state)"
+  expect "P1 the head side is clean and was scanned, the reason is destructive_tests_bare" "0|true|destructive_tests_bare" "$(js 'j.sides.head.findings.length')|$(js 'j.sides.head.scanned')|$(js 'j.reason')"
+  local pre="$RC"; dg_mc bare
+  expect "P1 parity: the real merge-check refuses (exit 2 destructive_tests_bare) exactly when the preflight exits 1" "1|2|true" "$pre|$RC|$(dg_refused)"
+}
+dg_case_p1
+dg_case_p2() {
+  BASE_HOOK=dg_h_bad new_pr dgp2 0 0; dg_pre hull --base main
+  expect "P2 hulled (A1_OUTER_SANDBOX=1): the preflight exits 0, inactive, would_refuse false" "0|false|false" "$RC|$(js 'j.would_refuse')|$(js 'j.active')"
+  local pre="$RC"; dg_mc hull
+  expect "P2 parity: the real run is not refused" "0|false" "$pre|$(dg_refused)"
+}
+dg_case_p2
+dg_case_p3() {
+  mw_logs dgp3; BASE_HOOK=dg_h_wrap_bad new_pr dgp3 0 0; dg_pre bare --base main
+  expect "P3 wrapper on every command: the preflight exits 0, inactive" "0|false|false" "$RC|$(js 'j.would_refuse')|$(js 'j.active')"
+  local pre="$RC"; dg_mc bare
+  expect "P3 parity: the real run is not refused" "0|false" "$pre|$(dg_refused)"
+}
+dg_case_p3
+dg_case_p4() { # Q1 = A: --pr makes the preflight call the exported ciDecision
+  BASE_HOOK=dg_h_ci_bad new_pr dgp4 0 0
+  dg_call bare dg_pre_ci_raw --base main --pr 7
+  expect "P4 ci_evidence with --pr (gh stub): the preflight exits 0, ci_evidence used, the findings (base and head, 2) stay listed as info" "0|true|false|2" "$RC|$(js 'j.ci_evidence.used')|$(js 'j.would_refuse')|$(js 'j.findings')"
+  expect "P4 the preflight started nothing" "0|0|0|0" "$(dg_state)"
+  local pre="$RC"; dg_call bare ce "$WORK/ci-green.json"
+  expect "P4 parity: the real merge-check takes the CI path and is not refused" "0|true|false" "$pre|$(js 'j.ci_evidence.used')|$(dg_refused)"
+  dg_pre bare --base main
+  expect "P4b without --pr the CI shortcut counts as not used (conservative): exit 1, would_refuse true" "1|true" "$RC|$(js 'j.would_refuse')"
+}
+dg_case_p4
+dg_case_p5() {
+  mb_logs dgp5; BASE_HOOK=dg_h_boot_bad new_pr dgp5 0 0; dg_put_good "$P"; mb_add_wrapper; dg_pre bare --base main
+  expect "P5 bootstrap (unguarded base without wrapper, guarded wrapped head): the preflight exits 0" "0|false" "$RC|$(js 'j.would_refuse')"
+  local pre="$RC"; dg_mc bare
+  expect "P5 parity: the real run is not refused" "0|false" "$pre|$(dg_refused)"
+}
+dg_case_p5
+dg_case_p6() {
+  new_pr dgp6 0 0
+  dg_pre bare --base main --pr abc
+  expect "P6 --pr abc: exit 2, error usage" "2|usage" "$RC|$(js 'j.error')"
+  dg_pre bare --base main stray
+  expect "P6 an unexpected argument: exit 2, error usage" "2|usage" "$RC|$(js 'j.error')"
+  dg_pre bare --base no-such-ref
+  expect "P6 an unresolvable --base: exit 2" "2" "$RC"
+  dg_pre bare --out x.md
+  expect "P6 a flag of another subcommand (--out): exit 2, error usage" "2|usage" "$RC|$(js 'j.error')"
+  OUT="$(cd "$P" && node "$TOOLS" verify destructive-check --project "$WORK/no-such-dir" --base main 2>/dev/null)"; RC=$?
+  expect "P6 --project that does not exist: exit 2, error usage" "2|usage" "$RC|$(js 'j.error')"
+}
+dg_case_p6
+dg_case_p7() {
+  BASE_HOOK=dg_h_good new_pr dgp7 0 0; dg_pre bare --base main --phase pr-7
+  expect "P7 --phase is accepted through the facade (registry invoke row): exit 0, ok" "0|true" "$RC|$(js 'j.ok')"
+}
+dg_case_p7
+dg_case_p8() {
+  BASE_HOOK=dg_h_good new_pr dgp8 0 0
+  A1_DESTRUCTIVE_SCAN_FAULT=tests/lib.sh dg_pre bare --base main
+  expect "P8 an unscannable entry while active (the same path on both sides): exit 2, would_refuse true, 2 unscannable" "2|true|2" "$RC|$(js 'j.would_refuse')|$(js 'j.unscannable')"
+  local pre="$RC"; A1_DESTRUCTIVE_SCAN_FAULT=tests/lib.sh dg_mc bare
+  expect "P8 parity: the real run is refused (exit 2 destructive_tests_bare)" "2|2|true" "$pre|$RC|$(dg_refused)"
+}
+dg_case_p8
+dg_case_p9() {
+  BASE_HOOK=dg_h_good new_pr dgp9 0 0; dg_pre bare --base main
+  expect "P9 guarded fixture, bare: active, no findings, exit 0" "0|true|false|0" "$RC|$(js 'j.active')|$(js 'j.would_refuse')|$(js 'j.findings')"
+  dg_pre bare
+  expect "P9 without --base (live tree): exit 0 as well" "0" "$RC"
+}
+dg_case_p9
+
+# ---------- mutant arms W2-m0..m6 (a copy of _shared with the named change; every named label must report FAIL there) ----------
+# dg_mutant2 <name> <file under _shared/lib> <case fn> <needle> <replacement> [<needle> <replacement> ...] -- <label>...
+dg_mutant2() {
+  local name="$1" file="$2" fn="$3" mdir out label; shift 3
+  local -a pairs=()
+  while [[ "$#" -gt 0 && "$1" != -- ]]; do pairs+=("$1"); shift; done; shift
+  DG_MUT_N=$((DG_MUT_N + 1)); mk_workdir mdir "dg-mutant-$DG_MUT_N"; cp -R "$REPO_ROOT/_shared" "$mdir/_shared" || exit 2
+  out="$(dg_patch "$mdir/_shared/lib/$file" "${pairs[@]}" 2>&1)" || { bad "DG mutant $name: the needle was not applied: $out"; return 0; }
+  out="$( TOOLS="$mdir/_shared/a1-tools.cjs"; NH_SRC_DIR="$mdir/_shared"; "$fn" 2>&1 )"
+  for label in "$@"; do
+    case "$out" in *"FAIL  $label "*) ok "DG mutant $name: $label goes red (killed)" ;; *) bad "DG mutant $name: $label stayed green (survived)" ;; esac
+  done
+}
+dg_arm_12() { dg_case_1; dg_case_2; }
+dg_arm_m2() { dg_case_1; }
+dg_arm_m3() { dg_case_3b; dg_case_p2; }
+dg_arm_m5() { dg_case_p4; }
+dg_arm_m7() { dg_case_13; }
+DG_REFUSE_LINE="if (destructive.refuse) throw new VerifyError(destructive.reason, destructive.message.slice(destructive.reason.length + 2));"
+# m0: the gate call removed (the byte-identical reference): the refusal cases must go red
+dg_mutant2 "W2-m0 gate call removed from runVerify" verify-run.cjs dg_arm_12 "$DG_GATE_CALL" 'const destructive = { active: false, refuse: false };' -- DG1 DG2
+dg_mutant2 "W2-m1 refusal throw disabled (the scan still runs)" verify-run.cjs dg_arm_12 "$DG_REFUSE_LINE" 'if (false) throw new VerifyError(destructive.reason, "x");' -- DG1 DG2
+dg_mutant2 "W2-m2 gate moved after acquireVerifyLock" verify-run.cjs dg_arm_m2 "$DG_REFUSE_LINE" '' "const runEnv = { ...process.env, A1_VERIFY_LOCK_TOKEN: lock.token };" "const runEnv = { ...process.env, A1_VERIFY_LOCK_TOKEN: lock.token };
+  if (destructive.refuse) throw new VerifyError(destructive.reason, destructive.message.slice(destructive.reason.length + 2));" -- DG1b
+dg_mutant2 "W2-m3 bare decision ignores the env flag and the hull (active always)" verify-run.cjs dg_arm_m3 "return !cmd.hull && !cmd.wrapper && source[OUTER_SANDBOX_ENV] !== '1';" 'return true;' -- DG3b P2
+dg_mutant2 "W2-m4 reason string changed" verify-destructive.cjs dg_arm_m2 "const REASON = 'destructive_tests_bare';" "const REASON = 'destructive_tests_barred';" -- DG1
+dg_mutant2 "W2-m5 preflight never asks ciDecision (--pr ignored)" verify-cli.cjs dg_arm_m5 "    ci = ciFor(opts, d);" "    ci = { checked: false, used: false, why: 'mutant' };" -- P4
+dg_mutant2 "W2-m7 no_git branch removed (a project without a commit is scanned and fails closed)" verify-destructive.cjs dg_arm_m7 "if (plan.head === null || plan.head === undefined) return {" "if (false) return {" -- DG13
+dg_mutant "W2-m6 scanner spawns a shell" destructive-scan.cjs "const r = spawnSync('git', ['-C', project, 'ls-files'" "spawnSync('sh', ['-c', 'true']); const r = spawnSync('git', ['-C', project, 'ls-files'" "DS-X" "DS-X"
+
 . "$(dirname "${BASH_SOURCE[0]}")/cases-destructive-doc.sh"
