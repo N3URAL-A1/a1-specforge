@@ -17,10 +17,11 @@
         "_test-fixtures/a1-pr-merge-check/cases-destructive-doc.sh",
         "_test-fixtures/a1-pr-merge-check/cases-needs-hull.sh",
         ".a1/phases/058-destructive-test-sandbox-gate/",
-        "skills/reading-budget.json"
+        "skills/reading-budget.json",
+        ".a1/verify/feature-map.json"
       ],
       "by": "065-destructive-test-sandbox-gate",
-      "at": "2026-12-20T02:22:04.786Z",
+      "at": "2026-12-20T02:54:49.963Z",
       "stage": "started"
     },
     {
