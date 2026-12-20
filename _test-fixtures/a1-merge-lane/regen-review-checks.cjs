@@ -159,9 +159,83 @@ t('RG-VISION-REFS VISION.md for index.json comes from the head ref: a different 
 
 t('RG-NEXT a merged `next` that points at a cancelled feature is recomputed by the CLI rule (first eligible, else null)', () => {
   const prep = (r) => L.editFile(path.join(r, PRODUCT_REL, 'ROADMAP.md'), /^next: null$/m, 'next: 001-alpha');
-  const p = buildPair('rv-next', { prep, a: [['cancel', '--by', '001-alpha', '--reason', 'x']], b: [['cancel', '--by', '002-beta', '--reason', 'y']], dayA: DAY2, dayB: DAY3, noSerial: true });
+  const p = buildPair('rv-next', { prep, a: [['cancel', '--by', '001-alpha', '--reason', 'x']], b: [['cancel', '--by', '002-beta', '--reason', 'y']], dayA: DAY2, dayB: DAY3 });
   assert.strictEqual(regen(p, ['--write']).code, 0);
   assert.ok(/^next: null$/m.test(fs.readFileSync(rm(path.join(p.repo, PRODUCT_REL)), 'utf8')), 'next not recomputed');
+  sameMap(hashes(p.repo), p.expected);
+});
+
+t('RG-NEXT-DONE the head moved the cursor, the base finished the next feature: recomputed over the merged features, equal to the serial CLI (null)', () => {
+  const prep = (r) => L.editFile(path.join(r, PRODUCT_REL, 'ROADMAP.md'), /^next: null$/m, 'next: 001-alpha');
+  const p = buildPair('rv-next-done', { prep, a: [['stage', '--by', '002-beta', '--set', 'done']], b: [['cancel', '--by', '001-alpha', '--reason', 'y']], dayA: DAY2, dayB: DAY3 });
+  assert.strictEqual(regen(p, ['--write']).code, 0);
+  assert.ok(/^next: null$/m.test(fs.readFileSync(rm(path.join(p.repo, PRODUCT_REL)), 'utf8')), 'next not recomputed');
+  sameMap(hashes(p.repo), p.expected);
+});
+
+t('RG-REFS-MERGEBASE an old base that is an ancestor but not the merge base (O^) is exit 2 ref_not_ancestor, nothing written', () => {
+  const p = buildPair('rv-mergebase', PAIR);
+  const older = git(p.repo, ['rev-parse', `${p.O}^`]).out.trim();
+  const before = treeHash(p.repo);
+  const r = regen(p, ['--write'], { old: older, base: p.A, head: p.H });
+  assert.strictEqual(r.code, 2, `exit ${r.code}: ${r.out.slice(0, 200)}`);
+  assert.strictEqual(parsed(r).result, 'ref_not_ancestor');
+  assert.strictEqual(treeHash(p.repo), before);
+});
+
+t('RG-REFS-MULTIBASE a criss-cross history (two merge bases) is exit 2 ref_not_ancestor for either old base, nothing written', () => {
+  const p = buildPair('rv-multibase', PAIR);
+  const x = variantOn(p, (d) => fs.writeFileSync(path.join(d, '..', '..', 'x.txt'), 'x\n'));
+  const y = variantOn(p, (d) => fs.writeFileSync(path.join(d, '..', '..', 'y.txt'), 'y\n'));
+  const merge = (from, other) => {
+    assert.strictEqual(git(p.repo, ['checkout', '-q', '-f', '--detach', from]).code, 0);
+    const m = git(p.repo, ['merge', '-q', '--no-edit', other]);
+    assert.strictEqual(m.code, 0, m.err);
+    return git(p.repo, ['rev-parse', 'HEAD']).out.trim();
+  };
+  const m1 = merge(x, y);
+  const m2 = merge(y, x);
+  git(p.repo, ['checkout', '-q', '-f', 'pr-b']);
+  assert.strictEqual(git(p.repo, ['merge-base', '--all', m1, m2]).out.trim().split('\n').length, 2, 'fixture is not a criss-cross');
+  const before = treeHash(p.repo);
+  for (const old of [x, y]) {
+    const r = regen(p, ['--write'], { old, base: m1, head: m2 });
+    assert.strictEqual(r.code, 2, `exit ${r.code}: ${r.out.slice(0, 200)}`);
+    assert.strictEqual(parsed(r).result, 'ref_not_ancestor');
+  }
+  assert.strictEqual(treeHash(p.repo), before);
+});
+
+t('RG-AUDITS-NAME an audits/ file the CLI would not read (a name outside the pattern) is exit 2 path_outside_set, not skipped', () => {
+  const p = buildPair('rv-audits', PAIR);
+  const head = variantOn(p, (d) => { fs.mkdirSync(path.join(d, 'audits')); fs.writeFileSync(path.join(d, 'audits', 'bad name.md'), 'x\n'); }, p.H);
+  const before = treeHash(p.repo);
+  const r = regen(p, ['--write'], { old: p.O, base: p.A, head });
+  assert.strictEqual(r.code, 2, `exit ${r.code}: ${r.out.slice(0, 200)}`);
+  assert.strictEqual(parsed(r).result, 'path_outside_set');
+  assert.strictEqual(treeHash(p.repo), before);
+});
+
+const FAIL_RENAME = path.join(__dirname, 'fail-rename.cjs');
+const regenWith = (p, env) => cli(p.repo, ['product', 'merge-regen', '--old-base', p.O, '--base', p.A, '--head', p.H, '--write'], { NODE_OPTIONS: `--require ${FAIL_RENAME}`, ...env });
+
+t('RG-WRITEFAIL-ROLLBACK a rename that fails in the middle is rolled back: exit 2 write_failed, the tree is unchanged, no lock left', () => {
+  const p = buildPair('rv-rollback', PAIR);
+  const before = treeHash(p.repo);
+  const r = regenWith(p, { A1_FAIL_RENAME_AT: '2' });
+  assert.strictEqual(r.code, 2, `exit ${r.code}: ${r.out.slice(0, 200)}`);
+  assert.strictEqual(parsed(r).result, 'write_failed');
+  assert.strictEqual(r.err, '');
+  assert.strictEqual(treeHash(p.repo), before);
+});
+
+t('RG-WRITEFAIL-PARTIAL a rollback that cannot finish is reported as write_failed_partial, never as "nothing written"; the lock is gone', () => {
+  const p = buildPair('rv-partial', PAIR);
+  const r = regenWith(p, { A1_FAIL_RENAME_AT: '2', A1_FAIL_REVERT: '1' });
+  assert.strictEqual(r.code, 2, `exit ${r.code}: ${r.out.slice(0, 200)}`);
+  assert.strictEqual(parsed(r).result, 'write_failed_partial');
+  assert.strictEqual(r.err, '');
+  assert.ok(!fs.readdirSync(path.join(p.repo, PRODUCT_REL)).some((n) => n.includes('.lock')), 'lock left');
 });
 
 t('RG-OLD-SCHEMA an old base roadmap that fails the schema is exit 1 schema, nothing written', () => {
@@ -169,7 +243,7 @@ t('RG-OLD-SCHEMA an old base roadmap that fails the schema is exit 1 schema, not
   const old = variantOn(p, (d) => editFile(rm(d), /^status: active$/m, 'status: bogus'));
   const fixed = (d) => editFile(rm(d), /^status: bogus$/m, 'status: active');
   const base = variantOn(p, fixed, old);
-  const head = variantOn(p, (d) => { fixed(d); fs.appendFileSync(path.join(d, 'NEXT.md'), ''); }, old);
+  const head = variantOn(p, (d) => { fixed(d); fs.writeFileSync(path.join(d, '..', '..', 'h.txt'), 'head\n'); }, old); // a distinct commit: base and head must not be the same one
   const before = treeHash(p.repo);
   const r = regen(p, ['--write'], { old, base, head });
   assert.strictEqual(r.code, 1, `exit ${r.code}: ${r.out.slice(0, 200)}`);

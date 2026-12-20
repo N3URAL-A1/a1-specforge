@@ -63,7 +63,11 @@ function selectGenerated(entries) {
     if (TOP_FILES.has(rel) || FEATURE_PATH_RE.test(rel)) {
       if (!inGeneratedSet(rel) || !regular) throw new Stop(2, 'path_outside_set');
       out.push({ rel, oid: e.oid });
-    } else if (rel === 'VISION.md' || AUDIT_PATH_RE.test(rel)) {
+    } else if (rel.startsWith('audits/')) {
+      // an audit file feeds index.json: a name the CLI would not read, a link or a nested path must not be skipped silently
+      if (!regular || !AUDIT_PATH_RE.test(rel)) throw new Stop(2, 'path_outside_set');
+      out.push({ rel, oid: e.oid });
+    } else if (rel === 'VISION.md') {
       if (regular) out.push({ rel, oid: e.oid });
     } else if (rel === '' || rel === 'features' || (DIR_SLOT_RE.test(rel) && !regular)) {
       throw new Stop(2, 'path_outside_set');
@@ -77,6 +81,17 @@ function assertAncestor(project, ancestor, descendant) {
   const code = git(project, ['merge-base', '--is-ancestor', ancestor, descendant]).code;
   if (code === 1) throw new Stop(2, 'ref_not_ancestor', { reason: 'ref_not_ancestor' });
   if (code !== 0) throw new Stop(2, 'ref_unreadable');
+}
+
+/**
+ * The old base must be THE merge base of base and head: a single result of `git merge-base --all`. An older common ancestor would count lines
+ * both sides share as additions (duplicates); several merge bases (criss-cross) have no single old side. Same reason name as the ancestor check.
+ */
+function assertMergeBase(project, old, base, head) {
+  const r = git(project, ['merge-base', '--all', base, head]);
+  if (r.code !== 0) throw new Stop(2, 'ref_unreadable');
+  const bases = r.out.toString('utf8').split('\n').filter((l) => l !== '');
+  if (bases.length !== 1 || bases[0] !== old) throw new Stop(2, 'ref_not_ancestor', { reason: 'ref_not_ancestor' });
 }
 
 /** `--project` must be the top level of the work tree (a subdirectory would read and write another docs/product). */
@@ -112,4 +127,4 @@ function readSnapshot(project, sha) {
   return snap;
 }
 
-module.exports = { Stop, SHA_RE, inGeneratedSet, readSnapshot, assertAncestor, assertToplevel };
+module.exports = { Stop, SHA_RE, inGeneratedSet, readSnapshot, assertAncestor, assertMergeBase, assertToplevel };

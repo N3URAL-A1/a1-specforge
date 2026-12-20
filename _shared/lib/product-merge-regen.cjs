@@ -7,8 +7,8 @@
 //   no flag  prints the file list with sha256 and writes nothing;  --write  writes the files that differ (one all-or-nothing transaction);
 //   --check  writes nothing: exit 0 when the worktree's generated files equal the merge, exit 1 listing the differing paths.
 //   exit 0 ok / 1 conflict (the same field of the same id changed differently), schema (a source fails the product schema), modules_in_use,
-//   unsupported_removal, differs / 2 usage, ref_unreadable, ref_not_ancestor (the old base must be an ancestor of base and head),
-//   project_not_toplevel, path_outside_set, write_failed, internal_error. A refusal writes NOTHING.
+//   unsupported_removal, differs / 2 usage, ref_unreadable, ref_not_ancestor (the old base must be the single merge base of base and head),
+//   project_not_toplevel, path_outside_set, write_failed, write_failed_partial (the rollback itself failed), internal_error. A refusal writes NOTHING.
 // stdout is one JSON line of enums, ids and field names (ids and fields are shape-checked before they are printed), never file content.
 
 const fs = require('fs');
@@ -25,7 +25,7 @@ const { derivedWrites } = require('./product-txn.cjs');
 const mods = require('./product-modules.cjs');
 const { validateRoadmapFm } = require('./product-validate.cjs');
 const core = require('./product-merge-core.cjs');
-const { Stop, SHA_RE, inGeneratedSet, readSnapshot, assertAncestor, assertToplevel } = require('./product-merge-snapshot.cjs');
+const { Stop, SHA_RE, inGeneratedSet, readSnapshot, assertAncestor, assertMergeBase, assertToplevel } = require('./product-merge-snapshot.cjs');
 
 const KNOWN_FLAGS = { 'old-base': 'string', base: 'string', head: 'string', project: 'string', write: 'bool', check: 'bool' };
 const MAX_ARG_LENGTH = 4096;
@@ -34,6 +34,7 @@ const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 const SAFE_NAME_RE = /^[A-Za-z0-9._()-]{1,100}$/;
 const NEXT_UPDATED_RE = /^updated: \d{4}-\d{2}-\d{2}$/gm;
 const FIELD_RE = /^([A-Za-z0-9_.[\]]{1,100}):/;
+const PARTIAL_MARK = 'PARTIAL ROLLBACK'; // the words writeAllOrNothing puts into its message when a revert failed (locks.cjs)
 const SAFE_CODE_RE = /^[A-Z0-9_]{1,40}$/;
 const EXIT_OK = 0;
 const EXIT_NO = 1;
@@ -99,21 +100,26 @@ function mergeBody(docs, archives, conflicts) {
 }
 
 /**
- * `product cancel` moves the `next` cursor off the feature it cancels (first eligible feature, else null). Two PRs can leave the merged cursor on
- * a feature the other PR cancelled, or on none: that state is repaired by the same rule. A cursor on a done feature is left as the CLI leaves it.
+ * The `next` cursor is derived state the CLI moves (first eligible feature, else null) when a feature is finished or cancelled. When the head
+ * moved it and the base did not, the merged cursor is recomputed over the merged features (the base's own feature changes may have made the
+ * head's cursor stale); when only the base moved it, its value stays. A cursor left on a cancelled feature is repaired by the same rule.
  */
-function repairNext(fm) {
-  if (typeof fm.next !== 'string' || !Array.isArray(fm.features)) return fm;
-  const target = fm.features.find((f) => f.id === fm.next);
-  if (target !== undefined && target.status !== 'cancelled') return fm;
-  const eligible = mods.firstEligible(fm.features, mods.statusMap(fm.features));
-  return { ...fm, next: eligible === undefined ? null : eligible };
+function repairNext(fm, docs) {
+  if (!Array.isArray(fm.features)) return fm;
+  const [o, b, h] = docs.map((d) => d.fm.next);
+  const recompute = () => {
+    const eligible = mods.firstEligible(fm.features, mods.statusMap(fm.features));
+    return { ...fm, next: eligible === undefined ? null : eligible };
+  };
+  if (h !== o && b === o) return recompute();
+  const target = typeof fm.next === 'string' ? fm.features.find((f) => f.id === fm.next) : undefined;
+  return target !== undefined && target.status === 'cancelled' ? recompute() : fm;
 }
 
 function mergeRoadmap(snaps, archives, conflicts) {
   const docs = snaps.map((s) => parseDoc(s.roadmap, 'roadmap'));
   for (const d of docs) checkRoadmap(d.fm, 'roadmap_invalid');
-  const fm = repairNext(core.mergeRoadmapFm(docs[0].fm, docs[1].fm, docs[2].fm, conflicts));
+  const fm = repairNext(core.mergeRoadmapFm(docs[0].fm, docs[1].fm, docs[2].fm, conflicts), docs);
   const { body, overflow } = mergeBody(docs, archives, conflicts);
   if (conflicts.length === 0) checkRoadmap(fm, 'merged_roadmap_invalid');
   return { fm, overflow, text: core.renderRoadmap(serializeNestedFrontmatter(fm, PRODUCT_ROADMAP_KEY_ORDER), body) };
@@ -249,8 +255,14 @@ function listFeatureFiles(dir) {
 function quietly(fn) {
   const realExit = process.exit;
   const realWrite = process.stderr.write;
-  process.exit = () => { throw new Stop(2, 'write_failed'); };
-  process.stderr.write = () => true;
+  let said = '';
+  process.exit = () => {
+    // the helper has released the lock before it ends the process; a rollback that did not finish is a different result than "nothing written"
+    const stop = new Stop(2, said.includes(PARTIAL_MARK) ? 'write_failed_partial' : 'write_failed');
+    stop.released = true;
+    throw stop;
+  };
+  process.stderr.write = (chunk) => { said += String(chunk); return true; };
   try {
     return fn();
   } catch (e) {
@@ -264,11 +276,15 @@ function quietly(fn) {
 function writeOutputs(project, outputs, changed) {
   const dir = path.join(project, 'docs', 'product');
   const lock = quietly(() => acquireReservationsLock(path.join(dir, '.product-stage.lock.json')));
+  let released = false;
   try {
     const writes = changed.map((rel) => ({ target: path.join(dir, rel), content: outputs.get(rel), within: dir }));
     quietly(() => writeAllOrNothing(lock, writes, 'product merge-regen'));
+  } catch (e) {
+    released = e instanceof Stop && e.released === true;
+    throw e;
   } finally {
-    releaseReservationsLock(lock);
+    if (!released) releaseReservationsLock(lock);
   }
 }
 
@@ -277,6 +293,7 @@ function run(args) {
   assertToplevel(a.project);
   assertAncestor(a.project, a.old, a.base);
   assertAncestor(a.project, a.old, a.head);
+  assertMergeBase(a.project, a.old, a.base, a.head);
   const snaps = [a.old, a.base, a.head].map((sha1) => readSnapshot(a.project, sha1));
   const merged = mergeSnapshots(snaps);
   const outputs = collectOutputs(merged, derive(snaps[2], merged, pickGenerated(snaps)));
