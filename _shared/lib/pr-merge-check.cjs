@@ -362,4 +362,4 @@ function cmdPrMergeCheck(_sub, rest) {
   return emitExit(result.exit, `${JSON.stringify(result.report)}\n`, '');
 }
 
-module.exports = { cmdPrMergeCheck, mergeCheck, scopeOfCall, requiredChecks, bugResolves, MergeCheckError };
+module.exports = { cmdPrMergeCheck, mergeCheck, scopeOfCall, requiredChecks, bugResolves, ciDecision, MergeCheckError };

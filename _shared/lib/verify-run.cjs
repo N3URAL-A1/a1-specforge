@@ -24,6 +24,7 @@ const affectedLib = require('./verify-affected.cjs');
 const lockLib = require('./verify-lock.cjs');
 const runnerLib = require('./verify-runner-path.cjs');
 const W = require('./verify-wrapper.cjs');
+const vdest = require('./verify-destructive.cjs'); // spec 058: the pre-spawn gate destructive-test-sandbox-gate
 const { redOutput } = require('./verify-red-output.cjs');
 
 const { VerifyError } = vb;
@@ -659,6 +660,8 @@ const pairs = (commands, key) => commands.flatMap((c) => c[key].map((id) => ({ c
  * @param {{project:string, base?:string, affected?:boolean (run the measured subset, spec 027 FR-006; never with base), timeoutMs?:number, noCache?:boolean, lazyBase?:boolean (merge-check only; needs noCache and base, spec 027 FR-011), runner?:boolean (lazy path only: run suites through the base runner, FR-013), host?:{platform?:string, probeTimeoutMs?:number, spawn?:Function}}} opts host: test injection of the platform / probe;
  *   noCache: never read or write the
  *   sha + command-hash result cache (merge-check sets it: a cache file is writable by the code under test)
+ * Spec 058: `destructiveOnly: true` (the preflight `verify destructive-check`) returns `{ destructive: <gate result> }` right after the gate call, before the
+ *   lock, the tmp dir and every spawn; any earlier assert (wrapper_required, env_missing, ...) still throws, so the preflight and the run share one prelude.
  * @returns {object} the verify_run record; throws VerifyError (exit 2)
  */
 function runVerify(opts) {
@@ -697,6 +700,12 @@ function runVerify(opts) {
   W.assertClosed(plan.wrapperPolicy, [...timed.commands, ...headTimed.commands]); // spec 037 FR-004, FR-011: before any spawn, before the lock
   W.assertHullClosed(outer, [...timed.commands, ...headTimed.commands]); // spec 043 FR-015: required and a command without the hull: outer_sandbox_required, nothing started
   if (plan.wrapperPolicy.declared) W.assertSource(project, wrapperSha, plan.wrapperPolicy); // the dirs exist as trees at the export commit, no escaping link, no snapshot entry
+  // Spec 058 (feature 065): a run with any bare command stops, before the lock, the tmp dir and every spawn, when the test code of a side that
+  // will run holds an unguarded destructive pattern (or cannot be scanned). The same call answers the preflight `verify destructive-check`.
+  const dgPlan = { project, baseSha, head, live: opts.base === undefined, baseCommands: timed.commands, headCommands: headTimed.commands };
+  const destructive = vdest.destructiveGate(dgPlan, sel, process.env, { isBareRun });
+  if (opts.destructiveOnly === true) return { destructive };
+  if (destructive.refuse) throw new VerifyError(destructive.reason, destructive.message.slice(destructive.reason.length + 2)); // the reason prefix of the message is dropped: the callers print `<reason>: <message>`
   // Spec 037 review fix: what the run is judged by is known before the first spawn (it needs only git). A wrapper script is
   // executed from the snapshot of the side it runs on, so a changed one must never act before a disposition covers it.
   const firstConfig = cfgGuard !== null && cfgGuard.base === null && cfgGuard.head !== null;
@@ -762,4 +771,4 @@ function runVerify(opts) {
 
 if (require.main === module && process.argv[2] === GROUP_RUNNER_FLAG) groupRunnerMain();
 
-module.exports = { VerifyError, resolveBase, runCommand, resolveCommands, gitSource, expandEach, runVerify, commandReason, isSourcePath, statusPaths, MAX_TIMEOUT_MS };
+module.exports = { VerifyError, resolveBase, runCommand, resolveCommands, gitSource, expandEach, runVerify, commandReason, isSourcePath, statusPaths, isBareRun, destructiveGate: vdest.destructiveGate, MAX_TIMEOUT_MS };

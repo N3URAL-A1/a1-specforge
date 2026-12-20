@@ -71,6 +71,8 @@ function destructiveGate(plan, sel, env, deps) {
   const cmds = [...(plan.baseCommands || []), ...(plan.headCommands || [])];
   const active = cmds.some((c) => bare(c, env));
   if (!active) return { active: false, refuse: false, reason: null, message: null, base: emptySide('inactive'), head: emptySide('inactive'), findings: 0, unscannable: 0 };
+  // No git commit (not a repository, or no commit yet): there is no tree to read, and `verify run` runs such a project as before (spec 017); the sides say `no_git`.
+  if (plan.head === null || plan.head === undefined) return { active: true, refuse: false, reason: null, message: null, base: emptySide('no_git'), head: emptySide('no_git'), findings: 0, unscannable: 0 };
   const source = env && typeof env === 'object' ? env : process.env;
   const bins = Array.from(scan.binPathsOf(sel.compareBase ? plan.baseCommands : plan.headCommands));
   let base;
