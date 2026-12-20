@@ -558,6 +558,7 @@ function main() {
       }
       else if (sub === 'review-record' || sub === 'review-evidence') { require(path.join(__dirname, 'lib', 'pr-review-record.cjs')).cmdPrReview(sub, rest); return; }
       else if (sub === 'findings') { require(path.join(__dirname, 'lib', 'pr-findings.cjs')).cmdPrFindings(rest); return; }
+      else if (sub === 'branch-delete') { require(path.join(__dirname, 'lib', 'pr-branch-delete.cjs')).cmdPrBranchDelete(rest); return; }
       else usage(`unknown pr subcommand: ${sub}`);
     } else if (group === 'phantom') {
       if (sub === 'check') {
