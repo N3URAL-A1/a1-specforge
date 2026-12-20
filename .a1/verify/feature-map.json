@@ -601,6 +601,24 @@
       "timeout_ms": 30000
     },
     {
+      "id": "pr-branch-delete",
+      "title": "a1-tools pr branch-delete",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/pr-branch-delete.cjs"
+      ],
+      "reach": [
+        "bash",
+        "-c",
+        "A1_GATE_LOG_SKIP_ROOT=\"$PWD\" node _shared/a1-tools.cjs pr branch-delete 2>&1"
+      ],
+      "expect": {
+        "exit": 2,
+        "stdout": "\"reason\":\"usage\""
+      },
+      "timeout_ms": 30000
+    },
+    {
       "id": "probe",
       "title": "a1-tools probe",
       "kind": "cli",
@@ -1107,6 +1125,7 @@
       "kind": "cli",
       "paths": [
         "_shared/lib/workflow-budget.cjs",
+        "_shared/lib/workflow-lint-branch.cjs",
         "_shared/lib/workflow-lint-budget.cjs",
         "_shared/lib/workflow-lint-flow.cjs",
         "_shared/lib/workflow-lint-parallel.cjs",
