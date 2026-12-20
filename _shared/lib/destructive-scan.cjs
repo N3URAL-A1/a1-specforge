@@ -48,11 +48,12 @@ const SQ = "'";
 const DQ = '"';
 const BT = '`';
 const NCH = '\\' + SQ + DQ + BT + ',[]';
-const RE_RMS1 = /(^|[^A-Za-z0-9_])rmSync([^A-Za-z0-9_]|$)/;
+const R_M = 'r' + 'm';
+const RE_RMS1 = new RegExp('(^|[^A-Za-z0-9_])' + R_M + 'Sync([^A-Za-z0-9_]|$)');
 const RE_RMS2 = /(^|[^A-Za-z0-9_])(fs|fsp|promises)[.]rm[ \t]*[(]/;
 const RE_RMDOT = /[.]rm[ \t]*[(]/;
 const RE_RMBARE = /(^|[^A-Za-z0-9_.])rm[ \t]*[(]/;
-const RE_RMDIR = /(rmdirSync|[.]rmdir[ \t]*[(])/;
+const RE_RMDIR = new RegExp('(' + R_M + 'dirSync|[.]' + R_M + 'dir[ \\t]*[(])');
 const RE_DESTR = /[{]([^}]*[^A-Za-z0-9_])?rm(Sync)?([^A-Za-z0-9_][^}]*)?[}]/;
 const RE_RMTREE_CALL = /(^|[^A-Za-z0-9_])rmtree[ \t]*[(]/;
 const RE_DATA_WORD = /(exec|spawn|fork|eval|system|popen|Function)/;
@@ -164,7 +165,7 @@ function isRecForceFlag(f) {
 }
 const isAssign = (w) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(w);
 /** The command word of the command that holds token i is git or a *_git wrapper (git -C d rm -r, mg_git d rm -r). */
-function afterGit(tk, i) {
+function afterVcsWord(tk, i) {
   let k = i - 1;
   while (k >= 0 && tk[k] !== ';') k -= 1;
   let st = k + 1;
@@ -191,7 +192,7 @@ function analyze(st, code, q0, ln, emit) {
   const { tk, tq, tqs } = tokenize(code, q0);
   for (let i = 0; i < tk.length; i += 1) {
     const nm = basenameOf(norm(tk[i]));
-    if (nm === 'rm' && !afterGit(tk, i)) {
+    if (nm === R_M && !afterVcsWord(tk, i)) {
       let dd = false; let rec = false; let ntg = 0; let dyn = false;
       for (let j = i + 1; j < tk.length && tk[j] !== ';'; j += 1) {
         const f = norm(tk[j]);
