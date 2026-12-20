@@ -99,27 +99,72 @@ function mergeBody(docs, archives, conflicts) {
   return { body: unchanged ? `${parts.before}${b.section}${parts.after}` : core.rebuildSection(parts, intro, kept), overflow };
 }
 
+const firstEligibleOf = (features) => {
+  const id = mods.firstEligible(features, mods.statusMap(features));
+  return id === undefined ? null : id;
+};
+
+/** True when the head's move of `next` is exactly what `product cancel` does (product-cmd-progress.cjs): it cancelled the feature the old cursor pointed at. */
+function headMovedNextByCancel(oFm, hFm) {
+  if (typeof oFm.next !== 'string' || !Array.isArray(oFm.features) || !Array.isArray(hFm.features)) return false;
+  const was = oFm.features.find((f) => f.id === oFm.next);
+  const now = hFm.features.find((f) => f.id === oFm.next);
+  const cancelled = was !== undefined && was.status !== 'cancelled' && now !== undefined && now.status === 'cancelled';
+  return cancelled && hFm.next === firstEligibleOf(hFm.features);
+}
+
 /**
- * The `next` cursor is derived state the CLI moves (first eligible feature, else null) when a feature is finished or cancelled. When the head
- * moved it and the base did not, the merged cursor is recomputed over the merged features (the base's own feature changes may have made the
- * head's cursor stale); when only the base moved it, its value stays. A cursor left on a cancelled feature is repaired by the same rule.
+ * Only `product cancel` moves the `next` cursor (first eligible feature, else null). When the head moved it that way and the base did not,
+ * the cursor is recomputed over the merged features (the base's own changes may have made the head's value stale). Any other move is an
+ * ordinary field change (the changed side wins; both sides moved it differently is a conflict of the three-way). A cursor that points at
+ * a feature cancelled by the other side is repaired by the same rule, as the serial cancel would have left it.
  */
 function repairNext(fm, docs) {
   if (!Array.isArray(fm.features)) return fm;
-  const [o, b, h] = docs.map((d) => d.fm.next);
-  const recompute = () => {
-    const eligible = mods.firstEligible(fm.features, mods.statusMap(fm.features));
-    return { ...fm, next: eligible === undefined ? null : eligible };
-  };
-  if (h !== o && b === o) return recompute();
+  const [o, b, h] = docs.map((d) => d.fm);
+  if (b.next === o.next && h.next !== o.next && headMovedNextByCancel(o, h)) return { ...fm, next: firstEligibleOf(fm.features) };
   const target = typeof fm.next === 'string' ? fm.features.find((f) => f.id === fm.next) : undefined;
-  return target !== undefined && target.status === 'cancelled' ? recompute() : fm;
+  return target !== undefined && target.status === 'cancelled' ? { ...fm, next: firstEligibleOf(fm.features) } : fm;
+}
+
+const sameJson = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+
+/** Ids whose entry (milestone or feature) changed to the very same value on both sides: [id]. */
+function sameChangedIds(docs) {
+  const [o, b, h] = docs.map((d) => d.fm);
+  const out = [];
+  for (const key of ['milestones', 'features']) {
+    const om = new Map((Array.isArray(o[key]) ? o[key] : []).map((e) => [e.id, e]));
+    const hm = new Map((Array.isArray(h[key]) ? h[key] : []).map((e) => [e.id, e]));
+    for (const be of Array.isArray(b[key]) ? b[key] : []) {
+      const he = hm.get(be.id);
+      const oe = om.get(be.id) || {};
+      if (he !== undefined && Object.keys(be).some((k) => sameJson(be[k], he[k]) && !sameJson(oe[k], be[k]))) out.push(be.id);
+    }
+  }
+  return out;
+}
+
+/**
+ * The CLI event happened on both sides: an entry changed to the same value by both PRs and both PRs wrote a changelog line naming it. The
+ * serial CLI applies the second one as a no-op (or refuses it) and writes no second line, so the merge would differ: fail closed.
+ */
+function sameChangeConflicts(docs, archives, conflicts) {
+  const [o, b, h] = docs.map((d) => core.splitChangelog(d.body));
+  if (![o, b, h].every((s) => s.has)) return;
+  const all = (s, a) => [...a.entries, ...s.entries];
+  const oldAll = all(o, archives.o);
+  const added = [core.multisetDiff(all(b, archives.b), oldAll), core.multisetDiff(all(h, archives.h), oldAll)];
+  for (const id of sameChangedIds(docs)) {
+    if (added.every((lines) => lines.some((l) => l.includes(id)))) conflicts.push({ id, field: '(same-change)' });
+  }
 }
 
 function mergeRoadmap(snaps, archives, conflicts) {
   const docs = snaps.map((s) => parseDoc(s.roadmap, 'roadmap'));
   for (const d of docs) checkRoadmap(d.fm, 'roadmap_invalid');
   const fm = repairNext(core.mergeRoadmapFm(docs[0].fm, docs[1].fm, docs[2].fm, conflicts), docs);
+  sameChangeConflicts(docs, archives, conflicts);
   const { body, overflow } = mergeBody(docs, archives, conflicts);
   if (conflicts.length === 0) checkRoadmap(fm, 'merged_roadmap_invalid');
   return { fm, overflow, text: core.renderRoadmap(serializeNestedFrontmatter(fm, PRODUCT_ROADMAP_KEY_ORDER), body) };

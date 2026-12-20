@@ -155,7 +155,7 @@
       "product-modules/run-files.sh": 6,
       "a1-fix-class-sweep/run-tests.sh": 5,
       "a1-metrics/run-tests.sh": 4,
-      "a1-merge-lane/run-tests.sh": 5,
+      "a1-merge-lane/run-tests.sh": 197,
       "a1-worktree/run-tests.sh": 5,
       "a1-code-scope/run-tests.sh": 3,
       "a1-depth-pass/run-tests.sh": 2,

@@ -16,6 +16,7 @@ const REGULAR_MODE = '100644';
 const TOP_FILES = new Set(['ROADMAP.md', 'index.json', 'NEXT.md', 'CHANGELOG-archive.md']);
 const FEATURE_PATH_RE = /^features\/([^/]+)\/feature\.md$/;
 const AUDIT_PATH_RE = /^audits\/([A-Za-z0-9._-]+\.md)$/;
+const TOP_AUDIT_RE = /^audits\/[^/]+\.md$/;
 const DIR_SLOT_RE = /^features(?:\/[^/]+)?$/; // a file or link where `features` or `features/<id>` must be a directory
 
 /** An early end with a fixed exit code and result enum (the command turns it into one JSON line). */
@@ -63,8 +64,9 @@ function selectGenerated(entries) {
     if (TOP_FILES.has(rel) || FEATURE_PATH_RE.test(rel)) {
       if (!inGeneratedSet(rel) || !regular) throw new Stop(2, 'path_outside_set');
       out.push({ rel, oid: e.oid });
-    } else if (rel.startsWith('audits/')) {
-      // an audit file feeds index.json: a name the CLI would not read, a link or a nested path must not be skipped silently
+    } else if (TOP_AUDIT_RE.test(rel)) {
+      // the CLI reads exactly the plain `.md` files directly below audits/ (readAuditsBlock): such an entry that is a link or has a name it
+      // cannot read must not be skipped silently; any other entry (other extension, sub-directory) is not read by the CLI either, so it is skipped
       if (!regular || !AUDIT_PATH_RE.test(rel)) throw new Stop(2, 'path_outside_set');
       out.push({ rel, oid: e.oid });
     } else if (rel === 'VISION.md') {

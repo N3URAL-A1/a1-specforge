@@ -128,12 +128,28 @@ for (const c of CONFLICTS) {
   });
 }
 
-t('RG-CONFLICT-SAMEVALUE both sides set the same value: no conflict', () => {
-  const same = [['edit', '--by', '001-alpha', '--title', 'Alpha shared']];
-  const p = buildPair('regen-samevalue', { a: same, b: same, dayA: DAY2, dayB: DAY3, noSerial: true });
+t('RG-CONFLICT-SAMEVALUE the same CLI event on both sides (both cancel one feature) is exit 1 conflict (same-change): the serial CLI writes ONE line', () => {
+  const cancel = [['cancel', '--by', '002-beta', '--reason', 'r']];
+  const p = buildPair('regen-samevalue', { a: cancel, b: cancel, dayA: DAY2, dayB: DAY3 });
+  const lines = (text) => text.split('\n').filter((l) => l.includes("'002-beta' cancelled"));
+  assert.strictEqual(lines(git(p.repo, ['show', 'serial:docs/product/ROADMAP.md']).out).length, 1, 'the serial CLI is expected to write one line');
+  const before = treeHash(p.repo);
   const r = regen(p, ['--write']);
+  assert.strictEqual(r.code, 1, `exit ${r.code}: ${r.out.slice(0, 200)}`);
+  const j = parsed(r);
+  assert.strictEqual(j.result, 'conflict');
+  assert.ok(j.conflicts.some((c) => c.id === '002-beta' && c.field === '(same-change)'), JSON.stringify(j.conflicts));
+  assert.strictEqual(treeHash(p.repo), before);
+});
+
+t('RG-CONFLICT-SAMEVALUE-NOLOG both sides hand-edit one field to the same value and write no changelog line: no conflict, equal to either side', () => {
+  const p = buildPair('regen-samevalue-nolog', { a: [], b: [], dayA: DAY2, dayB: DAY3 });
+  const edit = (d) => L.editFile(path.join(d, 'ROADMAP.md'), /(id: 001-alpha\n(?:.*\n)*?\s+title: )Alpha\n/, '$1Alpha edited\n');
+  const base = L.variantOn(p, edit);
+  const head = L.variantOn(p, (d) => { edit(d); fs.writeFileSync(path.join(d, '..', '..', 'other.txt'), 'x\n'); });
+  const r = regen(p, ['--write'], { old: p.O, base, head });
   assert.strictEqual(r.code, 0, `exit ${r.code}: ${r.out.slice(0, 200)}`);
-  assert.strictEqual(regen(p, ['--check']).code, 0);
+  assert.ok(/title: "?Alpha edited"?\n/.test(fs.readFileSync(path.join(p.repo, PRODUCT_REL, 'ROADMAP.md'), 'utf8')), 'the shared edit is missing');
 });
 
 let badCount = 0;

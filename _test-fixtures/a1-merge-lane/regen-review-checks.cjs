@@ -216,6 +216,50 @@ t('RG-AUDITS-NAME an audits/ file the CLI would not read (a name outside the pat
   assert.strictEqual(treeHash(p.repo), before);
 });
 
+t('RG-AUDITS-SKIP entries below audits/ that the CLI does not read (other extension, sub-directory) are skipped, the answer equals the one without them', () => {
+  const p = buildPair('rv-audits-skip', PAIR);
+  const clean = variantOn(p, (d) => fs.writeFileSync(path.join(d, '..', '..', 'h1.txt'), 'x\n'), p.H);
+  const noisy = variantOn(p, (d) => {
+    fs.mkdirSync(path.join(d, 'audits', 'sub'), { recursive: true });
+    fs.writeFileSync(path.join(d, 'audits', 'notes.txt'), 'x\n');
+    fs.writeFileSync(path.join(d, 'audits', 'sub', 'deep.md'), 'x\n');
+    fs.writeFileSync(path.join(d, '..', '..', 'h1.txt'), 'x\n');
+  }, p.H);
+  const [r1, r2] = [clean, noisy].map((head) => regen(p, [], { old: p.O, base: p.A, head }));
+  assert.strictEqual(r2.code, 0, `exit ${r2.code}: ${r2.out.slice(0, 200)}`);
+  sameMap(printed(parsed(r2)), printed(parsed(r1)));
+});
+
+t('RG-AUDITS-LINK a top-level audits/*.md that is a link (mode 120000) is exit 2 path_outside_set', () => {
+  const p = buildPair('rv-audits-link', PAIR);
+  const head = variantOn(p, (d) => { fs.mkdirSync(path.join(d, 'audits')); fs.symlinkSync('../ROADMAP.md', path.join(d, 'audits', 'x.md')); }, p.H);
+  const r = regen(p, [], { old: p.O, base: p.A, head });
+  assert.strictEqual(r.code, 2, `exit ${r.code}: ${r.out.slice(0, 200)}`);
+  assert.strictEqual(parsed(r).result, 'path_outside_set');
+});
+
+const setNext = (to) => (d) => editFile(rm(d), /^next: .*$/m, `next: ${to}`);
+
+t('RG-NEXT-HAND a `next` the head set by hand (not by cancel) is an ordinary field change: the head value stays', () => {
+  const prep = (r) => L.editFile(path.join(r, PRODUCT_REL, 'ROADMAP.md'), /^next: null$/m, 'next: 001-alpha');
+  const p = buildPair('rv-next-hand', { prep, a: [['stage', '--by', '001-alpha', '--set', 'started']], b: [log('x')], dayA: DAY2, dayB: DAY3 });
+  const head = variantOn(p, setNext('002-beta'), p.H);
+  assert.strictEqual(regen(p, ['--write'], { old: p.O, base: p.A, head }).code, 0);
+  assert.ok(/^next: 002-beta$/m.test(fs.readFileSync(rm(path.join(p.repo, PRODUCT_REL)), 'utf8')), 'the hand-set cursor was replaced');
+});
+
+t('RG-NEXT-BOTH both sides moved `next` to different values is exit 1 conflict field next, nothing written', () => {
+  const prep = (r) => L.editFile(path.join(r, PRODUCT_REL, 'ROADMAP.md'), /^next: null$/m, 'next: 001-alpha');
+  const p = buildPair('rv-next-both', { prep, a: [], b: [], dayA: DAY2, dayB: DAY3 });
+  const base = variantOn(p, setNext('002-beta'));
+  const head = variantOn(p, (d) => { setNext('null')(d); fs.writeFileSync(path.join(d, '..', '..', 'h2.txt'), 'x\n'); });
+  const before = treeHash(p.repo);
+  const r = regen(p, ['--write'], { old: p.O, base, head });
+  assert.strictEqual(r.code, 1, `exit ${r.code}: ${r.out.slice(0, 200)}`);
+  assert.ok(parsed(r).conflicts.some((c) => c.id === 'ROADMAP.md' && c.field === 'next'), r.out.slice(0, 200));
+  assert.strictEqual(treeHash(p.repo), before);
+});
+
 const FAIL_RENAME = path.join(__dirname, 'fail-rename.cjs');
 const regenWith = (p, env) => cli(p.repo, ['product', 'merge-regen', '--old-base', p.O, '--base', p.A, '--head', p.H, '--write'], { NODE_OPTIONS: `--require ${FAIL_RENAME}`, ...env });
 

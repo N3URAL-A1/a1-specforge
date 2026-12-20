@@ -124,8 +124,14 @@ function buildPair(label, spec) {
   const H = commitAll(repo, 'pr b');
   let expected = null; // a pair with a real conflict has no serial result (the CLI itself refuses the second PR)
   if (!spec.noSerial) {
-    git(repo, ['checkout', '-q', '-b', 'serial', A]);
-    applyOps(repo, spec.dayB, spec.b);
+    if (spec.swap) { // the head ran on an EARLIER clock than the base: the serial truth applies the ops in clock order, B then A
+      git(repo, ['checkout', '-q', '-b', 'serial', O]);
+      applyOps(repo, spec.dayB, spec.b);
+      applyOps(repo, spec.dayA, spec.a);
+    } else {
+      git(repo, ['checkout', '-q', '-b', 'serial', A]);
+      applyOps(repo, spec.dayB, spec.b);
+    }
     expected = hashes(repo);
     commitAll(repo, 'serial result');
   }
