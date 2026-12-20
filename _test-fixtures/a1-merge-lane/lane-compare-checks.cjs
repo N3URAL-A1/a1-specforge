@@ -171,14 +171,13 @@ t('LN-SCRATCH-GUARD', () => { // only a directory this run created (below the te
   const lib = require('../../_shared/lib/pr-lane-diff.cjs');
   const mine = R.scratch('ln-scratch-guard');
   const foreign = R.path.join(mine, 'pr-lane-foreign'); // prefixed, but not directly below the temp dir
-  const plain = R.path.join(os.tmpdir(), `ln-guard-${process.pid}`); // directly below the temp dir, but not prefixed
+  const plain = R.path.dirname(mine); // the guard root: directly below the temp dir, but not prefixed
+  assert.strictEqual(R.path.dirname(plain), R.fs.realpathSync(os.tmpdir()), 'precondition: the guard root sits directly below the temp dir');
+  assert.ok(!R.path.basename(plain).startsWith('pr-lane-'), 'precondition: the guard root is not prefixed');
   R.fs.mkdirSync(foreign);
-  R.fs.mkdirSync(plain, { recursive: true });
-  try {
-    lib.disposeGitCtx({ scratch: foreign });
-    lib.disposeGitCtx({ scratch: plain });
-    assert.ok(R.fs.existsSync(foreign) && R.fs.existsSync(plain), 'a directory that is not a run scratch dir was removed');
-  } finally { R.fs.rmSync(plain, { recursive: true, force: true }); }
+  lib.disposeGitCtx({ scratch: foreign });
+  lib.disposeGitCtx({ scratch: plain });
+  assert.ok(R.fs.existsSync(foreign) && R.fs.existsSync(plain), 'a directory that is not a run scratch dir was removed');
 });
 
 t('LN-STDERR', () => { // one stderr line with the name of the failing call, nothing of what the call printed
