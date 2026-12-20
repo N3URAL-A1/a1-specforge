@@ -669,10 +669,10 @@ features:
   - id: 065-destructive-test-sandbox-gate
     milestone: continuous
     title: "Destructive-test sandbox gate: bare runs of unguarded destructive test code are refused before anything is spawned (Part C of the test-isolation split)"
-    status: planned
-    stage: null
+    status: in-flight
+    stage: complete
     depends_on: []
-    started: null
+    started: 2026-12-20
     finished: null
     spec_path: project/a1-specforge/spec/058-destructive-test-sandbox-gate.md
     plan_path: project/a1-specforge/plans/058-destructive-test-sandbox-gate-wave-plan.md
@@ -772,7 +772,6 @@ None.
 
 ## Changelog
 
-- **2026-12-09** — 051-codex-consent-via-oskar -> merge — stage transition via `product stage`
 - **2026-12-09** — 051-codex-consent-via-oskar -> origin-cleanup — stage transition via `product stage`
 - **2026-12-09** — 051-codex-consent-via-oskar -> done — stage transition via `product stage`
 - **2026-12-09** — feature.md created for '051-codex-consent-via-oskar' — formal spec/plan attached via `product feature-init`
@@ -872,6 +871,7 @@ None.
 - **2026-12-19** — feature.md created for '065-destructive-test-sandbox-gate' — formal spec/plan attached via `product feature-init`
 - **2026-12-20** — feature '066-merge-queue-relief' added — new feature via `product add-feature`
 - **2026-12-20** — feature.md created for '066-merge-queue-relief' — formal spec/plan attached via `product feature-init`
+- **2026-12-20** — 065-destructive-test-sandbox-gate -> complete — stage transition via `product stage`
 
 ## Appendix — migrated details
 
