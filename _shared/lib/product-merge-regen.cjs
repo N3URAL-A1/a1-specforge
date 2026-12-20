@@ -7,7 +7,8 @@
 //   no flag  prints the file list with sha256 and writes nothing;  --write  writes the files that differ (one all-or-nothing transaction);
 //   --check  writes nothing: exit 0 when the worktree's generated files equal the merge, exit 1 listing the differing paths.
 //   exit 0 ok / 1 conflict (the same field of the same id changed differently), schema (a source fails the product schema), modules_in_use,
-//   unsupported_removal, differs / 2 usage, ref_unreadable, path_outside_set, internal_error. A refusal writes NOTHING.
+//   unsupported_removal, differs / 2 usage, ref_unreadable, ref_not_ancestor (the old base must be an ancestor of base and head),
+//   project_not_toplevel, path_outside_set, write_failed, internal_error. A refusal writes NOTHING.
 // stdout is one JSON line of enums, ids and field names (ids and fields are shape-checked before they are printed), never file content.
 
 const fs = require('fs');
@@ -21,9 +22,10 @@ const rmGuard = require('./rm-guard.cjs');
 const { PRODUCT_ROADMAP_KEY_ORDER, PRODUCT_FEATURE_KEY_ORDER } = require('./product-schema.cjs');
 const { regenerateDerived } = require('./product-derived.cjs');
 const { derivedWrites } = require('./product-txn.cjs');
+const mods = require('./product-modules.cjs');
 const { validateRoadmapFm } = require('./product-validate.cjs');
 const core = require('./product-merge-core.cjs');
-const { Stop, SHA_RE, inGeneratedSet, readSnapshot } = require('./product-merge-snapshot.cjs');
+const { Stop, SHA_RE, inGeneratedSet, readSnapshot, assertAncestor, assertToplevel } = require('./product-merge-snapshot.cjs');
 
 const KNOWN_FLAGS = { 'old-base': 'string', base: 'string', head: 'string', project: 'string', write: 'bool', check: 'bool' };
 const MAX_ARG_LENGTH = 4096;
@@ -31,7 +33,8 @@ const SCRATCH_PREFIX = 'a1-regen-';
 const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 const SAFE_NAME_RE = /^[A-Za-z0-9._()-]{1,100}$/;
 const NEXT_UPDATED_RE = /^updated: \d{4}-\d{2}-\d{2}$/gm;
-const MAX_DETAIL = 200;
+const FIELD_RE = /^([A-Za-z0-9_.[\]]{1,100}):/;
+const SAFE_CODE_RE = /^[A-Z0-9_]{1,40}$/;
 const EXIT_OK = 0;
 const EXIT_NO = 1;
 const EXIT_UNVERIFIABLE = 2;
@@ -51,9 +54,15 @@ function parseDoc(text, what) {
   try { return parseNestedFrontmatter(text); } catch (e) { throw new Stop(1, 'schema', { reason: `${what}_unparsable` }); }
 }
 
+/** The field name a validator message starts with ("features[0].status: must be ..."); never the rest, which carries the PR's values. */
+function fieldOf(message) {
+  const m = FIELD_RE.exec(String(message));
+  return m === null ? 'unknown' : m[1];
+}
+
 function checkRoadmap(fm, reason) {
   const v = validateRoadmapFm(fm);
-  if (!v.valid) throw new Stop(1, 'schema', { reason, detail: String(v.errors[0]).slice(0, MAX_DETAIL) });
+  if (!v.valid) throw new Stop(1, 'schema', { reason, detail: fieldOf(v.errors[0]) });
   for (const k of ['milestones', 'features']) {
     if (core.duplicateIds(fm[k]).length > 0) throw new Stop(1, 'schema', { reason: 'duplicate_id' });
   }
@@ -79,17 +88,32 @@ function mergeBody(docs, archives, conflicts) {
   const parts = { before: pick('before', o.before, b.before, h.before), after: pick('after', o.after, b.after, h.after) };
   const intro = pick('intro', o.intro, b.intro, h.intro);
   const all = (s, a) => [...a.entries, ...s.entries]; // archive (older) first, then the window
-  const merged = core.unionWindow(all(o, archives.o), b.entries, all(b, archives.b), all(h, archives.h));
+  const oldAll = all(o, archives.o);
+  // a line the old base had that one side no longer has (removed or rewritten, not rotated into its archive) is a change of the same
+  // field on one side that the merge cannot judge: conflict, never silently kept or dropped
+  if ([all(b, archives.b), all(h, archives.h)].some((side) => core.multisetDiff(oldAll, side).length > 0)) conflicts.push({ id: 'ROADMAP.md', field: 'body.changelog' });
+  const merged = core.unionWindow(oldAll, b.entries, all(h, archives.h));
   const { kept, overflow } = core.rotate(merged);
   const unchanged = JSON.stringify(kept) === JSON.stringify(b.entries) && intro === b.intro;
   return { body: unchanged ? `${parts.before}${b.section}${parts.after}` : core.rebuildSection(parts, intro, kept), overflow };
 }
 
+/**
+ * `product cancel` moves the `next` cursor off the feature it cancels (first eligible feature, else null). Two PRs can leave the merged cursor on
+ * a feature the other PR cancelled, or on none: that state is repaired by the same rule. A cursor on a done feature is left as the CLI leaves it.
+ */
+function repairNext(fm) {
+  if (typeof fm.next !== 'string' || !Array.isArray(fm.features)) return fm;
+  const target = fm.features.find((f) => f.id === fm.next);
+  if (target !== undefined && target.status !== 'cancelled') return fm;
+  const eligible = mods.firstEligible(fm.features, mods.statusMap(fm.features));
+  return { ...fm, next: eligible === undefined ? null : eligible };
+}
+
 function mergeRoadmap(snaps, archives, conflicts) {
   const docs = snaps.map((s) => parseDoc(s.roadmap, 'roadmap'));
-  checkRoadmap(docs[1].fm, 'roadmap_invalid');
-  checkRoadmap(docs[2].fm, 'roadmap_invalid');
-  const fm = core.mergeRoadmapFm(docs[0].fm, docs[1].fm, docs[2].fm, conflicts);
+  for (const d of docs) checkRoadmap(d.fm, 'roadmap_invalid');
+  const fm = repairNext(core.mergeRoadmapFm(docs[0].fm, docs[1].fm, docs[2].fm, conflicts));
   const { body, overflow } = mergeBody(docs, archives, conflicts);
   if (conflicts.length === 0) checkRoadmap(fm, 'merged_roadmap_invalid');
   return { fm, overflow, text: core.renderRoadmap(serializeNestedFrontmatter(fm, PRODUCT_ROADMAP_KEY_ORDER), body) };
@@ -154,20 +178,16 @@ function pickGenerated(snaps) {
   return stamps.sort().pop();
 }
 
-function copyOptional(project, scratch) {
-  const src = path.join(project, 'docs', 'product');
-  const vision = path.join(src, 'VISION.md');
-  if (fs.existsSync(vision) && fs.lstatSync(vision).isFile()) fs.copyFileSync(vision, path.join(scratch, 'VISION.md'));
-  const audits = path.join(src, 'audits');
-  if (!fs.existsSync(audits) || !fs.lstatSync(audits).isDirectory()) return;
+/** VISION.md and audits/*.md of the head ref (the two non-generated sources of index.json), so the same refs always give the same bytes. */
+function writeSources(snap, scratch) {
+  if (snap.vision !== null) fs.writeFileSync(path.join(scratch, 'VISION.md'), snap.vision);
+  if (snap.audits.size === 0) return;
   fs.mkdirSync(path.join(scratch, 'audits'));
-  for (const e of fs.readdirSync(audits, { withFileTypes: true })) {
-    if (e.isFile()) fs.copyFileSync(path.join(audits, e.name), path.join(scratch, 'audits', e.name));
-  }
+  for (const [name, text] of snap.audits) fs.writeFileSync(path.join(scratch, 'audits', name), text);
 }
 
 /** index.json and NEXT.md from regenerateDerived in a scratch dir that holds the merged feature files; the two clock reads are set from `generated`. */
-function derive(project, merged, generated) {
+function derive(headSnap, merged, generated) {
   const tmpRoot = fs.realpathSync(os.tmpdir());
   const scratch = fs.mkdtempSync(path.join(tmpRoot, SCRATCH_PREFIX));
   try {
@@ -175,7 +195,7 @@ function derive(project, merged, generated) {
       fs.mkdirSync(path.join(scratch, 'features', id), { recursive: true });
       fs.writeFileSync(path.join(scratch, 'features', id, 'feature.md'), text);
     }
-    copyOptional(project, scratch);
+    writeSources(headSnap, scratch);
     const d = regenerateDerived(scratch, merged.roadmap.fm);
     if (d.moduleError) throw new Stop(1, 'modules_in_use');
     if ((d.nextMd.match(NEXT_UPDATED_RE) || []).length !== 1) throw new Stop(1, 'schema', { reason: 'next_md_shape' });
@@ -205,7 +225,7 @@ function listing(outputs) { return [...outputs.keys()].sort().map((rel) => ({ pa
 function onDisk(dir, rel) {
   const f = path.join(dir, rel);
   let st = null;
-  try { st = fs.lstatSync(f); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  try { st = fs.lstatSync(f); } catch (e) { if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') throw e; }
   return st !== null && st.isFile() ? fs.readFileSync(f, 'utf8') : null;
 }
 
@@ -222,11 +242,31 @@ function listFeatureFiles(dir) {
   return fs.readdirSync(fd).map((id) => `features/${id}/feature.md`);
 }
 
-function writeOutputs(dir, outputs, changed) {
-  const lock = acquireReservationsLock(path.join(dir, '.product-stage.lock.json'));
+/**
+ * Runs the transaction helper, which ends a failed write with process.exit and a stderr line: that end becomes a Stop (exit 2, one JSON line).
+ * Its guards (links, targets outside the directory) refuse before the first write, so no separate precheck is needed.
+ */
+function quietly(fn) {
+  const realExit = process.exit;
+  const realWrite = process.stderr.write;
+  process.exit = () => { throw new Stop(2, 'write_failed'); };
+  process.stderr.write = () => true;
+  try {
+    return fn();
+  } catch (e) {
+    throw e instanceof Stop ? e : new Stop(2, 'write_failed'); // an errno from the lock or the rename: the same refusal, no message
+  } finally {
+    process.exit = realExit;
+    process.stderr.write = realWrite;
+  }
+}
+
+function writeOutputs(project, outputs, changed) {
+  const dir = path.join(project, 'docs', 'product');
+  const lock = quietly(() => acquireReservationsLock(path.join(dir, '.product-stage.lock.json')));
   try {
     const writes = changed.map((rel) => ({ target: path.join(dir, rel), content: outputs.get(rel), within: dir }));
-    writeAllOrNothing(lock, writes, 'product merge-regen');
+    quietly(() => writeAllOrNothing(lock, writes, 'product merge-regen'));
   } finally {
     releaseReservationsLock(lock);
   }
@@ -234,9 +274,12 @@ function writeOutputs(dir, outputs, changed) {
 
 function run(args) {
   const a = parseArgs(args);
+  assertToplevel(a.project);
+  assertAncestor(a.project, a.old, a.base);
+  assertAncestor(a.project, a.old, a.head);
   const snaps = [a.old, a.base, a.head].map((sha1) => readSnapshot(a.project, sha1));
   const merged = mergeSnapshots(snaps);
-  const outputs = collectOutputs(merged, derive(a.project, merged, pickGenerated(snaps)));
+  const outputs = collectOutputs(merged, derive(snaps[2], merged, pickGenerated(snaps)));
   const dir = path.join(a.project, 'docs', 'product');
   const files = listing(outputs);
   if (a.mode === 'plan') return { exit: EXIT_OK, body: { ok: true, mode: 'plan', files } };
@@ -246,13 +289,14 @@ function run(args) {
     return { exit: diff.length === 0 ? EXIT_OK : EXIT_NO, body: { ok: diff.length === 0, ...(diff.length === 0 ? {} : { result: 'differs' }), mode: 'check', differing: diff, files } };
   }
   if (extra.length > 0) throw new Stop(1, 'unsupported_removal'); // a generated file the merge drops would have to be deleted: never done here
-  writeOutputs(dir, outputs, changed);
+  writeOutputs(a.project, outputs, changed);
   return { exit: EXIT_OK, body: { ok: true, mode: 'write', written: changed, files } };
 }
 
 function failure(e) {
   if (e instanceof Stop) return { exit: e.exit, body: { ok: false, result: e.result, ...e.extra } };
-  return { exit: EXIT_UNVERIFIABLE, body: { ok: false, result: 'internal_error', detail: String((e && e.message) || e).split('\n')[0].slice(0, MAX_DETAIL) } };
+  const code = e && typeof e.code === 'string' && SAFE_CODE_RE.test(e.code) ? { detail: e.code } : {}; // an errno name, never a message (it may carry a path or a value)
+  return { exit: EXIT_UNVERIFIABLE, body: { ok: false, result: 'internal_error', ...code } };
 }
 
 function cmdProductMergeRegen(args) {

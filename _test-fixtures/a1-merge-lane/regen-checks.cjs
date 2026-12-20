@@ -18,11 +18,19 @@ const PAIRS = [
   { name: 'two-add-feature-two-days', a: [add('003-gamma', 'Gamma')], b: [add('004-delta', 'Delta')], dayA: DAY2, dayB: DAY3 },
   { name: 'stage-plus-changelog', a: [stage('001-alpha', 'started'), log('alpha note')], b: [stage('002-beta', 'started'), log('beta note')], dayA: DAY2, dayB: DAY3 },
   { name: 'one-feature-edited-twice', a: [['edit', '--by', '001-alpha', '--title', 'Alpha renamed']], b: [stage('001-alpha', 'started'), stage('001-alpha', 'complete')], dayA: DAY2, dayB: DAY3 },
-  { name: 'overflow-b-rotates', prep: (r) => L.fillChangelog(r, 99), a: [log('a one')], b: [log('b one'), log('b two')], dayA: DAY2, dayB: DAY3 },
-  { name: 'overflow-both-rotate', prep: (r) => L.fillChangelog(r, 100), a: [log('a one')], b: [log('b one')], dayA: DAY2, dayB: DAY3 },
-  { name: 'milestone-and-feature', a: [['add-milestone', '--id', 'm2', '--title', 'Two'], ['add-feature', '--id', '003-gamma', '--milestone', 'm2', '--title', 'Gamma']], b: [add('004-delta', 'Delta')], dayA: DAY2, dayB: DAY3 },
+  { name: 'overflow-b-rotates', prep: (r) => L.fillChangelog(r, L.WINDOW_LIMIT - 1), a: [log('a one')], b: [log('b one'), log('b two')], dayA: DAY2, dayB: DAY3 },
+  { name: 'overflow-both-rotate', prep: (r) => L.fillChangelog(r, L.WINDOW_LIMIT), a: [log('a one')], b: [log('b one')], dayA: DAY2, dayB: DAY3 },
+  {
+    name: 'milestone-and-feature',
+    a: [['add-milestone', '--id', 'm2', '--title', 'Two'], ['add-feature', '--id', '003-gamma', '--milestone', 'm2', '--title', 'Gamma']],
+    b: [add('004-delta', 'Delta')], dayA: DAY2, dayB: DAY3,
+  },
   { name: 'done-and-dependent', a: [stage('001-alpha', 'done')], b: [add('003-gamma', 'Gamma', ['--depends-on', '001-alpha'])], dayA: DAY2, dayB: DAY3 },
-  { name: 'two-feature-init', a: [add('003-gamma', 'Gamma'), ['feature-init', '--id', '003-gamma']], b: [add('004-delta', 'Delta'), ['feature-init', '--id', '004-delta', '--spec-path', 'spec/x.md']], dayA: DAY2, dayB: DAY3 },
+  {
+    name: 'two-feature-init',
+    a: [add('003-gamma', 'Gamma'), ['feature-init', '--id', '003-gamma']],
+    b: [add('004-delta', 'Delta'), ['feature-init', '--id', '004-delta', '--spec-path', 'spec/x.md']], dayA: DAY2, dayB: DAY3,
+  },
   { name: 'cancel-and-changelog', a: [['cancel', '--by', '002-beta', '--reason', 'dropped']], b: [log('beta note'), stage('001-alpha', 'started')], dayA: DAY2, dayB: DAY3 },
 ];
 
@@ -86,10 +94,9 @@ t('RG-UNION the changelog window is a union ordered by date; an identical line o
   const idxEarly = lines.findIndex((l) => l.includes('early line'));
   const idxLate = lines.findIndex((l) => l.includes('late line'));
   assert.ok(idxEarly >= 0 && idxLate >= 0 && idxEarly < idxLate, 'date order lost (concatenation)');
-  const p2 = buildPair('regen-union-dup', { a: [same], b: [same], dayA: DAY2, dayB: DAY2, });
+  const p2 = buildPair('regen-union-dup', { a: [same], b: [same], dayA: DAY2, dayB: DAY2_LATER });
   assert.strictEqual(regen(p2, ['--write']).code, 0);
-  const l2 = fs.readFileSync(path.join(p2.repo, PRODUCT_REL, 'ROADMAP.md'), 'utf8').split('\n').filter((l) => l.includes('same line'));
-  assert.strictEqual(l2.length, 1, 'duplicate line kept');
+  sameMap(hashes(p2.repo), p2.expected); // the same line written by both PRs on one day stays twice, as the serial application writes it
   const p3 = buildPair('regen-union-twice', { a: [log('a only')], b: [log('twice'), log('twice')], dayA: DAY2, dayB: DAY3 });
   assert.strictEqual(regen(p3, ['--write']).code, 0);
   sameMap(hashes(p3.repo), p3.expected); // one PR that wrote the same line twice keeps both lines, as the serial application does
@@ -98,7 +105,11 @@ t('RG-UNION the changelog window is a union ordered by date; an identical line o
 const CONFLICTS = [
   { label: 'RG-CONFLICT-1', id: '001-alpha', field: 'stage', a: [stage('001-alpha', 'started')], b: [stage('001-alpha', 'complete')] },
   { label: 'RG-CONFLICT-2', id: '001-alpha', field: 'title', a: [['edit', '--by', '001-alpha', '--title', 'Alpha A']], b: [['edit', '--by', '001-alpha', '--title', 'Alpha B']] },
-  { label: 'RG-CONFLICT-3', id: 'm1', field: 'status', a: [['markers', '--level', 'milestone', '--id', 'm1', '--set', 'in-progress']], b: [['markers', '--level', 'milestone', '--id', 'm1', '--set', 'done']] },
+  {
+    label: 'RG-CONFLICT-3', id: 'm1', field: 'status',
+    a: [['markers', '--level', 'milestone', '--id', 'm1', '--set', 'in-progress']],
+    b: [['markers', '--level', 'milestone', '--id', 'm1', '--set', 'done']],
+  },
   { label: 'RG-CONFLICT-4', id: '003-gamma', field: 'title', a: [add('003-gamma', 'Gamma A')], b: [add('003-gamma', 'Gamma B')] },
 ];
 
@@ -164,7 +175,7 @@ for (const c of SCHEMA_CASES) {
 const PATH_CASES = [
   { label: 'dirname', fn: (d) => { fs.mkdirSync(path.join(d, 'features', 'Bad_Dir')); fs.writeFileSync(path.join(d, 'features', 'Bad_Dir', 'feature.md'), 'x\n'); } },
   { label: 'space', fn: (d) => { fs.mkdirSync(path.join(d, 'features', 'a b')); fs.writeFileSync(path.join(d, 'features', 'a b', 'feature.md'), 'x\n'); } },
-  { label: 'symlink', fn: (d) => { fs.rmSync(path.join(d, 'NEXT.md')); fs.symlinkSync('ROADMAP.md', path.join(d, 'NEXT.md')); } },
+  { label: 'symlink', fn: (d) => { fs.unlinkSync(path.join(d, 'NEXT.md')); fs.symlinkSync('ROADMAP.md', path.join(d, 'NEXT.md')); } },
 ];
 
 for (const c of PATH_CASES) {
@@ -181,7 +192,7 @@ for (const c of PATH_CASES) {
 
 t('RG-REMOVAL a feature.md removed by one side is exit 1 unsupported_removal, nothing written (a delete is never done here)', () => {
   const p = buildPair('regen-removal', PAIRS[0]);
-  const head = badHead(p, (d) => fs.rmSync(path.join(d, 'features', '001-alpha', 'feature.md')));
+  const head = badHead(p, (d) => fs.unlinkSync(path.join(d, 'features', '001-alpha', 'feature.md')));
   const before = treeHash(p.repo);
   const r = regen(p, ['--write'], { old: p.O, base: p.A, head });
   assert.strictEqual(r.code, 1, `exit ${r.code}: ${r.out.slice(0, 200)}`);
@@ -248,7 +259,7 @@ t('RG-CHECK-ONEBYTE one changed byte or a missing file is exit 1 and names exact
   assert.strictEqual(c1.code, 1);
   assert.deepStrictEqual(parsed(c1).differing, ['NEXT.md']);
   regen(p, ['--write']);
-  fs.rmSync(path.join(p.repo, PRODUCT_REL, 'features', '001-alpha', 'feature.md'));
+  fs.unlinkSync(path.join(p.repo, PRODUCT_REL, 'features', '001-alpha', 'feature.md'));
   const c2 = regen(p, ['--check']);
   assert.strictEqual(c2.code, 1);
   assert.deepStrictEqual(parsed(c2).differing, ['features/001-alpha/feature.md']);

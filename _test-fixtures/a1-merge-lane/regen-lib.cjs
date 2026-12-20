@@ -15,7 +15,7 @@ const DAY0 = '2026-12-01T10:00:00.000Z';
 const DAY2 = '2026-12-02T09:00:00.000Z';
 const DAY2_LATER = '2026-12-02T15:30:00.000Z';
 const DAY3 = '2026-12-03T09:00:00.000Z';
-const WINDOW_LIMIT = 100;
+const { CHANGELOG_ROTATION_LIMIT: WINDOW_LIMIT } = require('../../_shared/lib/product-txn.cjs');
 
 function sha256(buf) { return crypto.createHash('sha256').update(buf).digest('hex'); }
 
@@ -133,6 +133,25 @@ function buildPair(label, spec) {
   return { repo, O, A, H, expected };
 }
 
+let variantCount = 0;
+
+/** A new commit on a new branch on top of `from` (default: the old base O) whose docs/product files are changed by fn(productDir); returns the sha. */
+function variantOn(p, fn, from) {
+  variantCount += 1;
+  git(p.repo, ['checkout', '-q', '-f', '-b', `variant-${variantCount}`, from || p.O]);
+  fn(path.join(p.repo, PRODUCT_REL));
+  const sha = commitAll(p.repo, 'variant');
+  git(p.repo, ['checkout', '-q', '-f', 'pr-b']);
+  return sha;
+}
+
+/** Replace the first match of re in a file (the pattern must exist). */
+function editFile(file, re, to) {
+  const text = fs.readFileSync(file, 'utf8');
+  assert.ok(re.test(text), `fixture pattern not found in ${file}`);
+  fs.writeFileSync(file, text.replace(re, to));
+}
+
 function regen(p, extra, refs) {
   const r = refs || { old: p.O, base: p.A, head: p.H };
   return cli(p.repo, ['product', 'merge-regen', '--old-base', r.old, '--base', r.base, '--head', r.head, ...(extra || [])]);
@@ -156,5 +175,5 @@ function sameMap(a, b) {
 
 module.exports = {
   ...lane, DAY0, DAY2, DAY2_LATER, DAY3, WINDOW_LIMIT, ENTRY_RE, PRODUCT_REL, sha256, prod, applyOps, commitAll, copyTemplate,
-  fillChangelog, hashes, treeHash, buildPair, regen, parsed, printed, sameMap,
+  variantOn, editFile, fillChangelog, hashes, treeHash, buildPair, regen, parsed, printed, sameMap,
 };

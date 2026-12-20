@@ -4,6 +4,7 @@
 // (fixed argv, no shell, no checkout) and refuses everything outside the generated set (exit 2, nothing is read past the refusal).
 // The generated set (FR-020): ROADMAP.md, index.json, NEXT.md, CHANGELOG-archive.md, features/<###-slug>/feature.md.
 
+const fs = require('fs');
 const { spawnSync } = require('child_process');
 const { FEATURE_ID_RE } = require('./product-schema.cjs');
 
@@ -14,6 +15,7 @@ const GIT_TIMEOUT_MS = 60 * 1000;
 const REGULAR_MODE = '100644';
 const TOP_FILES = new Set(['ROADMAP.md', 'index.json', 'NEXT.md', 'CHANGELOG-archive.md']);
 const FEATURE_PATH_RE = /^features\/([^/]+)\/feature\.md$/;
+const AUDIT_PATH_RE = /^audits\/([A-Za-z0-9._-]+\.md)$/;
 const DIR_SLOT_RE = /^features(?:\/[^/]+)?$/; // a file or link where `features` or `features/<id>` must be a directory
 
 /** An early end with a fixed exit code and result enum (the command turns it into one JSON line). */
@@ -48,17 +50,43 @@ function listTree(project, sha) {
   });
 }
 
-/** The entries that belong to the generated set; any entry that would be one but is not a plain file of the set stops the run (exit 2). */
+/**
+ * The entries to read: the generated set (any entry that would be one but is not a plain file of the set stops the run, exit 2) and the two
+ * sources of index.json that are not generated (VISION.md, audits/*.md, regular files only). A plain file where `features/<x>` should be a
+ * directory (.DS_Store) is skipped; a link or gitlink there, or anything at `docs/product` or `features` itself, is refused.
+ */
 function selectGenerated(entries) {
   const out = [];
   for (const e of entries) {
     const rel = e.path === 'docs/product' ? '' : e.path.slice(PRODUCT_PREFIX.length);
-    const candidate = rel === '' || TOP_FILES.has(rel) || FEATURE_PATH_RE.test(rel) || DIR_SLOT_RE.test(rel);
-    if (!candidate) continue;
-    if (!inGeneratedSet(rel) || e.mode !== REGULAR_MODE) throw new Stop(2, 'path_outside_set');
-    out.push({ rel, oid: e.oid });
+    const regular = e.mode === REGULAR_MODE;
+    if (TOP_FILES.has(rel) || FEATURE_PATH_RE.test(rel)) {
+      if (!inGeneratedSet(rel) || !regular) throw new Stop(2, 'path_outside_set');
+      out.push({ rel, oid: e.oid });
+    } else if (rel === 'VISION.md' || AUDIT_PATH_RE.test(rel)) {
+      if (regular) out.push({ rel, oid: e.oid });
+    } else if (rel === '' || rel === 'features' || (DIR_SLOT_RE.test(rel) && !regular)) {
+      throw new Stop(2, 'path_outside_set');
+    }
   }
   return out;
+}
+
+/** git's answer to `merge-base --is-ancestor`: the old base must be an ancestor of both other refs, or the three refs are no history. */
+function assertAncestor(project, ancestor, descendant) {
+  const code = git(project, ['merge-base', '--is-ancestor', ancestor, descendant]).code;
+  if (code === 1) throw new Stop(2, 'ref_not_ancestor', { reason: 'ref_not_ancestor' });
+  if (code !== 0) throw new Stop(2, 'ref_unreadable');
+}
+
+/** `--project` must be the top level of the work tree (a subdirectory would read and write another docs/product). */
+function assertToplevel(project) {
+  const r = git(project, ['rev-parse', '--show-toplevel']);
+  if (r.code !== 0) throw new Stop(2, 'ref_unreadable');
+  let top;
+  let mine;
+  try { top = fs.realpathSync(r.out.toString('utf8').trim()); mine = fs.realpathSync(project); } catch (_e) { throw new Stop(2, 'ref_unreadable'); }
+  if (top !== mine) throw new Stop(2, 'project_not_toplevel');
 }
 
 function blobText(project, oid) {
@@ -70,10 +98,12 @@ function blobText(project, oid) {
 /** One commit's generated sources: { roadmap, index (text or null), archive (text or null), features: Map(id -> text) }; NEXT.md is derived, never read. */
 function readSnapshot(project, sha) {
   assertCommit(project, sha);
-  const snap = { roadmap: null, index: null, archive: null, features: new Map() };
+  const snap = { roadmap: null, index: null, archive: null, vision: null, audits: new Map(), features: new Map() };
   for (const { rel, oid } of selectGenerated(listTree(project, sha))) {
     const text = blobText(project, oid);
-    if (rel === 'ROADMAP.md') snap.roadmap = text;
+    if (rel === 'VISION.md') snap.vision = text;
+    else if (AUDIT_PATH_RE.test(rel)) snap.audits.set(AUDIT_PATH_RE.exec(rel)[1], text);
+    else if (rel === 'ROADMAP.md') snap.roadmap = text;
     else if (rel === 'index.json') snap.index = text;
     else if (rel === 'CHANGELOG-archive.md') snap.archive = text;
     else if (rel !== 'NEXT.md') snap.features.set(FEATURE_PATH_RE.exec(rel)[1], text);
@@ -82,4 +112,4 @@ function readSnapshot(project, sha) {
   return snap;
 }
 
-module.exports = { Stop, SHA_RE, inGeneratedSet, readSnapshot };
+module.exports = { Stop, SHA_RE, inGeneratedSet, readSnapshot, assertAncestor, assertToplevel };

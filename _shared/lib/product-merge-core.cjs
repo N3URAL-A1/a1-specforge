@@ -121,15 +121,26 @@ function compareEntries(x, y) {
   return dx < dy ? -1 : 1;
 }
 
+/** `a` minus `b` as multisets: each element of `b` cancels one equal element of `a` (the first); the rest of `a` in its order. */
+function multisetDiff(a, b) {
+  const left = new Map();
+  for (const l of b) left.set(l, (left.get(l) || 0) + 1);
+  return a.filter((l) => {
+    const n = left.get(l) || 0;
+    if (n > 0) left.set(l, n - 1);
+    return n === 0;
+  });
+}
+
 /**
- * The changelog window of the merge: the base window keeps its order; lines only the head side added (not in the old base, not in the
- * base window or archive) are ordered by date (equal dates keep the head's own order), duplicates dropped, and inserted after the last
- * base line whose date is not later than their own. Spec FR-017 names the key (date, id, text); a re-sort by id and text would reorder the
- * lines one PR wrote on one day ("002-beta -> started", then its note) and could not equal the serial application of the CLI (SC-003).
+ * The changelog window of the merge: the base window keeps its order; the lines the head side added (count-based: the head's lines minus the
+ * old base's lines, so a line written by both PRs stays twice, as the serial CLI writes it) are ordered by date (equal dates keep the head's
+ * own order) and inserted after the last base line whose date is not later than their own. Spec FR-017 names the key (date, id, text); a
+ * re-sort by id and text would reorder the lines one PR wrote on one day ("002-beta -> started", then its note) and could not equal the
+ * serial application of the CLI (SC-003).
  */
-function unionWindow(oldAll, baseWindow, baseAll, headAll) {
-  const known = new Set([...oldAll, ...baseAll]);
-  const adds = headAll.filter((l) => !known.has(l)).sort(compareEntries);
+function unionWindow(oldAll, baseWindow, headAll) {
+  const adds = multisetDiff(headAll, oldAll).sort(compareEntries);
   const out = [...baseWindow];
   for (const line of adds) {
     let at = 0;
@@ -175,5 +186,5 @@ function rebuildSection(parts, intro, entries) {
 
 module.exports = {
   ARCHIVE_HEADER, ENTRY_RE, threeWay, mergeRoadmapFm, mergeFeatureFm, mergeEntryList, duplicateIds,
-  splitChangelog, splitArchive, unionWindow, rotate, appendArchive, renderRoadmap, rebuildSection,
+  splitChangelog, splitArchive, unionWindow, multisetDiff, rotate, appendArchive, renderRoadmap, rebuildSection,
 };
