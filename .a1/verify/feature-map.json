@@ -705,6 +705,26 @@
       "timeout_ms": 30000
     },
     {
+      "id": "product-merge-regen",
+      "title": "a1-tools product merge-regen",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/product-merge-core.cjs",
+        "_shared/lib/product-merge-regen.cjs",
+        "_shared/lib/product-merge-snapshot.cjs"
+      ],
+      "reach": [
+        "bash",
+        "-c",
+        "R=\"$PWD\"; node _shared/a1-tools.cjs product merge-regen 2>&1; d=\"$(mktemp -d \"${TMPDIR:-/tmp}/mr.XXXXXX\")\" && trap 'cd \"$R\"; rm -rf -- \"$d\"' EXIT && cd \"$d\" && git init -q . && A1_VAULT_ROOT= node \"$R/_shared/a1-tools.cjs\" product init --project demo --title Demo >/dev/null 2>&1 && git add -A && git -c user.name=fx -c user.email=fx@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q -m init && c=\"$(git rev-parse HEAD)\" && A1_GATE_LOG_SKIP_ROOT=\"$d\" node \"$R/_shared/a1-tools.cjs\" product merge-regen --old-base \"$c\" --base \"$c\" --head \"$c\" 2>&1"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "\"result\":\"usage\"[\\s\\S]*\"ok\":true,\"mode\":\"plan\",\"files\":\\[\\{\"path\":\"NEXT.md\""
+      },
+      "timeout_ms": 30000
+    },
+    {
       "id": "profile",
       "title": "a1-tools profile",
       "kind": "cli",
