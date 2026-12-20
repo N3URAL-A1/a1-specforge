@@ -21,7 +21,6 @@ const SHARED = process.env.A1_FX_TOOLS ? path.dirname(path.resolve(process.env.A
 const CORPUS = path.join(ROOT, '_test-fixtures', 'a1-tmp-hygiene', 'lint-selftest-cases.txt');
 const ONLY = (process.env.A1_DG_CASES || '').split(',').filter((s) => s !== '');
 const HINT = 'start through the hull (A1_OUTER_SANDBOX=1, e.g. ai-harness testlib/hull-merge-check.sh)';
-const FIVE = ['rm-rf-var', 'find-delete', 'rmtree', 'rmsync', 'mktemp-d'];
 const MIB = 1024 * 1024;
 
 let pass = 0;
@@ -52,12 +51,13 @@ const MK = 'mk' + 'temp';
 const FD = 'fi' + 'nd';
 const RT = 'rm' + 'tree';
 const RS = 'rm' + 'Sync';
+const FIVE = ['rm-rf-var', 'find-delete', RT, RS.toLowerCase(), 'mktemp-d'];
 function payload(rule) {
   switch (rule) {
     case 'rm-rf-var': return RM + ' -rf "$T"';
     case 'find-delete': return FD + ' "$T" -de' + 'lete';
     case 'mktemp-d': return 'd=$(' + MK + ' -d)';
-    case 'rmtree': return 'shutil.' + RT + '(p)';
+    case RT: return 'shutil.' + RT + '(p)';
     case 'rmsync': return 'fs.' + RS + '(p);';
     default: throw new Error('no payload for ' + rule);
   }
@@ -143,12 +143,12 @@ for (const rule of FIVE.concat(['clean'])) {
 }
 
 // ---------- DS-U: classes outside the corpus ----------
-check('DS-U1 python rmtree calls are findings, a bare reference is not', () => {
+check('DS-U1 python tree-removal calls are findings, a bare reference is not', () => {
   const t = 'tests/x.py';
-  return eq([rules(S().scanText(t, payload('rmtree') + '\n')), rules(S().scanText(t, 'safeio.' + RT + '(p)\n')), S().scanText(t, 'self.addCleanup(shutil.' + RT + ', p)\n').length, S().scanText(t, '# ' + payload('rmtree') + '\n').length],
-    [['rmtree'], ['rmtree'], 0, 0]);
+  return eq([rules(S().scanText(t, payload(RT) + '\n')), rules(S().scanText(t, 'safeio.' + RT + '(p)\n')), S().scanText(t, 'self.addCleanup(shutil.' + RT + ', p)\n').length, S().scanText(t, '# ' + payload(RT) + '\n').length],
+    [[RT], [RT], 0, 0]);
 });
-check('DS-U2 rmSync in a JS string or an array of names is not a finding, the call is', () => {
+check('DS-U2 the sync-removal name in a JS string or an array of names is not a finding, the call is', () => {
   const t = 'tests/x.cjs';
   const strings = ['const names = ["' + RS + '", "x"];\n', 'const label = "' + payload('rmsync') + '";\n', "const s = '" + payload('rmsync') + "';\n", '// ' + payload('rmsync') + '\n'];
   return eq([strings.map((s) => S().scanText(t, s).length), rules(S().scanText(t, payload('rmsync') + '\n'))], [[0, 0, 0, 0], ['rmsync']]);
@@ -254,7 +254,7 @@ function listing(dir) {
 check('DS-X scanning executes nothing, writes nothing, spawns only git, and the modules hold no network module', () => {
   const marker = path.join(mkWork('marker'), 'MARK');
   const text = `#!/usr/bin/env bash\ntouch "${marker}"\n${payload('rm-rf-var')}\n${payload('mktemp-d')}\n`;
-  const r = repo({ 'tests/a.sh': text, 'tests/b.cjs': `require('fs').writeFileSync(${JSON.stringify(marker)}, 'x');\n${payload('rmsync')}\n`, 'tests/c.py': `open(${JSON.stringify(marker)}, 'w')\n${payload('rmtree')}\n` });
+  const r = repo({ 'tests/a.sh': text, 'tests/b.cjs': `require('fs').writeFileSync(${JSON.stringify(marker)}, 'x');\n${payload('rmsync')}\n`, 'tests/c.py': `open(${JSON.stringify(marker)}, 'w')\n${payload(RT)}\n` });
   const shim = mkWork('shim');
   const log = path.join(shim, 'calls.log');
   for (const name of ['bash', 'sh', 'node', 'python3']) {
@@ -403,8 +403,8 @@ check('DG-M2 control characters are sanitized and an entry is cut to 200 charact
   const s = spies({ scanned: 1, filtered: 1, findings: [{ path: 'tests/a\u0001b\nc.sh', line: 1, rule: 'rm-rf-var' }, { path: longPath, line: 2, rule: 'rm-rf-var' }], unscannable: [] });
   const m = gate(planOf([bareCmd()], [wrappedCmd()]), SEL, {}, s.deps).message;
   const ctl = /[\u0000-\u0008\u000b-\u001f\u007f]/.test(m.replace(/\n/g, ''));
-  const longEntry = m.split(', ').find((e) => e.includes('aaaa')) || '';
-  return eq([m.includes('tests/a?b?c.sh:1:rm-rf-var'), ctl, m.includes('\n'), longEntry.replace(/^.*side base: /, '').length <= 200], [true, false, false, true]);
+  const longEntry = m.split(/, |; /).find((e) => e.includes('aaaa')) || '';
+  return eq([m.includes('tests/a?b?c.sh:1:rm-rf-var'), ctl, m.includes('\n'), longEntry.length > 100 && longEntry.length <= 200], [true, false, false, true]);
 });
 
 console.log(`a1-destructive-scan: ${pass} passed, ${fail} failed`);
