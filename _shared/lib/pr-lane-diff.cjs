@@ -16,6 +16,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const rmGuard = require('./rm-guard.cjs');
 const { spawnSync } = require('child_process');
 
 const SCRATCH_PREFIX = 'pr-lane-';
@@ -90,7 +91,7 @@ function createGitCtx(repoDir, deadline) {
 /** Removes exactly the scratch directory this run created (never anything else: the name is checked first). */
 function disposeGitCtx(ctx) {
   const ours = path.dirname(ctx.scratch) === os.tmpdir() && path.basename(ctx.scratch).startsWith(SCRATCH_PREFIX);
-  if (ours) fs.rmSync(ctx.scratch, { recursive: true, force: true });
+  if (ours) rmGuard.rmTree(ctx.scratch, { roots: [os.tmpdir()], force: true });
 }
 
 const out = (r) => r.stdout.toString('latin1').trim();
