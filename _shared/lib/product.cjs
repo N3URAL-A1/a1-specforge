@@ -13,7 +13,6 @@ const { cmdProductVisionInit, cmdProductVisionTouch } = require('./product-visio
 const { cmdProductAuditPublish, cmdProductAuditSet } = require('./product-audit.cjs');
 const { cmdProductAuditMirror } = require('./product-audit-mirror.cjs');
 const { cmdProductImport } = require('./product-import.cjs');
-const { cmdProductMergeRegen } = require('./product-merge-regen.cjs');
 
 module.exports = {
   PRODUCT_SLUG_RE, // vault-sync.cjs validates CLI slugs with the same shape
@@ -28,7 +27,6 @@ module.exports = {
   cmdProductAddFeature,
   cmdProductFeatureInit,
   cmdProductImport,
-  cmdProductMergeRegen,
   cmdProductValidate,
   cmdProductVisionInit,
   cmdProductVisionTouch,

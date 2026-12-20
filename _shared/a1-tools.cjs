@@ -660,7 +660,7 @@ function main() {
         product.cmdProductImport(rest);
         return; // the command emits its result and sets the exit code itself (emitExit)
       } else if (sub === 'merge-regen') {
-        product.cmdProductMergeRegen(rest);
+        require('./lib/product-merge-regen.cjs').cmdProductMergeRegen(rest);
         return; // the command emits its result and sets the exit code itself (emitExit)
       } else if (sub === 'validate') {
         product.cmdProductValidate(rest);
