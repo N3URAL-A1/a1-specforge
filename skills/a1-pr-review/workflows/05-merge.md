@@ -103,6 +103,8 @@ Preflight, before the long run (each miss costs a full re-run of 10+ minutes; ru
 - A suite that needs `.git` must tolerate the base run from a `git archive` snapshot (no `.git`); a split suite moves a known base-red case to a new id, so name it in the report.
 - Never redirect stderr into an unset variable (`2>"$TMPDIR/x"`); guard the path first.
 
+A bare run (no hull, `A1_OUTER_SANDBOX` unset) is refused with `destructive_tests_bare` when base or head holds unguarded destructive test code (spec 058). Run `verify destructive-check` in the same environment as the merge-check below; on exit 1 start the merge-check through the hull (ai-harness `testlib/hull-merge-check.sh`), never by setting the variable by hand.
+
 On a host new to this project, run the host check of a1-new-feature `workflows/06-verify.md` Step 0.6 first (owner of that check).
 
 ```bash
@@ -110,6 +112,8 @@ node <repo>/_shared/a1-tools.cjs workflow budget --base "$(git merge-base origin
 if [ "$RC" -ne 0 ]; then echo "STOP: workflow budget exit=$RC (1 = a skill over budget or a raised entry without a budget-raise: trailer, 2 = base not resolvable), no merge"; exit "$RC"; fi
 node <repo>/_shared/a1-tools.cjs test-fidelity --diff-base "$(git merge-base origin/<base> HEAD)" --phase pr-<n>; RC=$?
 if [ "$RC" -ne 0 ]; then echo "STOP: test-fidelity exit=$RC, no merge. Read status: findings -> findings[] (rule, file, line); no_scan -> hint and test_like."; exit "$RC"; fi
+node <repo>/_shared/a1-tools.cjs verify destructive-check --base "$(git merge-base origin/<base> HEAD)" --pr <n> --phase pr-<n>; RC=$?
+if [ "$RC" -ne 0 ]; then echo "STOP: verify destructive-check exit=$RC, no merge. Unguarded destructive test code in base or head: start the merge-check through the hull (refusal reason destructive_tests_bare)."; exit "$RC"; fi
 node <repo>/_shared/a1-tools.cjs pr merge-check --pr <n> --phase pr-<n>; RC=$?
 if [ "$RC" -ne 0 ]; then echo "STOP: pr merge-check exit=$RC, no merge. Read reasons[] on stdout."; exit "$RC"; fi
 ```

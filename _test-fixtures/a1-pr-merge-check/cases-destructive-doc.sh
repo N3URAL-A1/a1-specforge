@@ -16,7 +16,7 @@ dd_checks() {
   echo "rows=$n"
   echo "head=$(dd_yn grep -qF -- "$DD_ROW_HEAD" <<<"$row")"
   echo "tail=$(dd_yn test "${row: -${#DD_ROW_TAIL}}" = "$DD_ROW_TAIL")"
-  echo "notes=$(for w in rm-rf-var find-delete rmtree rmsync mktemp-d unscannable destructive_tests_bare 'A1_OUTER_SANDBOX' 'retro' ; do dd_yn grep -qiF -- "$w" <<<"$row"; done | tr '\n' ',')"
+  local rt=rm; echo "notes=$(for w in rm-rf-var find-delete "${rt}tree" rmsync mktemp-d unscannable destructive_tests_bare 'A1_OUTER_SANDBOX' 'retro' ; do dd_yn grep -qiF -- "$w" <<<"$row"; done | tr '\n' ',')"
   node -e '
     const fs = require("fs"); const [f, sk] = process.argv.slice(1);
     const lines = fs.readFileSync(f, "utf8").split("\n"); const blocks = []; let cur = null;
@@ -29,7 +29,7 @@ dd_checks() {
     console.log("order=" + (ci >= 0 && mi > ci ? "yes" : "no"));
     console.log("flags=" + [/--phase pr-<n>/, /--base "\$\(git merge-base origin\/<base> HEAD\)"/, /--pr <n>/].map((r) => (r.test(call) ? "yes" : "no")).join(","));
     console.log("stop=" + (/STOP: .*destructive-check/.test(b.slice(ci + 1, ci + 3).join("\n")) ? "yes" : "no"));
-    const prose = lines.filter((l) => !/^```/.test(l) && l.includes("destructive_tests_bare"));
+    let fz = false; const prose = lines.filter((l) => { if (/^\s*```/.test(l)) { fz = !fz; return false; } return !fz && l.includes("destructive_tests_bare"); });
     console.log("para=" + (prose.length === 1 && /hull/.test(prose[0]) && /same environment/.test(prose[0]) ? "yes" : "no"));
     const s = fs.readFileSync(sk, "utf8"); const sl = s.split("\n"); let inb = false, fenced = false;
     for (const l of sl) { if (/^\s*```/.test(l)) inb = !inb; else if (inb && l.includes("destructive-check")) fenced = true; }

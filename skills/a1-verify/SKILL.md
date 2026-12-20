@@ -93,3 +93,4 @@ this skill's.
 - A probe the map does not hold, any `uncovered` file and any `load_only` file
   of `map check` is a `map gap` (load-only proves it loads, not what it does).
 - No screenshots, no browser, no Codex.
+- Gate `destructive-test-sandbox-gate`: a bare `verify run` that would execute unguarded destructive test code exits 2 `destructive_tests_bare`; start it through the hull (preflight: `verify destructive-check`, called from a1-pr-review).
