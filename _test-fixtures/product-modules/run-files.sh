@@ -422,7 +422,7 @@ ck "defense in depth: nothing written outside, nothing written before the abort"
 # ---- static caller guard ---------------------------------------------------
 callers="$(grep -n 'regenerateDerived(' "$GUARD_LIB"/*.cjs | grep -v '/product-derived.cjs:' | grep -vc '^\S*:[0-9]*:\s*\(//\|\*\)')"
 uses="$(grep -n 'derivedWrites(' "$GUARD_LIB"/*.cjs | grep -v 'function derivedWrites' | grep -vc '^\S*:[0-9]*:\s*\(//\|\*\)')"
-ck "static guard: regenerateDerived call sites ($callers) == derivedWrites uses ($uses), both 8" "$([[ "$callers" -eq "$uses" && "$callers" -eq 8 ]] && echo true || echo false)"
+ck "static guard: regenerateDerived call sites ($callers) == derivedWrites uses ($uses), both 9" "$([[ "$callers" -eq "$uses" && "$callers" -eq 9 ]] && echo true || echo false)"
 
 # ---- SC-007 ----------------------------------------------------------------
 mkdir -p "$WORK/perf"

@@ -705,6 +705,26 @@
       "timeout_ms": 30000
     },
     {
+      "id": "product-merge-regen",
+      "title": "a1-tools product merge-regen",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/product-merge-core.cjs",
+        "_shared/lib/product-merge-regen.cjs",
+        "_shared/lib/product-merge-snapshot.cjs"
+      ],
+      "reach": [
+        "bash",
+        "-c",
+        "A1_GATE_LOG_SKIP_ROOT=\"$PWD\" node _shared/a1-tools.cjs product merge-regen 2>&1"
+      ],
+      "expect": {
+        "exit": 2,
+        "stdout": "\"result\":\"usage\""
+      },
+      "timeout_ms": 30000
+    },
+    {
       "id": "profile",
       "title": "a1-tools profile",
       "kind": "cli",

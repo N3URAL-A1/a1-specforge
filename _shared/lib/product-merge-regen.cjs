@@ -1,0 +1,264 @@
+'use strict';
+
+// `product merge-regen --old-base <sha> --base <sha> --head <sha> [--write | --check] [--project <dir>]` (spec 059 FR-017..FR-019, roadmap 066).
+// A deterministic structured 3-way merge of the generated docs/product files after a rebase over a generated-file conflict: the three
+// refs are read from git objects, the sources (ROADMAP.md, features/<id>/feature.md, the changelog window) are merged field by field
+// (product-merge-core.cjs), index.json and NEXT.md come from regenerateDerived, overflow rotates into CHANGELOG-archive.md by the CLI rule.
+//   no flag  prints the file list with sha256 and writes nothing;  --write  writes the files that differ (one all-or-nothing transaction);
+//   --check  writes nothing: exit 0 when the worktree's generated files equal the merge, exit 1 listing the differing paths.
+//   exit 0 ok / 1 conflict (the same field of the same id changed differently), schema (a source fails the product schema), modules_in_use,
+//   unsupported_removal, differs / 2 usage, ref_unreadable, path_outside_set, internal_error. A refusal writes NOTHING.
+// stdout is one JSON line of enums, ids and field names (ids and fields are shape-checked before they are printed), never file content.
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const { parseFlags, parseNestedFrontmatter, serializeNestedFrontmatter } = require('./io.cjs');
+const { emitExit } = require('./emit-exit.cjs');
+const { acquireReservationsLock, releaseReservationsLock, writeAllOrNothing } = require('./locks.cjs');
+const rmGuard = require('./rm-guard.cjs');
+const { PRODUCT_ROADMAP_KEY_ORDER, PRODUCT_FEATURE_KEY_ORDER } = require('./product-schema.cjs');
+const { regenerateDerived } = require('./product-derived.cjs');
+const { derivedWrites } = require('./product-txn.cjs');
+const { validateRoadmapFm } = require('./product-validate.cjs');
+const core = require('./product-merge-core.cjs');
+const { Stop, SHA_RE, inGeneratedSet, readSnapshot } = require('./product-merge-snapshot.cjs');
+
+const KNOWN_FLAGS = { 'old-base': 'string', base: 'string', head: 'string', project: 'string', write: 'bool', check: 'bool' };
+const MAX_ARG_LENGTH = 4096;
+const SCRATCH_PREFIX = 'a1-regen-';
+const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+const SAFE_NAME_RE = /^[A-Za-z0-9._()-]{1,100}$/;
+const NEXT_UPDATED_RE = /^updated: \d{4}-\d{2}-\d{2}$/gm;
+const MAX_DETAIL = 200;
+const EXIT_OK = 0;
+const EXIT_NO = 1;
+const EXIT_UNVERIFIABLE = 2;
+
+function parseArgs(args) {
+  const flags = parseFlags(args, KNOWN_FLAGS);
+  const names = Object.keys(KNOWN_FLAGS);
+  const dup = names.some((n) => args.filter((a) => a === `--${n}` || a.startsWith(`--${n}=`)).length > 1);
+  const bad = flags._.length > 0 || dup || (flags.write && flags.check)
+    || ['old-base', 'base', 'head'].some((k) => typeof flags[k] !== 'string' || !SHA_RE.test(flags[k]))
+    || ('project' in flags && (typeof flags.project !== 'string' || flags.project === '' || flags.project.length > MAX_ARG_LENGTH || flags.project.includes('\0')));
+  if (bad) throw new Stop(2, 'usage');
+  return { old: flags['old-base'], base: flags.base, head: flags.head, project: path.resolve(process.cwd(), flags.project || '.'), mode: flags.write ? 'write' : flags.check ? 'check' : 'plan' };
+}
+
+function parseDoc(text, what) {
+  try { return parseNestedFrontmatter(text); } catch (e) { throw new Stop(1, 'schema', { reason: `${what}_unparsable` }); }
+}
+
+function checkRoadmap(fm, reason) {
+  const v = validateRoadmapFm(fm);
+  if (!v.valid) throw new Stop(1, 'schema', { reason, detail: String(v.errors[0]).slice(0, MAX_DETAIL) });
+  for (const k of ['milestones', 'features']) {
+    if (core.duplicateIds(fm[k]).length > 0) throw new Stop(1, 'schema', { reason: 'duplicate_id' });
+  }
+}
+
+/** The archive text of one side and its entries; a stray line below the first entry is a schema failure like in the CLI. */
+function archiveOf(text) {
+  const a = core.splitArchive(text);
+  if (a.stray !== null) throw new Stop(1, 'schema', { reason: 'archive_stray' });
+  return a;
+}
+
+function mergeBody(docs, archives, conflicts) {
+  const [o, b, h] = docs.map((d) => core.splitChangelog(d.body));
+  if ([o, b, h].some((s) => s.has && s.stray !== null)) throw new Stop(1, 'schema', { reason: 'changelog_stray' });
+  if (!o.has && !b.has && !h.has) {
+    const r = core.threeWay(o.body, b.body, h.body);
+    if (r === null) conflicts.push({ id: 'ROADMAP.md', field: 'body' });
+    return { body: r === null ? b.body : r.v, overflow: [] };
+  }
+  if (!(o.has && b.has && h.has)) { conflicts.push({ id: 'ROADMAP.md', field: 'body.changelog' }); return { body: b.body, overflow: [] }; }
+  const pick = (field, ov, bv, hv) => { const r = core.threeWay(ov, bv, hv); if (r === null) conflicts.push({ id: 'ROADMAP.md', field: `body.${field}` }); return r === null ? bv : r.v; };
+  const parts = { before: pick('before', o.before, b.before, h.before), after: pick('after', o.after, b.after, h.after) };
+  const intro = pick('intro', o.intro, b.intro, h.intro);
+  const all = (s, a) => [...a.entries, ...s.entries]; // archive (older) first, then the window
+  const merged = core.unionWindow(all(o, archives.o), b.entries, all(b, archives.b), all(h, archives.h));
+  const { kept, overflow } = core.rotate(merged);
+  const unchanged = JSON.stringify(kept) === JSON.stringify(b.entries) && intro === b.intro;
+  return { body: unchanged ? `${parts.before}${b.section}${parts.after}` : core.rebuildSection(parts, intro, kept), overflow };
+}
+
+function mergeRoadmap(snaps, archives, conflicts) {
+  const docs = snaps.map((s) => parseDoc(s.roadmap, 'roadmap'));
+  checkRoadmap(docs[1].fm, 'roadmap_invalid');
+  checkRoadmap(docs[2].fm, 'roadmap_invalid');
+  const fm = core.mergeRoadmapFm(docs[0].fm, docs[1].fm, docs[2].fm, conflicts);
+  const { body, overflow } = mergeBody(docs, archives, conflicts);
+  if (conflicts.length === 0) checkRoadmap(fm, 'merged_roadmap_invalid');
+  return { fm, overflow, text: core.renderRoadmap(serializeNestedFrontmatter(fm, PRODUCT_ROADMAP_KEY_ORDER), body) };
+}
+
+function checkFeature(id, text) {
+  const fm = parseDoc(text, 'feature').fm;
+  if (fm.id !== id || fm.schema_version !== 1) throw new Stop(1, 'schema', { reason: 'feature_invalid' });
+}
+
+function mergeFeature(id, o, b, h, conflicts) {
+  const picked = core.threeWay(o, b, h);
+  if (picked !== null) return picked.v;
+  const docs = [o, b, h].map((t) => (t === undefined ? { fm: {}, body: '' } : parseDoc(t, 'feature')));
+  const fm = core.mergeFeatureFm(id, docs[0].fm, docs[1].fm, docs[2].fm, conflicts);
+  const body = core.threeWay(docs[0].body, docs[1].body, docs[2].body);
+  if (body === null) conflicts.push({ id, field: 'body' });
+  const text = body === null ? docs[1].body : body.v;
+  return `---\n${serializeNestedFrontmatter(fm, PRODUCT_FEATURE_KEY_ORDER)}\n---\n${text.startsWith('\n') ? '' : '\n'}${text}`;
+}
+
+function mergeFeatures(snaps, conflicts) {
+  const [o, b, h] = snaps.map((s) => s.features);
+  const out = new Map();
+  for (const id of [...new Set([...b.keys(), ...h.keys()])].sort()) {
+    for (const t of [b.get(id), h.get(id)]) if (t !== undefined) checkFeature(id, t);
+    if (o.has(id) && (!b.has(id) || !h.has(id))) throw new Stop(1, 'unsupported_removal');
+    out.set(id, mergeFeature(id, o.get(id), b.get(id), h.get(id), conflicts));
+  }
+  return out;
+}
+
+function archiveConflicts(archives, conflicts) {
+  const headPrefix = archives.h.prefix;
+  const expected = archives.b.prefix === null ? core.ARCHIVE_HEADER : archives.b.prefix;
+  if (headPrefix !== null && headPrefix !== expected && headPrefix !== archives.o.prefix) conflicts.push({ id: 'CHANGELOG-archive.md', field: 'prefix' });
+}
+
+/** The merge of the three snapshots: { roadmap, features: Map(id -> text), archive (text or null) }; throws Stop on a conflict or schema failure. */
+function mergeSnapshots(snaps) {
+  const conflicts = [];
+  const archives = { o: archiveOf(snaps[0].archive), b: archiveOf(snaps[1].archive), h: archiveOf(snaps[2].archive) };
+  archiveConflicts(archives, conflicts);
+  const roadmap = mergeRoadmap(snaps, archives, conflicts);
+  const features = mergeFeatures(snaps, conflicts);
+  if (conflicts.length > 0) throw new Stop(1, 'conflict', { conflicts: describeConflicts(conflicts) });
+  return { roadmap, features, archive: core.appendArchive(snaps[1].archive, roadmap.overflow) };
+}
+
+function describeConflicts(list) {
+  const seen = new Set();
+  return list.filter((c) => { const k = `${c.id}\0${c.field}`; if (seen.has(k)) return false; seen.add(k); return true; })
+    .map((c) => ({ id: SAFE_NAME_RE.test(c.id) ? c.id : '?', field: SAFE_NAME_RE.test(c.field) ? c.field : '?' }));
+}
+
+/** The later `generated` timestamp of the base and head index.json (the clock the regenerated files carry); schema failure when neither has one. */
+function pickGenerated(snaps) {
+  const stamps = [snaps[1].index, snaps[2].index].map((t) => {
+    try { return t === null ? null : JSON.parse(t).generated; } catch (_e) { return null; }
+  }).filter((g) => typeof g === 'string' && ISO_RE.test(g));
+  if (stamps.length === 0) throw new Stop(1, 'schema', { reason: 'index_generated_missing' });
+  return stamps.sort().pop();
+}
+
+function copyOptional(project, scratch) {
+  const src = path.join(project, 'docs', 'product');
+  const vision = path.join(src, 'VISION.md');
+  if (fs.existsSync(vision) && fs.lstatSync(vision).isFile()) fs.copyFileSync(vision, path.join(scratch, 'VISION.md'));
+  const audits = path.join(src, 'audits');
+  if (!fs.existsSync(audits) || !fs.lstatSync(audits).isDirectory()) return;
+  fs.mkdirSync(path.join(scratch, 'audits'));
+  for (const e of fs.readdirSync(audits, { withFileTypes: true })) {
+    if (e.isFile()) fs.copyFileSync(path.join(audits, e.name), path.join(scratch, 'audits', e.name));
+  }
+}
+
+/** index.json and NEXT.md from regenerateDerived in a scratch dir that holds the merged feature files; the two clock reads are set from `generated`. */
+function derive(project, merged, generated) {
+  const tmpRoot = fs.realpathSync(os.tmpdir());
+  const scratch = fs.mkdtempSync(path.join(tmpRoot, SCRATCH_PREFIX));
+  try {
+    for (const [id, text] of merged.features) {
+      fs.mkdirSync(path.join(scratch, 'features', id), { recursive: true });
+      fs.writeFileSync(path.join(scratch, 'features', id, 'feature.md'), text);
+    }
+    copyOptional(project, scratch);
+    const d = regenerateDerived(scratch, merged.roadmap.fm);
+    if (d.moduleError) throw new Stop(1, 'modules_in_use');
+    if ((d.nextMd.match(NEXT_UPDATED_RE) || []).length !== 1) throw new Stop(1, 'schema', { reason: 'next_md_shape' });
+    const stamped = { ...d, indexJson: { ...d.indexJson, generated }, nextMd: d.nextMd.replace(NEXT_UPDATED_RE, `updated: ${generated.slice(0, 10)}`) };
+    // Same write plan as every product writer (index.json, NEXT.md, module files, stale-module deletes); anything but the two files of the generated set stops the run.
+    const files = new Map(derivedWrites(scratch, stamped, null).map((w) => [path.relative(scratch, w.target), w.content]));
+    if (files.size !== 2 || !files.has('index.json') || !files.has('NEXT.md')) throw new Stop(1, 'modules_in_use');
+    return { index: files.get('index.json'), next: files.get('NEXT.md') };
+  } finally {
+    rmGuard.rmTree(scratch, { roots: [tmpRoot], prefix: SCRATCH_PREFIX, force: true });
+  }
+}
+
+/** The output set: relative path -> text. Every path must be in the generated set (a defence in depth: the ids were shape-checked already). */
+function collectOutputs(merged, derived) {
+  const out = new Map([['ROADMAP.md', merged.roadmap.text], ['index.json', derived.index], ['NEXT.md', derived.next]]);
+  if (merged.archive !== null) out.set('CHANGELOG-archive.md', merged.archive);
+  for (const [id, text] of merged.features) out.set(`features/${id}/feature.md`, text);
+  for (const rel of out.keys()) if (!inGeneratedSet(rel)) throw new Stop(2, 'path_outside_set');
+  return out;
+}
+
+const sha = (text) => crypto.createHash('sha256').update(text).digest('hex');
+
+function listing(outputs) { return [...outputs.keys()].sort().map((rel) => ({ path: rel, sha256: sha(outputs.get(rel)) })); }
+
+function onDisk(dir, rel) {
+  const f = path.join(dir, rel);
+  let st = null;
+  try { st = fs.lstatSync(f); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  return st !== null && st.isFile() ? fs.readFileSync(f, 'utf8') : null;
+}
+
+/** Paths whose bytes on disk differ from the merge (changed, missing, not a plain file) and the generated files the merge does not have. */
+function differing(dir, outputs) {
+  const changed = [...outputs.keys()].filter((rel) => onDisk(dir, rel) !== outputs.get(rel)).sort();
+  const extra = ['CHANGELOG-archive.md', ...listFeatureFiles(dir)].filter((rel) => !outputs.has(rel) && onDisk(dir, rel) !== null).sort();
+  return { changed, extra };
+}
+
+function listFeatureFiles(dir) {
+  const fd = path.join(dir, 'features');
+  if (!fs.existsSync(fd) || !fs.lstatSync(fd).isDirectory()) return [];
+  return fs.readdirSync(fd).map((id) => `features/${id}/feature.md`);
+}
+
+function writeOutputs(dir, outputs, changed) {
+  const lock = acquireReservationsLock(path.join(dir, '.product-stage.lock.json'));
+  try {
+    const writes = changed.map((rel) => ({ target: path.join(dir, rel), content: outputs.get(rel), within: dir }));
+    writeAllOrNothing(lock, writes, 'product merge-regen');
+  } finally {
+    releaseReservationsLock(lock);
+  }
+}
+
+function run(args) {
+  const a = parseArgs(args);
+  const snaps = [a.old, a.base, a.head].map((sha1) => readSnapshot(a.project, sha1));
+  const merged = mergeSnapshots(snaps);
+  const outputs = collectOutputs(merged, derive(a.project, merged, pickGenerated(snaps)));
+  const dir = path.join(a.project, 'docs', 'product');
+  const files = listing(outputs);
+  if (a.mode === 'plan') return { exit: EXIT_OK, body: { ok: true, mode: 'plan', files } };
+  const { changed, extra } = differing(dir, outputs);
+  if (a.mode === 'check') {
+    const diff = [...changed, ...extra].sort();
+    return { exit: diff.length === 0 ? EXIT_OK : EXIT_NO, body: { ok: diff.length === 0, ...(diff.length === 0 ? {} : { result: 'differs' }), mode: 'check', differing: diff, files } };
+  }
+  if (extra.length > 0) throw new Stop(1, 'unsupported_removal'); // a generated file the merge drops would have to be deleted: never done here
+  writeOutputs(dir, outputs, changed);
+  return { exit: EXIT_OK, body: { ok: true, mode: 'write', written: changed, files } };
+}
+
+function failure(e) {
+  if (e instanceof Stop) return { exit: e.exit, body: { ok: false, result: e.result, ...e.extra } };
+  return { exit: EXIT_UNVERIFIABLE, body: { ok: false, result: 'internal_error', detail: String((e && e.message) || e).split('\n')[0].slice(0, MAX_DETAIL) } };
+}
+
+function cmdProductMergeRegen(args) {
+  let res;
+  try { res = run(args); } catch (e) { res = failure(e); }
+  return emitExit(res.exit, `${JSON.stringify(res.body)}\n`, '');
+}
+
+module.exports = { cmdProductMergeRegen };

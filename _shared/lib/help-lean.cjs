@@ -168,6 +168,23 @@ const LEAN_HELP = `  a1-tools pr review-record --head <sha> --verdict <pass|fail
                   (defence in depth only: the diff never reports renames, a move is a D and an A), type_change, submodule, symlink, mode_change, path_outside_allowlist. Exit 0 for both lanes; exit 2 usage
                   (also a repeated flag or a bad --repo-dir). Kill switch: PR_LANE_ENABLED in pr-lane.cjs. Exit 77: an intent
                   child.
+  a1-tools product merge-regen --old-base <sha> --base <sha> --head <sha> [--write | --check] [--project <dir>]
+                  Spec 059 FR-017..FR-019. After a rebase over a generated-file conflict: a deterministic structured 3-way merge
+                  of docs/product read from the three commits (old base = common ancestor, base = main tip, head = the PR head;
+                  40-hex shas only). ROADMAP.md frontmatter merges per id (milestones, features), each field from the side that
+                  changed it, \`updated\` = the later date; features/<id>/feature.md the same; the changelog window is the base
+                  window plus the head's new lines (ordered by date, duplicates dropped), overflow beyond 100 lines rotates
+                  into CHANGELOG-archive.md by the CLI rule; index.json and NEXT.md come from regenerateDerived, stamped with
+                  the later \`generated\` of the two index.json files. Same inputs give the same bytes. Without a flag it prints the file list
+                  with sha256 and writes nothing; --write writes the files that differ (one all-or-nothing transaction, only
+                  the generated set); --check writes nothing: exit 0 when the worktree equals the merge, exit 1 \`differs\`
+                  with \`differing\`. stdout is one JSON line {ok, mode, files[{path,sha256}], written? | differing?} or {ok:false,
+                  result, ...}. Exit 1: conflict (\`conflicts\`: [{id, field}], the same field of the same id changed
+                  differently, never resolved by taking a side), schema (a source fails the product schema; \`reason\`),
+                  modules_in_use, unsupported_removal (a generated file would have to be deleted), differs. Exit 2: usage
+                  (also a repeated flag or --write with --check), ref_unreadable, path_outside_set (an entry outside the
+                  generated set, a link or a non-100644 mode), internal_error. A refusal writes nothing. Exit 77: an intent
+                  child (the command is on no allowlist).
 
   Input-hash reuse (spec 027 FR-020): \`checklist run <slug>/<feature> --only 9,10,11\`, \`lane-split check\` and
                   \`fix class-sweep --verify\` reuse the last pass when the input hash is unchanged. The key covers the
