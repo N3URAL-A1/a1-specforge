@@ -4,7 +4,7 @@ type: roadmap
 project: a1-specforge
 title: "a1-specforge — Roadmap"
 status: active
-updated: 2026-12-19
+updated: 2026-12-20
 source: "migrated from docs/roadmap.md v3.0 (2026-07-10)"
 milestones:
   - id: m0-repo-extract
@@ -676,6 +676,16 @@ features:
     finished: null
     spec_path: project/a1-specforge/spec/058-destructive-test-sandbox-gate.md
     plan_path: project/a1-specforge/plans/058-destructive-test-sandbox-gate-wave-plan.md
+  - id: 066-merge-queue-relief
+    milestone: continuous
+    title: "Merge queue relief: no generated-file collisions, a fast lane for doc/claim PRs, a bounded lock wait and a branch-delete guard"
+    status: planned
+    stage: null
+    depends_on: []
+    started: null
+    finished: null
+    spec_path: project/a1-specforge/spec/059-merge-queue-relief.md
+    plan_path: project/a1-specforge/plans/059-merge-queue-relief-wave-plan.md
 next: 006-specforge-kritis-profile
 ---
 
@@ -762,8 +772,6 @@ None.
 
 ## Changelog
 
-- **2026-12-09** — feature.md created for '050-suite-time-rule-and-runner-red' — formal spec/plan attached via `product feature-init`
-- **2026-12-09** — feature '051-codex-consent-via-oskar' added — new feature via `product add-feature`
 - **2026-12-09** — 051-codex-consent-via-oskar -> merge — stage transition via `product stage`
 - **2026-12-09** — 051-codex-consent-via-oskar -> origin-cleanup — stage transition via `product stage`
 - **2026-12-09** — 051-codex-consent-via-oskar -> done — stage transition via `product stage`
@@ -862,6 +870,8 @@ None.
 - **2026-12-19** — feature '064-feature-close-started-from-claim' added — Found by Reinhard in the review of PR 291: for a feature that ran without product stage started, feature close writes started = close date. Take started from the code_scope claim (at) or the first changelog line (feature-init).
 - **2026-12-19** — feature '065-destructive-test-sandbox-gate' added — new feature via `product add-feature`
 - **2026-12-19** — feature.md created for '065-destructive-test-sandbox-gate' — formal spec/plan attached via `product feature-init`
+- **2026-12-20** — feature '066-merge-queue-relief' added — new feature via `product add-feature`
+- **2026-12-20** — feature.md created for '066-merge-queue-relief' — formal spec/plan attached via `product feature-init`
 
 ## Appendix — migrated details
 
