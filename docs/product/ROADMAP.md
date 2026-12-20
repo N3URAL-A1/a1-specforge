@@ -686,6 +686,16 @@ features:
     finished: null
     spec_path: project/a1-specforge/spec/059-merge-queue-relief.md
     plan_path: project/a1-specforge/plans/059-merge-queue-relief-wave-plan.md
+  - id: 067-agents-lock-refresh
+    milestone: continuous
+    title: "fix integrity-check can refresh one entry of pattern/a1-learnings/_canonical/agents.lock.json on request (today it only creates the file when it is missing)"
+    status: planned
+    stage: null
+    depends_on: []
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
 next: 006-specforge-kritis-profile
 ---
 
@@ -772,7 +782,6 @@ None.
 
 ## Changelog
 
-- **2026-12-09** — 051-codex-consent-via-oskar -> merge — stage transition via `product stage`
 - **2026-12-09** — 051-codex-consent-via-oskar -> origin-cleanup — stage transition via `product stage`
 - **2026-12-09** — 051-codex-consent-via-oskar -> done — stage transition via `product stage`
 - **2026-12-09** — feature.md created for '051-codex-consent-via-oskar' — formal spec/plan attached via `product feature-init`
@@ -872,6 +881,7 @@ None.
 - **2026-12-19** — feature.md created for '065-destructive-test-sandbox-gate' — formal spec/plan attached via `product feature-init`
 - **2026-12-20** — feature '066-merge-queue-relief' added — new feature via `product add-feature`
 - **2026-12-20** — feature.md created for '066-merge-queue-relief' — formal spec/plan attached via `product feature-init`
+- **2026-12-20** — feature '067-agents-lock-refresh' added — new feature via `product add-feature`
 
 ## Appendix — migrated details
 
