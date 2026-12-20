@@ -138,6 +138,36 @@ const LEAN_HELP = `  a1-tools pr review-record --head <sha> --verdict <pass|fail
                   field), branch_name_invalid, repo_invalid; nothing was deleted for all of these. delete_failed means the
                   delete outcome is unknown (the call failed or timed out and the ref is not confirmed gone): look at the
                   remote before a retry. Exit 77: an intent child (the command is on no allowlist).
+  a1-tools pr lane --pr <n> --repo <owner/name> --repo-dir <main clone>
+                  Spec 059 FR-001..FR-004. Decides from git objects only whether PR <n> may take the docs lane; the PR work
+                  tree is never opened. <owner/name> must be in PR_LANE_REPOS, <main clone> an absolute canonical path with a
+                  real \`.git\` directory (not a gitfile). gh runs in a neutral cwd with --repo and HOME, PATH, GH_TOKEN,
+                  GITHUB_TOKEN only (XDG_CONFIG_HOME, GH_CONFIG_DIR, proxy and DBUS variables are not passed: a gh that needs
+                  them fails there and shows as ref_unresolved, with one stderr line naming the failing call): \`pr view <n>
+                  --json baseRefName,baseRefOid,headRefOid\` (never PR text), the live base tip from \`api
+                  repos/<owner/name>/branches/<base>\` (local origin/* refs are not used) and, for a local docs verdict, \`api
+                  repos/<owner/name>/compare/<live tip>...<head>\`, which must list exactly the same path set (fewer than 300
+                  files, every path and previous_filename in the allowlist, status added/modified/removed/renamed). All git
+                  reads are plumbing on \`--git-dir=<main clone>/.git\` with a replaced environment, no config, replace
+                  objects, grafts, commit graph or attributes. The diff is what GitHub's squash applies: \`merge-tree
+                  --write-tree\` of the live tip and the head against the live tip (older git: merge-base --all against the
+                  head). The clone is never written: GIT_OBJECT_DIRECTORY is a per-run scratch directory below the temp dir
+                  (removed at the end) and the clone's objects are an alternate. One 25 s deadline covers the whole run. stdout is one JSON object
+                  {lane: docs|full, reason, files (a count), head_sha (headRefOid), base_sha (the live base tip), base (the
+                  base branch name), base_oid (baseRefOid), ci_evidence: not_configured, carry: none}. Lane docs needs a base
+                  in PR_LANE_BASES (main), every path in the allowlist (the docs product files, .a1/reservations.json, a
+                  case-sensitive *.md under docs/; no code-like file) and every entry A, M or D with mode 100644. Reasons of
+                  lane full: disabled, repo_not_allowed, repo_state_suspect (shallow, grafts, alternates, replace refs, a
+                  config key outside the plain-clone allowlist; diagnose with \`git config --file .git/config --list\` in the
+                  clone), ref_unresolved, base_not_allowed, not_fetched (the head, the live tip or baseRefOid is not in the
+                  clone: fetch and retry), base_stale (baseRefOid is not in the live tip's history), compare_unreadable
+                  (GitHub's compare failed, is not JSON, has 300 or more files or a field of the wrong shape),
+                  compare_mismatch (GitHub lists a path outside the allowlist or another path set than the local diff),
+                  merge_conflict, merge_base_ambiguous, diff_unreadable, empty_diff, too_many_files (over 500), path_invalid
+                  (control bytes, invalid UTF-8, invisible and bidi characters, a BOM, \`..\`, case variants), rename_or_copy
+                  (defence in depth only: the diff never reports renames, a move is a D and an A), type_change, submodule, symlink, mode_change, path_outside_allowlist. Exit 0 for both lanes; exit 2 usage
+                  (also a repeated flag or a bad --repo-dir). Kill switch: PR_LANE_ENABLED in pr-lane.cjs. Exit 77: an intent
+                  child.
 
   Input-hash reuse (spec 027 FR-020): \`checklist run <slug>/<feature> --only 9,10,11\`, \`lane-split check\` and
                   \`fix class-sweep --verify\` reuse the last pass when the input hash is unchanged. The key covers the

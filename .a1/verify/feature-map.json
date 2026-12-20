@@ -619,6 +619,28 @@
       "timeout_ms": 30000
     },
     {
+      "id": "pr-lane",
+      "title": "a1-tools pr lane",
+      "kind": "cli",
+      "paths": [
+        "_shared/lib/pr-lane.cjs",
+        "_shared/lib/pr-lane-diff.cjs",
+        "_shared/lib/pr-lane-classify.cjs",
+        "_shared/lib/pr-lane-repo-check.cjs",
+        "_shared/lib/pr-lane-compare.cjs"
+      ],
+      "reach": [
+        "bash",
+        "-c",
+        "A1_GATE_LOG_SKIP_ROOT=\"$PWD\" node _shared/a1-tools.cjs pr lane 2>&1"
+      ],
+      "expect": {
+        "exit": 2,
+        "stdout": "\"reason\":\"usage\""
+      },
+      "timeout_ms": 30000
+    },
+    {
       "id": "probe",
       "title": "a1-tools probe",
       "kind": "cli",
