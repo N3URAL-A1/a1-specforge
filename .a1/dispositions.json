@@ -2132,5 +2132,53 @@
     "review_reason": "Fresh Reinhard review (3rd judgement of this site, over the corrected reason): every claim and line number matches pr-merge-check.cjs (246 ciDecision, 276 requiredChecks, 279 hullCi = !ci.used, 280 head re-read, 289/290 red/pending, 292 ci_missing only with --known-good-hull, classifyChecks fail closed); no other pass path for a reported red/pending job; the two accepted gaps are stated in PR 269. Optional precision: head_moved reason is at :284.",
     "reviewed_at": "2026-12-16T06:40:42.096Z",
     "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/disposition.cjs:9ad497e4788da1dd",
+    "reason": "Same class (a verdict recorded on the testimony of the calling session): disposition review takes --verdict and --by without a proof that the named reviewer gave it. Not fixed in fix-review-round-limit-self-passable: a proof needs a binding between a reviewer agent output and the record, which is its own design (backlog entry: proof for dialog answers and reviewer verdicts, owner decision C of 2026-12-22).",
+    "date": "2026-12-22",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/disposition.cjs:305f80c873db912e",
+    "reason": "Same class (a verdict recorded on the testimony of the calling session): disposition review takes --verdict and --by without a proof that the named reviewer gave it. Not fixed in fix-review-round-limit-self-passable: a proof needs a binding between a reviewer agent output and the record, which is its own design (backlog entry: proof for dialog answers and reviewer verdicts, owner decision C of 2026-12-22).",
+    "date": "2026-12-22",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/disposition.cjs:fd3ac35c6b27246f",
+    "reason": "Same class (a verdict recorded on the testimony of the calling session): disposition review takes --verdict and --by without a proof that the named reviewer gave it. Not fixed in fix-review-round-limit-self-passable: a proof needs a binding between a reviewer agent output and the record, which is its own design (backlog entry: proof for dialog answers and reviewer verdicts, owner decision C of 2026-12-22).",
+    "date": "2026-12-22",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/pr-review-record.cjs:0c1be3720039ae9d",
+    "reason": "Same class (a verdict recorded on the testimony of the calling session): pr review-record takes --verdict pass from the orchestrating session without a proof of the reviewer output. Not fixed in fix-review-round-limit-self-passable: binding the record to the reviewer output is its own design (backlog entry: proof for dialog answers and reviewer verdicts, owner decision C of 2026-12-22). pr findings --check already binds BLOCKER evidence to the head.",
+    "date": "2026-12-22",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/pr-review-record.cjs:2220cb98e2f80bff",
+    "reason": "Same class (a verdict recorded on the testimony of the calling session): pr review-record takes --verdict pass from the orchestrating session without a proof of the reviewer output. Not fixed in fix-review-round-limit-self-passable: binding the record to the reviewer output is its own design (backlog entry: proof for dialog answers and reviewer verdicts, owner decision C of 2026-12-22). pr findings --check already binds BLOCKER evidence to the head.",
+    "date": "2026-12-22",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/pr-review-record.cjs:0ae2856ca0464034",
+    "reason": "Same class (a verdict recorded on the testimony of the calling session): pr review-record takes --verdict pass from the orchestrating session without a proof of the reviewer output. Not fixed in fix-review-round-limit-self-passable: binding the record to the reviewer output is its own design (backlog entry: proof for dialog answers and reviewer verdicts, owner decision C of 2026-12-22). pr findings --check already binds BLOCKER evidence to the head.",
+    "date": "2026-12-22",
+    "by": "claude-main-session",
+    "review": "pending"
   }
 ]
