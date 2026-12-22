@@ -151,6 +151,21 @@ t('VC-DOWNGRADE-PASS a passing line that an old copy writes behind its own unpro
   legacyRound(old, SCOPE, 'pr', 0, 0, BEFORE_CUTOFF);
   assert(J(findingsRound(old, {})).state === 'proceed', 'before the cutoff the history is read as before');
 });
+const acceptCall = (repo) => cli(repo, ['review', 'round', '--kind', 'pr', '--decision', 'accept', '--dialog-unverified', '--phase', SCOPE]);
+const refusesAccept = (repo) => { const r = acceptCall(repo); assert(r.code === 2 && J(r).reason === 'blocker_not_acceptable', `accept: ${r.code} ${r.out}`.slice(0, 200)); };
+t('VC-DOWNGRADE-BLOCKER a skipped late round with a BLOCKER still blocks accept; simplify ends the stop', () => {
+  const repo = chain('vc-late-blocker', 'MSM');
+  unprovenDecision(repo, SCOPE, 'pr', 'accept', AT_CUTOFF);
+  legacyRound(repo, SCOPE, 'pr', 1, 0, AT_CUTOFF);
+  refusesAccept(repo);
+  STEP.D(repo);
+});
+t('VC-DOWNGRADE-KEEP a late passing round behind a stop does not clear the BLOCKER of the newest counted round', () => {
+  const repo = chain('vc-late-keep', 'MS');
+  legacyRound(repo, SCOPE, 'pr', 1, 0, BEFORE_CUTOFF);
+  legacyRound(repo, SCOPE, 'pr', 0, 0, AT_CUTOFF);
+  refusesAccept(repo);
+});
 t('VC-DOWNGRADE-SWEEP an unproven decision at the cutoff does not end the sweep duty', () => {
   const repo = chain('vc-late-sweep', 'M');
   unprovenDecision(repo, SCOPE, 'pr', 'accept', AT_CUTOFF);

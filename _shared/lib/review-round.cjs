@@ -150,7 +150,9 @@ function streakOf(history, kind) {
     // A refused round (recorded while a decision was pending) never counts, but it is the newest review result,
     // so the accept guard reads its BLOCKERs.
     if (h.refused) { last = h; continue; }
-    if (h.late && open >= MAX_ROUNDS_WITHOUT_PASS) continue; // behind a stop only another a1-tools copy writes an unrefused round
+    // Behind a stop only another a1-tools copy writes an unrefused round: it never counts, but its BLOCKER feeds the accept
+    // guard. A late round without a BLOCKER must not replace `last` (it would clear an earlier one).
+    if (h.late && open >= MAX_ROUNDS_WITHOUT_PASS) { if (h.blockers > 0) last = h; continue; }
     if (h.decision || roundPassed(h, kind)) { open = 0; firstSize = null; last = null; continue; }
     if (open === 0) firstSize = h.size;
     open += 1;
