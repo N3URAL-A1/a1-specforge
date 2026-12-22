@@ -4,6 +4,12 @@
 # exit code alone proves nothing. Planted lines are literal copies of the lines this spec removes, or string edits
 # of copies of the real files, one copy per case. Unreadable files are planted as directories.
 #
+# PP-T, PP-R, PP-S2 and PP-X read the real tree; they were committed red before the text changed (spec 062 waves 2
+# and 3). Measured 2026-12-23, one uncommitted edit of the tree each, suite run, file restored:
+#   git -C <repo> diff appended to skills/a1-quick/SKILL.md      -> PP-R1 (names the file and repo_meaning), PP-R2a..e
+#   one word of the Paths line changed in agents/a1-pablo-planner.md -> PP-R1, PP-S2
+#   (PP-C2 and PP-D* also fail then: their base is a copy of the real tree.)
+#
 # RED proof, measured 2026-12-22 (one edit of bin/check-plugin-paths.cjs each, suite run, file restored):
 #   lineRules(): repo_meaning off                -> PP-C1, PP-D1b, PP-D1c, PP-D2a, PP-O1a, PP-O1b, PP-O2, PP-O3
 #   lineRules(): cli_path off                    -> PP-D3a, PP-D3b, PP-D3c, PP-D3d
