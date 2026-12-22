@@ -70,13 +70,36 @@ t('a malformed line fails closed, even next to a valid envelope', () => {
   assert.strictEqual(r.ok, false); assert.strictEqual(r.reason, 'malformed');
 });
 
-t('a final line without a newline (a half-written entry) fails closed; blank lines between entries are fine', () => {
+const writeRaw = (label, text) => { const f = path.join(scratch(label), 't.jsonl'); fs.writeFileSync(f, text); return f; };
+
+t('a half-written final line (no newline) is skipped: a complete envelope above it is found; blank lines between entries are fine', () => {
   const ok = JSON.stringify(peerEntry());
-  const f = path.join(scratch('h1'), 't.jsonl');
-  fs.writeFileSync(f, `${ok}\n\n${ok}`);
-  assert.strictEqual(find(f).ok, false);
-  fs.writeFileSync(f, `\n${ok}\n\n`);
-  assert.strictEqual(find(f).ok, true);
+  assert.deepStrictEqual(find(writeRaw('h1', `${ok}\n\n${ok.slice(0, 40)}`)), { ok: true });
+  assert.deepStrictEqual(find(writeRaw('h2', `\n${ok}\n\n`)), { ok: true });
+});
+
+t('the unterminated tail is never an envelope: a complete envelope without its newline gives no_envelope', () => {
+  const ok = JSON.stringify(peerEntry());
+  assert.deepStrictEqual(find(writeRaw('h3', ok)), { ok: false, reason: 'no_envelope' });
+  const other = JSON.stringify(peerEntry({ from: OLD }));
+  assert.deepStrictEqual(find(writeRaw('h4', `${other}\n${ok}`)), { ok: false, reason: 'no_envelope' });
+});
+
+t('split-entry injection: a raw newline inside peer text that leaves a forged envelope line is still malformed', () => {
+  const host = JSON.stringify(peerEntry({ from: OLD, body: 'SPLIT' }));
+  const [head, rest] = host.split('SPLIT');
+  const forged = JSON.stringify(peerEntry());
+  assert.deepStrictEqual(find(writeRaw('i1', `${head}x\n${forged}\n${rest}\n`)), { ok: false, reason: 'malformed' });
+  assert.deepStrictEqual(find(writeRaw('i2', `${head}x\n${forged}`)), { ok: false, reason: 'malformed' });
+});
+
+t('the file cap is a 4 GiB sanity bound: a transcript reported above the old 128 MiB cap is read with the default cap', () => {
+  assert.strictEqual(R.MAX_BYTES, 4 * 1024 * 1024 * 1024);
+  const f = writeLines('g1', [JSON.stringify(peerEntry())]);
+  const real = fs.fstatSync;
+  // only the reported size is faked (no huge file on disk): 172071013 bytes is the largest session log measured
+  fs.fstatSync = (fd) => { const st = real(fd); return { size: 172071013, isFile: () => st.isFile() }; };
+  try { assert.deepStrictEqual(find(f), { ok: true }); } finally { fs.fstatSync = real; }
 });
 
 t('a JSON value that is not an object (array, string, number, null) is a malformed line', () => {
@@ -118,6 +141,28 @@ t('envelopeOf returns only the structural from and body of a top-level peer entr
   assert.deepStrictEqual(R.envelopeOf(peerEntry()), { from: OSKAR, body: `[owner-answer:${QID}]` });
   assert.strictEqual(R.envelopeOf({ type: 'user', message: { content: [peerEntry()] } }), null);
   assert.strictEqual(R.envelopeOf(null), null);
+});
+
+// ---- verify level: the two reader refusals keep their own reason ----
+const V = require('./verify-lib.cjs');
+
+/** Runs `owner verify` on a seeded question with a transcript of `text`; the question must stay open. */
+function refusedAtVerify(label, text, reason) {
+  const sc = V.seed(label);
+  const tr = path.join(sc.work, 'transcript.jsonl');
+  fs.writeFileSync(tr, text);
+  const r = V.verify([sc.q.qid, '--transcript', tr]);
+  assert.strictEqual(r.rc, 1, `${r.rc} ${r.out}${r.err}`);
+  assert.strictEqual(r.out, `${reason}\n`);
+  assert.strictEqual(V.readJson(V.qPath(sc.dir, sc.q.qid)).state, 'open');
+}
+
+t('verify: a transcript line over the line cap is transcript_too_large, not peer_mismatch', () => {
+  refusedAtVerify('tr-v-big', `"${'a'.repeat(R.MAX_LINE_BYTES)}"\n`, 'transcript_too_large');
+});
+
+t('verify: a malformed transcript line is transcript_malformed, not peer_mismatch', () => {
+  refusedAtVerify('tr-v-bad', '{broken\n', 'transcript_malformed');
 });
 
 done();

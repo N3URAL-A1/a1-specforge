@@ -26,7 +26,7 @@ const CONSENT_HELP = `    consent question|ensure|record|revoke  --kind consent|
                   vodafone_repo, not_recommended, dialog_in_progress, store_unsafe; 2 usage error (unknown flag, --kind, bad
                   --spec-size or --doc, a --session that looks like a secret). request --via-oskar: 0 claimed or already_claimed; 1 request_not_confirmed (Oskar said No),
                   head_unusable, owner_home_mismatch, plan_missing, request_not_possible, transcript_required, no_question, wrong_class, withdrawn, expired, already_used, no_answer_record, qid_mismatch,
-                  question_tampered, not_oskar, pin_mismatch, peer_mismatch, bad_source, delegation_mismatch, delegation_missing,
+                  question_tampered, not_oskar, pin_mismatch, peer_mismatch, transcript_too_large, transcript_malformed (both terminal for that transcript), bad_source, delegation_mismatch, delegation_missing,
                   target_changed, not_recommended, vodafone_repo, dialog_answer_present, request_unverified, request_unwritable,
                   busy, store_unsafe; 2 usage error (--transcript without --via-oskar, a qid that is not 32 lower-case hex).
                   Tier 0, same-user: a shell of the same OS user can write the owner state files and the marker; the pin, the process

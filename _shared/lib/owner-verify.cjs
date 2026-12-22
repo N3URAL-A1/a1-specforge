@@ -11,7 +11,7 @@
 // Output: exit 0 ONLY on accept; stdout is the two lines `verified` and `decision=<label>` (or `decision=other:<text>`,
 // cleaned to one line). Every refusal exits 1 with exactly ONE reason on stdout, from the fixed list
 //   no_question, no_answer_record, qid_mismatch, question_tampered, expired, withdrawn, already_used, not_oskar,
-//   pin_mismatch, peer_mismatch, bad_source, store_unsafe, busy  (`busy` = retryable: the question is still open, another process holds the claim)
+//   pin_mismatch, peer_mismatch, transcript_too_large, transcript_malformed, bad_source, store_unsafe, busy  (`busy` = retryable: the question is still open, another process holds the claim)
 // A question of class consent-request (spec 041) is never accepted here: `consent_class` (exit 1, nothing consumed, audit `refusal`). Only the claim
 // of `xprov consent request --via-oskar` takes it, through `check(qid, nowMs, transcript, { consentClaim: true })` (every stage WITHOUT the consume) and
 // then `consumeQid(qid, ctx)`; for the claim `wrong_class`, `transcript_required`, `delegation_missing` and `delegation_mismatch` join the list.
@@ -39,9 +39,12 @@
 //     /proc only, nothing spawned); a restarted Oskar that did not pin again, or a reused pid, is pin_mismatch.
 //   - peer_mismatch (FR-012/FR-013): only with --transcript. owner-transcript.findAnswer must find a TOP-LEVEL entry with a
 //     structural peer origin whose `from` equals the pinned id and whose body carries `[owner-answer:<qid>]`; a missing
-//     file, a malformed line, text that merely looks like an envelope, a nested block or another sender all give
-//     peer_mismatch. The display name is never read. Without --transcript the check is skipped (open point O-2).
+//     file, text that merely looks like an envelope, a nested block or another sender all give peer_mismatch. The display
+//     name is never read. Without --transcript the check is skipped (open point O-2).
 //     Checked last, right before the consume: a refusal never consumes the question.
+//   - transcript_too_large (a line or the file over the reader's caps) and transcript_malformed (a newline-terminated line
+//     that is not a JSON object): same stage. Both are terminal for that transcript: the log is append-only, so asking
+//     again with the same file gives the same refusal. One unterminated final line is skipped by the reader, not refused.
 //   - already_used: state `used`, and the store's `state_mismatch` of a lost consume race (FR-008). The store's `busy` (the
 //     question is still open, the claim marker is held, a short wait did not change that) is its own reason `busy`: retryable.
 // Consume: store.transition(qid, 'open', 'used') — atomic compare-and-swap; of N parallel verifies exactly one wins.
@@ -64,6 +67,8 @@ const EXIT_REFUSED = 1;
 const EXIT_USAGE = 2;
 const OTHER = 'other';
 const TRANSCRIPT_FLAG = '--transcript';
+/** Reader refusals with a reason of their own; every other reader refusal is peer_mismatch. */
+const READER_REASONS = Object.freeze({ too_large: 'transcript_too_large', malformed: 'transcript_malformed' });
 
 const out = (line) => process.stdout.write(`${line}\n`);
 const usage = (msg) => { process.stderr.write(`owner verify: usage error: ${msg}\n`); process.exitCode = EXIT_USAGE; };
@@ -188,7 +193,7 @@ function envelopeStage(file, qid, pinId, ctx, strict) {
   if (file === undefined) return { ok: true };
   if (strict && !ownRegularFile(file)) return refusal('peer_mismatch', ctx);
   const r = transcript.findAnswer(file, { from: pinId, qid });
-  return r.ok ? { ok: true } : refusal('peer_mismatch', ctx);
+  return r.ok ? { ok: true } : refusal(READER_REASONS[r.reason] || 'peer_mismatch', ctx);
 }
 
 function consume(qid, ctx) {

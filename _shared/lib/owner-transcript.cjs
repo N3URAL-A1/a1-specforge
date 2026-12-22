@@ -20,16 +20,22 @@
 //     The display name (`origin.name`, `from-name` in the text form) is NEVER read (FR-013).
 //   - The body must carry the marker `[owner-answer:<qid>]` (exact, closing bracket included).
 //   - Never a regular expression over the raw file: the file is read in bounded chunks, split into lines on 0x0A, and
-//     each line is parsed with JSON.parse. A malformed line, a line that is not a JSON object, a half-written final line
-//     (no newline), a line or file over the size caps all FAIL CLOSED: the whole transcript is refused. The caller maps
-//     every refusal to `peer_mismatch`.
+//     each newline-terminated line is parsed with JSON.parse. The file is a live, append-only session log. Guaranteed:
+//       - every non-empty newline-terminated line is a JSON object, else the whole transcript is refused (`malformed`).
+//         So a raw newline inside peer text cannot smuggle in an envelope: the fragment before it is a malformed line.
+//       - exactly one unterminated final line (an entry mid-write) is skipped WITHOUT being parsed. It is never an
+//         envelope; it can only hide one (`no_envelope`, retry), and its content is not checked.
+//       - a line over MAX_LINE_BYTES (the unterminated one included) or a file over MAX_BYTES is refused (`too_large`).
+//         MAX_BYTES is a sanity bound on scan time, not a memory bound (memory is bounded by the line cap and chunks).
+//   - The caller (owner-verify) reports `too_large` as transcript_too_large and `malformed` as transcript_malformed; every
+//     other refusal is `peer_mismatch`.
 //   - The path must be a regular file opened without following a symlink (O_NOFOLLOW, O_NONBLOCK so a FIFO cannot hang
 //     the check). No child process, no network.
 // ---------------------------------------------------------------------------
 
 const fs = require('fs');
 
-const MAX_BYTES = 128 * 1024 * 1024;
+const MAX_BYTES = 4 * 1024 * 1024 * 1024;
 const MAX_LINE_BYTES = 16 * 1024 * 1024;
 const CHUNK_BYTES = 64 * 1024;
 const NEWLINE = 0x0a;
@@ -62,7 +68,7 @@ function openRegular(file) {
   } catch (_e) { try { fs.closeSync(fd); } catch (_c) { /* closed */ } return fail('unreadable'); }
 }
 
-/** Calls onLine(Buffer) per newline-terminated line; returns { ok: true } or a refusal. A final unterminated line is malformed. */
+/** Calls onLine(Buffer) per newline-terminated line; returns { ok: true } or a refusal. A final unterminated line is skipped. */
 function eachLine(fd, maxBytes, maxLineBytes, onLine) {
   const chunk = Buffer.alloc(CHUNK_BYTES);
   let pending = [];
@@ -88,12 +94,12 @@ function eachLine(fd, maxBytes, maxLineBytes, onLine) {
     if (pendingBytes > maxLineBytes) return fail('too_large');
     if (start < n) pending.push(Buffer.from(chunk.subarray(start, n)));
   }
-  return pendingBytes > 0 ? fail('malformed') : { ok: true };
+  return { ok: true };
 }
 
 /**
  * ok only when some top-level entry is a structural peer envelope with `origin.from === from` whose body holds
- * `[owner-answer:<qid>]` AND every line of the file is a well-formed JSON object. opts: { maxBytes, maxLineBytes } (tests).
+ * `[owner-answer:<qid>]` AND every newline-terminated line of the file is a JSON object. opts: { maxBytes, maxLineBytes } (tests).
  */
 function findAnswer(file, want, opts) {
   if (typeof file !== 'string' || file === '') return fail('unreadable');
