@@ -10,8 +10,8 @@ Jede Spec (a1-new-feature), jede Phase (a1-execute) und jeder Bug-Fix (a1-fix)
 arbeitet in einem EIGENEN git worktree auf einem eigenen Branch ab `origin/main`:
 
 ```bash
-git -C <repo> fetch origin main
-git -C <repo> worktree add ../a1-worktrees/<slug> -b feature/<slug> origin/main   # bzw. fix/<slug>
+git -C <project_root> fetch origin main
+git -C <project_root> worktree add ../a1-worktrees/<slug> -b feature/<slug> origin/main   # bzw. fix/<slug>
 ```
 
 Der Haupt-Checkout bleibt auf `main` und clean. KEIN Feature-/Fix-/Wave-Code im

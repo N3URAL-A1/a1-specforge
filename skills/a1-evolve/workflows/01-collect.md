@@ -53,7 +53,7 @@ run would have collected nothing while reporting success. Third collect-scope
 defect in six runs (2026-07-17 single-repo read, 2026-08-02 write-side omission,
 this one), hence the CLI owner instead of a fourth hardcode.
 
-The SKILLS-REPO store (`<repo>/.a1/learnings`) is the primary one —
+The SKILLS-REPO store (`<skills_repo>/.a1/learnings`) is the primary one —
 its `index.md`/`patterns.md` hold the cross-project synthesis state. Read in
 this order:
 1. Skills-repo `pattern/a1-learnings/index.md` — overview, entry counts, last synthesis date

@@ -4,7 +4,7 @@ description: >
   Isolated Git worktree lifecycle: Prepare → Enter → Exit (keep/discard/handoff).
   Lets agents work on a feature branch in a parallel checkout without polluting
   the main tree. Registry at `~/.a1-worktrees-registry.json`, worktrees at
-  `<repo-parent>/a1-worktrees/<slug>/` (or `<repo>-<hash6>-<slug>/` on a cross-repo
+  `<repo-parent>/a1-worktrees/<slug>/` (or `<repo-name>-<hash6>-<slug>/` on a cross-repo
   collision), branches default `feature/<slug>`.
   MUST trigger when the user says: "worktree for <feature>" (alias: "worktree
   für <feature>"), "isolated branch" (alias: "isolierter branch"), "a1-worktree",
@@ -29,7 +29,7 @@ allowed-tools:
 Language: English-first; German trigger aliases supported.
 
 This skill is a thin orchestrator. The lifecycle logic lives in `workflows/`.
-The shared CLI helper (`<repo>/_shared/a1-tools.cjs worktree`)
+The shared CLI helper (`<repo-name>/_shared/a1-tools.cjs worktree`)
 handles all deterministic git + registry operations.
 
 ## When to use
@@ -74,9 +74,9 @@ State is persisted in a user-global registry at `~/.a1-worktrees-registry.json`.
 Update it via the CLI helper only — never write the file directly:
 
 ```bash
-node <repo>/_shared/a1-tools.cjs worktree prepare <repo-root> <slug>
-node <repo>/_shared/a1-tools.cjs worktree enter <id>
-node <repo>/_shared/a1-tools.cjs worktree exit <id> --mode <keep|discard|handoff>
+node <repo-name>/_shared/a1-tools.cjs worktree prepare <repo-root> <slug>
+node <repo-name>/_shared/a1-tools.cjs worktree enter <id>
+node <repo-name>/_shared/a1-tools.cjs worktree exit <id> --mode <keep|discard|handoff>
 ```
 
 `keep` and `discard` exit 1 with `gate_log_unpreserved` while a phase gate log has no `run record`; record it first (the refusal prints the command). `--force-discard` skips the check.
@@ -96,8 +96,8 @@ Pin the id timestamp via `A1_NOW_OVERRIDE` (ISO string, used in tests).
 **Name collisions across repos.** Id (`<UTC-minute>-<slug>`) and path
 (`<repo-parent>/a1-worktrees/<slug>`) carry nothing about the repo. At `prepare`
 (and the id at `adopt`), if a non-cleaned entry of ANOTHER repo already holds the
-same id, the id gets the suffix `-<repo>-<hash6>`; if one holds the same path, the
-path becomes `<repo>-<hash6>-<slug>`. `<repo>` is the kebab-cased folder name (max
+same id, the id gets the suffix `-<repo-name>-<hash6>`; if one holds the same path, the
+path becomes `<repo-name>-<hash6>-<slug>`. `<repo-name>` is the kebab-cased folder name (max
 40 chars), `<hash6>` the first 6 hex of sha1 of the real repo root. Both are decided
 separately; without a collision the names stay as above. If the disambiguated name
 is also taken, prepare returns a BLOCKER (`worktree_path_free` / `id_unique`).

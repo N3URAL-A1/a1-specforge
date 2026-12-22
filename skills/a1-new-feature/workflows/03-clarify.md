@@ -316,7 +316,7 @@ Runs after the AC dry-run is all PASS and before Step 4.
 3. Check the result:
 
    ```bash
-   node <repo>/_shared/a1-tools.cjs profile threat-model-check --id <id> --repo-root <repo> --phase <spec-id>
+   node <repo>/_shared/a1-tools.cjs profile threat-model-check --id <id> --repo-root <project_root> --phase <spec-id>
    ```
 
    Exit 1 lists the findings: send them back to Samuel in a revision brief (at most 2). Exit 2

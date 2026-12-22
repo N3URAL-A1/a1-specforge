@@ -82,7 +82,7 @@ Set frontmatter `result: in-progress`, `escalated: false`.
 ## Step 3 — Implement
 
 ```bash
-git -C <repo> checkout -b quick/<slug> main
+git -C <project_root> checkout -b quick/<slug> main
 ```
 
 No `git worktree add` call anywhere in this skill — the clean-tree <!-- lint-allow: forbidden-example -->
@@ -97,7 +97,7 @@ below):
 1. **Before touching any file not already in the spec-lite's expected-files
    list**, stop and check: does this make a 3rd distinct file? → tripwire
    T1.
-2. **After every edit**, run `git -C <repo> diff --stat` and check the total
+2. **After every edit**, run `git -C <project_root> diff --stat` and check the total
    changed-line count against the ~50-line budget → tripwire T2.
 3. **While implementing**, self-check whether the change you're making still
    serves the single stated intent from Step 2, or whether a second,
@@ -139,7 +139,7 @@ fix and re-run once (counter → 1). If the 2nd consecutive run also fails
 ## Step 5 — Checkpoint (single, before commit)
 
 Show the user:
-- The diff (`git -C <repo> diff main...quick/<slug>`)
+- The diff (`git -C <project_root> diff main...quick/<slug>`)
 - The verify result (tests/build outcome + AC-by-AC pass/fail + 5-point
   self-review) in plain language
 
@@ -151,8 +151,8 @@ made, not after** — review the diff, then commit, never the reverse.
 Exactly one commit:
 
 ```bash
-git -C <repo> add <expected files>
-git -C <repo> commit -m "<type>(<scope>): <one-line summary>"
+git -C <project_root> add <expected files>
+git -C <project_root> commit -m "<type>(<scope>): <one-line summary>"
 ```
 
 Before merging, answer whether `main` is protected
@@ -163,10 +163,10 @@ Before merging, answer whether `main` is protected
   push `main` exactly once, local suite green first:
 
 ```bash
-git -C <repo> checkout main
+git -C <project_root> checkout main
 # P3 sync of main here (_shared/push-cadence.md) — never before the checkout,
 # or it rebases quick/<slug> instead of syncing main
-git -C <repo> merge --no-ff quick/<slug>
+git -C <project_root> merge --no-ff quick/<slug>
 ```
 
 One atomic commit — not one commit per file. No 5-stage `code-scope stage`
@@ -196,7 +196,7 @@ checked "eventually", each one is checked at a named point in Step 3 or 4:
 | ID | Condition | Checked where |
 |---|---|---|
 | T1 | A 3rd file becomes necessary | Step 3, before every new file edit — compare the file about to be touched against the expected-files list from Step 2's spec-lite; a 3rd distinct entry fires T1 |
-| T2 | The diff exceeds the ~50-line budget | Step 3, after every edit — `git -C <repo> diff --stat` against `main`, sum of changed lines compared to the 50-line cap |
+| T2 | The diff exceeds the ~50-line budget | Step 3, after every edit — `git -C <project_root> diff --stat` against `main`, sum of changed lines compared to the 50-line cap |
 | T3 | A forbidden surface turns out to be touched | Step 3, whenever a path outside the declared `--scope` is touched, and again at the start of Step 4 — re-run the Wave-1 forbidden-surface check (the same glob list `quick eligibility` uses) against the actual changed paths from `git diff --name-only`, not just the originally declared scope |
 | T4 | A second, distinct intent emerges | Step 3, ongoing self-check — does every edit still serve the single intent statement from Step 2? |
 | T5 | Verify fails twice in a row | Step 4 — the verify-failure counter described there; fires when the counter reaches 2 |

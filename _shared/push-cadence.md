@@ -108,11 +108,11 @@ rule counts, not only `pull_request` (`required_status_checks`, `update` and
 - Protected `main`: record `T` = local `main`'s tip, create a branch
   `chore/<unit>-<step>` at `T`, push it, open the chore PR, and squash-merge
   it. Once the merge is proven (`gh pr view --json state,mergedAt`),
-  `git -C <repo> fetch origin main`, then replace the originals with origin's
+  `git -C <project_root> fetch origin main`, then replace the originals with origin's
   squash commit without losing anything another session committed on `main`
   while the PR waited:
-  - `main` still at `T` → `git -C <repo> reset --keep origin/main`;
-  - `main` moved past `T` → `git -C <repo> rebase --onto origin/main T main`
+  - `main` still at `T` → `git -C <project_root> reset --keep origin/main`;
+  - `main` moved past `T` → `git -C <project_root> rebase --onto origin/main T main`
     (keeps the newer commits, e.g. another session's claim).
   - On a rebase conflict: STOP, `git rebase --abort`, as in the start step
     below; Robert decides.
@@ -120,7 +120,7 @@ rule counts, not only `pull_request` (`required_status_checks`, `update` and
 **Start step: hard sync point.** `code-scope` reads only the local
 `.a1/reservations.json`, so a claim is only as fresh as the last sync.
 
-1. Run `git -C <repo> pull --rebase origin main` in the primary checkout
+1. Run `git -C <project_root> pull --rebase origin main` in the primary checkout
    before every `code-scope list` or `code-scope claim`, and after every
    merge into `main` (`a1-pr-review` Hand-offs). This is the only way the
    primary checkout's `main` is synced; never a bare `git pull`. `--rebase`, not

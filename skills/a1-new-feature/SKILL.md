@@ -145,7 +145,7 @@ The linkage convention (`<!-- entry: <slug> -->` markers in the roadmap file,
 `roadmap_entry:` frontmatter field in the spec) is defined in
 `a1-roadmap`'s SKILL.md.
 
-**Profile resolve (every run, before Phase 1).** Run `node <repo>/_shared/a1-tools.cjs profile resolve [--profile <name>] --repo-root <repo> [--spec <path>]`; exit 1 or 2 stops the run. When the printed `profile` is `kritis`, the blocks marked `a1-profile:kritis` apply to this run; otherwise ignore them.
+**Profile resolve (every run, before Phase 1).** Run `node <repo>/_shared/a1-tools.cjs profile resolve [--profile <name>] --repo-root <project_root> [--spec <path>]`; exit 1 or 2 stops the run. When the printed `profile` is `kritis`, the blocks marked `a1-profile:kritis` apply to this run; otherwise ignore them.
 When it prints `kritis`, read `workflows/kritis.md` before Phase 1 and apply it to this run.
 
 ## docs/product Wiring (HARD RULE — CLI-only mutations)
@@ -247,7 +247,7 @@ order, with the CLI driven at every transition:
 origin-cleanup` (and therefore before `done`), check:
 
 ```bash
-git -C <repo> ls-remote --heads origin <feature-branch>
+git -C <project_root> ls-remote --heads origin <feature-branch>
 ```
 
 Non-empty output → the remote branch still exists → **refuse** to advance to

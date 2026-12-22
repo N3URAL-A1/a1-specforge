@@ -22,7 +22,7 @@ a1-worktree registry, without losing work.
 Call the CLI:
 
 ```bash
-node <repo>/_shared/a1-tools.cjs worktree adopt <repo-root> <slug> [--worktree-path <abs>] [--branch <name>] [--base <branch>]
+node <repo-name>/_shared/a1-tools.cjs worktree adopt <repo-root> <slug> [--worktree-path <abs>] [--branch <name>] [--base <branch>]
 ```
 
 Candidate matching priority (first that applies wins):
@@ -32,9 +32,9 @@ Candidate matching priority (first that applies wins):
 3. Neither given — match by `basename(worktree_path) === <slug>`.
 
 A worktree that `prepare` placed under a collision-prefixed path
-(`<repo>-<hash6>-<slug>`, see SKILL.md "Name collisions") no longer has
+(`<repo-name>-<hash6>-<slug>`, see SKILL.md "Name collisions") no longer has
 `basename === <slug>`, so rule 3 does not find it: pass `--worktree-path` or `--branch`.
-The adopted id gets the suffix `-<repo>-<hash6>` when another repo's non-cleaned
+The adopted id gets the suffix `-<repo-name>-<hash6>` when another repo's non-cleaned
 entry already holds the same id.
 
 JSON shape on success:
@@ -76,7 +76,7 @@ Use `reconcile` to see, in one shot, both directions of drift before
 deciding what to adopt or clean up:
 
 ```bash
-node <repo>/_shared/a1-tools.cjs worktree reconcile <repo-root> [--prune]
+node <repo-name>/_shared/a1-tools.cjs worktree reconcile <repo-root> [--prune]
 ```
 
 JSON shape:
