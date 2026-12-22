@@ -26,6 +26,17 @@
 #   IC-U9  the host id keeps the upper case                              -> IC-U9
 #   IC-N1  no_baseline writes a lock                                     -> IC-N1, IC-X4
 #   IC-S1  removed computed as []                                        -> IC-S1
+#   IC-F1  the refresh replaces all entries instead of one                -> IC-F1
+#   IC-F5  the "entry already matches" test removed                       -> IC-F5
+#   IC-V1  the repeated-flag test removed                                 -> IC-V1
+#   IC-V6  an unknown argument is ignored with a refresh flag             -> IC-V6
+#   IC-V7  the key is looked up on disk (joined to a path)                -> IC-V7
+#   IC-V8  the unreadable-parent test removed                             -> IC-V8
+#   IC-A2  the lock is written before the audit line                      -> IC-A2
+#   IC-A4  no newline is added before the appended line                   -> IC-A4
+#   IC-A6  `by` taken from an argument, or an error reads as owner         -> IC-V6, IC-A6
+#   IC-L2  the exclusive lock removed                                     -> IC-L2, IC-L4
+#   IC-L4  hash and lock content taken before the exclusive section       -> IC-L4
 
 IC_LIB="$(dirname "$TOOLS")/lib"
 IC_DRIVER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/integrity-driver.cjs"
@@ -382,6 +393,259 @@ ic_state_case() {
   ic_is "IC-S1 19 matching, 3 added agents, 2 removed" "d.files_checked === 22 && d.mismatches.length === 0 && d.added.join() === 'agents/new1.md,agents/new2.md,agents/new3.md' && d.removed.length === 2"
 }
 
+# ---------- refresh of one entry ----------
+
+# three entries: ag/a.md, sk/s1/SKILL.md, sk/s1/w.md
+ic_ref_base() {
+  ic_env "$1"
+  ic_file "$AG/a.md"; ic_file "$SK/s1/SKILL.md"; ic_file "$SK/s1/w.md"
+  ic_lock "$HOSTLOCK" 2 64 agents/a.md "$AG/a.md" skills/s1/SKILL.md "$SK/s1/SKILL.md" skills/s1/w.md "$SK/s1/w.md"
+}
+ic_refresh() { ic_cli --refresh "$1" --reason "agent text updated in commit abc1234" "${@:2}"; }
+# ic_drv <deps-json> <args...>: runRefresh with injected deps; OUT = {code, result, listing, asked}
+ic_drv() {
+  OUT="$(cd "$REPO" && env -u A1_HOST_ID GIT_CEILING_DIRECTORIES="$IC" A1_VAULT_ROOT="$VA" HOME="$HO" node "$IC_DRIVER" "$IC_LIB" refresh "$1" --agents-dir "$AG" --skills-dir "$SK" "${@:2}" 2>"$IC/stderr")"
+  RC=$?
+}
+# ic_entry <key>: the value in the host lock, "-" when there is no entry
+ic_entry() { node -e 'const h = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).hashes; process.stdout.write(Object.prototype.hasOwnProperty.call(h, process.argv[2]) ? h[process.argv[2]] : "-")' "$HOSTLOCK" "$1"; }
+ic_audit_count() { [[ -f "$AUDIT" ]] && grep -c . "$AUDIT" || echo 0; }
+# ic_true <name> <command...>: the command succeeds
+ic_true() { local name="$1"; shift; if "$@"; then assert "$name" 1; else assert "$name" 0; results+=("      output (rc ${RC:-}): ${OUT:0:600} ${ERR:-}"); fi; }
+ic_unchanged() { [[ "$(ic_canon)" == "$BEFORE" ]]; }
+# ic_refused <name> <reason> <args...>: through the CLI: exit 2, refresh_refused, that reason, nothing written
+ic_refused() {
+  local name="$1" reason="$2"
+  shift 2
+  BEFORE="$(ic_canon)"; ic_cli "$@"
+  assert_rc "$name: exit" 2 "$RC" "$OUT $ERR"
+  ic_is "$name: refresh_refused, $reason" "d.status === 'refresh_refused' && d.reason === '$reason'"
+  ic_true "$name: _canonical byte-identical" ic_unchanged
+}
+
+ic_refresh_cases() {
+  ic_ref_base f1
+  local skill_before w_before
+  skill_before="$(ic_entry skills/s1/SKILL.md)"; w_before="$(ic_entry skills/s1/w.md)"
+  ic_file "$AG/a.md" "new agent text"; ic_file "$SK/s1/SKILL.md" "new skill text"
+  ic_refresh agents/a.md
+  assert_rc "IC-F1 refresh of one of two changed files: exit" 3 "$RC" "$OUT $ERR"
+  ic_true "IC-F1 the entry holds the new 64-hex hash" test "$(ic_entry agents/a.md)" = "$(ic_sha "$AG/a.md")"
+  ic_true "IC-F1 the other two values are unchanged" test "$(ic_entry skills/s1/SKILL.md) $(ic_entry skills/s1/w.md)" = "$skill_before $w_before"
+  ic_is "IC-F1 mismatches names only the other file" "d.status === 'mismatch' && d.mismatches.map((m) => m.file).join() === 'skills/s1/SKILL.md'"
+  ic_is "IC-F1 refreshed is {id, file, old, new}" "d.refreshed.length === 1 && Object.keys(d.refreshed[0]).join() === 'id,file,old,new' && d.refreshed[0].file === 'agents/a.md' && d.refreshed[0].new === '$(ic_sha "$AG/a.md")' && /^r-[0-9a-f]{12}$/.test(d.refreshed[0].id)"
+  ic_is "IC-F1 notify: route report, message starts with the id" "d.notify.route === 'report' && d.notify.message.startsWith('[lock-refresh:' + d.refreshed[0].id + ']')"
+  ic_true "IC-F1 the gate log records exit 3 as error" test "$(ic_gate)" = "fix-integrity error 3"
+
+  ic_ref_base f2; ic_file "$SK/new/SKILL.md"
+  ic_refresh skills/new/SKILL.md
+  assert_rc "IC-F2 a new file: exit" 3 "$RC" "$OUT $ERR"
+  ic_true "IC-F2 it becomes a new entry" test "$(ic_entry skills/new/SKILL.md)" = "$(ic_sha "$SK/new/SKILL.md")"
+  ic_is "IC-F2 old is null, the check is ok" "d.refreshed[0].old === null && d.status === 'ok'"
+
+  ic_ref_base f3; ic_away "$SK/s1/w.md"
+  ic_refresh skills/s1/w.md
+  assert_rc "IC-F3 a deleted file: exit" 3 "$RC" "$OUT $ERR"
+  ic_true "IC-F3 its entry is removed" test "$(ic_entry skills/s1/w.md)" = "-"
+  ic_is "IC-F3 new is null, the check is ok" "d.refreshed[0].new === null && d.status === 'ok'"
+
+  ic_ref_base f5
+  BEFORE="$(ic_canon)"; ic_refresh agents/a.md
+  assert_rc "IC-F5 the entry already matches: exit of a plain check" 0 "$RC" "$OUT $ERR"
+  ic_is "IC-F5 refreshed is empty, no notify" "d.refreshed.length === 0 && d.notify === undefined"
+  ic_true "IC-F5 nothing is written" ic_unchanged
+  ic_file "$SK/s1/w.md" drift
+  ic_refresh agents/a.md
+  assert_rc "IC-F5 matching entry next to drift: exit of a plain check" 1 "$RC" "$OUT $ERR"
+  ic_true "IC-F5 nothing is written next to drift" ic_unchanged
+
+  ic_ref_base f6
+  BEFORE="$(ic_canon)"
+  ic_drv '{"hostname":"renamed-host","isTty":false,"scope":"fix-x"}' --refresh agents/a.md --reason r
+  ic_is "IC-F6 after a host name change the refresh finds no host lock" "d.code === 2 && r.reason === 'no_host_lock' && r.hint.includes('--refresh-all')"
+  ic_true "IC-F6 nothing is written" ic_unchanged
+
+  ic_ref_base f7
+  ic_file "$IC/clone/one.md"; ic_file "$IC/clone/two.md"; ln -s "$IC/clone" "$SK/linked"
+  ic_refresh skills/linked/one.md
+  ic_is "IC-F7 first of two files behind one link" "d.added.join() === 'skills/linked/two.md'"
+  ic_refresh skills/linked/two.md
+  ic_is "IC-F7 the second call settles it" "d.status === 'ok'"
+  ic_true "IC-F7 two audit lines" test "$(ic_audit_count)" = 2
+}
+
+ic_refusal_cases() {
+  ic_ref_base v1
+  ic_file "$AG/a.md" changed; ic_file "$SK/s1/SKILL.md" changed
+  local ok=(--reason r)
+  ic_refused "IC-V1 a repeated --refresh" arguments_invalid --refresh agents/a.md --refresh skills/s1/SKILL.md "${ok[@]}"
+  ic_refused "IC-V1 a repeated --refresh in the = form" arguments_invalid --refresh=agents/a.md --refresh skills/s1/SKILL.md "${ok[@]}"
+  ic_refused "IC-V1 a repeated --reason" arguments_invalid --refresh agents/a.md --reason r --reason s
+  ic_refused "IC-V2 a further positional argument" arguments_invalid --refresh agents/a.md skills/s1/SKILL.md "${ok[@]}"
+  ic_refused "IC-V3 a comma list" unknown_key --refresh agents/a.md,skills/s1/SKILL.md "${ok[@]}"
+  ic_refused "IC-V3 a glob" unknown_key --refresh 'agents/*' "${ok[@]}"
+  ic_refused "IC-V4 no reason" reason_invalid --refresh agents/a.md
+  ic_refused "IC-V4 an empty reason" reason_invalid --refresh agents/a.md --reason=
+  ic_refused "IC-V4 a two-line reason" reason_invalid --refresh agents/a.md --reason $'a\nb'
+  ic_refused "IC-V4 a Unicode line separator" reason_invalid --refresh agents/a.md --reason $'a\xe2\x80\xa8b'
+  ic_refused "IC-V4 a control character" reason_invalid --refresh agents/a.md --reason $'a\x1bb'
+  ic_refused "IC-V4 a reason of 301 characters" reason_invalid --refresh agents/a.md --reason "$(printf 'x%.0s' $(seq 1 301))"
+  ic_refused "IC-V6 --yes" arguments_invalid --refresh agents/a.md "${ok[@]}" --yes
+  ic_refused "IC-V6 --by" arguments_invalid --refresh agents/a.md "${ok[@]}" --by owner
+  ic_refused "IC-V6 an unknown flag" arguments_invalid --refresh agents/a.md "${ok[@]}" --force
+  ic_refused "IC-V6 --refresh without a value" arguments_invalid "${ok[@]}" --refresh
+  ic_refused "IC-V9 --refresh together with --refresh-all" arguments_invalid --refresh agents/a.md --refresh-all "${ok[@]}"
+  ic_refused "IC-V9 --refresh together with --fix-id" arguments_invalid --refresh agents/a.md "${ok[@]}" --fix-id 2026-12-22-x
+  ic_refused "IC-V9 --refresh-all without a terminal" owner_terminal_required --refresh-all "${ok[@]}"
+
+  ic_ref_base v5
+  ic_file "$AG/a.md" changed
+  BEFORE="$(ic_canon)"
+  OUT="$(cd "$REPO" && env -u A1_HOST_ID GIT_CEILING_DIRECTORIES="$IC" A1_VAULT_ROOT="$VA" HOME="$HO" node "$TOOLS" fix integrity-check --agents-dir "$AG" --skills-dir "$SK" --refresh agents/a.md --reason r 2>"$IC/stderr")"; RC=$?
+  ic_is "IC-V5 an agent call without --phase" "d.status === 'refresh_refused' && d.reason === 'phase_required'"
+  ic_true "IC-V5 exit 2, nothing written" test "$RC" = 2 -a "$(ic_canon)" = "$BEFORE"
+
+  ic_ref_base v7
+  ic_file "$IC/x.md"; ic_file "$AG/.hidden.md"; ic_file "$SK/s1/_learning.md"
+  ic_lock "$HOSTLOCK" 2 64 agents/a.md "$AG/a.md" agents/../x.md "$IC/x.md"
+  ic_refused "IC-V7 a .. key outside the scope" key_invalid --refresh ../x.md --reason r
+  ic_refused "IC-V7 a .. key that the lock carries" key_invalid --refresh agents/../x.md --reason r
+  ic_refused "IC-V7 an absolute path" key_invalid --refresh "$AG/a.md" --reason r
+  ic_refused "IC-V7 a wrong prefix" key_invalid --refresh ag/a.md --reason r
+  ic_refused "IC-V7 an excluded file that exists on disk" unknown_key --refresh agents/.hidden.md --reason r
+  ic_refused "IC-V7 _learning.md" unknown_key --refresh skills/s1/_learning.md --reason r
+
+  ic_ref_base v8
+  ic_away "$AG/a.md"; ln -s "$IC/nowhere" "$AG/a.md"
+  ic_refused "IC-V8 an unreadable file" entry_unreadable --refresh agents/a.md --reason r
+  if [[ "$(id -u)" -eq 0 ]]; then
+    results+=("SKIP  IC-V8 key below a mode 000 directory (running as root)")
+  else
+    chmod 000 "$SK/s1"
+    ic_refused "IC-V8 a key below an unreadable directory is not taken as deleted" entry_unreadable --refresh skills/s1/w.md --reason r
+    chmod 700 "$SK/s1"
+  fi
+
+  ic_env v10; ic_file "$AG/a.md"; ic_lock "$LEGACY" 1 16 a.md "$AG/a.md"; ic_file "$AG/a.md" changed
+  ic_refused "IC-V10 only a legacy lock" no_host_lock --refresh agents/a.md --reason r
+  ic_is "IC-V10 the hint names --refresh-all" "d.hint.includes('--refresh-all')"
+  ic_ref_base v11; printf '{"schema": 3, "hashes": {}}' >"$HOSTLOCK"
+  ic_refused "IC-V11 a lock of a newer version" schema_unsupported --refresh agents/a.md --reason r
+  ic_ref_base v12; printf '{broken\n' >"$AUDIT"; ic_file "$AG/a.md" changed
+  ic_refused "IC-V12 an unusable audit file" audit_unusable --refresh agents/a.md --reason r
+}
+
+ic_audit_cases() {
+  ic_ref_base a1; ic_file "$AG/a.md" changed
+  ic_refresh agents/a.md
+  ic_true "IC-A1 exactly one audit line" test "$(ic_audit_count)" = 1
+  OUT="$(cat "$AUDIT")"
+  ic_is "IC-A1 audit fields" "Object.keys(d).join() === 'id,ts,host,by,action,scope,reason,changes' && /^r-[0-9a-f]{12}$/.test(d.id) && !isNaN(Date.parse(d.ts)) && d.host === '$IC_HOST' && d.by === 'agent' && d.action === 'refresh' && d.scope === 'fix-x' && d.reason === 'agent text updated in commit abc1234'"
+  ic_is "IC-A1 one change for agents/a.md" "d.changes.length === 1 && d.changes[0].file === 'agents/a.md' && d.changes[0].new === '$(ic_sha "$AG/a.md")' && /^[0-9a-f]{64}$/.test(d.changes[0].old)"
+
+  ic_ref_base a2; ic_file "$AG/a.md" changed
+  BEFORE="$(ic_canon)"
+  ic_drv '{"isTty":false,"scope":"fix-x","failAppend":true}' --refresh agents/a.md --reason r
+  ic_is "IC-A2 a failing append: audit_write_failed" "d.code === 2 && r.reason === 'audit_write_failed'"
+  ic_true "IC-A2 the lock is unchanged" ic_unchanged
+
+  ic_ref_base a3; ic_file "$AG/a.md" changed; mkdir "$AUDIT"
+  ic_refused "IC-A3 the audit path is a directory" audit_unusable --refresh agents/a.md --reason r
+  ic_ref_base a3b; ic_file "$AG/a.md" changed; printf '' >"$IC/elsewhere"; ln -s "$IC/elsewhere" "$AUDIT"
+  ic_refused "IC-A3 a planted audit link" audit_unusable --refresh agents/a.md --reason r
+  ic_true "IC-A3 nothing is written through the link" test ! -s "$IC/elsewhere"
+
+  ic_ref_base a4; ic_file "$AG/a.md" changed
+  printf '%s' '{"action":"refresh","by":"agent","id":"r-old"}' >"$AUDIT"
+  ic_refresh agents/a.md
+  ic_true "IC-A4 the append starts on a new line" test "$(ic_audit_count)" = 2
+  ic_cli
+  ic_is "IC-A4 both lines are readable afterwards" "d.status === 'ok' && d.agent_refreshes.length === 2"
+
+  ic_ref_base a5; ic_file "$AG/a.md" changed
+  local old; old="$(ic_entry agents/a.md)"
+  ic_drv '{"isTty":false,"scope":"fix-x","failWrite":true}' --refresh agents/a.md --reason r
+  ic_is "IC-A5 a failing lock write: lock_write_failed" "d.code === 2 && r.reason === 'lock_write_failed'"
+  ic_true "IC-A5 the audit line is there, the lock is old" test "$(ic_audit_count) $(ic_entry agents/a.md)" = "1 $old"
+  ic_cli
+  assert_rc "IC-A5 the next check still exits" 1 "$RC" "$OUT"
+
+  local case_
+  for case_ in 'owner|{"isTty":true,"context":null}' 'agent|{"isTty":false,"context":null,"scope":"fix-x"}' \
+    'agent|{"isTty":true,"context":"environment: CLAUDECODE","scope":"fix-x"}' 'agent|{"isTty":true,"context":"throw","scope":"fix-x"}'; do
+    ic_ref_base a6; ic_away "$AUDIT" 2>/dev/null; ic_file "$AG/a.md" "changed for ${case_#*|}"
+    ic_drv "${case_#*|}" --refresh agents/a.md --reason r
+    OUT="$(cat "$AUDIT" 2>/dev/null)"
+    ic_is "IC-A6 by is derived: ${case_#*|} -> ${case_%%|*}" "d.by === '${case_%%|*}'"
+  done
+}
+
+# a second process that holds the exclusive lock of the host lock until release() is called
+ic_hold() {
+  node -e 'const fs = require("fs"); const l = require(process.argv[1]); l.acquireLockOrThrow(process.argv[2]); fs.writeFileSync(process.argv[3], "held"); const t = setInterval(() => { if (fs.existsSync(process.argv[4])) { clearInterval(t); l.releaseReservationsLock(process.argv[2] + ".lock"); } }, 50); setTimeout(() => process.exit(3), 30000).unref();' \
+    "$IC_LIB/locks.cjs" "$HOSTLOCK" "$IC/held" "$IC/release" &
+  HOLDER=$!
+  local i
+  for i in $(seq 1 100); do [[ -f "$IC/held" ]] && return 0; sleep 0.05; done
+  return 1
+}
+ic_release() { printf 'go' >"$IC/release"; wait "$HOLDER"; }
+
+ic_lock_cases() {
+  ic_ref_base l1x; ic_file "$AG/a.md" changed; ic_file "$SK/s1/SKILL.md" changed
+  local key rc1 rc2 p1 p2
+  (cd "$REPO" && env -u A1_HOST_ID GIT_CEILING_DIRECTORIES="$IC" A1_VAULT_ROOT="$VA" HOME="$HO" node "$TOOLS" fix integrity-check --agents-dir "$AG" --skills-dir "$SK" --refresh agents/a.md --reason r --phase fix-x >"$IC/p1" 2>&1) & p1=$!
+  (cd "$REPO" && env -u A1_HOST_ID GIT_CEILING_DIRECTORIES="$IC" A1_VAULT_ROOT="$VA" HOME="$HO" node "$TOOLS" fix integrity-check --agents-dir "$AG" --skills-dir "$SK" --refresh skills/s1/SKILL.md --reason r --phase fix-x >"$IC/p2" 2>&1) & p2=$!
+  wait "$p1"; rc1=$?; wait "$p2"; rc2=$?
+  ic_true "IC-L1 two parallel refreshes both exit 3" test "$rc1 $rc2" = "3 3"
+  ic_true "IC-L1 both entries are updated" test "$(ic_entry agents/a.md) $(ic_entry skills/s1/SKILL.md)" = "$(ic_sha "$AG/a.md") $(ic_sha "$SK/s1/SKILL.md")"
+  ic_true "IC-L1 two audit lines" test "$(ic_audit_count)" = 2
+
+  ic_ref_base l2x; ic_file "$AG/a.md" changed
+  ic_true "IC-L2 the holder has the lock" ic_hold
+  ic_refused "IC-L2 a lock held by a live process" lock_busy --refresh agents/a.md --reason r
+  ic_release
+
+  ic_ref_base l3x; ic_file "$AG/a.md" changed; printf 'keep' >"$IC/elsewhere"; ln -s "$IC/elsewhere" "$HOSTLOCK.lock"
+  ic_refused "IC-L3 a planted lock link" lock_unsafe --refresh agents/a.md --reason r
+  ic_true "IC-L3 the link target is untouched" test "$(cat "$IC/elsewhere")" = keep
+
+  # while the call waits for the lock, the file and another entry change: both must be read after the wait
+  ic_ref_base l4x; ic_file "$AG/a.md" "state at the start"
+  ic_true "IC-L4 the holder has the lock" ic_hold
+  (cd "$REPO" && env -u A1_HOST_ID GIT_CEILING_DIRECTORIES="$IC" A1_VAULT_ROOT="$VA" HOME="$HO" node "$TOOLS" fix integrity-check --agents-dir "$AG" --skills-dir "$SK" --refresh agents/a.md --reason r --phase fix-x >"$IC/p1" 2>&1) & p1=$!
+  sleep 1.5
+  ic_file "$AG/a.md" "state after the wait"
+  ic_lock "$HOSTLOCK" 2 64 agents/a.md "$AG/a.md" skills/s1/SKILL.md "$AG/a.md" skills/s1/w.md "$SK/s1/w.md"
+  ic_file "$AG/a.md" "state at release"
+  ic_release
+  wait "$p1"; rc1=$?
+  ic_true "IC-L4 the waiting refresh records" test "$rc1" = 3
+  ic_true "IC-L4 the hash is of the file at write time" test "$(ic_entry agents/a.md)" = "$(ic_sha "$AG/a.md")"
+  ic_true "IC-L4 the other entry written meanwhile is kept" test "$(ic_entry skills/s1/SKILL.md)" != "$(ic_sha "$SK/s1/SKILL.md")"
+}
+
+ic_fired() { OUT="$(cd "$REPO" && HOME="$HO" node "$TOOLS" gates fired --log "$REPO/.a1/phases/fix-x/gate-log.jsonl" 2>&1)"; }
+
+ic_gate_cases() {
+  ic_ref_base g1; ic_file "$AG/a.md" changed
+  ic_refresh agents/a.md
+  ic_fired
+  ic_true "IC-G2 a refresh as the last call reads as fail" grep -q '"verdict": *"fail"' <<<"$OUT"
+  ic_cli
+  local two; two="$(tail -n 2 "$REPO/.a1/phases/fix-x/gate-log.jsonl" | node -e 'console.log(require("fs").readFileSync(0, "utf8").trim().split("\n").map((l) => { const d = JSON.parse(l); return d.verdict + " " + d.exit; }).join(","))')"
+  ic_true "IC-G1 the last two gate lines: error 3, pass 0" test "$two" = "error 3,pass 0"
+  ic_fired
+  ic_true "IC-G1 gates fired: pass and caught" grep -Eq '"verdict": *"pass"' <<<"$OUT"
+  ic_true "IC-G1 gates fired: caught true" grep -Eq '"caught": *true' <<<"$OUT"
+
+  ic_ref_base g3; ic_file "$AG/a.md" changed
+  local out_dir="$IC/nogit"; mkdir -p "$out_dir"; REPO="$out_dir"
+  ic_refresh agents/a.md
+  assert_rc "IC-G3 outside a git work tree: exit" 3 "$RC" "$OUT $ERR"
+  ic_true "IC-G3 no gate log, but the audit line" test ! -e "$out_dir/.a1" -a "$(ic_audit_count)" = 1
+}
+
 run_integrity_cases() {
   ic_scope_cases
   ic_compare_cases
@@ -390,4 +654,9 @@ run_integrity_cases() {
   ic_unusable_cases
   ic_library_cases
   ic_state_case
+  ic_refresh_cases
+  ic_refusal_cases
+  ic_audit_cases
+  ic_lock_cases
+  ic_gate_cases
 }

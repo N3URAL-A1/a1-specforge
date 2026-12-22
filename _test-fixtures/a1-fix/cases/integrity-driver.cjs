@@ -7,6 +7,9 @@
 //   node integrity-driver.cjs <lib-dir> check <agents-dir> <skills-dir> <lock-file>
 //   node integrity-driver.cjs <lib-dir> exit  <status>
 //   node integrity-driver.cjs <lib-dir> library <agents-dir> <skills-dir> [host-name]   (fix.cjs's export)
+//   node integrity-driver.cjs <lib-dir> refresh <deps-json> <cli-args...>            (runRefresh, injected deps)
+// deps-json: isTty, context (null | text | "throw"), answer, mutate {file, text}, hostname, scope, probe,
+// failAppend, failWrite. A key that is absent leaves the real dependency in place.
 
 const fs = require('fs');
 const path = require('path');
@@ -15,6 +18,28 @@ const [lib, cmd, ...args] = process.argv.slice(2);
 // lazily: the `library` command enters through fix.cjs, the others through the module
 const mod = cmd === 'library' ? null : require(path.join(lib, 'fix-integrity.cjs'));
 const print = (o) => process.stdout.write(JSON.stringify(o));
+
+const boom = (what) => () => { throw new Error(`injected ${what} failure`); };
+
+function injected(spec, seen) {
+  const has = (k) => Object.prototype.hasOwnProperty.call(spec, k);
+  return {
+    ...(has('isTty') ? { isTty: () => spec.isTty } : {}),
+    ...(has('context') ? { contextRefusal: spec.context === 'throw' ? boom('context') : () => spec.context } : {}),
+    ...(has('hostname') ? { hostname: () => spec.hostname } : {}),
+    ...(has('scope') ? { scope: () => spec.scope } : {}),
+    ...(has('probe') ? { probe: () => ({ route: spec.probe }) } : {}),
+    ...(spec.failAppend ? { appendAudit: boom('append') } : {}),
+    ...(spec.failWrite ? { writeLock: boom('write') } : {}),
+    // the owner's answer; `mutate` changes a file while the question is open
+    confirm: (listing) => {
+      seen.listing = listing;
+      seen.asked += 1;
+      if (spec.mutate) fs.appendFileSync(spec.mutate.file, spec.mutate.text);
+      return spec.answer === 'yes';
+    },
+  };
+}
 
 if (cmd === 'walk') {
   const [agentsDir, skillsDir, limit] = args;
@@ -32,6 +57,11 @@ if (cmd === 'walk') {
   const result = runIntegrityCheck({ agentsDir, skillsDir, ...(hostName ? { deps: { hostname: () => hostName } } : {}) });
   const { exitCodeFor } = require(path.join(lib, 'fix-integrity.cjs'));
   print({ result, alive: true, exitCode: process.exitCode ?? null, exit: exitCodeFor(result) });
+} else if (cmd === 'refresh') {
+  const [json, ...cliArgs] = args;
+  const seen = { listing: null, asked: 0 };
+  const { code, result } = mod.runRefresh({ args: cliArgs, deps: injected(JSON.parse(json), seen) });
+  print({ code, result, ...seen });
 } else if (cmd === 'exit') {
   print({ exit: mod.exitCodeFor({ status: args[0] }) });
 } else {
