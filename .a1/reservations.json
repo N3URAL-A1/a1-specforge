@@ -64,6 +64,45 @@
       "by": "066-merge-queue-relief",
       "at": "2026-12-20T06:43:30.513Z",
       "stage": "started"
+    },
+    {
+      "type": "code_scope",
+      "paths": [
+        "_shared/lib/fix-integrity.cjs",
+        "_shared/lib/fix.cjs",
+        "_shared/lib/intent-steps.cjs",
+        "_shared/lib/help.cjs",
+        "skills/a1-fix/SKILL.md",
+        "skills/a1-fix/workflows/00-preflight.md",
+        "skills/a1-fix/workflows/01-report.md",
+        "skills/a1-fix/workflows/04-verify.md",
+        "_test-fixtures/a1-fix/run-tests.sh",
+        "_test-fixtures/a1-fix/cases/",
+        "_test-fixtures/a1-intent/cases/06-run.sh",
+        "_test-fixtures/a1-intent/cases/07-bounds.sh",
+        "_test-fixtures/a1-intent/cases/07b-security.sh",
+        "_test-fixtures/a1-intent/stub/run-steps.cjs"
+      ],
+      "by": "067-agents-lock-refresh",
+      "at": "2026-12-22T15:47:10.361Z",
+      "stage": "started"
+    },
+    {
+      "type": "code_scope",
+      "paths": [
+        "agents/",
+        "_shared/spawn-policy.md",
+        "bin/check-agent-rules.cjs",
+        "_test-fixtures/a1-gates-lint/run-tests.sh",
+        "_test-fixtures/a1-gates-lint/cases-agent-rules.sh",
+        "_test-fixtures/a1-kritis-profile/golden/prompts.allowed-diff",
+        "_test-fixtures/a1-kritis-profile/parts/08-wiring.sh",
+        "_test-fixtures/a1-owner/run-routing-doc.sh",
+        "_test-fixtures/a1-xprov/parts/58-oskar-adversarial.sh"
+      ],
+      "by": "072-agent-blocked-stop-rule",
+      "at": "2026-12-22T16:03:01.054Z",
+      "stage": "started"
     }
   ]
 }

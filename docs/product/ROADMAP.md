@@ -4,7 +4,7 @@ type: roadmap
 project: a1-specforge
 title: "a1-specforge — Roadmap"
 status: active
-updated: 2026-12-20
+updated: 2026-12-22
 source: "migrated from docs/roadmap.md v3.0 (2026-07-10)"
 milestones:
   - id: m0-repo-extract
@@ -696,6 +696,59 @@ features:
     finished: null
     spec_path: null
     plan_path: null
+  - id: 068-dialog-answer-proof
+    milestone: continuous
+    title: "Proof for owner answers given in a dialog and for reviewer verdicts"
+    status: planned
+    stage: null
+    depends_on: []
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
+  - id: 069-product-unknown-args
+    milestone: continuous
+    title: "Every product subcommand refuses unknown arguments, with a lint"
+    status: planned
+    stage: null
+    depends_on:
+      - 066-merge-queue-relief
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
+  - id: 070-ci-suite-rebalance
+    milestone: continuous
+    title: "Rebalance the CI fixture jobs and re-measure the suite timings"
+    status: planned
+    stage: null
+    depends_on:
+      - 066-merge-queue-relief
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
+  - id: 071-plugin-definitions-baseline
+    milestone: continuous
+    title: "Integrity baseline for the agents and skills of the plugin itself"
+    status: planned
+    stage: null
+    depends_on:
+      - 067-agents-lock-refresh
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
+  - id: 072-agent-blocked-stop-rule
+    milestone: continuous
+    title: "Every a1 agent file carries the rule \"blocked: stop and report\", checked by a lint"
+    status: planned
+    stage: null
+    depends_on: []
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
 next: 006-specforge-kritis-profile
 ---
 
@@ -782,11 +835,6 @@ None.
 
 ## Changelog
 
-- **2026-12-09** — 051-codex-consent-via-oskar -> origin-cleanup — stage transition via `product stage`
-- **2026-12-09** — 051-codex-consent-via-oskar -> done — stage transition via `product stage`
-- **2026-12-09** — feature.md created for '051-codex-consent-via-oskar' — formal spec/plan attached via `product feature-init`
-- **2026-12-09** — feature '052-owner-cli-followups' added — Spec 042: owner CLI changes requested by the Oskar side (ai-harness spec 027)
-- **2026-12-09** — feature.md created for '052-owner-cli-followups' — formal spec/plan attached via `product feature-init`
 - **2026-12-10** — 052-owner-cli-followups -> started — stage transition via `product stage`
 - **2026-12-10** — 052-owner-cli-followups -> merge — stage transition via `product stage`
 - **2026-12-10** — 052-owner-cli-followups -> origin-cleanup — stage transition via `product stage`
@@ -882,6 +930,11 @@ None.
 - **2026-12-20** — feature '066-merge-queue-relief' added — new feature via `product add-feature`
 - **2026-12-20** — feature.md created for '066-merge-queue-relief' — formal spec/plan attached via `product feature-init`
 - **2026-12-20** — feature '067-agents-lock-refresh' added — new feature via `product add-feature`
+- **2026-12-22** — feature '068-dialog-answer-proof' added — Owner decision C of 2026-12-22 (PR 304): a dialog answer at the review round limit is only marked dialog-unverified. Give it a real proof, bind an owner answer to the stop it was asked at, and bind disposition review and pr review-record verdicts to the reviewer output.
+- **2026-12-22** — feature '069-product-unknown-args' added — PR 303 fixed feature-init, add-milestone and add-feature. 13 further sites are recorded as class-sweep dispositions; five of them are in files claimed by 066. Includes repeated flags (last value wins today).
+- **2026-12-22** — feature '070-ci-suite-rebalance' added — fixtures-rest needs 22 to 34 minutes (limit raised to 40 in PR 305). Redistribute the suites across jobs, refresh the timings table in suite-groups.json, pass a per-suite timeout in CI and check the limit of fixtures-snapshot-locale-rest.
+- **2026-12-22** — feature '071-plugin-definitions-baseline' added — Owner decision F3 = A of 2026-12-22 for 067: the plugin cache is not hashed in 067. Design a baseline keyed by plugin version.
+- **2026-12-22** — feature '072-agent-blocked-stop-rule' added — Backlog 074 of ai-harness (Oskar, 2026-12-22): a command blocked by the permission system or a hook is never repeated another way; the agent stops that step and reports it. One central text in _shared/spawn-policy.md, one line in all 21 agent files, a deterministic check that no agent file lacks it.
 
 ## Appendix — migrated details
 
