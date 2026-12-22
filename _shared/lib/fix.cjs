@@ -2,11 +2,11 @@
 
 const fs = require('fs');
 const path = require('path');
-const os = require('os');
 
 const { BUG_STATUSES, BUG_SEVERITIES } = require('./status-constants.cjs');
 const { usage } = require('./help.cjs');
 const { emitExit } = require('./emit-exit.cjs');
+const { runIntegrityCheck, exitCodeFor, summaryLine } = require('./fix-integrity.cjs');
 const {
   vaultRoot,
   peekVaultRoot,
@@ -245,10 +245,6 @@ function roundTripScalar(key, value) {
   return fail(`fix init-postmortem: --${key.replace(/_/g, '-')} ${JSON.stringify(String(value).slice(0, 60))} cannot be written as a frontmatter value`);
 }
 
-function agentsLockPath() {
-  return learningsMachineryDir('_canonical', 'agents.lock.json');
-}
-
 function lastPromotePath() {
   return learningsMachineryDir('_state', 'last_promote.json');
 }
@@ -284,56 +280,11 @@ function cmdFixIntegrityCheck(args) {
     'fix-id': 'value',
   });
   if (flags['fix-id'] !== undefined) return fixRetroEntryCheck(flags['fix-id']);
-  const agentsDir = flags['agents-dir'] || path.join(os.homedir(), '.claude', 'agents');
-  const skillsDir = flags['skills-dir'] || path.join(os.homedir(), '.claude', 'skills');
-  const lockPath = agentsLockPath();
-
-  if (!fs.existsSync(lockPath)) {
-    // Bootstrap: write the lock file from current state
-    const crypto = require('crypto');
-    const hashes = {};
-    for (const dir of [agentsDir, skillsDir]) {
-      if (!fs.existsSync(dir)) continue;
-      for (const entry of fs.readdirSync(dir)) {
-        if (!entry.endsWith('.md')) continue;
-        const full = path.join(dir, entry);
-        try {
-          const content = fs.readFileSync(full, 'utf8');
-          hashes[entry] = crypto.createHash('sha256').update(content).digest('hex').slice(0, 16);
-        } catch (_e) {}
-      }
-    }
-    const lockDir = path.dirname(lockPath);
-    if (!fs.existsSync(lockDir)) fs.mkdirSync(lockDir, { recursive: true });
-    fs.writeFileSync(lockPath, JSON.stringify({ generated_at: nowIso(), hashes }, null, 2), 'utf8');
-    return { status: 'bootstrapped', lock_path: lockPath, file_count: Object.keys(hashes).length };
-  }
-
-  const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
-  const crypto = require('crypto');
-  const mismatches = [];
-  const current = {};
-  for (const dir of [agentsDir, skillsDir]) {
-    if (!fs.existsSync(dir)) continue;
-    for (const entry of fs.readdirSync(dir)) {
-      if (!entry.endsWith('.md')) continue;
-      const full = path.join(dir, entry);
-      try {
-        const content = fs.readFileSync(full, 'utf8');
-        const hash = crypto.createHash('sha256').update(content).digest('hex').slice(0, 16);
-        current[entry] = hash;
-        if (lock.hashes[entry] && lock.hashes[entry] !== hash) {
-          mismatches.push({ file: entry, expected: lock.hashes[entry], actual: hash });
-        }
-      } catch (_e) {}
-    }
-  }
-  return {
-    status: mismatches.length === 0 ? 'ok' : 'mismatch',
-    mismatches,
-    files_checked: Object.keys(current).length,
-    lock_generated_at: lock.generated_at,
-  };
+  // spec 060: a check that does not pass ends with its own exit code, which the gate log records
+  const result = runIntegrityCheck({ agentsDir: flags['agents-dir'], skillsDir: flags['skills-dir'] });
+  const code = exitCodeFor(result);
+  if (code !== 0) emitExit(code, JSON.stringify(result, null, 2) + '\n', `${summaryLine(result)}\n`);
+  return result;
 }
 
 const REMEDY_KIND_HINT = '(pass --remedy-kind lint|ci|test|gate|guard|none)';
@@ -681,6 +632,7 @@ module.exports = {
   cmdFixList,
   cmdFixFindDuplicates,
   cmdFixIntegrityCheck,
+  runIntegrityCheck,
   cmdFixInitPostmortem,
   cmdFixValidatePostmortem,
   cmdFixCountPostmortemsSince,
