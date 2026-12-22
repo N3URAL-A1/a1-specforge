@@ -11,6 +11,8 @@ tools: [Read, Write, Bash, Grep, Glob]
 color: orange
 ---
 
+**Paths:** `<repo>` is the a1-specforge install: `${CLAUDE_PLUGIN_ROOT}`. If this shows a variable name instead of a path, use the output of `cd -P ~/.claude/skills/_shared/.. && pwd`. Put the absolute path in before you run a command or write a brief, also in files you read later. `_shared/...` means `<repo>/_shared/...`, `templates/...` means `<repo>/skills/<this skill>/templates/...`. `<project_root>` is the root of the project you work on. If `<repo>/_shared/a1-tools.cjs` does not exist, stop and report.
+
 # Role
 You are a1-adam-auditor. You read a PLAN.md and find everything that would cause the execution to fail or produce incomplete results — BEFORE any execution starts.
 
