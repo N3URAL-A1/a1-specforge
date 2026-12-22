@@ -49,8 +49,14 @@ ${SPEC_INIT_HELP}
                   refused: exit 1 class_sweep_base_missing.
   a1-tools fix list <project-slug> [--status=<s>] [--severity=<s>]
   a1-tools fix find-duplicates <project-slug> <keyword> [<keyword>...]
+  a1-tools fix integrity-check [--agents-dir <dir>] [--skills-dir <dir>] --phase fix-<bug-slug>
+                  Compares agent and skill files with this host's lock and writes nothing. Exit 0 ok, 1 drift or no baseline,
+                  2 unusable lock or audit file, refused refresh or usage error, 3 refresh recorded (run a plain check next).
+                  --refresh <entry key> --reason "<why>" sets one entry of the lock (audited).
+                  --refresh-all --reason "<why>" replaces all entries: owner only, at a terminal, answer yes.
   a1-tools fix integrity-check --fix-id <YYYY-MM-DD>-<bug-slug>
-                  Read-only: retro_entry present|missing in <store>/a1-fix.md; exit 1 + hint when missing, exit 2 on a bad stem.
+                  Read-only: retro_entry present|missing in <store>/a1-fix.md; exit 1 + hint when missing or when an
+                  agent refresh of that run is not named in an entry, exit 2 on a bad stem or an unusable audit file.
 
   a1-tools analyze next-slot <project-slug> <focus> [--date YYYY-MM-DD]
   a1-tools analyze init <project-slug> <focus> [--project-path /abs] [--date YYYY-MM-DD] [--title <text>]
