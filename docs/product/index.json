@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-22T15:53:28.968Z",
+  "generated": "2026-12-22T19:58:41.414Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -852,11 +852,11 @@
       "id": "067-agents-lock-refresh",
       "milestone": "continuous",
       "title": "fix integrity-check can refresh one entry of pattern/a1-learnings/_canonical/agents.lock.json on request (today it only creates the file when it is missing)",
-      "status": "planned",
-      "stage": null,
+      "status": "done",
+      "stage": "done",
       "depends_on": [],
-      "started": null,
-      "finished": null,
+      "started": "2026-12-22",
+      "finished": "2026-12-22",
       "spec_path": null,
       "plan_path": null
     },
@@ -918,11 +918,11 @@
       "id": "072-agent-blocked-stop-rule",
       "milestone": "continuous",
       "title": "Every a1 agent file carries the rule \"blocked: stop and report\", checked by a lint",
-      "status": "planned",
-      "stage": null,
+      "status": "done",
+      "stage": "done",
       "depends_on": [],
-      "started": null,
-      "finished": null,
+      "started": "2026-12-22",
+      "finished": "2026-12-22",
       "spec_path": null,
       "plan_path": null
     }

@@ -224,3 +224,9 @@ Rotated entries beyond the 100-entry ROADMAP.md Changelog window (append-only, o
 - **2026-12-09** — feature.md created for '051-codex-consent-via-oskar' — formal spec/plan attached via `product feature-init`
 - **2026-12-09** — feature '052-owner-cli-followups' added — Spec 042: owner CLI changes requested by the Oskar side (ai-harness spec 027)
 - **2026-12-09** — feature.md created for '052-owner-cli-followups' — formal spec/plan attached via `product feature-init`
+- **2026-12-10** — 052-owner-cli-followups -> started — stage transition via `product stage`
+- **2026-12-10** — 052-owner-cli-followups -> merge — stage transition via `product stage`
+- **2026-12-10** — 052-owner-cli-followups -> origin-cleanup — stage transition via `product stage`
+- **2026-12-10** — 052-owner-cli-followups -> done — stage transition via `product stage`
+- **2026-12-10** — feature.md created for '047-outer-sandbox-hull' — formal spec/plan attached via `product feature-init`
+- **2026-12-10** — 047-outer-sandbox-hull -> started — stage transition via `product stage`

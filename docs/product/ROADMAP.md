@@ -689,11 +689,11 @@ features:
   - id: 067-agents-lock-refresh
     milestone: continuous
     title: "fix integrity-check can refresh one entry of pattern/a1-learnings/_canonical/agents.lock.json on request (today it only creates the file when it is missing)"
-    status: planned
-    stage: null
+    status: done
+    stage: done
     depends_on: []
-    started: null
-    finished: null
+    started: 2026-12-22
+    finished: 2026-12-22
     spec_path: null
     plan_path: null
   - id: 068-dialog-answer-proof
@@ -742,11 +742,11 @@ features:
   - id: 072-agent-blocked-stop-rule
     milestone: continuous
     title: "Every a1 agent file carries the rule \"blocked: stop and report\", checked by a lint"
-    status: planned
-    stage: null
+    status: done
+    stage: done
     depends_on: []
-    started: null
-    finished: null
+    started: 2026-12-22
+    finished: 2026-12-22
     spec_path: null
     plan_path: null
 next: 006-specforge-kritis-profile
@@ -835,12 +835,6 @@ None.
 
 ## Changelog
 
-- **2026-12-10** — 052-owner-cli-followups -> started — stage transition via `product stage`
-- **2026-12-10** — 052-owner-cli-followups -> merge — stage transition via `product stage`
-- **2026-12-10** — 052-owner-cli-followups -> origin-cleanup — stage transition via `product stage`
-- **2026-12-10** — 052-owner-cli-followups -> done — stage transition via `product stage`
-- **2026-12-10** — feature.md created for '047-outer-sandbox-hull' — formal spec/plan attached via `product feature-init`
-- **2026-12-10** — 047-outer-sandbox-hull -> started — stage transition via `product stage`
 - **2026-12-10** — 047-outer-sandbox-hull -> merge — stage transition via `product stage`
 - **2026-12-10** — 047-outer-sandbox-hull -> origin-cleanup — stage transition via `product stage`
 - **2026-12-10** — 047-outer-sandbox-hull -> done — stage transition via `product stage`
@@ -935,6 +929,12 @@ None.
 - **2026-12-22** — feature '070-ci-suite-rebalance' added — fixtures-rest needs 22 to 34 minutes (limit raised to 40 in PR 305). Redistribute the suites across jobs, refresh the timings table in suite-groups.json, pass a per-suite timeout in CI and check the limit of fixtures-snapshot-locale-rest.
 - **2026-12-22** — feature '071-plugin-definitions-baseline' added — Owner decision F3 = A of 2026-12-22 for 067: the plugin cache is not hashed in 067. Design a baseline keyed by plugin version.
 - **2026-12-22** — feature '072-agent-blocked-stop-rule' added — Backlog 074 of ai-harness (Oskar, 2026-12-22): a command blocked by the permission system or a hook is never repeated another way; the agent stops that step and reports it. One central text in _shared/spawn-policy.md, one line in all 21 agent files, a deterministic check that no agent file lacks it.
+- **2026-12-22** — 072-agent-blocked-stop-rule -> merge — stage transition via `product stage`
+- **2026-12-22** — 072-agent-blocked-stop-rule -> origin-cleanup — stage transition via `product stage`
+- **2026-12-22** — 072-agent-blocked-stop-rule -> done — stage transition via `product stage`
+- **2026-12-22** — 067-agents-lock-refresh -> merge — stage transition via `product stage`
+- **2026-12-22** — 067-agents-lock-refresh -> origin-cleanup — stage transition via `product stage`
+- **2026-12-22** — 067-agents-lock-refresh -> done — stage transition via `product stage`
 
 ## Appendix — migrated details
 
