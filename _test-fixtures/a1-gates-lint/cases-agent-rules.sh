@@ -35,12 +35,8 @@ ar_block() { awk -v o="$AR_OPEN" -v c="$AR_CLOSE" '$0==c{f=0} f{print} $0==o{f=1
 
 # ar_tree <name> -> AR_T: a copy of agents/ and spawn-policy.md
 ar_tree() {
-  local f
   AR_T="$WORK/$1"; a1_fx_rm_tree "$AR_T"; mkdir -p "$AR_T/_shared"
   cp -R "$REPO_ROOT/agents" "$AR_T/agents"; cp "$AR_POLICY" "$AR_T/_shared/spawn-policy.md"
-  # Wave 1 only: the real agent files do not carry the Block yet
-  ar_block "$AR_POLICY" > "$WORK/ar-block"
-  for f in "$AR_T"/agents/*.md; do { echo; cat "$WORK/ar-block"; } >> "$f"; done
 }
 
 # ar_plant <relative file> <js mutating s>: edit of one file of the current copy
@@ -79,6 +75,19 @@ done
 [[ -z "$ar_missing" && "$ar_items" -eq 1 ]] \
   && ok "AR-S2 S5 has the brief instruction before the opening marker; exactly one self-check item names S5" \
   || bad "AR-S2 (missing:$ar_missing self-check items naming S5: $ar_items)"
+
+# ---------- AR-R: the real tree (CI fails here when an agent file lacks or changes the Block) ----------
+ar_run; ar_want "AR-R1 real tree: exit 0, count equals the shell count of agents/*.md" 0 "$AR_COUNT agent files, 0 findings"
+
+# AR-R2 is independent of the Check: the last four lines of every file are an empty line plus the S5 text
+{ echo; ar_block "$AR_POLICY"; } > "$WORK/ar-want-end"
+ar_bad=''
+for ar_f in "$REPO_ROOT"/agents/*.md; do
+  { tail -n 4 "$ar_f" | cmp -s - "$WORK/ar-want-end" && [[ "$(grep -cxF -- "$AR_HEAD" "$ar_f")" -eq 1 ]]; } || ar_bad="$ar_bad ${ar_f##*/}"
+done
+[[ -z "$ar_bad" && "$AR_COUNT" -gt 0 ]] \
+  && ok "AR-R2 every agents/*.md ends with an empty line plus the S5 text and has the heading once" \
+  || bad "AR-R2 (files:$ar_bad)"
 
 # ---------- AR-C, AR-F: findings on copies ----------
 ar_tree ar-c0; ar_run --root "$AR_T"

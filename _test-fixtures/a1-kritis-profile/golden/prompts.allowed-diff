@@ -229,3 +229,17 @@ a1-samuel-security.md	md	line	}
 a1-samuel-security.md	md	line	```
 a1-samuel-security.md	md	line	
 a1-samuel-security.md	md	line	`evidence` and `class` are optional on every entry. `evidence`: the cited lines copied verbatim from the file at head, 1-20 lines, starting within 3 lines of `line`; for a vulnerable dependency `file` is the lockfile or manifest, `evidence` the pinned-version line, and the CVE id stays in `detail`. `class`: at most 80 characters. Every BLOCKER needs `evidence`. A `[THEORETICAL]` finding is never a BLOCKER. When the caller resumes you with an evidence-check message, answer with one full replacement block: per listed BLOCKER corrected, kept, withdrawn or moved to a lower severity.
+#
+# Spec 061-agent-blocked-stop-rule (2026-12-22): every agent file ends with the rule "Blocked: stop and report".
+# Pure insertions after the last golden line of the two agent files: one empty line, the heading, one empty line,
+# the paragraph. No golden line touched. The Samuel rows follow the spec 054 rows above.
+a1-rene-requirement-engineer.md	md	insert-after	| UX mockups during Clarify | `a1-uwe-ux-expert` (orchestrator spawns him in Step 2b) |
+a1-rene-requirement-engineer.md	md	line	
+a1-rene-requirement-engineer.md	md	line	## Blocked: stop and report
+a1-rene-requirement-engineer.md	md	line	
+a1-rene-requirement-engineer.md	md	line	If the permission system, a hook, a safety classifier or the sandbox refuses a tool call, stop that step. Do not repeat the call, and do not get the same result another way: no other tool, script, wrapper, path or subagent. Go on only with work that does not depend on it. In your report, give the exact command or call (mask secrets), the refusal text and what stays undone. A normal failure, such as a red test, a missing file or a usage error, is not a block. If you are not sure, treat it as blocked. This rule wins over every other retry or fallback rule.
+a1-samuel-security.md	md	insert-after	When spawned by a skill with a phase directory: append deviations, blockers, and recurring vulnerability patterns as structured observations to the caller's `.a1/phases/<phase>/observations.jsonl`. Durable lessons (e.g. a vulnerability class this codebase keeps reintroducing) go to the repo-local learning store: `.a1/learnings/` by default, or the vault under `$A1_VAULT_ROOT` when set.
+a1-samuel-security.md	md	line	
+a1-samuel-security.md	md	line	## Blocked: stop and report
+a1-samuel-security.md	md	line	
+a1-samuel-security.md	md	line	If the permission system, a hook, a safety classifier or the sandbox refuses a tool call, stop that step. Do not repeat the call, and do not get the same result another way: no other tool, script, wrapper, path or subagent. Go on only with work that does not depend on it. In your report, give the exact command or call (mask secrets), the refusal text and what stays undone. A normal failure, such as a red test, a missing file or a usage error, is not a block. If you are not sure, treat it as blocked. This rule wins over every other retry or fallback rule.
