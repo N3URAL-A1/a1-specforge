@@ -133,6 +133,21 @@ const baseCommit = git('rev-parse', 'HEAD');
   eq('W10 fourth refused', { ok: r.ok, reason: r.reason, detail: r.detail }, { ok: false, reason: 'intent_worktree_limit', detail: '3 open intent worktrees' });
 }
 
+// W10b — a registry lock held by a live process (review round 1 of PR 301): the creation waits its bounded time and is
+// refused as registry_busy (not registry_unreadable: the file is fine), and the worktree it had created is undone.
+// Red-making change: mapping the lock timeout to registry_unreadable again.
+{
+  const BUSY_ID = '7c6b5a49-3d2e-4f1a-8b0c-9d8e7f6a5b4c';
+  SAFE.rmTree(registry);
+  const lockDir = `${registry}.lockdir`;
+  fs.mkdirSync(lockDir, { recursive: true });
+  fs.writeFileSync(path.join(lockDir, 'registry.lock'), JSON.stringify({ pid: process.pid, createdAt: new Date().toISOString() }));
+  const r = W.createIntentWorktree({ project, projectReal, id: BUSY_ID, action: 'plan' }, deps);
+  check('W10b held registry lock: registry_busy', r.ok === false && r.reason === 'workspace_not_isolated' && /^registry_busy/.test(r.detail), JSON.stringify(r));
+  check('W10b held registry lock: worktree and branch undone, registry not written', !fs.existsSync(folderOf(BUSY_ID)) && !branchExists(`intent/${BUSY_ID}`) && !fs.existsSync(registry));
+  SAFE.rmTree(path.join(lockDir, 'registry.lock'));
+}
+
 // W11 — an unreadable registry is refused, never overwritten.
 {
   const bad = (name, setup) => {

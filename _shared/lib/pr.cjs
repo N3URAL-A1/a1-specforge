@@ -9,7 +9,7 @@ const { parseFlags, fail, nowIso } = require('./io.cjs');
 // registry read/write + entry lookup + findings read live in lib/worktree-registry.cjs
 const {
   readRegistry,
-  writeRegistryAtomic,
+  registryTransactionOrExit,
   findEntryBySlugOrId,
   readFindings,
   sameRepo,
@@ -49,48 +49,38 @@ function cmdPrListHandoff(args) {
   };
 }
 
+/**
+ * The status change of one entry, decided against the registry as read under the lock (registry mutator: no exit
+ * inside; the caller fails after the lock is released). `extra` fields (pr_url) go on the entry and on the history line.
+ * -> { error } when no entry matches, else { entry, previous, registry }.
+ */
+function markInRegistry(reg, slugOrId, status, extra) {
+  const entry = findEntryBySlugOrId(reg, slugOrId);
+  if (!entry) return { error: `no registry entry for "${slugOrId}"` };
+  const history = Array.isArray(entry.phase_history) ? entry.phase_history : [];
+  const line = { at: nowIso(), from: entry.status, to: status, by: 'a1-pr-review', ...extra };
+  const next = { ...entry, status, ...extra, phase_history: [...history, line] };
+  return { entry: next, previous: entry.status, registry: { ...reg, worktrees: reg.worktrees.map((w) => (w === entry ? next : w)) } };
+}
+
 function cmdPrMarkStatus(args) {
   if (args.length < 2) usage('pr mark-status requires <id-or-slug> <new-status>');
   const [slugOrId, newStatus] = args;
   if (!PR_STATUSES.has(newStatus)) {
     fail(`invalid pr status "${newStatus}". valid: ${[...PR_STATUSES].join(', ')}`);
   }
-  const reg = readRegistry();
-  const entry = findEntryBySlugOrId(reg, slugOrId);
-  if (!entry) fail(`no registry entry for "${slugOrId}"`);
-  const prev = entry.status;
-  entry.status = newStatus;
-  if (!Array.isArray(entry.phase_history)) entry.phase_history = [];
-  entry.phase_history.push({
-    at: nowIso(),
-    from: prev,
-    to: newStatus,
-    by: 'a1-pr-review',
-  });
-  writeRegistryAtomic(reg);
-  return { id: entry.id, slug: entry.slug, status: newStatus, previous: prev };
+  const txn = registryTransactionOrExit((reg) => markInRegistry(reg, slugOrId, newStatus, {}));
+  if (txn.error) fail(txn.error);
+  return { id: txn.entry.id, slug: txn.entry.slug, status: newStatus, previous: txn.previous };
 }
 
 function cmdPrMarkPrOpen(args) {
   if (args.length < 2) usage('pr mark-pr-open requires <id-or-slug> <pr-url>');
   const [slugOrId, prUrl] = args;
   if (!/^https?:\/\//.test(prUrl)) fail(`pr-url must start with http(s)://: ${prUrl}`);
-  const reg = readRegistry();
-  const entry = findEntryBySlugOrId(reg, slugOrId);
-  if (!entry) fail(`no registry entry for "${slugOrId}"`);
-  const prev = entry.status;
-  entry.status = 'pr-open';
-  entry.pr_url = prUrl;
-  if (!Array.isArray(entry.phase_history)) entry.phase_history = [];
-  entry.phase_history.push({
-    at: nowIso(),
-    from: prev,
-    to: 'pr-open',
-    by: 'a1-pr-review',
-    pr_url: prUrl,
-  });
-  writeRegistryAtomic(reg);
-  return { id: entry.id, slug: entry.slug, status: 'pr-open', pr_url: prUrl };
+  const txn = registryTransactionOrExit((reg) => markInRegistry(reg, slugOrId, 'pr-open', { pr_url: prUrl }));
+  if (txn.error) fail(txn.error);
+  return { id: txn.entry.id, slug: txn.entry.slug, status: 'pr-open', pr_url: prUrl };
 }
 
 // Spec 054 FR-011: ` (<source>)`, the other source's title of a merged entry and the unverified line show only in a

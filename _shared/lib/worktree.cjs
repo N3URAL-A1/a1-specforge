@@ -15,7 +15,8 @@ const {
   SLUG_RE,
   SLUG_MAX_BYTES,
   readRegistry,
-  writeRegistryAtomic,
+  registryTransactionOrExit,
+  withEntry,
   nowCompactId,
   git,
   gitIsRepo,
@@ -32,6 +33,73 @@ const {
   resolveRealOrAbs,
   repoParentWorktreeDir,
 } = require('./worktree-registry.cjs');
+
+const checkLine = (name, hint) => (hint ? { name, result: 'FAIL', hint } : { name, result: 'PASS' });
+
+function preparedEntry(id, worktreePath, ctx) {
+  return {
+    id,
+    slug: ctx.slug,
+    repo_root: ctx.repoRoot,
+    worktree_path: worktreePath,
+    branch: ctx.branch,
+    base_branch: ctx.baseBranch,
+    status: 'prepared',
+    created_at: nowIso(),
+    last_status_change: nowIso(),
+    agent_brief: null,
+    commit_count: 0,
+    exit_mode: null,
+    phase_history: [`phase=prepare completed=${nowIso()}`],
+  };
+}
+
+/**
+ * Checks 6 and 7 of prepare plus the new entry, decided against the registry as read under the lock (registry
+ * mutator: no git call, no exit). -> { blocker, checks, entry?, registry? }; `registry` only when all checks pass.
+ */
+function prepareInRegistry(reg, ctx, gitChecks) {
+  const { id, worktreePath, idTaken, pathTaken } = disambiguateNames(reg, ctx.repoRoot, ctx.slug);
+  const existing = findActiveBySlug(reg, ctx.repoRoot, ctx.slug);
+  let pathHint = null;
+  if (fs.existsSync(worktreePath)) pathHint = `Path ${worktreePath} already exists`;
+  else if (pathTaken) pathHint = `Path ${worktreePath} is held by another registry entry`;
+  const activeHint =
+    existing && !ctx.forceReset
+      ? `Registry already has active entry ${existing.id} (status=${existing.status}) for this repo+slug`
+      : null;
+  const checks = [
+    ...gitChecks,
+    checkLine('worktree_path_free', pathHint),
+    checkLine('id_unique', idTaken ? `Id ${id} is held by another registry entry` : null),
+    checkLine('no_active_registry_entry', activeHint),
+  ];
+  if (checks.some((c) => c.result === 'FAIL')) return { blocker: true, checks };
+  const entry = preparedEntry(id, worktreePath, ctx);
+  // force-reset drops the old active entry
+  const kept = ctx.forceReset && existing ? reg.worktrees.filter((w) => w.id !== existing.id) : reg.worktrees;
+  return { blocker: false, checks, entry, registry: { ...reg, worktrees: [...kept, entry] } };
+}
+
+/**
+ * One locked registry update of the entry `id`: the `patch` fields, the status-change stamp and one phase_history
+ * line. The entry is looked up again under the lock; when it is gone the command stops with exit 1 (after the lock
+ * was released) instead of writing an entry back that another command removed.
+ */
+function updateEntryOrExit(id, patch, phase) {
+  const txn = registryTransactionOrExit((reg) => ({
+    registry: withEntry(reg, id, (w) => ({
+      ...w,
+      ...patch,
+      last_status_change: nowIso(),
+      phase_history: [...(Array.isArray(w.phase_history) ? w.phase_history : []), `phase=${phase} completed=${nowIso()}`],
+    })),
+  }));
+  if (!txn.registry) {
+    process.stderr.write(`error: registry entry ${id} disappeared during the operation\n`);
+    process.exit(1);
+  }
+}
 
 function cmdWorktreePrepare(args) {
   const flags = parseFlags(args, {
@@ -86,67 +154,22 @@ function cmdWorktreePrepare(args) {
     pass('target_branch_free');
   }
 
-  // 6. worktree path free + id unique (names are disambiguated against other repos' entries)
-  const reg = readRegistry();
-  const { id, worktreePath, idTaken, pathTaken } = disambiguateNames(reg, repoRoot, slug);
-  if (fs.existsSync(worktreePath)) {
-    fail('worktree_path_free', `Path ${worktreePath} already exists`);
-  } else if (pathTaken) {
-    fail('worktree_path_free', `Path ${worktreePath} is held by another registry entry`);
-  } else {
-    pass('worktree_path_free');
+  // 6. worktree path free + id unique (names are disambiguated against other repos' entries), 7. no active
+  // registry entry, and the write: one registry transaction, so two parallel prepares never lose an entry.
+  const ctx = { repoRoot, slug, branch, baseBranch, forceReset: Boolean(flags['force-reset']) };
+  const txn = registryTransactionOrExit((reg) => prepareInRegistry(reg, ctx, checks));
+  if (txn.blocker) {
+    return emitExit(1, JSON.stringify({ status: 'BLOCKER', checks: txn.checks }, null, 2) + '\n', '');
   }
-  if (idTaken) fail('id_unique', `Id ${id} is held by another registry entry`);
-  else pass('id_unique');
-
-  // 7. no active registry entry
-  const existing = findActiveBySlug(reg, repoRoot, slug);
-  if (existing && !flags['force-reset']) {
-    fail(
-      'no_active_registry_entry',
-      `Registry already has active entry ${existing.id} (status=${existing.status}) for this repo+slug`
-    );
-  } else {
-    pass('no_active_registry_entry');
-  }
-
-  const blocker = checks.some((c) => c.result === 'FAIL');
-  if (blocker) {
-    return emitExit(1, JSON.stringify({ status: 'BLOCKER', checks }, null, 2) + '\n', '');
-  }
-
-  // All green — write registry entry
-  const entry = {
-    id,
-    slug,
-    repo_root: repoRoot,
-    worktree_path: worktreePath,
-    branch,
-    base_branch: baseBranch,
-    status: 'prepared',
-    created_at: nowIso(),
-    last_status_change: nowIso(),
-    agent_brief: null,
-    commit_count: 0,
-    exit_mode: null,
-    phase_history: [`phase=prepare completed=${nowIso()}`],
-  };
-
-  // If force-reset, drop the old active entry
-  if (flags['force-reset'] && existing) {
-    reg.worktrees = reg.worktrees.filter((w) => w.id !== existing.id);
-  }
-  reg.worktrees.push(entry);
-  writeRegistryAtomic(reg);
 
   return {
-    id,
+    id: txn.entry.id,
     repo_root: repoRoot,
-    worktree_path: worktreePath,
+    worktree_path: txn.entry.worktree_path,
     branch,
     base_branch: baseBranch,
     status: 'prepared',
-    checks,
+    checks: txn.checks,
   };
 }
 
@@ -200,10 +223,8 @@ function cmdWorktreeEnter(args) {
     copyDirRecursive(learningsSrc, learningsDest);
   }
 
-  entry.status = 'active';
-  entry.last_status_change = nowIso();
-  entry.phase_history.push(`phase=enter completed=${nowIso()}`);
-  writeRegistryAtomic(reg);
+  // git ran outside the lock; the status change re-reads the registry under it
+  updateEntryOrExit(id, { status: 'active' }, 'enter');
 
   return {
     id,
@@ -372,11 +393,7 @@ function cmdWorktreeExit(args) {
   let branchKept = true;
 
   if (mode === 'handoff') {
-    entry.status = 'handoff';
-    entry.exit_mode = 'handoff';
-    entry.last_status_change = nowIso();
-    entry.phase_history.push(`phase=exit-handoff completed=${nowIso()}`);
-    writeRegistryAtomic(reg);
+    updateEntryOrExit(id, { status: 'handoff', exit_mode: 'handoff' }, 'exit-handoff');
     return {
       id,
       exit_mode: 'handoff',
@@ -451,11 +468,8 @@ function cmdWorktreeExit(args) {
     }
   }
 
-  entry.status = 'cleaned';
-  entry.exit_mode = mode;
-  entry.last_status_change = nowIso();
-  entry.phase_history.push(`phase=exit-${mode} completed=${nowIso()}`);
-  writeRegistryAtomic(reg);
+  // every git step above ran outside the lock; the status change re-reads the registry under it
+  updateEntryOrExit(id, { status: 'cleaned', exit_mode: mode }, `exit-${mode}`);
 
   return {
     id,
@@ -500,34 +514,71 @@ function cmdWorktreeList(args) {
   };
 }
 
+/** The entry as gc / reconcile close it: status cleaned, the exit mode kept or set to `mode`, one phase line. */
+function cleanedEntry(e, mode) {
+  return {
+    ...e,
+    status: 'cleaned',
+    exit_mode: e.exit_mode || mode,
+    last_status_change: nowIso(),
+    phase_history: [...(Array.isArray(e.phase_history) ? e.phase_history : []), `phase=${mode} completed=${nowIso()}`],
+  };
+}
+
+/** gc against one registry state (registry mutator: no git, no exit). `registry` only when something is cleaned. */
+function gcInRegistry(reg, dryRun) {
+  const gone = reg.worktrees.filter((e) => e.status !== 'cleaned' && e.status !== 'handoff' && !fs.existsSync(e.worktree_path));
+  const stale = gone.map((e) => ({ id: e.id, reason: 'worktree path missing', path: e.worktree_path }));
+  if (dryRun || gone.length === 0) return { stale, removed: [] };
+  const worktrees = reg.worktrees.map((e) => (gone.includes(e) ? cleanedEntry(e, 'gc') : e));
+  return { stale, removed: gone.map((e) => e.id), registry: { ...reg, worktrees } };
+}
+
 function cmdWorktreeGc(args) {
   const flags = parseFlags(args, { 'dry-run': 'bool' });
-  const reg = readRegistry();
-  const stale = [];
-  const removedFromRegistry = [];
-
-  for (const e of reg.worktrees) {
-    if (e.status === 'cleaned') continue;
-    if (!fs.existsSync(e.worktree_path) && e.status !== 'handoff') {
-      stale.push({ id: e.id, reason: 'worktree path missing', path: e.worktree_path });
-      if (!flags['dry-run']) {
-        e.status = 'cleaned';
-        e.exit_mode = e.exit_mode || 'gc';
-        e.last_status_change = nowIso();
-        e.phase_history.push(`phase=gc completed=${nowIso()}`);
-        removedFromRegistry.push(e.id);
-      }
-    }
-  }
-
-  if (!flags['dry-run'] && removedFromRegistry.length > 0) writeRegistryAtomic(reg);
+  const dryRun = !!flags['dry-run'];
+  const run = (reg) => gcInRegistry(reg, dryRun);
+  // a dry run only reads; the real run decides and writes under the registry lock
+  const out = dryRun ? run(readRegistry()) : registryTransactionOrExit(run);
 
   return {
-    count: stale.length,
-    stale,
-    removed: removedFromRegistry,
-    dry_run: !!flags['dry-run'],
+    count: out.stale.length,
+    stale: out.stale,
+    removed: out.removed,
+    dry_run: dryRun,
   };
+}
+
+/**
+ * The registry side of adopt, decided against the registry as read under the lock (registry mutator: no git, no
+ * exit). -> { error } when the slug, the path or the id is taken, else { entry, registry }.
+ */
+function adoptInRegistry(reg, ctx) {
+  const existingActive = findActiveBySlug(reg, ctx.repoRoot, ctx.slug);
+  if (existingActive) {
+    return { error: `registry already has active entry ${existingActive.id} for this repo+slug — nothing to adopt` };
+  }
+  const wantPath = resolveRealOrAbs(ctx.worktreePath);
+  const existingPath = reg.worktrees.find((w) => w.status !== 'cleaned' && resolveRealOrAbs(w.worktree_path) === wantPath);
+  if (existingPath) return { error: `worktree path already registered as ${existingPath.id}` };
+  const id = disambiguateId(reg, ctx.repoRoot, nowCompactId(ctx.slug));
+  if (holdsId(reg, ctx.repoRoot, id)) return { error: `id ${id} is held by another registry entry — retry in a minute` };
+  const entry = {
+    id,
+    slug: ctx.slug,
+    repo_root: ctx.repoRoot,
+    worktree_path: ctx.worktreePath,
+    branch: ctx.branch,
+    base_branch: ctx.baseBranch,
+    status: 'active',
+    created_at: nowIso(),
+    last_status_change: nowIso(),
+    agent_brief: null,
+    commit_count: ctx.commitCount,
+    exit_mode: null,
+    phase_history: [`phase=adopt completed=${nowIso()}`],
+  };
+  return { entry, registry: { ...reg, worktrees: [...reg.worktrees, entry] } };
 }
 
 function cmdWorktreeAdopt(args) {
@@ -569,59 +620,25 @@ function cmdWorktreeAdopt(args) {
   }
   const match = matches[0];
 
-  const reg = readRegistry();
-  const existingActive = findActiveBySlug(reg, repoRoot, slug);
-  if (existingActive) {
-    process.stderr.write(
-      `error: registry already has active entry ${existingActive.id} for this repo+slug — nothing to adopt\n`
-    );
-    process.exit(1);
-  }
   const resolvedMatchPath = path.resolve(match.path);
-  const existingPath = reg.worktrees.find(
-    (w) =>
-      w.status !== 'cleaned' &&
-      resolveRealOrAbs(w.worktree_path) === resolveRealOrAbs(resolvedMatchPath)
-  );
-  if (existingPath) {
-    process.stderr.write(`error: worktree path already registered as ${existingPath.id}\n`);
-    process.exit(1);
-  }
-
   const branch = match.branch || flags.branch || null;
   const baseBranch = flags.base || 'main';
-  const id = disambiguateId(reg, repoRoot, nowCompactId(slug));
-  if (holdsId(reg, repoRoot, id)) {
-    process.stderr.write(`error: id ${id} is held by another registry entry — retry in a minute\n`);
-    process.exit(1);
-  }
+  // git before the registry transaction: no git call runs while the registry lock is held
   const commitCountRaw = branch
     ? git(repoRoot, ['rev-list', '--count', `${baseBranch}..${branch}`], { allowFail: true })
     : null;
   const commitCount =
     typeof commitCountRaw === 'string' && commitCountRaw.length > 0 ? parseInt(commitCountRaw, 10) : 0;
 
-  const entry = {
-    id,
-    slug,
-    repo_root: repoRoot,
-    worktree_path: resolvedMatchPath,
-    branch,
-    base_branch: baseBranch,
-    status: 'active',
-    created_at: nowIso(),
-    last_status_change: nowIso(),
-    agent_brief: null,
-    commit_count: commitCount,
-    exit_mode: null,
-    phase_history: [`phase=adopt completed=${nowIso()}`],
-  };
-
-  reg.worktrees.push(entry);
-  writeRegistryAtomic(reg);
+  const ctx = { repoRoot, slug, worktreePath: resolvedMatchPath, branch, baseBranch, commitCount };
+  const txn = registryTransactionOrExit((reg) => adoptInRegistry(reg, ctx));
+  if (txn.error) {
+    process.stderr.write(`error: ${txn.error}\n`);
+    process.exit(1);
+  }
 
   return {
-    id,
+    id: txn.entry.id,
     slug,
     repo_root: repoRoot,
     worktree_path: resolvedMatchPath,
@@ -631,6 +648,44 @@ function cmdWorktreeAdopt(args) {
     commit_count: commitCount,
     adopted: true,
   };
+}
+
+/**
+ * Both directions of reconcile against one registry state (registry mutator: no git, no exit).
+ * -> { stale, pruned, adoptCandidates, registry? }; `registry` only when --prune closed an entry.
+ */
+function reconcileInRegistry(reg, ctx) {
+  // Direction A (registry -> disk): registry entries with no matching git
+  // worktree AND no path on disk are stale (orphaned registrations).
+  const orphans = reg.worktrees.filter((e) => {
+    if (!sameRepo(e.repo_root, ctx.repoRoot) || e.status === 'cleaned') return false;
+    const entryPathReal = resolveRealOrAbs(e.worktree_path);
+    const hasGitMatch = ctx.gitWts.some((w) => path.resolve(w.path) === entryPathReal);
+    return !hasGitMatch && !fs.existsSync(e.worktree_path);
+  });
+  const stale = orphans.map((e) => ({
+    id: e.id,
+    slug: e.slug,
+    path: e.worktree_path,
+    reason: 'registry entry has no git worktree and path missing on disk',
+  }));
+  const pruning = ctx.prune && orphans.length > 0;
+  const worktrees = pruning ? reg.worktrees.map((e) => (orphans.includes(e) ? cleanedEntry(e, 'reconcile') : e)) : reg.worktrees;
+
+  // Direction B (disk -> registry): git worktrees with no non-cleaned
+  // registry entry are adopt candidates.
+  const adoptCandidates = ctx.gitWts
+    .filter((w) => {
+      const wPathReal = resolveRealOrAbs(w.path);
+      return !worktrees.some((e) => e.status !== 'cleaned' && resolveRealOrAbs(e.worktree_path) === wPathReal);
+    })
+    .map((w) => ({
+      path: w.path,
+      branch: w.branch || null,
+      hint: `a1-tools worktree adopt ${ctx.repoRoot} <slug> --worktree-path ${w.path}`,
+    }));
+  const pruned = pruning ? orphans.map((e) => e.id) : [];
+  return pruning ? { stale, pruned, adoptCandidates, registry: { ...reg, worktrees } } : { stale, pruned, adoptCandidates };
 }
 
 function cmdWorktreeReconcile(args) {
@@ -645,58 +700,19 @@ function cmdWorktreeReconcile(args) {
   }
   const repoRootReal = resolveRealOrAbs(repoRootRaw);
 
+  // git first; the registry is then read (and, with --prune, rewritten under the registry lock) without a git call
   const gitWts = gitWorktreeList(repoRoot).filter((w) => path.resolve(w.path) !== repoRootReal);
-  const reg = readRegistry();
-
-  // Direction A (registry -> disk): registry entries with no matching git
-  // worktree AND no path on disk are stale (orphaned registrations).
-  const stale = [];
-  const pruned = [];
-  for (const e of reg.worktrees) {
-    if (!sameRepo(e.repo_root, repoRoot) || e.status === 'cleaned') continue;
-    const entryPathReal = resolveRealOrAbs(e.worktree_path);
-    const hasGitMatch = gitWts.some((w) => path.resolve(w.path) === entryPathReal);
-    if (hasGitMatch || fs.existsSync(e.worktree_path)) continue;
-    stale.push({
-      id: e.id,
-      slug: e.slug,
-      path: e.worktree_path,
-      reason: 'registry entry has no git worktree and path missing on disk',
-    });
-    if (flags.prune) {
-      e.status = 'cleaned';
-      e.exit_mode = e.exit_mode || 'reconcile';
-      e.last_status_change = nowIso();
-      e.phase_history.push(`phase=reconcile completed=${nowIso()}`);
-      pruned.push(e.id);
-    }
-  }
-
-  // Direction B (disk -> registry): git worktrees with no non-cleaned
-  // registry entry are adopt candidates.
-  const adoptCandidates = [];
-  for (const w of gitWts) {
-    const wPathReal = resolveRealOrAbs(w.path);
-    const hasRegMatch = reg.worktrees.some(
-      (e) => e.status !== 'cleaned' && resolveRealOrAbs(e.worktree_path) === wPathReal
-    );
-    if (hasRegMatch) continue;
-    adoptCandidates.push({
-      path: w.path,
-      branch: w.branch || null,
-      hint: `a1-tools worktree adopt ${repoRoot} <slug> --worktree-path ${w.path}`,
-    });
-  }
-
-  if (flags.prune && pruned.length > 0) writeRegistryAtomic(reg);
+  const prune = !!flags.prune;
+  const run = (reg) => reconcileInRegistry(reg, { repoRoot, gitWts, prune });
+  const out = prune ? registryTransactionOrExit(run) : run(readRegistry());
 
   return {
     repo_root: repoRoot,
-    in_sync: stale.length === 0 && adoptCandidates.length === 0,
-    stale,
-    pruned,
-    adopt_candidates: adoptCandidates,
-    prune: !!flags.prune,
+    in_sync: out.stale.length === 0 && out.adoptCandidates.length === 0,
+    stale: out.stale,
+    pruned: out.pruned,
+    adopt_candidates: out.adoptCandidates,
+    prune,
   };
 }
 

@@ -135,16 +135,19 @@ const aged = (p, ms) => { const t = new Date(Date.now() - ms); fs.utimesSync(p, 
 sec('locks.cjs release (219): present, missing, directory-less path', (L) => {
   const K = mod('locks.cjs');
   const s = scene('locks-release');
+  // Changed on purpose with bug 2026-10-21-locks-empty-lockfile-stolen: release is owner-checked, so a lock this
+  // process did not acquire stays (the golden lines of this section and the next were rewritten with that fix).
   const lock = s.join('res.json.lock');
   fs.writeFileSync(lock, '{}');
   K.releaseReservationsLock(lock);
-  L.push(`after release of a present lock: ${JSON.stringify(tree(s.dir))}`);
-  K.releaseReservationsLock(lock);
-  L.push('second release (missing): no throw');
+  L.push(`after release of a present lock this process does not hold: ${JSON.stringify(tree(s.dir))}`);
+  K.releaseReservationsLock(s.join('gone.json.lock'));
+  L.push('release of a missing lock: no throw');
   K.releaseReservationsLock(s.join('nodir', 'x.lock'));
   L.push('release below a missing dir: no throw');
-  fs.mkdirSync(lock);
-  K.releaseReservationsLock(lock);
+  const dirLock = s.join('dir.json.lock');
+  fs.mkdirSync(dirLock);
+  K.releaseReservationsLock(dirLock);
   L.push(`release of a path that is a directory: no throw, tree ${JSON.stringify(tree(s.dir))}`);
 });
 
@@ -156,15 +159,19 @@ sec('locks.cjs acquire then release (219) and stale reclaim with a failed rename
   L.push(`acquired: ${lock} tree ${JSON.stringify(tree(s.dir))}`);
   K.releaseReservationsLock(lock);
   L.push(`released: tree ${JSON.stringify(tree(s.dir))}`);
-  // a stale lock (garbage content) is reclaimed by rename; the rename throws, the reclaim tmp file is unlinked (196)
+  // a stale lock (garbage content, older than the grace period) is removed in place under the removal claim of its
+  // generation (review round 1 of PR 301: it is never moved); the first removal throws, the acquirer drops its claim,
+  // tries again and wins, and neither a claim nor a temp file is left
   fs.writeFileSync(`${file}.lock`, 'not json');
-  const realRename = fs.renameSync;
+  aged(`${file}.lock`, 60 * 1000);
+  const realUnlink = fs.unlinkSync;
   let n = 0;
-  fs.renameSync = function patched(a, b) { if (String(a).includes('.reclaim.') && n < 1) { n += 1; throw new Error('EXDEV injected'); } return realRename.call(fs, a, b); };
+  fs.unlinkSync = function patched(a) { if (String(a) === `${file}.lock` && n < 1) { n += 1; throw new Error('EIO injected'); } return realUnlink.call(fs, a); };
   let got;
-  try { got = capture(() => K.acquireReservationsLock(file)); } finally { fs.renameSync = realRename; }
-  L.push(`reclaim after one failed rename: exit ${got.exit} threw ${got.threw || '-'} value ${got.value === `${file}.lock`} tree ${JSON.stringify(tree(s.join('res')))}`);
+  try { got = capture(() => K.acquireReservationsLock(file)); } finally { fs.unlinkSync = realUnlink; }
+  L.push(`reclaim of an old unparseable lock after one failed removal (${n} injected): exit ${got.exit} threw ${got.threw || '-'} value ${got.value === `${file}.lock`} tree ${JSON.stringify(tree(s.join('res')))}`);
   K.releaseReservationsLock(`${file}.lock`);
+  L.push(`released: tree ${JSON.stringify(tree(s.join('res')))}`);
 });
 
 sec('locks.cjs writeAllOrNothing success: write, overwrite, delete (365), rmdir (366)', (L) => {
@@ -175,8 +182,7 @@ sec('locks.cjs writeAllOrNothing success: write, overwrite, delete (365), rmdir 
   fs.writeFileSync(path.join(root, 'old.txt'), 'old');
   fs.writeFileSync(path.join(root, 'del.txt'), 'del');
   fs.writeFileSync(path.join(root, 'gone', 'x.txt'), 'x');
-  const lock = s.join('proj.lock');
-  fs.writeFileSync(lock, '{}');
+  const lock = K.acquireReservationsLock(s.join('proj')); // <scene>/proj.lock, held by this process (release is owner-checked)
   const r = capture(() => K.writeAllOrNothing(lock, [
     { target: path.join(root, 'new', 'deep', 'n.txt'), content: 'n', within: root },
     { target: path.join(root, 'old.txt'), content: 'newer', within: root },
@@ -196,12 +202,10 @@ sec('locks.cjs writeAllOrNothing rollback after an injected failure: created fil
   fs.mkdirSync(path.join(root, 'gone'), { recursive: true });
   fs.writeFileSync(path.join(root, 'old.txt'), 'old');
   fs.writeFileSync(path.join(root, 'del.txt'), 'del');
-  const lock = s.join('proj.lock');
-  fs.writeFileSync(lock, '{}');
   for (const at of ['0', '1', '3']) {
     const saved = process.env.A1_TEST_FAIL_RENAME_AT_INDEX;
     process.env.A1_TEST_FAIL_RENAME_AT_INDEX = at;
-    fs.writeFileSync(lock, '{}');
+    const lock = K.acquireReservationsLock(s.join('proj')); // held by this process; the failing write releases it
     const r = capture(() => K.writeAllOrNothing(lock, [
       { target: path.join(root, 'new', 'deep', 'n.txt'), content: 'n', within: root },
       { target: path.join(root, 'old.txt'), content: 'newer', within: root },
@@ -222,8 +226,7 @@ sec('locks.cjs writeAllOrNothing refused target: a symlink leaves nothing behind
   fs.mkdirSync(root, { recursive: true });
   fs.writeFileSync(s.join('victim.txt'), 'victim');
   fs.symlinkSync(s.join('victim.txt'), path.join(root, 'link.txt'));
-  const lock = s.join('proj.lock');
-  fs.writeFileSync(lock, '{}');
+  const lock = K.acquireReservationsLock(s.join('proj')); // held by this process; the refused write releases it
   const r = capture(() => K.writeAllOrNothing(lock, [{ target: path.join(root, 'a.txt'), content: 'a', within: root }, { target: path.join(root, 'link.txt'), content: 'x', within: root }], 'char'));
   L.push(`exit ${r.exit} stderr ${JSON.stringify(r.stderr)}`);
   L.push(...tree(s.dir).map((x) => `  ${x}`));
@@ -513,14 +516,11 @@ function withMkdtemp(dir, fn) {
 { // locks.cjs
   const K = mod('locks.cjs');
   let s = scene('site-locks-219'); let H = siteHome(s);
-  siteCheck('site locks.cjs:219 releaseReservationsLock', { home: H, reason: PROTECTED, kept: () => exists(H, 'canary.txt'), run: () => K.releaseReservationsLock(path.join(H, 'canary.txt')) });
-  s = scene('site-locks-196'); H = siteHome(s);
-  const file196 = path.join(H, 'r.json');
-  fs.writeFileSync(`${file196}.lock`, 'not json');
-  siteCheck('site locks.cjs:196 reclaim tmp file', { home: H, reason: PROTECTED, kept: () => exists(H, 'canary.txt') && exists(`${file196}.lock.reclaim.${process.pid}.0`), run: () => {
-    const realRename = fs.renameSync; let n = 0;
-    fs.renameSync = function patched(a, b) { if (String(a).includes('.reclaim.') && n < 1) { n += 1; throw new Error('EXDEV injected'); } return realRename.call(fs, a, b); };
-    try { K.acquireReservationsLock(file196); } finally { fs.renameSync = realRename; }
+  // Rewritten in review round 1 of PR 301: a lock in a directory the guard refuses as a root (here the stubbed account home)
+  // could never be removed, so the acquire now refuses BEFORE it creates anything. The former two site checks (release and
+  // moved-aside lock in the home, each leaving files behind) are unreachable; this one replaces them.
+  siteCheck('site locks.cjs acquire in a guard-protected directory: refused before anything is created', { home: H, reason: PROTECTED, lines: 1, kept: () => fs.readdirSync(H).join(',') === 'canary.txt', run: () => {
+    K.acquireReservationsLock(path.join(H, 'own.json'));
   } });
   s = scene('site-locks-365'); H = siteHome(s);
   fs.writeFileSync(s.join('p.lock'), '{}');
