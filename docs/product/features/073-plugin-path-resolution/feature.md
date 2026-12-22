@@ -1,0 +1,18 @@
+---
+id: 073-plugin-path-resolution
+project: a1-specforge
+milestone: continuous
+title: "Skills and agents find the a1-specforge CLI and shared files in any project"
+status: planned
+stage: null
+depends_on:
+  - 067-agents-lock-refresh
+  - 072-agent-blocked-stop-rule
+started: null
+finished: null
+spec_path: project/a1-specforge/spec/062-plugin-path-resolution.md
+plan_path: project/a1-specforge/plans/062-plugin-path-resolution-wave-plan.md
+schema_version: 1
+---
+
+Skills and agents name the CLI and shared files through the plugin install path, so they work outside the source clone.

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-22T19:59:18.280Z",
+  "generated": "2026-12-22T20:37:52.646Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -857,8 +857,8 @@
       "depends_on": [],
       "started": "2026-12-22",
       "finished": "2026-12-22",
-      "spec_path": null,
-      "plan_path": null
+      "spec_path": "project/a1-specforge/spec/060-agents-lock-refresh.md",
+      "plan_path": "project/a1-specforge/plans/060-agents-lock-refresh-wave-plan.md"
     },
     {
       "id": "068-dialog-answer-proof",
@@ -923,8 +923,8 @@
       "depends_on": [],
       "started": "2026-12-22",
       "finished": "2026-12-22",
-      "spec_path": null,
-      "plan_path": null
+      "spec_path": "project/a1-specforge/spec/061-agent-blocked-stop-rule.md",
+      "plan_path": "project/a1-specforge/plans/061-agent-blocked-stop-rule-wave-plan.md"
     },
     {
       "id": "073-plugin-path-resolution",
@@ -938,8 +938,8 @@
       ],
       "started": null,
       "finished": null,
-      "spec_path": null,
-      "plan_path": null
+      "spec_path": "project/a1-specforge/spec/062-plugin-path-resolution.md",
+      "plan_path": "project/a1-specforge/plans/062-plugin-path-resolution-wave-plan.md"
     },
     {
       "id": "074-integrity-check-remainders",

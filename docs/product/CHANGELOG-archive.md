@@ -233,3 +233,6 @@ Rotated entries beyond the 100-entry ROADMAP.md Changelog window (append-only, o
 - **2026-12-10** — 047-outer-sandbox-hull -> merge — stage transition via `product stage`
 - **2026-12-10** — 047-outer-sandbox-hull -> origin-cleanup — stage transition via `product stage`
 - **2026-12-10** — 047-outer-sandbox-hull -> done — stage transition via `product stage`
+- **2026-12-11** — feature '053-outer-sandbox-declaration' added — new feature via `product add-feature`
+- **2026-12-11** — feature '054-stale-dispositions' added — new feature via `product add-feature`
+- **2026-12-11** — feature.md created for '053-outer-sandbox-declaration' — formal spec/plan attached via `product feature-init`
