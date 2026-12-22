@@ -749,6 +749,39 @@ features:
     finished: 2026-12-22
     spec_path: null
     plan_path: null
+  - id: 073-plugin-path-resolution
+    milestone: continuous
+    title: "Skills and agents find the a1-specforge CLI and shared files in any project"
+    status: planned
+    stage: null
+    depends_on:
+      - 067-agents-lock-refresh
+      - 072-agent-blocked-stop-rule
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
+  - id: 074-integrity-check-remainders
+    milestone: continuous
+    title: "Close the small remainders of the integrity check"
+    status: planned
+    stage: null
+    depends_on:
+      - 067-agents-lock-refresh
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
+  - id: 075-review-tooling-remainders
+    milestone: continuous
+    title: "Small remainders of the review and product tooling"
+    status: planned
+    stage: null
+    depends_on: []
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
 next: 006-specforge-kritis-profile
 ---
 
@@ -835,9 +868,6 @@ None.
 
 ## Changelog
 
-- **2026-12-10** — 047-outer-sandbox-hull -> merge — stage transition via `product stage`
-- **2026-12-10** — 047-outer-sandbox-hull -> origin-cleanup — stage transition via `product stage`
-- **2026-12-10** — 047-outer-sandbox-hull -> done — stage transition via `product stage`
 - **2026-12-11** — feature '053-outer-sandbox-declaration' added — new feature via `product add-feature`
 - **2026-12-11** — feature '054-stale-dispositions' added — new feature via `product add-feature`
 - **2026-12-11** — feature.md created for '053-outer-sandbox-declaration' — formal spec/plan attached via `product feature-init`
@@ -935,6 +965,9 @@ None.
 - **2026-12-22** — 067-agents-lock-refresh -> merge — stage transition via `product stage`
 - **2026-12-22** — 067-agents-lock-refresh -> origin-cleanup — stage transition via `product stage`
 - **2026-12-22** — 067-agents-lock-refresh -> done — stage transition via `product stage`
+- **2026-12-22** — feature '073-plugin-path-resolution' added — Spec 062: one Paths line per skill and agent, no home-directory paths to the source clone, checked by a lint.
+- **2026-12-22** — feature '074-integrity-check-remainders' added — From the reviews of PR 308: notice one removed audit line, one character allowlist for all printed output, resolve a linked parent directory in the first owner listing, a hint for unreadable paths that does not suggest a refresh, correct the test header of IC-RV2.
+- **2026-12-22** — feature '075-review-tooling-remainders' added — From the reviews of December 2026: reviewer JSON contracts name where a refused command is reported, spec_path gate fails closed, a lock file is removed after a parse error, update-status keeps class_query on invalid YAML, the time limit of the outer sandbox for local merge checks is documented.
 
 ## Appendix — migrated details
 

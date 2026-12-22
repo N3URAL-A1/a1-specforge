@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-22T19:58:41.414Z",
+  "generated": "2026-12-22T19:59:18.280Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -923,6 +923,47 @@
       "depends_on": [],
       "started": "2026-12-22",
       "finished": "2026-12-22",
+      "spec_path": null,
+      "plan_path": null
+    },
+    {
+      "id": "073-plugin-path-resolution",
+      "milestone": "continuous",
+      "title": "Skills and agents find the a1-specforge CLI and shared files in any project",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [
+        "067-agents-lock-refresh",
+        "072-agent-blocked-stop-rule"
+      ],
+      "started": null,
+      "finished": null,
+      "spec_path": null,
+      "plan_path": null
+    },
+    {
+      "id": "074-integrity-check-remainders",
+      "milestone": "continuous",
+      "title": "Close the small remainders of the integrity check",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [
+        "067-agents-lock-refresh"
+      ],
+      "started": null,
+      "finished": null,
+      "spec_path": null,
+      "plan_path": null
+    },
+    {
+      "id": "075-review-tooling-remainders",
+      "milestone": "continuous",
+      "title": "Small remainders of the review and product tooling",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [],
+      "started": null,
+      "finished": null,
       "spec_path": null,
       "plan_path": null
     }
