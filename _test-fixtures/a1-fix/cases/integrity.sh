@@ -27,6 +27,7 @@ mkdir -p "$IC_ROOT/trash"
 ic_tree() { IC="$IC_ROOT/$1"; AG="$IC/ag"; SK="$IC/sk"; mkdir -p "$AG" "$SK"; }
 ic_file() { mkdir -p "$(dirname "$1")"; printf '%s\n' "${2:-content of $1}" >"$1"; }
 ic_away() { mv "$1" "$IC_ROOT/trash/$(basename "$IC")-$(basename "$1")"; }
+ic_now() { node -e 'process.stdout.write(String(Date.now()))'; }
 ic_sha() { sha256sum "$1" | cut -c1-64; }
 # ic_lock <out> <schema> <hex-length> [<key> <file>]...: a lock written from sha256sum values
 ic_lock() {
@@ -36,8 +37,8 @@ ic_lock() {
   if [[ "$schema" == 2 ]]; then printf '{"schema": 2, "host": "h1", "generated_at": "2026-12-22T00:00:00Z", "hashes": {%s}}\n' "$body" >"$out"
   else printf '{"generated_at": "2026-12-22T00:00:00Z", "hashes": {%s}}\n' "$body" >"$out"; fi
 }
-ic_walk() { OUT="$(timeout 20 node "$IC_DRIVER" "$IC_LIB" walk "$AG" "$SK" "$@" 2>&1)"; RC=$?; }
-ic_check() { OUT="$(timeout 20 node "$IC_DRIVER" "$IC_LIB" check "$AG" "$SK" "$IC/lock.json" 2>&1)"; RC=$?; }
+ic_walk() { OUT="$(node "$IC_DRIVER" "$IC_LIB" walk "$AG" "$SK" "$@" 2>&1)"; RC=$?; }
+ic_check() { OUT="$(node "$IC_DRIVER" "$IC_LIB" check "$AG" "$SK" "$IC/lock.json" 2>&1)"; RC=$?; }
 # ic_is <name> <js expression over d>: the driver output is JSON and the expression is true
 ic_is() {
   local ok
@@ -103,7 +104,7 @@ ic_scope_cases() {
   ic_tree w6
   ic_file "$AG/a.md"; mkfifo "$AG/pipe.md"; ln -s /dev/null "$AG/dev.md"
   ic_walk
-  ic_is "IC-W6 a FIFO and a device are not opened and are no entries" "d.keys.join() === 'agents/a.md'"
+  ic_is "IC-W6 a FIFO and a device are not opened, no entries and not unreadable" "d.keys.join() === 'agents/a.md' && d.unreadable.length === 0"
 }
 
 ic_compare_cases() {
@@ -205,9 +206,9 @@ ic_key_cases() {
   for i in $(seq 1 22); do printf 'agent %s\n' "$i" >"$AG/a$i.md"; done
   for i in $(seq 1 83); do mkdir -p "$SK/s$i/workflows"; printf 's %s\n' "$i" >"$SK/s$i/SKILL.md"; printf 'w %s\n' "$i" >"$SK/s$i/workflows/a.md"; printf 'x %s\n' "$i" >"$SK/s$i/workflows/b.md"; done
   local t0 t1
-  t0="$(date +%s%N)"; ic_walk; t1="$(date +%s%N)"
+  t0="$(ic_now)"; ic_walk; t1="$(ic_now)"
   ic_is "IC-P1 a synthetic tree of 271 files is complete" "d.keys.length === 271 && d.unreadable.length === 0"
-  assert "IC-P1 the walk over 271 files takes under 2 seconds" "$([[ $(( (t1 - t0) / 1000000 )) -lt 2000 ]] && echo 1 || echo 0)"
+  assert "IC-P1 the walk over 271 files takes under 2 seconds" "$([[ $((t1 - t0)) -lt 2000 ]] && echo 1 || echo 0)"
 }
 
 run_integrity_cases() {
