@@ -13,4 +13,4 @@ plan_path: project/a1-specforge/plans/060-agents-lock-refresh-wave-plan.md
 schema_version: 1
 ---
 
-The a1-fix integrity check exits 1 on drift, covers all agent and skill files, and refreshes one named entry on request with a visible reason (PR #308).
+The a1-fix integrity check exits 1 on drift, covers the Markdown files of the installed agents and skills recursively (not the plugin's own files, see 071), and refreshes one named entry on request with a visible reason (PR #308).

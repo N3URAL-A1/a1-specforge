@@ -15,4 +15,4 @@ plan_path: project/a1-specforge/plans/062-plugin-path-resolution-wave-plan.md
 schema_version: 1
 ---
 
-Skills and agents name the CLI and shared files through the plugin install path, so they work outside the source clone.
+Goal: skills and agents will name the CLI and shared files through the plugin install path, so they work outside the source clone.
