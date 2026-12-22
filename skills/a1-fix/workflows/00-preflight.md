@@ -15,10 +15,12 @@ node <repo>/_shared/a1-tools.cjs fix integrity-check --phase fix-<bug-slug>
 Exit 0: proceed, and show the user every entry of `agent_refreshes`. Continue only after a plain check with exit 0.
 Exit 1 (changed, added, removed, unreadable or no baseline) or exit 2 (unusable lock or audit file, refused
 refresh): **STOP**, show the lists or `reason`, write nothing.
-One known cause per entry: `fix integrity-check --refresh <entry key> --reason "<cause>" --phase fix-<bug-slug>`,
+Exception, exit 1 only: one changed entry whose cause is known may be refreshed with
+`fix integrity-check --refresh <entry key> --reason "<cause>" --phase fix-<bug-slug>`,
 never for a file this run changed. It ends with exit 3 (recorded); run the plain check again. Send `notify.message`
 unchanged: route `oskar` with SendMessage; route `report`, or a failed send, in the final report to the owner.
-The first baseline and a mass approval are an owner action: `--refresh-all --reason "<why>"` in a terminal.
+The first baseline and a mass approval (`--refresh-all`) are an owner action, in a terminal:
+`node <repo>/_shared/a1-tools.cjs fix integrity-check --refresh-all --reason "<why>"`.
 
 ## Check 2 — Bug Patterns Lookup
 

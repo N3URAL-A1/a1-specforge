@@ -114,7 +114,7 @@ Before Phase 1, run `00-preflight.md`. Five checks:
    overwrite each other's files and push half-finished work to `main`). See
    **Isolation Gate** below. If the gate cannot be satisfied: STOP and ask Robert.
 1. **integrity-check** — continue only after a plain check with exit 0; on 1 or 2 STOP, write nothing
-   (3: refresh recorded, check again). `--refresh-all` is an owner action (`00-preflight.md`).
+   (3: refresh recorded, check again; exit 1 only: one known entry may be refreshed). `--refresh-all` is an owner action (`00-preflight.md`).
 2. **bug-patterns lookup** — reads `project/<project>/bug-patterns.md` and surfaces
    relevant patterns to Falk's context before triage.
 3. **postmortem search** — searches `project/<project>/postmortems/` for similar bugs.
