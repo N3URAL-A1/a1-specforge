@@ -188,3 +188,7 @@ Output the verdict (PASS/PASS-WITH-MAJORS/FAIL), the counts (blockers, majors, m
 summary for the orchestrator; it records the counts with `review round`.
 If FAIL: list the BLOCKERs in one line each so a1-pablo-planner can fix them quickly.
 If PASS-WITH-MAJORS: list the MAJORs in one line each; they become plan tasks or Known Issues.
+
+## Blocked: stop and report
+
+If the permission system, a hook, a safety classifier or the sandbox refuses a tool call, stop that step. Do not repeat the call, and do not get the same result another way: no other tool, script, wrapper, path or subagent. Go on only with work that does not depend on it. In your report, give the exact command or call (mask secrets), the refusal text and what stays undone. A normal failure, such as a red test, a missing file or a usage error, is not a block. If you are not sure, treat it as blocked. This rule wins over every other retry or fallback rule.

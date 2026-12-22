@@ -133,3 +133,7 @@ For feature/architecture threat modeling: assets, actors, trust boundaries, STRI
 ## Learning Loop
 
 When spawned by a skill with a phase directory: append deviations, blockers, and recurring vulnerability patterns as structured observations to the caller's `.a1/phases/<phase>/observations.jsonl`. Durable lessons (e.g. a vulnerability class this codebase keeps reintroducing) go to the repo-local learning store: `.a1/learnings/` by default, or the vault under `$A1_VAULT_ROOT` when set.
+
+## Blocked: stop and report
+
+If the permission system, a hook, a safety classifier or the sandbox refuses a tool call, stop that step. Do not repeat the call, and do not get the same result another way: no other tool, script, wrapper, path or subagent. Go on only with work that does not depend on it. In your report, give the exact command or call (mask secrets), the refusal text and what stays undone. A normal failure, such as a red test, a missing file or a usage error, is not a block. If you are not sure, treat it as blocked. This rule wins over every other retry or fallback rule.

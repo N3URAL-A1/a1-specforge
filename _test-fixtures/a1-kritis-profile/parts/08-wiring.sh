@@ -196,17 +196,32 @@ caseWireDiscipline() {
       fi
     elif [[ "$rel" == "agents/a1-samuel-security.md" ]]; then
       # Spec 054 (033-review-dedupe-verify, W5): a pure insertion, the JSON block section of the Samuel
-      # contract. The added text must equal the a1-samuel-security.md rows of prompts.allowed-diff (P
-      # proves the position). Blank lines are counted on their own (see the 03-clarify.md branch).
+      # contract. Spec 061 (2026-12-22): plus the rule "Blocked: stop and report" at the end of the file.
+      # The added text must equal the a1-samuel-security.md rows of prompts.allowed-diff (P proves the
+      # position). Blank lines are counted on their own (see the 03-clarify.md branch).
       d="$(grep '^>' "$work/d" | grep -v '^> *$' | sed 's/^> \{0,1\}//')"
       want_d="$(awk -F'\t' '$1 == "a1-samuel-security.md" && $3 == "line" && $4 != "" { print $4 }' "$HERE/golden/prompts.allowed-diff")"
       local want_blanks; want_blanks="$(awk -F'\t' '$1 == "a1-samuel-security.md" && $3 == "line" && $4 == "" { n++ } END { print n + 0 }' "$HERE/golden/prompts.allowed-diff")"
       want_n="$(awk -F'\t' '$1 == "a1-samuel-security.md" && $3 == "line" { n++ } END { print n + 0 }' "$HERE/golden/prompts.allowed-diff")"
       blanks="$(grep -c '^> *$' "$work/d")"
       if [[ "$lt" == "0" && "$gt" == "$want_n" && "$blanks" == "$want_blanks" && "$d" == "$want_d" ]]; then
-        ok "D $rel: stripped text differs from golden by exactly the $want_n spec-054 JSON block lines (0 removed)"
+        ok "D $rel: stripped text differs from golden by exactly the $want_n spec-054 JSON block and spec-061 rule lines (0 removed)"
       else
         bad "D $rel: removed=$lt added=$gt vs golden (expected 0 removed and the a1-samuel-security.md rows of prompts.allowed-diff added)"
+      fi
+    elif [[ "$rel" == "agents/a1-rene-requirement-engineer.md" ]]; then
+      # Spec 061 (agent-blocked-stop-rule, 2026-12-22): a pure insertion at the end of the file, the rule
+      # "Blocked: stop and report". The added text must equal the Rene rows of prompts.allowed-diff, and
+      # these are exactly 4 rows with 2 empty ones. Blank lines are counted on their own.
+      d="$(grep '^>' "$work/d" | grep -v '^> *$' | sed 's/^> \{0,1\}//')"
+      want_d="$(awk -F'\t' '$1 == "a1-rene-requirement-engineer.md" && $3 == "line" && $4 != "" { print $4 }' "$HERE/golden/prompts.allowed-diff")"
+      local rene_blanks rene_n; rene_blanks="$(awk -F'\t' '$1 == "a1-rene-requirement-engineer.md" && $3 == "line" && $4 == "" { n++ } END { print n + 0 }' "$HERE/golden/prompts.allowed-diff")"
+      rene_n="$(awk -F'\t' '$1 == "a1-rene-requirement-engineer.md" && $3 == "line" { n++ } END { print n + 0 }' "$HERE/golden/prompts.allowed-diff")"
+      blanks="$(grep -c '^> *$' "$work/d")"
+      if [[ "$lt" == "0" && "$gt" == "4" && "$blanks" == "2" && "$rene_n" == "4" && "$rene_blanks" == "2" && "$d" == "$want_d" ]]; then
+        ok "D $rel: stripped text differs from golden by exactly the 4 spec-061 rule lines (0 removed)"
+      else
+        bad "D $rel: removed=$lt added=$gt vs golden (expected 0 removed and the 4 a1-rene-requirement-engineer.md rows of prompts.allowed-diff added)"
       fi
     else
       if [[ "$lt" == "0" && "$gt" == "0" ]]; then ok "D $rel: stripped text identical to golden (0 lines differ)"; else bad "D $rel: removed=$lt added=$gt vs golden"; fi

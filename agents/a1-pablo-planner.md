@@ -292,3 +292,7 @@ If an existing PLAN.md is provided with an AUDIT.md containing BLOCKER findings:
 
 **MAJORs-only brief** (audit verdict PASS-WITH-MAJORS): per listed MAJOR, add one task to the wave it concerns
 or one entry under `## Known Issues` (finding, risk, why it is deferred), each carrying the MAJOR id (`[M1]`). Nothing else changes; no re-audit follows.
+
+## Blocked: stop and report
+
+If the permission system, a hook, a safety classifier or the sandbox refuses a tool call, stop that step. Do not repeat the call, and do not get the same result another way: no other tool, script, wrapper, path or subagent. Go on only with work that does not depend on it. In your report, give the exact command or call (mask secrets), the refusal text and what stays undone. A normal failure, such as a red test, a missing file or a usage error, is not a block. If you are not sure, treat it as blocked. This rule wins over every other retry or fallback rule.
