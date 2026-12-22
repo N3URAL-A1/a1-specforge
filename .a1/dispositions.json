@@ -2139,7 +2139,10 @@
     "reason": "Same class (product subcommand ignores unknown arguments), not fixed in fix-feature-init-cannot-update-paths: a refusal changes the contract of every caller and needs its own change with caller and fixture sweep. Follow-up reported to the owner 2026-12-22.",
     "date": "2026-12-22",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Other file and feature area; a mistyped --only/--all only narrows or keeps the default and --only is value-checked; a refusal needs its own fixture sweep.",
+    "reviewed_at": "2026-12-22T12:03:10.009Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -2147,7 +2150,10 @@
     "reason": "Same class (product subcommand ignores unknown arguments), not fixed in fix-feature-init-cannot-update-paths: a refusal changes the contract of every caller and needs its own change with caller and fixture sweep. Follow-up reported to the owner 2026-12-22.",
     "date": "2026-12-22",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "audit-publish: the only optional data flag is --project, which falls back to the analysis frontmatter; out of scope for this fix, acceptable as follow-up.",
+    "reviewed_at": "2026-12-22T12:03:10.079Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -2155,7 +2161,10 @@
     "reason": "Same class (product subcommand ignores unknown arguments), not fixed in fix-feature-init-cannot-update-paths: a refusal changes the contract of every caller and needs its own change with caller and fixture sweep. Follow-up reported to the owner 2026-12-22.",
     "date": "2026-12-22",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "audit-set: a mistyped --commit/--feature drops optional metadata, the status itself is required; different file, needs its own caller sweep.",
+    "reviewed_at": "2026-12-22T12:03:10.151Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -2163,7 +2172,10 @@
     "reason": "Same class (product subcommand ignores unknown arguments), not fixed in fix-feature-init-cannot-update-paths: a refusal changes the contract of every caller and needs its own change with caller and fixture sweep. The file is claimed by in-flight feature 066. Follow-up reported to the owner 2026-12-22.",
     "date": "2026-12-22",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "product status is read-only and the file is claimed by in-flight feature 066.",
+    "reviewed_at": "2026-12-22T12:03:10.227Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -2171,7 +2183,10 @@
     "reason": "Same class (product subcommand ignores unknown arguments), not fixed in fix-feature-init-cannot-update-paths: a refusal changes the contract of every caller and needs its own change with caller and fixture sweep. The file is claimed by in-flight feature 066. Follow-up reported to the owner 2026-12-22.",
     "date": "2026-12-22",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "product stage: file claimed by 066, callers pass --phase (kritis golden scenarios.sh:224) and all data flags are required; fix right after 066 lands.",
+    "reviewed_at": "2026-12-22T12:03:10.300Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -2179,7 +2194,10 @@
     "reason": "Same class (product subcommand ignores unknown arguments), not fixed in fix-feature-init-cannot-update-paths: a refusal changes the contract of every caller and needs its own change with caller and fixture sweep. The file is claimed by in-flight feature 066. Follow-up reported to the owner 2026-12-22.",
     "date": "2026-12-22",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "product cancel: file claimed by 066, cannot change here; mutating, so first in the follow-up.",
+    "reviewed_at": "2026-12-22T12:03:10.371Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -2187,7 +2205,10 @@
     "reason": "Same class (product subcommand ignores unknown arguments), not fixed in fix-feature-init-cannot-update-paths: a refusal changes the contract of every caller and needs its own change with caller and fixture sweep. The file is claimed by in-flight feature 066. Follow-up reported to the owner 2026-12-22.",
     "date": "2026-12-22",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "product markers: file claimed by 066; `markers --set` is mutating, so it belongs with cancel at the front of the follow-up.",
+    "reviewed_at": "2026-12-22T12:03:10.448Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -2195,7 +2216,10 @@
     "reason": "Same class (product subcommand ignores unknown arguments), not fixed in fix-feature-init-cannot-update-paths: a refusal changes the contract of every caller and needs its own change with caller and fixture sweep. The file is claimed by in-flight feature 066. Follow-up reported to the owner 2026-12-22.",
     "date": "2026-12-22",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "product changelog: file claimed by 066; both data flags are required, so a typo fails as usage.",
+    "reviewed_at": "2026-12-22T12:03:10.528Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -2203,7 +2227,10 @@
     "reason": "Same class (product subcommand ignores unknown arguments), not fixed in fix-feature-init-cannot-update-paths: a refusal changes the contract of every caller and needs its own change with caller and fixture sweep. Follow-up reported to the owner 2026-12-22.",
     "date": "2026-12-22",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "product init: both data flags are required and it refuses an existing ROADMAP.md; a1-roadmap/workflows/04-scaffold.md:17 documents the silent ignore and would have to change with it.",
+    "reviewed_at": "2026-12-22T12:03:10.607Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -2211,7 +2238,10 @@
     "reason": "Same class (product subcommand ignores unknown arguments), not fixed in fix-feature-init-cannot-update-paths: a refusal changes the contract of every caller and needs its own change with caller and fixture sweep. Follow-up reported to the owner 2026-12-22.",
     "date": "2026-12-22",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "overturned",
+    "review_reason": "add-milestone is a mutating command in the file this PR already edits, unclaimed; a mistyped --target/--goal/--status/--module writes the milestone without the value and exits 0; one-line refusal as at line 212, no direct caller with an unknown flag found.",
+    "reviewed_at": "2026-12-22T12:03:10.692Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -2219,7 +2249,10 @@
     "reason": "Same class (product subcommand ignores unknown arguments), not fixed in fix-feature-init-cannot-update-paths: a refusal changes the contract of every caller and needs its own change with caller and fixture sweep. Follow-up reported to the owner 2026-12-22.",
     "date": "2026-12-22",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "product import is a one-shot migration that refuses an existing ROADMAP.md; only --title is optional; follow-up is fine.",
+    "reviewed_at": "2026-12-22T12:03:10.773Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -2227,7 +2260,10 @@
     "reason": "Same class (product subcommand ignores unknown arguments), not fixed in fix-feature-init-cannot-update-paths: a refusal changes the contract of every caller and needs its own change with caller and fixture sweep. Follow-up reported to the owner 2026-12-22.",
     "date": "2026-12-22",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Read-only, and callers pass --phase unstripped without --spec-status and one fixture passes --project (a1-inline-arrays/run-tests.sh:154), so a refusal needs a real caller sweep; note for the follow-up: a mistyped --spec-status weakens a merge gate silently.",
+    "reviewed_at": "2026-12-22T12:03:10.851Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -2235,7 +2271,10 @@
     "reason": "Same class (product subcommand ignores unknown arguments), not fixed in fix-feature-init-cannot-update-paths: a refusal changes the contract of every caller and needs its own change with caller and fixture sweep. Follow-up reported to the owner 2026-12-22.",
     "date": "2026-12-22",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "vision-init takes repeated --pillar outside the parseFlags table, so a plain `flags._` refusal would break every caller; needs its own design.",
+    "reviewed_at": "2026-12-22T12:03:10.928Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   },
   {
     "kind": "class_sweep",
@@ -2243,6 +2282,9 @@
     "reason": "Same class (product subcommand ignores unknown arguments), not fixed in fix-feature-init-cannot-update-paths: a refusal changes the contract of every caller and needs its own change with caller and fixture sweep. Follow-up reported to the owner 2026-12-22.",
     "date": "2026-12-22",
     "by": "claude-main-session",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "vision-touch has no data flag besides --dir and only bumps a date; low risk, follow-up is fine.",
+    "reviewed_at": "2026-12-22T12:03:11.004Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   }
 ]
