@@ -112,7 +112,7 @@ function historyFrom(records, kind) {
     if (proofLib.isCountedDecision(r)) out.push({ decision: r.round_decision });
     else if (isCountedRound(r)) {
       const size = Number.isInteger(r.round_size) ? r.round_size : null;
-      out.push({ blockers: r.round_blockers, majors: r.round_majors, size, refused: r.round_state === 'refused' });
+      out.push({ blockers: r.round_blockers, majors: r.round_majors, size, refused: r.round_state === 'refused', ...(proofLib.isBeforeCutoff(r) ? {} : { late: true }) });
     }
   }
   return out;
@@ -150,6 +150,7 @@ function streakOf(history, kind) {
     // A refused round (recorded while a decision was pending) never counts, but it is the newest review result,
     // so the accept guard reads its BLOCKERs.
     if (h.refused) { last = h; continue; }
+    if (h.late && open >= MAX_ROUNDS_WITHOUT_PASS) continue; // behind a stop only another a1-tools copy writes an unrefused round
     if (h.decision || roundPassed(h, kind)) { open = 0; firstSize = null; last = null; continue; }
     if (open === 0) firstSize = h.size;
     open += 1;

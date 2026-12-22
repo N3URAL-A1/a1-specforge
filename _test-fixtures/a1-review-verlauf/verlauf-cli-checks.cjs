@@ -141,6 +141,16 @@ t('VC-DOWNGRADE-DECISION an unproven decision at the cutoff does not count: the 
   STEP.D(repo);
   assert(renderOut(repo).includes('decisions=accept:legacy-unproven,simplify:dialog-unverified\n'), 'both, in order');
 });
+t('VC-DOWNGRADE-PASS a passing line that an old copy writes behind its own unproven decision does not clear the stop', () => {
+  const repo = chain('vc-late-pass', 'MSM');
+  unprovenDecision(repo, SCOPE, 'pr', 'accept', AT_CUTOFF);
+  legacyRound(repo, SCOPE, 'pr', 0, 0, AT_CUTOFF);
+  STEP.X(repo);
+  STEP.D(repo); // a proven decision still ends it
+  const old = chain('vc-early-pass', 'MSM');
+  legacyRound(old, SCOPE, 'pr', 0, 0, BEFORE_CUTOFF);
+  assert(J(findingsRound(old, {})).state === 'proceed', 'before the cutoff the history is read as before');
+});
 t('VC-DOWNGRADE-SWEEP an unproven decision at the cutoff does not end the sweep duty', () => {
   const repo = chain('vc-late-sweep', 'M');
   unprovenDecision(repo, SCOPE, 'pr', 'accept', AT_CUTOFF);
