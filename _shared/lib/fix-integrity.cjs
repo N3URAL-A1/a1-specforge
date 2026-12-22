@@ -1,14 +1,19 @@
 'use strict';
 
 // Spec 060: `fix integrity-check`: which files are in scope, what a lock key stands for, how the two
-// compare, and which lock and audit file of this host are read. A check writes nothing. A lock key is only
-// ever compared with walked keys and other lock keys; it is never joined to a path.
+// compare, which lock and audit file of this host are read, and the refresh that writes them. A check writes
+// nothing; a refresh writes the audit line first, then the host lock. A lock key is only ever compared with
+// walked keys and other lock keys; it is never joined to a path.
 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { vaultRoot } = require('./io-roots.cjs');
+const tty = require('tty');
+const { execFileSync } = require('child_process');
+const { vaultRootInfo } = require('./io-roots.cjs');
+const { envWithoutGitRedirects } = require('./git-env.cjs');
+const { acquireLockOrThrow, releaseReservationsLock, LOCK_TIMEOUT_CODE, LOCK_UNSAFE_CODE } = require('./locks.cjs');
 
 const SCOPE_ROLES = Object.freeze(['agents', 'skills']);
 const ENTRY_LIMIT = 20000;
@@ -20,6 +25,10 @@ const LOCK_SCHEMA = 2;
 const LEGACY_LOCK_NAME = 'agents.lock.json';
 const AUDIT_ACTIONS = Object.freeze(['refresh', 'refresh-all']);
 const AUDIT_AUTHORS = Object.freeze(['owner', 'agent']);
+const REASON_MAX = 300;
+const TTY_PATH = '/dev/tty';
+const ANSWER_MAX_BYTES = 64;
+const NOTE_REFRESH_ALL = 'the owner runs `a1-tools fix integrity-check --refresh-all --reason "<why>"` in a terminal';
 const NO_BASELINE_HINT = 'no baseline for this host: the owner runs `a1-tools fix integrity-check --refresh-all --reason "<why>"` in a terminal';
 
 const isExcluded = (name) => name.startsWith('.') || name === MODULES_DIR || name === LEARNING_FILE;
@@ -206,6 +215,15 @@ function readLock(file) {
   }
 }
 
+// What a check shows of one agent refresh (FR-020).
+const openRefresh = (line) => ({
+  id: line.id ?? null,
+  ts: line.ts ?? null,
+  file: line.changes?.[0]?.file ?? null,
+  scope: line.scope ?? null,
+  reason: line.reason ?? null,
+});
+
 function parseAuditLine(text) {
   try {
     const line = JSON.parse(text);
@@ -234,35 +252,381 @@ function readAudit(file) {
     const line = parseAuditLine(raw);
     if (line === null || (line.action === 'refresh-all' && line.by !== 'owner')) return unusable;
     if (line.action === 'refresh-all') break;
-    if (line.by === 'agent') refreshes.push(line);
+    if (line.by === 'agent') refreshes.push(openRefresh(line));
   }
   return { unusable: false, refreshes: refreshes.reverse() };
 }
 
-/**
- * The library entry: never ends the process on drift, no baseline or an unusable lock. Without a
- * learning-store root, vaultRoot() does end it, and that is not caught here.
- */
-function runIntegrityCheck({ agentsDir, skillsDir, deps = {} } = {}) {
+// The repo-local store of the main checkout (parent of the git common dir), or null when git names no such
+// directory: a submodule or a bare repository keeps the store of the current checkout.
+function mainCheckoutStore() {
+  try {
+    const options = { env: envWithoutGitRedirects(), stdio: ['ignore', 'pipe', 'ignore'] };
+    const common = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], options).toString().trim();
+    return path.basename(common) === '.git' ? path.join(path.dirname(common), '.a1', 'learnings') : null;
+  } catch (_e) {
+    return null;
+  }
+}
+
+/** Where the locks and audit files are. Without A1_VAULT_ROOT all worktrees of a repo share one baseline. */
+function lockStoreDir() {
+  const { root, source } = vaultRootInfo();
+  const base = source === 'repo-local' ? mainCheckoutStore() ?? root : root;
+  return path.join(base, 'pattern', 'a1-learnings', '_canonical');
+}
+
+// Host id and the paths of the files of this host. Without a learning store vaultRootInfo() ends the process;
+// that is not caught here.
+function storeOfHost(deps) {
   const host = hostId((deps.hostname || os.hostname)());
-  const dir = path.join(vaultRoot(), 'pattern', 'a1-learnings', '_canonical');
-  const hostLockPath = path.join(dir, `agents.lock.${host}.json`);
-  const lock = readLock(hostLockPath) ?? readLock(path.join(dir, LEGACY_LOCK_NAME));
-  const audit = readAudit(path.join(dir, `agents.lock.${host}.audit.jsonl`));
+  const dir = lockStoreDir();
+  return {
+    host,
+    hostLockPath: path.join(dir, `agents.lock.${host}.json`),
+    legacyLockPath: path.join(dir, LEGACY_LOCK_NAME),
+    auditPath: path.join(dir, `agents.lock.${host}.audit.jsonl`),
+  };
+}
+
+const walkDirs = ({ agentsDir, skillsDir }) => walkScope({
+  agentsDir: agentsDir || path.join(os.homedir(), '.claude', 'agents'),
+  skillsDir: skillsDir || path.join(os.homedir(), '.claude', 'skills'),
+});
+
+/** The library entry: never ends the process on drift, no baseline or an unusable lock. */
+function runIntegrityCheck({ agentsDir, skillsDir, deps = {} } = {}) {
+  const { host, hostLockPath, legacyLockPath, auditPath } = storeOfHost(deps);
+  const lock = readLock(hostLockPath) ?? readLock(legacyLockPath);
+  const audit = readAudit(auditPath);
   const lockReason = lock?.reason ?? (audit.unusable ? 'audit_unusable' : null);
   if (lockReason !== null) {
-    const fields = { status: 'lock_unusable', host, lock_path: lock?.path ?? hostLockPath, lock_schema: lock?.schema, lock_generated_at: lock?.generated_at };
+    const fields = { status: 'lock_unusable', host, lock_path: lock?.path ?? hostLockPath, lock_schema: lock?.schema, lock_generated_at: lock?.generated_at, agent_refreshes: audit.refreshes };
     return checkResult(fields, { reason: lockReason });
   }
-  const scope = walkScope({
-    agentsDir: agentsDir || path.join(os.homedir(), '.claude', 'agents'),
-    skillsDir: skillsDir || path.join(os.homedir(), '.claude', 'skills'),
-  });
+  const scope = walkDirs({ agentsDir, skillsDir });
   if (lock === null) {
     const fields = { status: 'no_baseline', host, lock_path: hostLockPath, files_checked: scope.files.size, unreadable: scope.unreadable, agent_refreshes: audit.refreshes };
     return checkResult(fields, { hint: NO_BASELINE_HINT });
   }
   return compare({ scope, lock, host, agentRefreshes: audit.refreshes });
+}
+
+// ---------- refresh: arguments ----------
+
+const VALUE_FLAGS = Object.freeze(['refresh', 'reason', 'agents-dir', 'skills-dir', 'fix-id']);
+const SWITCH_FLAGS = Object.freeze(['refresh-all']);
+
+const isRefreshCall = (args) => args.some((a) => /^--refresh(-all)?(=|$)/.test(a));
+
+// The raw argument list, because parseFlags keeps the last of a repeated flag and ignores the unknown one.
+// -> {flags: Map} or null on anything that is not exactly one known flag each.
+function parseRefreshArgs(args) {
+  const flags = new Map();
+  for (let i = 0; i < args.length; i += 1) {
+    const match = /^--([a-z-]+)(?:=([\s\S]*))?$/.exec(args[i]);
+    if (match === null) return null;
+    const [, name, inline] = match;
+    if (flags.has(name)) return null;
+    if (SWITCH_FLAGS.includes(name) && inline === undefined) {
+      flags.set(name, true);
+      continue;
+    }
+    if (!VALUE_FLAGS.includes(name)) return null;
+    // a missing value is kept as null so that each flag reports it in its own words
+    const next = args[i + 1];
+    const takesNext = inline === undefined && next !== undefined && !next.startsWith('--');
+    flags.set(name, inline ?? (takesNext ? next : null));
+    if (takesNext) i += 1;
+  }
+  const forms = Number(flags.has('refresh')) + Number(flags.has('refresh-all'));
+  if (forms !== 1 || flags.has('fix-id') || flags.get('refresh') === null) return null;
+  return { flags };
+}
+
+const isReason = (text) => typeof text === 'string' && text.length > 0 && [...text].length <= REASON_MAX && oneLine(text) === text;
+
+// ---------- refresh: who calls, what is refused, what is written ----------
+
+// null when this call may act as the owner, else why not. Fails closed: any error means "agent".
+function ownerRefusal(deps) {
+  try {
+    const isTty = deps.isTty || (() => tty.isatty(0) && tty.isatty(1));
+    if (!isTty()) return 'owner_terminal_required';
+    const context = deps.contextRefusal || (() => require('./xprov-approve.cjs').claudeContextRefusal(process.env));
+    return context() === null ? null : 'claude_code_context';
+  } catch (_e) {
+    return 'claude_code_context';
+  }
+}
+
+const refused = (host, reason, hint) => ({
+  code: 2,
+  result: { status: 'refresh_refused', reason, host, ...(hint ? { hint } : {}) },
+});
+
+// Append-only, never through a planted link; one write call, on a line of its own.
+function appendAuditLine(file, line) {
+  const { O_RDWR, O_APPEND, O_CREAT, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+  const fd = fs.openSync(file, O_RDWR | O_APPEND | O_CREAT | O_NOFOLLOW | O_NONBLOCK, 0o644);
+  try {
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile()) throw new Error('the audit path is not a regular file');
+    const last = Buffer.alloc(1);
+    const open = stat.size > 0 && fs.readSync(fd, last, 0, 1, stat.size - 1) === 1 && last[0] !== 0x0a;
+    const bytes = Buffer.from(`${open ? '\n' : ''}${JSON.stringify(line)}\n`, 'utf8');
+    if (fs.writeSync(fd, bytes) !== bytes.length) throw new Error('short write on the audit file');
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+// Temporary file and rename. The name is random and opened exclusively, so a planted link is never followed.
+function writeLockFile(file, doc) {
+  const tmp = `${file}.tmp.${crypto.randomBytes(8).toString('hex')}`;
+  fs.writeFileSync(tmp, `${JSON.stringify(doc, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
+  fs.renameSync(tmp, file);
+}
+
+const lockDocument = ({ host, hashes, generatedAt, now }) => ({
+  schema: LOCK_SCHEMA,
+  host,
+  generated_at: generatedAt ?? now,
+  updated_at: now,
+  hashes: Object.fromEntries(hashes),
+});
+
+// The audit line always precedes the lock: a crash over-reports, it never hides a change.
+function record(ctx, { action, changes, hashes, generatedAt }) {
+  const id = `r-${crypto.randomBytes(6).toString('hex')}`;
+  const now = new Date().toISOString();
+  const line = { id, ts: now, host: ctx.host, by: ctx.by, action, scope: ctx.scope, reason: ctx.reason, changes };
+  try {
+    (ctx.deps.appendAudit || appendAuditLine)(ctx.auditPath, line);
+  } catch (_e) {
+    return { reason: 'audit_write_failed' };
+  }
+  try {
+    (ctx.deps.writeLock || writeLockFile)(ctx.hostLockPath, lockDocument({ host: ctx.host, hashes, generatedAt, now }));
+  } catch (_e) {
+    return { reason: 'lock_write_failed' };
+  }
+  return { id };
+}
+
+// Runs fn while holding the exclusive lock of the host lock file. -> fn's value, or a refusal.
+function withHostLock(ctx, fn) {
+  let held;
+  try {
+    held = acquireLockOrThrow(ctx.hostLockPath);
+  } catch (e) {
+    if (e.code === LOCK_TIMEOUT_CODE) return refused(ctx.host, 'lock_busy');
+    if (e.code === LOCK_UNSAFE_CODE) return refused(ctx.host, 'lock_unsafe');
+    throw e;
+  }
+  try {
+    return fn();
+  } finally {
+    releaseReservationsLock(held);
+  }
+}
+
+// After a recorded refresh: the full check, what changed, and exit 3 (never 0 or 1).
+function recorded(ctx, id, changes) {
+  const result = runIntegrityCheck({ ...ctx.dirs, deps: ctx.deps });
+  const refreshed = changes.map(({ file, old, new: next }) => ({ id, file, old, new: next }));
+  return { code: 3, result: { ...result, refreshed, notify: { route: 'report', message: `[lock-refresh:${id}]` } } };
+}
+
+// ---------- refresh of one entry ----------
+
+const keyRefusal = (key) => ((key.includes('..') || !SCOPE_ROLES.some((role) => key.startsWith(`${role}/`))) ? 'key_invalid' : null);
+
+// Why the host state does not allow a single refresh: {reason, hint} or the usable lock.
+function singleRefreshState(ctx) {
+  const lock = readLock(ctx.hostLockPath);
+  if (lock === null) return { reason: 'no_host_lock', hint: NOTE_REFRESH_ALL };
+  if (lock.reason !== undefined) return { reason: lock.reason };
+  // the first baseline is the owner's: a host lock without schema 2 is none
+  if (lock.schema !== LOCK_SCHEMA) return { reason: 'no_host_lock', hint: NOTE_REFRESH_ALL };
+  return readAudit(ctx.auditPath).unusable ? { reason: 'audit_unusable' } : { lock };
+}
+
+// A key that lies on or below an unreadable path cannot be judged, so it is never taken as deleted.
+const isUnreadable = (scope, key) => scope.unreadable.some((u) => u === key || key.startsWith(`${u}/`));
+
+// Inside the exclusive lock: read, hash, audit, write. -> {changes: []} when the entry already matches.
+function refreshUnderLock(ctx, key) {
+  const state = singleRefreshState(ctx);
+  if (state.reason) return refused(ctx.host, state.reason, state.hint);
+  const scope = walkDirs(ctx.dirs);
+  if (isUnreadable(scope, key)) return refused(ctx.host, 'entry_unreadable');
+  const { hashes, generated_at: generatedAt } = state.lock;
+  const old = hashes.get(key) ?? null;
+  const next = scope.files.get(key) ?? null;
+  if (old === null && next === null) return refused(ctx.host, 'unknown_key');
+  if (old !== null && next !== null && next.startsWith(old)) return { changes: [] };
+  const entries = [...hashes].filter(([k]) => next !== null || k !== key);
+  const updated = new Map(next === null ? entries : [...entries, [key, next]]);
+  const changes = [{ file: key, old, new: next }];
+  const written = record(ctx, { action: 'refresh', changes, hashes: updated, generatedAt });
+  return written.reason ? refused(ctx.host, written.reason) : { id: written.id, changes };
+}
+
+function refreshOne(ctx, key) {
+  if (ctx.by === 'agent' && ctx.scope === null) return refused(ctx.host, 'phase_required');
+  const bad = keyRefusal(key);
+  if (bad) return refused(ctx.host, bad);
+  // before the exclusive lock, which would create the directory
+  const early = singleRefreshState(ctx);
+  if (early.reason) return refused(ctx.host, early.reason, early.hint);
+  const outcome = withHostLock(ctx, () => refreshUnderLock(ctx, key));
+  if (outcome.result) return outcome;
+  if (outcome.changes.length > 0) return recorded(ctx, outcome.id, outcome.changes);
+  const result = runIntegrityCheck({ ...ctx.dirs, deps: ctx.deps });
+  return { code: exitCodeFor(result), result: { ...result, refreshed: [] } };
+}
+
+// ---------- the owner's mass approval ----------
+
+// What the listing is built from. The fingerprint is taken first, so a change while reading is noticed too.
+function takeSnapshot(ctx) {
+  const bytesOf = (file) => {
+    try {
+      fs.lstatSync(file);
+    } catch (e) {
+      return e.code === 'ENOENT' ? null : `!${e.code}`;
+    }
+    try {
+      return readRegularFile(file).toString('base64');
+    } catch (e) {
+      return `!${e.code || 'error'}`;
+    }
+  };
+  const scope = walkDirs(ctx.dirs);
+  const fingerprint = JSON.stringify([[...scope.files], scope.unreadable, bytesOf(ctx.hostLockPath), bytesOf(ctx.auditPath)]);
+  return { fingerprint, scope, lock: readLock(ctx.hostLockPath), audit: readAudit(ctx.auditPath) };
+}
+
+// Every entry the new host lock changes, adds or drops. A missing or unusable lock counts as empty.
+function massChanges(lock, scope) {
+  const usable = lock !== null && lock.reason === undefined;
+  const old = !usable ? new Map() : lock.schema === 1 ? resolveLegacyKeys(lock.hashes, scope) : lock.hashes;
+  return [...new Set([...old.keys(), ...scope.files.keys()])].sort().flatMap((file) => {
+    const before = old.get(file) ?? null;
+    const after = scope.files.get(file) ?? null;
+    return before !== null && after !== null && after.startsWith(before) ? [] : [{ file, old: before, new: after }];
+  });
+}
+
+// What the owner reads before the question. Names and reasons come from disk, so every value is escaped.
+function listingText(ctx, { lock, audit }, changes) {
+  const { terminalSafe } = require('./intent-approve.cjs');
+  const open = audit.refreshes.map((r) => `  ${[r.id, r.ts, r.file].map(terminalSafe).join(' ')} scope=${terminalSafe(r.scope)} reason=${terminalSafe(r.reason)}`);
+  return [
+    `fix integrity-check --refresh-all on host ${ctx.host}`,
+    `reason: ${terminalSafe(ctx.reason)}`,
+    ...(lock?.reason ? [`the host lock is unusable (${terminalSafe(lock.reason)}) and is replaced`] : []),
+    ...(audit.unusable ? ['the audit file is unusable: its lines are acknowledged unread'] : []),
+    `${changes.length} change(s), key: old -> new`,
+    ...changes.map((c) => `  ${terminalSafe(c.file)}: ${c.old ?? 'none'} -> ${c.new ?? 'none'}`),
+    `${open.length} unacknowledged agent refresh(es)`,
+    ...open,
+    '',
+  ].join('\n');
+}
+
+// Discards what was typed or pasted before the prompt, with or without Enter: raw mode makes a partial line
+// readable. A second, non-blocking descriptor; reads until EAGAIN.
+function drainTty() {
+  const fd = fs.openSync(TTY_PATH, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+  const stream = new tty.ReadStream(fd);
+  const buf = Buffer.alloc(ANSWER_MAX_BYTES);
+  try {
+    stream.setRawMode(true);
+    while (fs.readSync(fd, buf, 0, buf.length, null) > 0);
+  } catch (e) {
+    if (e.code !== 'EAGAIN' && e.code !== 'EWOULDBLOCK') throw e;
+  } finally {
+    stream.setRawMode(false);
+    stream.destroy(); // closes fd
+  }
+}
+
+// One line from the terminal, blocking.
+function readTtyLine(fd) {
+  const buf = Buffer.alloc(ANSWER_MAX_BYTES);
+  let got = 0;
+  let n = 1;
+  while (got < ANSWER_MAX_BYTES && n > 0 && !buf.subarray(0, got).includes(0x0a)) {
+    n = fs.readSync(fd, buf, got, ANSWER_MAX_BYTES - got, null);
+    got += n;
+  }
+  return buf.subarray(0, got).toString('utf8').split('\n')[0].trim();
+}
+
+function confirmOnTty(listing) {
+  const fd = fs.openSync(TTY_PATH, 'r+');
+  try {
+    fs.writeFileSync(fd, listing);
+    drainTty();
+    fs.writeFileSync(fd, 'Replace the host lock? Type yes: ');
+    return readTtyLine(fd) === 'yes';
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+// Inside the exclusive lock: nothing the owner saw may have changed since the listing.
+function writeAllUnderLock(ctx, seen, changes) {
+  if (takeSnapshot(ctx).fingerprint !== seen.fingerprint) return refused(ctx.host, 'changed_since_listing');
+  const generatedAt = seen.lock?.generated_at ?? null;
+  const written = record(ctx, { action: 'refresh-all', changes, hashes: seen.scope.files, generatedAt });
+  return written.reason ? refused(ctx.host, written.reason) : { id: written.id };
+}
+
+// Listing and question run outside the exclusive lock, so a waiting owner blocks nobody.
+function refreshAll(ctx) {
+  const seen = takeSnapshot(ctx);
+  // every schema this version cannot judge; a malformed lock is replaced
+  if (seen.lock?.reason === 'schema_unsupported') return refused(ctx.host, 'schema_unsupported');
+  if (seen.scope.unreadable.length > 0) return refused(ctx.host, 'entry_unreadable');
+  const changes = massChanges(seen.lock, seen.scope);
+  let yes;
+  try {
+    yes = (ctx.deps.confirm || confirmOnTty)(listingText(ctx, seen, changes));
+  } catch (_e) {
+    return refused(ctx.host, 'tty_unusable');
+  }
+  if (!yes) return refused(ctx.host, 'not_confirmed');
+  const outcome = withHostLock(ctx, () => writeAllUnderLock(ctx, seen, changes));
+  return outcome.result ? outcome : recorded(ctx, outcome.id, changes);
+}
+
+const runScope = (deps) => (deps.scope || (() => require('./gate-log.cjs').currentScope()))();
+
+/**
+ * `--refresh <key>` and `--refresh-all`. `deps` is for library cases only: no flag or variable sets one.
+ * @returns {{code: number, result: Object}}
+ */
+function runRefresh({ args, deps = {} }) {
+  const host = hostId((deps.hostname || os.hostname)());
+  const parsed = parseRefreshArgs(args);
+  if (parsed === null) return refused(host, 'arguments_invalid');
+  const { flags } = parsed;
+  if (!isReason(flags.get('reason'))) return refused(host, 'reason_invalid', `--reason needs one line of 1 to ${REASON_MAX} characters`);
+  const notOwner = ownerRefusal(deps);
+  if (flags.has('refresh-all') && notOwner !== null) return refused(host, notOwner);
+  const ctx = {
+    ...storeOfHost(deps),
+    deps,
+    dirs: { agentsDir: flags.get('agents-dir'), skillsDir: flags.get('skills-dir') },
+    reason: flags.get('reason'),
+    scope: runScope(deps),
+    by: notOwner === null ? 'owner' : 'agent',
+  };
+  return flags.has('refresh-all') ? refreshAll(ctx) : refreshOne(ctx, flags.get('refresh'));
 }
 
 // The one stderr line of a check that does not pass.
@@ -273,10 +637,20 @@ function summaryLine(result) {
   return `fix integrity-check: ${result.status}: ${detail}`;
 }
 
+// The stderr lines of a result: why it does not pass, and how many refreshes the owner has not seen.
+function stderrNotes(result) {
+  const open = result.agent_refreshes?.length ?? 0;
+  const lines = [
+    ...(result.status === 'ok' ? [] : [summaryLine(result)]),
+    ...(open === 0 ? [] : [`fix integrity-check: ${open} unacknowledged agent refresh(es), listed in agent_refreshes`]),
+  ];
+  return lines.map((line) => `${line}\n`).join('');
+}
+
 // Exit codes of a check: 0 ok, 1 drift or no baseline, 2 everything else (fail closed).
 function exitCodeFor(result) {
   if (result.status === 'ok') return 0;
   return result.status === 'mismatch' || result.status === 'no_baseline' ? 1 : 2;
 }
 
-module.exports = { walkScope, resolveLegacyKeys, compare, exitCodeFor, runIntegrityCheck, summaryLine };
+module.exports = { walkScope, resolveLegacyKeys, compare, exitCodeFor, runIntegrityCheck, runRefresh, isRefreshCall, lockStoreDir, stderrNotes };

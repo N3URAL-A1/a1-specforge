@@ -6,7 +6,7 @@ const path = require('path');
 const { BUG_STATUSES, BUG_SEVERITIES } = require('./status-constants.cjs');
 const { usage } = require('./help.cjs');
 const { emitExit } = require('./emit-exit.cjs');
-const { runIntegrityCheck, exitCodeFor, summaryLine } = require('./fix-integrity.cjs');
+const { runIntegrityCheck, runRefresh, isRefreshCall, exitCodeFor, stderrNotes } = require('./fix-integrity.cjs');
 const {
   vaultRoot,
   peekVaultRoot,
@@ -273,7 +273,15 @@ function fixRetroEntryCheck(fixId) {
   return result;
 }
 
+// spec 060: a refresh (or a refused one) ends with the module's exit code; 3 means recorded
+function cmdFixIntegrityRefresh(args) {
+  const { code, result } = runRefresh({ args });
+  emitExit(code, JSON.stringify(result, null, 2) + '\n', stderrNotes(result));
+  return result;
+}
+
 function cmdFixIntegrityCheck(args) {
+  if (isRefreshCall(args)) return cmdFixIntegrityRefresh(args);
   const flags = parseFlags(args, {
     'agents-dir': 'value',
     'skills-dir': 'value',
@@ -283,7 +291,8 @@ function cmdFixIntegrityCheck(args) {
   // spec 060: a check that does not pass ends with its own exit code, which the gate log records
   const result = runIntegrityCheck({ agentsDir: flags['agents-dir'], skillsDir: flags['skills-dir'] });
   const code = exitCodeFor(result);
-  if (code !== 0) emitExit(code, JSON.stringify(result, null, 2) + '\n', `${summaryLine(result)}\n`);
+  if (code !== 0) emitExit(code, JSON.stringify(result, null, 2) + '\n', stderrNotes(result));
+  else process.stderr.write(stderrNotes(result)); // the facade prints the result and ends with 0
   return result;
 }
 
