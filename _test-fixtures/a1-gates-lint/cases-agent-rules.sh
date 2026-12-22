@@ -3,6 +3,21 @@
 # git archive snapshot. Every case compares exit code AND output: node exits 1 for a missing script file, so an
 # exit code alone proves nothing. Planted defects are string edits of copies of the real files, one copy per case.
 # Unreadable files are planted as directories, not with mode 000, so the cases also work as root.
+#
+# RED proof, measured 2026-12-22 (one edit of bin/check-agent-rules.cjs each, suite run, file restored):
+#   judge(): duplicated line removed                     -> AR-F4a, AR-F4b, AR-F4c
+#   judge(): missing line removed                        -> AR-F1, AR-F5, AR-F6
+#   judge(): good = true                                 -> AR-F2, AR-F3, AR-F6, AR-F7, AR-F8, AR-F9a, AR-F9b, AR-F9c
+#   judge(): endsWith with one newline before the text   -> AR-F9a
+#   parseRoot(): unknown-argument throw removed          -> AR-E7a
+#   parseRoot(): --root value check removed              -> AR-E7b
+#   read(): catch returns ''                             -> AR-E4a, AR-E4b, AR-E6
+#   markerLine(): only zero hits refused                 -> AR-E2
+#   canonical(): marker order check removed              -> AR-E8
+#   canonical(): empty-text check removed                -> AR-E3
+#   canonical(): heading and paragraph check removed     -> AR-E9
+#   agentFiles(): no-file check removed                  -> AR-E5
+#   spawn-policy.md: self-check item removed             -> AR-S2
 
 AR_CHK="$REPO_ROOT/bin/check-agent-rules.cjs"
 AR_POLICY="$REPO_ROOT/_shared/spawn-policy.md"
