@@ -6,7 +6,7 @@ const path = require('path');
 const { BUG_STATUSES, BUG_SEVERITIES } = require('./status-constants.cjs');
 const { usage } = require('./help.cjs');
 const { emitExit } = require('./emit-exit.cjs');
-const { runIntegrityCheck, runRefresh, isRefreshCall, exitCodeFor, stderrNotes } = require('./fix-integrity.cjs');
+const { runIntegrityCheck, runRefresh, isRefreshCall, exitCodeFor, stderrNotes, refreshesOfRun } = require('./fix-integrity.cjs');
 const {
   vaultRoot,
   peekVaultRoot,
@@ -268,15 +268,45 @@ function fixRetroEntryCheck(fixId) {
     retro_entry: present ? 'present' : 'missing',
     ...(present ? {} : { hint: RETRO_MISSING_HINT }),
   };
+  const run = refreshesOfFix(fixId);
+  if (run.unusable) return emitRetroFailure(2, { ...result, reason: 'audit_unusable' }, 'the audit file is unusable');
+  const unnamed = unnamedRefreshes(run.refreshes, text);
+  if (unnamed.length > 0) {
+    const lines = unnamed.map((r) => `  - ${printable(r.id)} ${printable(r.file)}`).join('\n');
+    const hint = [present ? null : RETRO_MISSING_HINT, `name each refresh in the retro entry under lock_refreshes:\n${lines}`];
+    const failed = { ...result, unnamed_refreshes: unnamed, hint: hint.filter(Boolean).join('; ') };
+    return emitRetroFailure(1, failed, `${unnamed.length} lock refresh(es) of this run are not named in the retro entry for ${fixId}`);
+  }
   if (present) return result;
-  emitExit(1, JSON.stringify(result, null, 2) + '\n', `fix integrity-check: no retro entry for ${fixId}. Hint: ${RETRO_MISSING_HINT}\n`);
+  return emitRetroFailure(1, result, `no retro entry for ${fixId}. Hint: ${RETRO_MISSING_HINT}`);
+}
+
+function emitRetroFailure(code, result, message) {
+  emitExit(code, JSON.stringify(result, null, 2) + '\n', `fix integrity-check: ${message}\n`);
   return result;
+}
+
+// The run scope of `<date>-<bug-slug>` is `fix-<bug-slug>`; an id without a date has none (spec 060).
+function refreshesOfFix(fixId) {
+  const slug = /^\d{4}-\d{2}-\d{2}-(.+)$/.exec(fixId)?.[1];
+  return slug ? refreshesOfRun(`fix-${slug}`) : { unusable: false, refreshes: [] };
+}
+
+// Ids and keys come from disk; control characters are shown, never passed through.
+const printable = (value) => String(value).replace(/\p{Cc}|\p{Zl}|\p{Zp}/gu, (c) => `<U+${c.charCodeAt(0).toString(16).padStart(4, '0')}>`);
+
+// A refresh is named when one line of the store holds both its id and its entry key.
+function unnamedRefreshes(refreshes, text) {
+  const lines = text.split('\n');
+  return refreshes
+    .filter((r) => !lines.some((line) => line.includes(printable(r.id)) && line.includes(printable(r.file))))
+    .map(({ id, file }) => ({ id, file }));
 }
 
 // spec 060: a refresh (or a refused one) ends with the module's exit code; 3 means recorded
 function cmdFixIntegrityRefresh(args) {
-  const { code, result } = runRefresh({ args });
-  emitExit(code, JSON.stringify(result, null, 2) + '\n', stderrNotes(result));
+  const { code, result, note } = runRefresh({ args });
+  emitExit(code, JSON.stringify(result, null, 2) + '\n', stderrNotes(result) + (note ? `${note}\n` : ''));
   return result;
 }
 

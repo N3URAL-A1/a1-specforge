@@ -11,7 +11,7 @@ const path = require('path');
 const crypto = require('crypto');
 const tty = require('tty');
 const { execFileSync } = require('child_process');
-const { vaultRootInfo } = require('./io-roots.cjs');
+const { vaultRootInfo, peekVaultRoot } = require('./io-roots.cjs');
 const { envWithoutGitRedirects } = require('./git-env.cjs');
 const { acquireLockOrThrow, releaseReservationsLock, LOCK_TIMEOUT_CODE, LOCK_UNSAFE_CODE } = require('./locks.cjs');
 
@@ -235,9 +235,10 @@ function parseAuditLine(text) {
 
 /**
  * Reads the audit file backwards up to the owner's last `refresh-all` line, which acknowledges what is older.
- * @returns {{unusable: boolean, refreshes: Object[]}} the agent refreshes after that line, oldest first
+ * With `acknowledged` the older lines are read too; they are not validated any more, so a bad one is skipped.
+ * @returns {{unusable: boolean, refreshes: Object[]}} the agent refreshes, oldest first
  */
-function readAudit(file) {
+function readAudit(file, { acknowledged = false } = {}) {
   const unusable = { unusable: true, refreshes: [] };
   let text;
   try {
@@ -247,12 +248,18 @@ function readAudit(file) {
     return e.code === 'ENOENT' ? { unusable: false, refreshes: [] } : unusable;
   }
   const refreshes = [];
+  let older = false;
   for (const raw of text.split('\n').reverse()) {
     if (raw.trim() === '') continue;
     const line = parseAuditLine(raw);
-    if (line === null || (line.action === 'refresh-all' && line.by !== 'owner')) return unusable;
-    if (line.action === 'refresh-all') break;
-    if (line.by === 'agent') refreshes.push(openRefresh(line));
+    if (line === null || (line.action === 'refresh-all' && line.by !== 'owner')) {
+      if (older) continue;
+      return unusable;
+    }
+    if (line.action === 'refresh-all') {
+      if (!acknowledged) break;
+      older = true;
+    } else if (line.by === 'agent') refreshes.push(openRefresh(line));
   }
   return { unusable: false, refreshes: refreshes.reverse() };
 }
@@ -274,6 +281,25 @@ function lockStoreDir() {
   const { root, source } = vaultRootInfo();
   const base = source === 'repo-local' ? mainCheckoutStore() ?? root : root;
   return path.join(base, 'pattern', 'a1-learnings', '_canonical');
+}
+
+// The same place for a read that creates nothing; null when there is no store at all.
+function peekStoreDir() {
+  const peek = peekVaultRoot();
+  if (peek === null) return null;
+  const base = peek.source === 'repo-local' ? mainCheckoutStore() ?? peek.root : peek.root;
+  return path.join(base, 'pattern', 'a1-learnings', '_canonical');
+}
+
+/**
+ * Every agent refresh of one run in the audit file of this host, acknowledged ones too (FR-021). Read-only.
+ * @returns {{unusable: boolean, refreshes: Object[]}}
+ */
+function refreshesOfRun(scope) {
+  const dir = peekStoreDir();
+  if (dir === null) return { unusable: false, refreshes: [] };
+  const audit = readAudit(path.join(dir, `agents.lock.${hostId(os.hostname())}.audit.jsonl`), { acknowledged: true });
+  return { unusable: audit.unusable, refreshes: audit.refreshes.filter((r) => r.scope === scope) };
 }
 
 // Host id and the paths of the files of this host. Without a learning store vaultRootInfo() ends the process;
@@ -432,11 +458,42 @@ function withHostLock(ctx, fn) {
   }
 }
 
-// After a recorded refresh: the full check, what changed, and exit 3 (never 0 or 1).
-function recorded(ctx, id, changes) {
+// ---------- the message about a refresh ----------
+
+const shortHash = (hash) => (hash === null ? 'none' : hash.slice(0, 12));
+
+// What a mass approval did, as counts: its entries stay in the JSON.
+function massCounts(changes) {
+  const added = changes.filter((c) => c.old === null).length;
+  const removed = changes.filter((c) => c.new === null).length;
+  return changes.length === 0 ? 'no change' : `${changes.length - added - removed} changed, ${added} added, ${removed} removed`;
+}
+
+// One line; every value from disk or from the command line is escaped.
+function refreshMessage(ctx, id, action, changes) {
+  const what = action === 'refresh-all'
+    ? `refresh-all: ${massCounts(changes)} lock=${oneLine(ctx.hostLockPath)}`
+    : changes.map((c) => `file=${oneLine(c.file)} old=${shortHash(c.old)} new=${shortHash(c.new)}`).join(' ');
+  return `[lock-refresh:${id}] host=${ctx.host} scope=${oneLine(ctx.scope ?? 'none')} ${what} reason=${ctx.reason}`;
+}
+
+// Who the run has to tell. Nothing is sent here; a probe that fails means the final report.
+function notifyRoute(deps) {
+  try {
+    const probe = deps.probe || (() => require('./owner-route.cjs').probe(process.env));
+    return probe().route === 'oskar' ? 'oskar' : 'report';
+  } catch (_e) {
+    return 'report';
+  }
+}
+
+// After a recorded refresh: the full check, what changed, and exit 3 (never 0 or 1). A mass approval also
+// prints its line (`note`), because its JSON is long.
+function recorded(ctx, { id, action, changes }) {
   const result = runIntegrityCheck({ ...ctx.dirs, deps: ctx.deps });
   const refreshed = changes.map(({ file, old, new: next }) => ({ id, file, old, new: next }));
-  return { code: 3, result: { ...result, refreshed, notify: { route: 'report', message: `[lock-refresh:${id}]` } } };
+  const notify = { route: notifyRoute(ctx.deps), message: refreshMessage(ctx, id, action, changes) };
+  return { code: 3, result: { ...result, refreshed, notify }, ...(action === 'refresh-all' ? { note: notify.message } : {}) };
 }
 
 // ---------- refresh of one entry ----------
@@ -483,7 +540,7 @@ function refreshOne(ctx, key) {
   if (early.reason) return refused(ctx.host, early.reason, early.hint);
   const outcome = withHostLock(ctx, () => refreshUnderLock(ctx, key));
   if (outcome.result) return outcome;
-  if (outcome.changes.length > 0) return recorded(ctx, outcome.id, outcome.changes);
+  if (outcome.changes.length > 0) return recorded(ctx, { id: outcome.id, action: 'refresh', changes: outcome.changes });
   const result = runIntegrityCheck({ ...ctx.dirs, deps: ctx.deps });
   return { code: exitCodeFor(result), result: { ...result, refreshed: [] } };
 }
@@ -601,7 +658,7 @@ function refreshAll(ctx) {
   }
   if (!yes) return refused(ctx.host, 'not_confirmed');
   const outcome = withHostLock(ctx, () => writeAllUnderLock(ctx, seen, changes));
-  return outcome.result ? outcome : recorded(ctx, outcome.id, changes);
+  return outcome.result ? outcome : recorded(ctx, { id: outcome.id, action: 'refresh-all', changes });
 }
 
 const runScope = (deps) => (deps.scope || (() => require('./gate-log.cjs').currentScope()))();
@@ -653,4 +710,4 @@ function exitCodeFor(result) {
   return result.status === 'mismatch' || result.status === 'no_baseline' ? 1 : 2;
 }
 
-module.exports = { walkScope, resolveLegacyKeys, compare, exitCodeFor, runIntegrityCheck, runRefresh, isRefreshCall, lockStoreDir, stderrNotes };
+module.exports = { walkScope, resolveLegacyKeys, compare, exitCodeFor, runIntegrityCheck, runRefresh, isRefreshCall, lockStoreDir, stderrNotes, refreshesOfRun };
