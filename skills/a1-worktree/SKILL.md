@@ -29,7 +29,7 @@ allowed-tools:
 Language: English-first; German trigger aliases supported. **Paths:** `<repo>` is the a1-specforge install: `${CLAUDE_PLUGIN_ROOT}`. If this shows a variable name instead of a path, use the output of `cd -P ~/.claude/skills/_shared/.. && pwd`. Put the absolute path in before you run a command or write a brief, also in files you read later. `_shared/...` means `<repo>/_shared/...`, `templates/...` means `<repo>/skills/<this skill>/templates/...`. `<project_root>` is the root of the project you work on. If `<repo>/_shared/a1-tools.cjs` does not exist, stop and report.
 
 This skill is a thin orchestrator. The lifecycle logic lives in `workflows/`.
-The shared CLI helper (`<repo-name>/_shared/a1-tools.cjs worktree`)
+The shared CLI helper (`<repo>/_shared/a1-tools.cjs worktree`)
 handles all deterministic git + registry operations.
 
 ## When to use
@@ -74,9 +74,9 @@ State is persisted in a user-global registry at `~/.a1-worktrees-registry.json`.
 Update it via the CLI helper only — never write the file directly:
 
 ```bash
-node <repo-name>/_shared/a1-tools.cjs worktree prepare <repo-root> <slug>
-node <repo-name>/_shared/a1-tools.cjs worktree enter <id>
-node <repo-name>/_shared/a1-tools.cjs worktree exit <id> --mode <keep|discard|handoff>
+node <repo>/_shared/a1-tools.cjs worktree prepare <repo-root> <slug>
+node <repo>/_shared/a1-tools.cjs worktree enter <id>
+node <repo>/_shared/a1-tools.cjs worktree exit <id> --mode <keep|discard|handoff>
 ```
 
 `keep` and `discard` exit 1 with `gate_log_unpreserved` while a phase gate log has no `run record`; record it first (the refusal prints the command). `--force-discard` skips the check.
@@ -121,7 +121,7 @@ user confirmation (none needed when the PR is merged and `discard` passed withou
 (`git ls-remote --heads origin <branch>` empty, or the delete fails with
 "remote ref does not exist") is treated as **success**, never as an error to
 retry or force through. See `workflows/03-exit.md` Step 4.5 for the full
-sequence.
+sequence. Override: in the two `git -C` lines of `workflows/03-exit.md` Step 4.5 (`ls-remote`, `push --delete`) the `repo` placeholder means `<project_root>`, never the a1-specforge install.
 
 ## Agent integration
 

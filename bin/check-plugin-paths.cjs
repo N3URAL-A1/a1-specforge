@@ -39,18 +39,28 @@ const LANGUAGE_LINE = /^Language:/;
 const PATH_USE = /<repo>|_shared\/|a1-tools/;
 const GITHUB_SLUG = /<owner>\/<repo>/g;
 const OTHER_REPO = /<repo>(?!\/(?:_shared|skills|agents|hooks|bin|packs)\/)/;
+// Allow rule: the CLI has one spelling. A node call or an assignment that names a1-tools.cjs uses it, and no
+// other prefix may stand before _shared/a1-tools.cjs or make up a <token>/_shared/ path, in prose too.
+const CLI_PATH = '<repo>/_shared/a1-tools.cjs';
+const CLI_USES = [ // capture 1: the path as written
+  /\bnode\s+(?:-\S+\s+)*["'`]?([^\s"'`;]*a1-tools\.cjs)/g,
+  /\b[A-Za-z_]\w*=["']?([^\s"'`;]*a1-tools\.cjs)/g,
+];
+const CLI_PREFIXED = /([^\s"'`()[\]=,;:|*]*)_shared\/a1-tools\.cjs/g; // capture 1: the prefix
+const OTHER_SHARED = /<(?!repo>)[\w-]+>\/_shared\//;
 const CLI_PATTERNS = [
-  /node _shared\/a1-tools\.cjs/,
   /A1_TOOLS=(?!"<repo>\/_shared\/a1-tools\.cjs")/,
   /CLAUDE_PROJECT_DIR/,
+  OTHER_SHARED,
 ];
-const HOME = String.raw`(?:~|\$HOME|\$\{HOME\})/\.claude/`;
+const HOME = String.raw`(?:~|\$HOME|\$\{HOME\}|/root|/(?:home|Users)/[^/\s]+)/\.claude/`;
 const HOME_PATTERNS = [
   new RegExp(`${HOME}(?:skills/(?:a1-|_shared)|agents/a1-)`),
   new RegExp(String.raw`${HOME}skills(?![\w-])[^\n]*?(?:_learning\.md|learnings-index\.md)`),
 ];
-// "subagent_type", then only punctuation (and "e.g.") up to the name, which may stand on the next line
-const SHORT_TYPE = /subagent_type[\s:="'`*(]*(?:e\.g\.[\s:="'`]*)?(a1-[a-z0-9-]+)/g;
+// "subagent_type", then punctuation (a table cell | too) and at most one short word ("of", "is", "e.g.") up to
+// the name, which may stand on the next line
+const SHORT_TYPE = /subagent_type[\s:="'`*(|]*(?:[a-z][a-z.]{0,3}[\s:="'`*(|]+)?(a1-[a-z0-9-]+)/g;
 const PREFIXED = /a1-specforge:(a1-[a-z0-9-]+)/g;
 const STUB_NAME = /-link\.md/;
 
@@ -131,11 +141,17 @@ function unknownType(line, next, tree) {
   return short || bad || STUB_NAME.test(line);
 }
 
+function wrongCli(line) {
+  const used = CLI_USES.some((use) => [...line.matchAll(use)].some((m) => m[1] !== CLI_PATH));
+  const prefixed = [...line.matchAll(CLI_PREFIXED)].some((m) => m[1] !== '' && m[1] !== '<repo>/');
+  return used || prefixed || CLI_PATTERNS.some((p) => p.test(line));
+}
+
 // `bare` is the line without the one tolerated copy of the Paths line
 function lineRules(bare, next, tree) {
   return [
     OTHER_REPO.test(bare.replace(GITHUB_SLUG, '')) && 'repo_meaning',
-    CLI_PATTERNS.some((p) => p.test(bare)) && 'cli_path',
+    wrongCli(bare) && 'cli_path',
     HOME_PATTERNS.some((p) => p.test(bare)) && 'home_path',
     unknownType(bare, next, tree) && 'agent_type',
   ].filter(Boolean);
