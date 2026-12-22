@@ -154,7 +154,7 @@ Start with M1-P1-<name>? [y/n]
 show only the `.a1/` block, unchanged from before this feature.)
 
 The "In-flight features" block is populated by
-`node _shared/a1-tools.cjs code-scope list --stale-days 7` — see "In-flight
+`node <repo>/_shared/a1-tools.cjs code-scope list --stale-days 7` — see "In-flight
 features (roadmap view)" in SKILL.md for the grouping-by-`roadmap_entry` rule.
 Omit the block entirely if there are zero `code_scope` reservations.
 

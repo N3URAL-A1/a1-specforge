@@ -19,9 +19,9 @@ billed minutes): 15,110 in October, 33,038 in November. The private repo `lomber
 ## Tools
 
 ```bash
-node _shared/a1-tools.cjs ci audit [--repo-root <abs>] [--json] [--fail-on error|warn]
-node _shared/a1-tools.cjs ci template [--default-branch <name>] [--write <path>]
-node _shared/a1-tools.cjs ci docs-paths [--repo-root <abs>] [--json] <path-or-glob>...
+node <repo>/_shared/a1-tools.cjs ci audit [--repo-root <abs>] [--json] [--fail-on error|warn]
+node <repo>/_shared/a1-tools.cjs ci template [--default-branch <name>] [--write <path>]
+node <repo>/_shared/a1-tools.cjs ci docs-paths [--repo-root <abs>] [--json] <path-or-glob>...
 ```
 
 `ci audit` reads only `<repo-root>/.github/workflows/*.yml` and `*.yaml` (not recursive) and makes no

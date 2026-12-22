@@ -113,7 +113,7 @@ This file-based routing is what makes the skill safe to re-enter after a
 
 Phase 3 (Roadmap) delegates to `a1-roadmap`, which scaffolds the full
 `docs/product/` structure at this point (FR-017) — all milestones and
-features named upfront via `node _shared/a1-tools.cjs product init` (see
+features named upfront via `node <repo>/_shared/a1-tools.cjs product init` (see
 `a1-roadmap` workflows/04-scaffold.md). This skill never hand-writes
 `docs/product/` files itself; it only calls `a1-roadmap`.
 

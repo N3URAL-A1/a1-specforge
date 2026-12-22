@@ -70,7 +70,7 @@ encoded in the `status` field (`clean` | `phantoms_found`) and the
 Debug helper:
 
 ```bash
-node _shared/a1-tools.cjs phantom list-tasks <plan-path>
+node <repo>/_shared/a1-tools.cjs phantom list-tasks <plan-path>
 ```
 
 Lists every checkbox row with line number, `completed`, `no_code`, and the

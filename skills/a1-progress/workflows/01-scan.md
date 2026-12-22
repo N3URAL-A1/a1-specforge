@@ -46,7 +46,7 @@ npm test -- --passWithNoTests 2>&1 | tail -5
 ### 6. In-flight features (parallel feature lifecycle)
 ```bash
 # Reads .a1/reservations.json; deterministic, no writes, no auto-release.
-node _shared/a1-tools.cjs code-scope list --stale-days 7
+node <repo>/_shared/a1-tools.cjs code-scope list --stale-days 7
 ```
 For each `code_scope` entry in the JSON, render: `by` (feature id), `stage`,
 `paths` (scope), and — when `stale: true` — the entry's `hint` field verbatim.
@@ -64,7 +64,7 @@ file first, never through a pipe (`vault status` exits 1 on drift, 2 when
 it cannot run; `vault lint` exits 1 on findings, 2 when it cannot run).
 
 ```bash
-A1_TOOLS="${A1_TOOLS:-_shared/a1-tools.cjs}"
+A1_TOOLS="<repo>/_shared/a1-tools.cjs"
 VC_DIR="$(mktemp -d)"
 node "$A1_TOOLS" vault status --json >"$VC_DIR/status.json" 2>"$VC_DIR/status.err"; VS_RC=$?
 if [ "$VS_RC" -eq 2 ] && [ -z "${A1_VAULT_ROOT:-}" ]; then

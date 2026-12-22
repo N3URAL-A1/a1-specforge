@@ -318,7 +318,7 @@ confirmation, or on request), render an "In-flight features" section built
 from the same reservation data a1-progress reads — never a separate source:
 
 ```bash
-node _shared/a1-tools.cjs code-scope list --stale-days 7
+node <repo>/_shared/a1-tools.cjs code-scope list --stale-days 7
 ```
 
 For each `code_scope` reservation, render feature id (`by`), lifecycle
