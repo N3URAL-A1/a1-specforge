@@ -113,8 +113,8 @@ Before Phase 1, run `00-preflight.md`. Five checks:
    parallel-session corruption class (two sessions in the same working tree
    overwrite each other's files and push half-finished work to `main`). See
    **Isolation Gate** below. If the gate cannot be satisfied: STOP and ask Robert.
-1. **integrity-check** — verifies agents and skills have not drifted from the lock
-   file. If mismatch detected: STOP, report to Robert, write nothing.
+1. **integrity-check** — continue only after a plain check with exit 0; on 1 or 2 STOP, write nothing
+   (3: refresh recorded, check again). `--refresh-all` is an owner action (`00-preflight.md`).
 2. **bug-patterns lookup** — reads `project/<project>/bug-patterns.md` and surfaces
    relevant patterns to Falk's context before triage.
 3. **postmortem search** — searches `project/<project>/postmortems/` for similar bugs.
@@ -204,7 +204,7 @@ The skill may ONLY write to these paths inside the Vault:
 | `project/<project>/postmortems/<date>-<slug>.md` | Postmortems |
 | `project/<project>/bug-patterns.md` | Proposals section only (append) |
 | `pattern/a1-learnings/lessons/<agent>/_suggestions/<date>-<slug>.md` | Lesson candidates |
-| `pattern/a1-learnings/_canonical/agents.lock.json` | Lock file (bootstrap only) |
+| `pattern/a1-learnings/_canonical/agents.lock.<host>.json`, `agents.lock.<host>.audit.jsonl` | Only via `--refresh` |
 | `pattern/a1-learnings/_state/last_promote.json` | Promote state |
 
 **NEVER WRITE:**

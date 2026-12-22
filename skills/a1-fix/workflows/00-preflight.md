@@ -6,37 +6,19 @@ Total time: ~30 seconds. Do not skip.
 
 ## Check 1 — Integrity Check
 
-Verify that agent and skill files have not drifted from the canonical lock file:
+Compare agent and skill files with this host's lock (the check writes nothing):
 
 ```bash
 node <repo>/_shared/a1-tools.cjs fix integrity-check --phase fix-<bug-slug>
 ```
 
-**If status is `"bootstrapped"`:** Lock file was just created from the current state.
-Proceed — first run is always safe.
-
-**If status is `"ok"`:** All good. Proceed.
-
-**If status is `"mismatch"`:** **STOP IMMEDIATELY.**
-
-Tell the user:
-> "⛔ Integrity error: The following agent/skill files have changed since the last
-> lock:
-> - <file>: expected <expected>, actual <actual>
->
-> Possible causes: an uncommitted edit, manual intervention, or the lock is stale.
->
-> I will not write anything until this state is resolved.
->
-> Options:
-> 1. Run `node <repo>/_shared/a1-tools.cjs fix integrity-check` after every
->    intentional agent edit — but NOT automatically; you must confirm it.
-> 2. Re-bootstrap the lock manually (delete `pattern/a1-learnings/_canonical/agents.lock.json`) if
->    the changes were intentional.
->
-> What should I do?"
-
-Do NOT proceed with the bug pipeline until the user resolves the mismatch.
+Exit 0: proceed, and show the user every entry of `agent_refreshes`. Continue only after a plain check with exit 0.
+Exit 1 (changed, added, removed, unreadable or no baseline) or exit 2 (unusable lock or audit file, refused
+refresh): **STOP**, show the lists or `reason`, write nothing.
+One known cause per entry: `fix integrity-check --refresh <entry key> --reason "<cause>" --phase fix-<bug-slug>`,
+never for a file this run changed. It ends with exit 3 (recorded); run the plain check again. Send `notify.message`
+unchanged: route `oskar` with SendMessage; route `report`, or a failed send, in the final report to the owner.
+The first baseline and a mass approval are an owner action: `--refresh-all --reason "<why>"` in a terminal.
 
 ## Check 2 — Bug Patterns Lookup
 

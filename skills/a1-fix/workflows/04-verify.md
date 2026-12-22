@@ -275,6 +275,7 @@ evidence: project/<project>/postmortems/<date>-<bug-slug>.md; fix_commit <short-
 gates_fired:
   - {id: fix-integrity, verdict: <pass|fail>, caught: <true|false>}
 one_line_learning: <from postmortem>
+lock_refreshes:  # one line "- <id> <entry key>" per refresh of this run; [] when none
 ---
 EOF
 GATE_LOG=".a1/phases/fix-<bug-slug>/gate-log.jsonl"
@@ -301,7 +302,8 @@ work around it with a `retro validate` call without `--gate-log`: that drops the
 cross-check reads. If promote-lessons later runs, it does NOT re-append these
 entries; it only writes suggestions.
 
-Close Step 2b with the read-only retro check (exit 1 and the hint when the entry is missing):
+Close Step 2b with the read-only retro check (exit 1 and the hint when the entry is missing, or when an agent
+lock refresh of this run is not named under `lock_refreshes:` with its id and entry key; see `notify` in `00-preflight.md`):
 
 ```bash
 node <repo>/_shared/a1-tools.cjs fix integrity-check --fix-id <date>-<bug-slug> --phase fix-<bug-slug>
