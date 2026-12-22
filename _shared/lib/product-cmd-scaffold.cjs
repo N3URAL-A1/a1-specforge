@@ -12,6 +12,7 @@ const { PRODUCT_ROADMAP_KEY_ORDER, PRODUCT_FEATURE_KEY_ORDER } = require('./prod
 const { regenerateDerived } = require('./product-derived.cjs');
 const { validateRoadmapFm } = require('./product-validate.cjs');
 const { assertSlug, derivedWrites, productDirFromFlags, buildRoadmapWritesWithChangelog } = require('./product-txn.cjs');
+const { pathValueError, pathPatch, planPathEdit, commitPlan } = require('./product-cmd-edit.cjs');
 
 /** product init --project <slug> --title <t> [--dir]: scaffold a brand-new
  * docs/product/ROADMAP.md skeleton (schema v1, empty milestones/features) +
@@ -205,17 +206,49 @@ function cmdProductAddFeature(args) {
   return emitExitWithLock(lockPath, 0, JSON.stringify(out, null, 2) + '\n', '');
 }
 
-/** product feature-init --id <###-slug> [--spec-path <p>] [--plan-path <p>]:
- * creates docs/product/features/<id>/feature.md (schema-v1 frontmatter),
- * mirroring the ROADMAP.md features[] entry for <id> (FR-015/FR-017 —
- * on-touch creation, never big-bang). The feature must already be present
- * in ROADMAP.md features[] (via add-feature or init). */
-function cmdProductFeatureInit(args) {
-  const flags = parseFlags(args, { id: 'value', 'spec-path': 'value', 'plan-path': 'value', dir: 'value' });
+/** Parse and check the feature-init arguments before any lock is taken. `--phase <value>` is accepted and ignored. */
+function featureInitFlags(args) {
+  const flags = parseFlags(args, { id: 'value', 'spec-path': 'value', 'plan-path': 'value', phase: 'value', dir: 'value' });
+  if (flags._.length > 0) usage(`product feature-init: unknown argument(s) ${JSON.stringify(flags._)}`);
   if (!flags.id) {
     usage('product feature-init requires --id <###-feature-slug>');
   }
   assertSlug(flags.id, 'feature-id');
+  for (const flag of ['spec-path', 'plan-path']) {
+    const err = flag in flags ? pathValueError(flag, flags[flag]) : null;
+    if (err) usage(`product feature-init: ${err}`);
+  }
+  return flags;
+}
+
+/** feature.md content for a ROADMAP.md features[] entry. */
+function featureMdContent(project, feature) {
+  const featureFm = {
+    id: feature.id,
+    project,
+    milestone: feature.milestone,
+    title: feature.title,
+    status: feature.status,
+    stage: feature.stage !== undefined ? feature.stage : null,
+    depends_on: Array.isArray(feature.depends_on) ? feature.depends_on : [],
+    started: feature.started !== undefined ? feature.started : null,
+    finished: feature.finished !== undefined ? feature.finished : null,
+    spec_path: feature.spec_path !== undefined ? feature.spec_path : null,
+    plan_path: feature.plan_path !== undefined ? feature.plan_path : null,
+    schema_version: 1,
+  };
+  const featureFmStr = serializeNestedFrontmatter(featureFm, PRODUCT_FEATURE_KEY_ORDER);
+  return `---\n${featureFmStr}\n---\n\n${feature.title} — feature summary (fill in).\n`;
+}
+
+/** product feature-init --id <###-slug> [--spec-path <p>] [--plan-path <p>]:
+ * creates docs/product/features/<id>/feature.md (schema-v1 frontmatter),
+ * mirroring the ROADMAP.md features[] entry for <id> (FR-015/FR-017 —
+ * on-touch creation, never big-bang). The feature must already be present
+ * in ROADMAP.md features[] (via add-feature or init). When feature.md exists,
+ * the given path flags are applied through the `product edit` planner. */
+function cmdProductFeatureInit(args) {
+  const flags = featureInitFlags(args);
   const dir = productDirFromFlags(flags);
   const lockFile = path.join(dir, '.product-stage.lock.json');
   const lockPath = acquireReservationsLock(lockFile);
@@ -234,34 +267,18 @@ function cmdProductFeatureInit(args) {
 
   const featureDir = path.join(dir, 'features', flags.id);
   const featureFile = path.join(featureDir, 'feature.md');
+  const patch = pathPatch(flags);
   if (fs.existsSync(featureFile)) {
-    failWithLock(lockPath, `product feature-init: ${featureFile} already exists`);
+    if (Object.keys(patch).length === 0) {
+      failWithLock(lockPath, `product feature-init: ${featureFile} already exists — to change its paths use \`product edit --by ${flags.id} --spec-path|--plan-path <p|null>\``);
+    }
+    const roadmap = { fm: roadmapFm, body: roadmapBody };
+    const plan = planPathEdit(dir, roadmapFm, flags.id, patch);
+    return commitPlan({ dir, lockPath, roadmap, plan, why: 'via product feature-init', command: 'product feature-init' });
   }
 
-  const specPath = flags['spec-path'] || null;
-  const planPath = flags['plan-path'] || null;
-
-  const featureFm = {
-    id: feature.id,
-    project: roadmapFm.project,
-    milestone: feature.milestone,
-    title: feature.title,
-    status: feature.status,
-    stage: feature.stage !== undefined ? feature.stage : null,
-    depends_on: Array.isArray(feature.depends_on) ? feature.depends_on : [],
-    started: feature.started !== undefined ? feature.started : null,
-    finished: feature.finished !== undefined ? feature.finished : null,
-    spec_path: specPath,
-    plan_path: planPath,
-    schema_version: 1,
-  };
-  const featureFmStr = serializeNestedFrontmatter(featureFm, PRODUCT_FEATURE_KEY_ORDER);
-  const featureContent = `---\n${featureFmStr}\n---\n\n${feature.title} — feature summary (fill in).\n`;
-
-  // Mirror spec_path/plan_path onto the ROADMAP.md features[] entry too, so
-  // index.json regeneration (which reads feature.md OR the frontmatter
-  // fallback) is consistent even before the next `product stage` call.
-  const updatedFeature = { ...feature, spec_path: specPath !== null ? specPath : feature.spec_path, plan_path: planPath !== null ? planPath : feature.plan_path };
+  // feature.md and the ROADMAP.md entry carry the same paths: a given flag wins, else the entry's value stays.
+  const updatedFeature = { ...feature, ...patch };
   const updatedFeatures = features.map((f) => (f.id === flags.id ? updatedFeature : f));
   const updatedRoadmapFm = { ...roadmapFm, updated: nowIso().slice(0, 10), features: updatedFeatures };
 
@@ -272,7 +289,7 @@ function cmdProductFeatureInit(args) {
     `feature.md created for '${flags.id}'`,
     'formal spec/plan attached via `product feature-init`', lockPath
   );
-  writes.push({ target: featureFile, content: featureContent });
+  writes.push({ target: featureFile, content: featureMdContent(roadmapFm.project, updatedFeature) });
   const vaultMirror = writeAllOrNothing(lockPath, writes, 'product feature-init', productMirrorHook(dir));
 
   const out = { status: 'OK', feature: flags.id, files_written: writes.map((w) => w.target), vault_mirror: vaultMirror };

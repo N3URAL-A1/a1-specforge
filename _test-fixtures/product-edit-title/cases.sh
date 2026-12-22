@@ -169,6 +169,111 @@ et_g_docs() {
   assert_true "et-docs-schema-documents-title-mode" "$(et_tf "$(grep -qF 'product edit --by <feature-id> --title' "$schema" && echo true)")"
 }
 
+# --- fix 2026-12-22: spec_path / plan_path of an existing feature (product edit, feature-init on-touch) ---
+et_flag() { [[ "$1" == spec_path ]] && echo --spec-path || echo --plan-path; }
+# et_paths <pd> <id> <field> <want>: ROADMAP.md, index.json and feature.md (when present) all hold <want> ("null" for none)
+et_paths() {
+  local pd="$1" id="$2" field="$3" want="$4" got md
+  got="$(jget "$(node "$TOOLS" product status --dir "$pd" 2>/dev/null)" "String(d.features.find(f=>f.id==='$id').$field)")|$(jget "$(cat "$pd/index.json")" "String(d.features.find(f=>f.id==='$id').$field)")"
+  md="$want"
+  [[ -f "$pd/features/$id/feature.md" ]] && md="$(node -e 'const io=require(process.argv[1]);const fs=require("fs");process.stdout.write(String(io.parseNestedFrontmatter(fs.readFileSync(process.argv[2],"utf8")).fm[process.argv[3]]))' "$REPO_ROOT/_shared/lib/io.cjs" "$pd/features/$id/feature.md" "$field")"
+  et_eq "$got|$md" "$want|$want|$want"
+}
+# et_cli_refused <name> <pd> <want> <full product args...>: exit 1, first error line names <want>, tree unchanged
+et_cli_refused() {
+  local name="$1" pd="$2" want="$3" h; shift 3; h="$(tree_hash "$pd")"
+  et_run "$@" --dir "$pd"
+  assert_true "$name-exit-1-names-reason" "$(et_tf "$([[ $et_RC -eq 1 && "$et_ERR1" == *"$want"* ]] && echo true)")"
+  assert_true "$name-writes-nothing" "$(et_eq "$(tree_hash "$pd")" "$h")"
+}
+
+et_g_path_happy() {
+  local pd h field flag body; pd="$(et_fresh paths)"; et_feat_md "$pd" 002-second-feature
+  body="$(et_body_sha "$pd/features/002-second-feature/feature.md")"
+  for field in spec_path plan_path; do
+    flag="$(et_flag "$field")"
+    et_run product edit --by 002-second-feature "$flag" "project/et49/$field.md" --dir "$pd"
+    assert_true "et-$field-set-ok" "$(et_tf "$([[ $et_RC -eq 0 && "$(jget "$et_OUT" 'd.status')" == OK ]] && echo true)")"
+    assert_true "et-$field-set-all-files-agree" "$(et_paths "$pd" 002-second-feature "$field" "project/et49/$field.md")"
+    assert_true "et-$field-set-one-changelog-line" "$(et_eq "$(grep -c "feature '002-second-feature' $field set to" "$pd/ROADMAP.md")" 1)"
+    h="$(tree_hash "$pd")"
+    et_run product edit --by 002-second-feature "$flag" "project/et49/$field.md" --dir "$pd"
+    assert_true "et-$field-repeat-unchanged" "$(et_tf "$([[ $et_RC -eq 0 && "$(jget "$et_OUT" 'd.status')" == unchanged ]] && echo true)")"
+    assert_true "et-$field-repeat-writes-nothing" "$(et_eq "$(tree_hash "$pd")" "$h")"
+    et_run product edit --by 002-second-feature "$flag" null --dir "$pd"
+    assert_rc "et-$field-null-exit-0" 0 "$et_RC" "$et_ERR"
+    assert_true "et-$field-null-clears-all-files" "$(et_paths "$pd" 002-second-feature "$field" null)"
+    et_run product edit --by 003-third-feature "$flag" "project/et49/no-md.md" --dir "$pd"
+    assert_true "et-$field-no-feature-md-roadmap-and-index" "$(et_paths "$pd" 003-third-feature "$field" project/et49/no-md.md)"
+  done
+  assert_true "et-path-no-feature-md-none-created" "$([[ ! -e "$pd/features/003-third-feature" ]] && echo true || echo false)"
+  assert_true "et-path-body-unchanged" "$(et_eq "$(et_body_sha "$pd/features/002-second-feature/feature.md")" "$body")"
+  et_run product validate --dir "$pd"
+  assert_true "et-path-validate-valid" "$(et_eq "$(jget "$et_OUT" 'd.valid')" true)"
+  # feature.md created later takes over the paths the ROADMAP.md entry already has
+  et_run product feature-init --id 003-third-feature --dir "$pd"
+  assert_true "et-path-later-feature-md-mirrors-roadmap" "$(et_paths "$pd" 003-third-feature plan_path project/et49/no-md.md)"
+}
+
+et_g_path_refusals() {
+  local pd field flag name value want; pd="$(et_fresh path-refuse)"; et_feat_md "$pd" 002-second-feature
+  for field in spec_path plan_path; do
+    flag="$(et_flag "$field")"
+    while IFS='|' read -r name value want; do
+      value="$(printf '%b' "$value")"
+      et_refused "et-$field-$name" "$pd" "$want" --by 002-second-feature "$flag" "$value"
+      et_cli_refused "et-init-$field-$name" "$pd" "$want" product feature-init --id 002-second-feature "$flag" "$value"
+      et_cli_refused "et-create-$field-$name" "$pd" "$want" product feature-init --id 003-third-feature "$flag" "$value"
+    done <<'EOF_CASES'
+traversal|../../etc/passwd|segment
+traversal-mid|a/../b.md|segment
+absolute|/etc/passwd|relative
+drive|C:/x.md|relative
+backslash|a\\b.md|backslash
+empty||must not be empty
+flaglike|--phase|looks like a flag
+control|a\nb.md|control character
+roundtrip|true|does not read back
+EOF_CASES
+  done
+  et_refused "et-path-both-fields" "$pd" "cannot be combined" --by 002-second-feature --spec-path a.md --plan-path b.md
+  et_refused "et-path-with-title" "$pd" "cannot be combined" --by 002-second-feature --title T --plan-path b.md
+  et_refused "et-path-with-depends-on" "$pd" "cannot be combined" --by 002-second-feature --plan-path b.md --depends-on 003-third-feature
+  et_refused "et-path-without-by" "$pd" "requires --by" --plan-path b.md
+  et_refused "et-path-unknown-feature" "$pd" "099-nope" --by 099-nope --plan-path b.md
+}
+
+et_g_unknown_args() {
+  local pd; pd="$(et_fresh unknown)"; et_feat_md "$pd" 002-second-feature
+  et_refused "et-unknown-flag-depends-on" "$pd" "--bogus" --by 002-second-feature --depends-on "" --bogus zz
+  et_refused "et-unknown-flag-target" "$pd" "--bogus" --milestone m1-first --target 2026-12 --bogus
+  et_refused "et-unknown-positional-path" "$pd" "extra.md" --by 002-second-feature --plan-path b.md extra.md
+  et_cli_refused "et-init-unknown-flag" "$pd" "--update" product feature-init --id 003-third-feature --update
+  et_cli_refused "et-init-unknown-flag-existing" "$pd" "--update" product feature-init --id 002-second-feature --plan-path b.md --update
+  et_run product feature-init --id 003-third-feature --phase w1-golden --dir "$pd"
+  assert_rc "et-init-phase-still-accepted" 0 "$et_RC" "$et_ERR"
+}
+
+et_g_init_existing() {
+  local pd h; pd="$(et_fresh on-touch)"
+  et_run product feature-init --id 002-second-feature --spec-path project/et49/spec.md --dir "$pd"
+  assert_rc "et-init-create-exit-0" 0 "$et_RC" "$et_ERR"
+  et_run product feature-init --id 002-second-feature --plan-path project/et49/plan.md --dir "$pd"
+  assert_true "et-init-existing-plan-path-ok" "$(et_tf "$([[ $et_RC -eq 0 && "$(jget "$et_OUT" 'd.status')" == OK ]] && echo true)")"
+  assert_true "et-init-existing-plan-path-all-files" "$(et_paths "$pd" 002-second-feature plan_path project/et49/plan.md)"
+  assert_true "et-init-existing-spec-path-kept" "$(et_paths "$pd" 002-second-feature spec_path project/et49/spec.md)"
+  h="$(tree_hash "$pd")"
+  et_run product feature-init --id 002-second-feature --plan-path project/et49/plan.md --dir "$pd"
+  assert_true "et-init-existing-unchanged" "$(et_tf "$([[ $et_RC -eq 0 && "$(jget "$et_OUT" 'd.status')" == unchanged ]] && echo true)")"
+  assert_true "et-init-existing-unchanged-writes-nothing" "$(et_eq "$(tree_hash "$pd")" "$h")"
+  et_run product feature-init --id 002-second-feature --spec-path s2.md --plan-path p2.md --dir "$pd"
+  assert_true "et-init-existing-both-fields" "$(et_tf "$([[ "$(et_paths "$pd" 002-second-feature spec_path s2.md)" == true && "$(et_paths "$pd" 002-second-feature plan_path p2.md)" == true ]] && echo true)")"
+  et_cli_refused "et-init-existing-no-path-flag" "$pd" "already exists" product feature-init --id 002-second-feature
+  assert_true "et-init-existing-no-path-flag-hint" "$(et_tf "$([[ "$et_ERR1" == *"product edit --by 002-second-feature --spec-path|--plan-path"* ]] && echo true)")"
+  assert_true "et-init-existing-lock-released" "$([[ ! -e "$pd/.product-stage.lock.json" ]] && echo true || echo false)"
+}
+
 echo ""
 echo "--- spec 049 product-edit-title cases ---"
 et_g_happy; et_g_refusals; et_g_modes; et_g_quotes_changelog; et_g_changelog_paths; et_g_existing_modes; et_g_docs
+et_g_path_happy; et_g_path_refusals; et_g_unknown_args; et_g_init_existing

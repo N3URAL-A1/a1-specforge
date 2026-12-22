@@ -64,8 +64,8 @@ features:                        # rolling wave: ALL features named upfront, 1-s
     depends_on: []                # array of feature ids this feature depends on
     started: YYYY-MM-DD | null    # date work began, or null if not yet started
     finished: YYYY-MM-DD | null   # date work completed, or null if not yet finished
-    spec_path: <path> | null      # optional: repo-relative path to the feature's spec doc
-    plan_path: <path> | null      # optional: repo-relative path to the feature's wave-plan doc
+    spec_path: <path> | null      # optional: vault-relative path to the feature's spec doc
+    plan_path: <path> | null      # optional: vault-relative path to the feature's wave-plan doc
 next: <id> | null                # id of the recommended next feature, or null
 ---
 ```
@@ -183,8 +183,8 @@ stage: null|started|complete|review|verify|merge|origin-cleanup|done
 depends_on: []                    # array of feature ids
 started: YYYY-MM-DD | null
 finished: YYYY-MM-DD | null
-spec_path: <path> | null          # repo-relative path to spec.md (this dir or elsewhere)
-plan_path: <path> | null          # repo-relative path to plan.md (this dir or elsewhere)
+spec_path: <path> | null          # vault-relative path to the spec doc
+plan_path: <path> | null          # vault-relative path to the wave-plan doc
 schema_version: 1                 # int, current: 1
 ---
 
