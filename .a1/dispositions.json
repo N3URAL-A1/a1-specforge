@@ -2132,5 +2132,117 @@
     "review_reason": "Fresh Reinhard review (3rd judgement of this site, over the corrected reason): every claim and line number matches pr-merge-check.cjs (246 ciDecision, 276 requiredChecks, 279 hullCi = !ci.used, 280 head re-read, 289/290 red/pending, 292 ci_missing only with --known-good-hull, classifyChecks fail closed); no other pass path for a reported red/pending job; the two accepted gaps are stated in PR 269. Optional precision: head_moved reason is at :284.",
     "reviewed_at": "2026-12-16T06:40:42.096Z",
     "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/product-audit-mirror.cjs:c1551468f480009e",
+    "reason": "Same class (product subcommand ignores unknown arguments), not fixed in fix-feature-init-cannot-update-paths: a refusal changes the contract of every caller and needs its own change with caller and fixture sweep. Follow-up reported to the owner 2026-12-22.",
+    "date": "2026-12-22",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/product-audit.cjs:31b27eb10630cf38",
+    "reason": "Same class (product subcommand ignores unknown arguments), not fixed in fix-feature-init-cannot-update-paths: a refusal changes the contract of every caller and needs its own change with caller and fixture sweep. Follow-up reported to the owner 2026-12-22.",
+    "date": "2026-12-22",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/product-audit.cjs:06622c1036c5ef0f",
+    "reason": "Same class (product subcommand ignores unknown arguments), not fixed in fix-feature-init-cannot-update-paths: a refusal changes the contract of every caller and needs its own change with caller and fixture sweep. Follow-up reported to the owner 2026-12-22.",
+    "date": "2026-12-22",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/product-cmd-progress.cjs:72e5257f4a514a6b",
+    "reason": "Same class (product subcommand ignores unknown arguments), not fixed in fix-feature-init-cannot-update-paths: a refusal changes the contract of every caller and needs its own change with caller and fixture sweep. The file is claimed by in-flight feature 066. Follow-up reported to the owner 2026-12-22.",
+    "date": "2026-12-22",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/product-cmd-progress.cjs:ec0e821fa86cd890",
+    "reason": "Same class (product subcommand ignores unknown arguments), not fixed in fix-feature-init-cannot-update-paths: a refusal changes the contract of every caller and needs its own change with caller and fixture sweep. The file is claimed by in-flight feature 066. Follow-up reported to the owner 2026-12-22.",
+    "date": "2026-12-22",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/product-cmd-progress.cjs:99afc6f25dc54eb1",
+    "reason": "Same class (product subcommand ignores unknown arguments), not fixed in fix-feature-init-cannot-update-paths: a refusal changes the contract of every caller and needs its own change with caller and fixture sweep. The file is claimed by in-flight feature 066. Follow-up reported to the owner 2026-12-22.",
+    "date": "2026-12-22",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/product-cmd-progress.cjs:0d460b7f03f57da8",
+    "reason": "Same class (product subcommand ignores unknown arguments), not fixed in fix-feature-init-cannot-update-paths: a refusal changes the contract of every caller and needs its own change with caller and fixture sweep. The file is claimed by in-flight feature 066. Follow-up reported to the owner 2026-12-22.",
+    "date": "2026-12-22",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/product-cmd-progress.cjs:6a23f06722dca3b4",
+    "reason": "Same class (product subcommand ignores unknown arguments), not fixed in fix-feature-init-cannot-update-paths: a refusal changes the contract of every caller and needs its own change with caller and fixture sweep. The file is claimed by in-flight feature 066. Follow-up reported to the owner 2026-12-22.",
+    "date": "2026-12-22",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/product-cmd-scaffold.cjs:419db8d629d727ba",
+    "reason": "Same class (product subcommand ignores unknown arguments), not fixed in fix-feature-init-cannot-update-paths: a refusal changes the contract of every caller and needs its own change with caller and fixture sweep. Follow-up reported to the owner 2026-12-22.",
+    "date": "2026-12-22",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/product-cmd-scaffold.cjs:d8f6444b73e6ae2c",
+    "reason": "Same class (product subcommand ignores unknown arguments), not fixed in fix-feature-init-cannot-update-paths: a refusal changes the contract of every caller and needs its own change with caller and fixture sweep. Follow-up reported to the owner 2026-12-22.",
+    "date": "2026-12-22",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/product-import.cjs:5d5754117336ab6f",
+    "reason": "Same class (product subcommand ignores unknown arguments), not fixed in fix-feature-init-cannot-update-paths: a refusal changes the contract of every caller and needs its own change with caller and fixture sweep. Follow-up reported to the owner 2026-12-22.",
+    "date": "2026-12-22",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/product-validate.cjs:7d254e90b6dfcc28",
+    "reason": "Same class (product subcommand ignores unknown arguments), not fixed in fix-feature-init-cannot-update-paths: a refusal changes the contract of every caller and needs its own change with caller and fixture sweep. Follow-up reported to the owner 2026-12-22.",
+    "date": "2026-12-22",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/product-vision.cjs:032103c5f47605c1",
+    "reason": "Same class (product subcommand ignores unknown arguments), not fixed in fix-feature-init-cannot-update-paths: a refusal changes the contract of every caller and needs its own change with caller and fixture sweep. Follow-up reported to the owner 2026-12-22.",
+    "date": "2026-12-22",
+    "by": "claude-main-session",
+    "review": "pending"
+  },
+  {
+    "kind": "class_sweep",
+    "fingerprint": "class-sweep:_shared/lib/product-vision.cjs:72e5257f4a514a6b",
+    "reason": "Same class (product subcommand ignores unknown arguments), not fixed in fix-feature-init-cannot-update-paths: a refusal changes the contract of every caller and needs its own change with caller and fixture sweep. Follow-up reported to the owner 2026-12-22.",
+    "date": "2026-12-22",
+    "by": "claude-main-session",
+    "review": "pending"
   }
 ]
