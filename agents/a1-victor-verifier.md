@@ -78,8 +78,7 @@ Check that the artifact is actually connected:
 
 ## Step 4: Run functional checks
 
-Build, type-check and test evidence comes from the CLI, never from `npm test | tail`. Resolve
-`$A1_TOOLS` as in Step 4.5, then:
+Build, type-check and test evidence comes from the CLI, never from `npm test | tail`:
 
 **Background run (spec 027 FR-024).** Only when your brief names `verify_rc`: the orchestrator already started `verify run` for this
 tree and writes its exit code to that file when it ends. Wait for the file before your own `verify run --out` below, so the call is
@@ -103,7 +102,7 @@ if [ -f "$RCF" ]; then echo "background verify rc=$(cat "$RCF")"; elif [ $i -ge 
 ```
 
 ```bash
-node "$A1_TOOLS" verify run --out ".a1/phases/<phase>/VERIFICATION.md" --phase <phase>; RC=$?
+A1_TOOLS="<repo>/_shared/a1-tools.cjs"; node "$A1_TOOLS" verify run --out ".a1/phases/<phase>/VERIFICATION.md" --phase <phase>; RC=$?
 echo "verify run exit=$RC"
 ```
 
@@ -117,7 +116,7 @@ final file. Never type a `verify_run` block by hand.
 **Feature map (spec 033).** When `.a1/verify/feature-map.json` exists, run this step before the verdict, next to `verify run`:
 
 ```bash
-node "$A1_TOOLS" verify feature --affected --out ".a1/phases/<phase>/VERIFICATION.md"; FRC=$?
+node <repo>/_shared/a1-tools.cjs verify feature --affected --out ".a1/phases/<phase>/VERIFICATION.md"; FRC=$?
 echo "verify feature exit=$FRC"
 ```
 
@@ -131,18 +130,9 @@ not measured probe is a FINDING. Never type a probe result line by hand.
 ## Step 4.5: Phantom check (enforces — not warning-only)
 
 Run phantom detection over the completed plan to catch tasks claimed done but never built.
-Resolve `a1-tools.cjs` cwd-independently (works under symlink and plugin installs alike):
 
 ```bash
-A1_TOOLS="${CLAUDE_PROJECT_DIR:-}/_shared/a1-tools.cjs"
-if [ ! -f "$A1_TOOLS" ]; then
-  dir="$PWD"
-  while [ "$dir" != "/" ]; do
-    [ -f "$dir/_shared/a1-tools.cjs" ] && A1_TOOLS="$dir/_shared/a1-tools.cjs" && break
-    dir="$(dirname "$dir")"
-  done
-fi
-node "$A1_TOOLS" phantom check ".a1/phases/<phase>/PLAN.md" --format json
+node <repo>/_shared/a1-tools.cjs phantom check ".a1/phases/<phase>/PLAN.md" --format json
 ```
 
 The CLI always exits 0 — enforcement lives in YOUR contract, not the exit code:
@@ -204,18 +194,9 @@ verified: <ISO date>
 <Items implemented differently from the plan — note if acceptable. Include spec-vs-plan divergences from Step 2.>
 ```
 
-**Cost line (mandatory — never omit).** Resolve `a1-tools.cjs` cwd-independently (same
-resolution as Step 4.5 — reuse `$A1_TOOLS` if already set in this session):
+**Cost line (mandatory — never omit).**
 ```bash
-A1_TOOLS="${CLAUDE_PROJECT_DIR:-}/_shared/a1-tools.cjs"
-if [ ! -f "$A1_TOOLS" ]; then
-  dir="$PWD"
-  while [ "$dir" != "/" ]; do
-    [ -f "$dir/_shared/a1-tools.cjs" ] && A1_TOOLS="$dir/_shared/a1-tools.cjs" && break
-    dir="$(dirname "$dir")"
-  done
-fi
-node "$A1_TOOLS" cost run --project ~/.claude/projects/<project-dir> --since <phase-start-ISO>
+node <repo>/_shared/a1-tools.cjs cost run --project ~/.claude/projects/<project-dir> --since <phase-start-ISO>
 ```
 Format: `Cost: NNN tokens (in X, out Y, cache Z)` — on any failure write `Cost: unavailable (<reason>)` instead.
 
@@ -223,7 +204,7 @@ Format: `Cost: NNN tokens (in X, out Y, cache Z)` — on any failure write `Cost
 `verify run --out`:
 
 ```bash
-node "$A1_TOOLS" verify check ".a1/phases/<phase>/VERIFICATION.md"; RC=$?
+node <repo>/_shared/a1-tools.cjs verify check ".a1/phases/<phase>/VERIFICATION.md"; RC=$?
 echo "verify check exit=$RC"
 ```
 
