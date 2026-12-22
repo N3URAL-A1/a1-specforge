@@ -4,7 +4,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { parseNestedFrontmatter, serializeNestedFrontmatter, parseFlags, nowIso } = require('./io.cjs');
+const { parseNestedFrontmatter, serializeNestedFrontmatter, parseFlags, nowIso, fail } = require('./io.cjs');
 const { acquireReservationsLock, exitWithLock, failWithLock, writeAllOrNothing, emitExitWithLock } = require('./locks.cjs');
 const { usage } = require('./help.cjs');
 const { productMirrorHook } = require('./vault-product-hook.cjs');
@@ -66,6 +66,11 @@ function cmdProductInit(args) {
   return emitExitWithLock(lockPath, 0, JSON.stringify(out, null, 2) + '\n', '');
 }
 
+/** One-line refusal (exit 1) of anything parseFlags did not know; runs before any lock is taken. */
+function refuseUnknownArgs(command, flags) {
+  if (flags._.length > 0) fail(`${command}: unknown argument(s) ${JSON.stringify(flags._)}`);
+}
+
 /** Spec 034 FR-014: statuses add-milestone may create. `cancelled` is reachable
  * only through `product cancel --milestone`. Own constant: product-cmd-progress.cjs
  * keeps its markers vocabulary separately. */
@@ -75,6 +80,7 @@ const ADD_MILESTONE_STATUSES = ['planned', 'in-progress', 'done'];
  * append a new milestone entry to an existing ROADMAP.md's milestones[] list. */
 function cmdProductAddMilestone(args) {
   const flags = parseFlags(args, { id: 'value', title: 'value', target: 'value', goal: 'value', status: 'value', module: 'value', dir: 'value' });
+  refuseUnknownArgs('product add-milestone', flags);
   if (!flags.id || !flags.title) {
     usage('product add-milestone requires --id <slug> --title <title> [--module <slug>]');
   }
@@ -143,6 +149,7 @@ function cmdProductAddFeature(args) {
     id: 'value', milestone: 'value', title: 'value', goal: 'value',
     'depends-on': 'value', status: 'value', dir: 'value',
   });
+  refuseUnknownArgs('product add-feature', flags);
   if (!flags.id || !flags.milestone || !flags.title) {
     usage('product add-feature requires --id <###-slug> --milestone <m-slug> --title <title>');
   }
@@ -209,14 +216,14 @@ function cmdProductAddFeature(args) {
 /** Parse and check the feature-init arguments before any lock is taken. `--phase <value>` is accepted and ignored. */
 function featureInitFlags(args) {
   const flags = parseFlags(args, { id: 'value', 'spec-path': 'value', 'plan-path': 'value', phase: 'value', dir: 'value' });
-  if (flags._.length > 0) usage(`product feature-init: unknown argument(s) ${JSON.stringify(flags._)}`);
+  refuseUnknownArgs('product feature-init', flags);
   if (!flags.id) {
     usage('product feature-init requires --id <###-feature-slug>');
   }
   assertSlug(flags.id, 'feature-id');
   for (const flag of ['spec-path', 'plan-path']) {
     const err = flag in flags ? pathValueError(flag, flags[flag]) : null;
-    if (err) usage(`product feature-init: ${err}`);
+    if (err) fail(`product feature-init: ${err}`);
   }
   return flags;
 }

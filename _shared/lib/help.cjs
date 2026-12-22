@@ -404,9 +404,10 @@ ${SPEC_INIT_HELP}
                   ROADMAP.md, index.json and feature.md (when it exists);
                   the literal null clears it. The value is a vault-relative
                   path; refused (exit 1, nothing written): empty, leading or
-                  trailing whitespace, control character, leading --,
-                  backslash, absolute path or drive, a '..' segment, a value
-                  that does not read back as the same text. The file is not
+                  trailing whitespace, control character or line separator,
+                  leading --, more than 512 characters, backslash, URL scheme,
+                  drive letter, leading ~, absolute path, a '..' segment, a
+                  value that does not read back as the same text. The file is not
                   checked for existence. Every mode refuses unknown flags and
                   extra arguments.
   a1-tools product markers [--dir docs/product] [--level project|milestone|feature --id <id>]
@@ -460,8 +461,8 @@ ${SPEC_INIT_HELP}
                   exist. Auto-appends a changelog line and regenerates
                   index.json/NEXT.md. Exit: 0 ok, 1 usage/missing-
                   milestone/duplicate-id/write error.
-  a1-tools product feature-init --id <###-slug> [--spec-path <path>]
-                  [--plan-path <path>] [--dir docs/product]
+  a1-tools product feature-init --id <###-slug> [--spec-path <p|null>]
+                  [--plan-path <p|null>] [--dir docs/product]
                   Creates docs/product/features/<id>/feature.md (schema-v1
                   frontmatter: id/project/milestone/title/status/stage/
                   depends_on/spec_path/plan_path), mirrored from the

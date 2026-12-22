@@ -9,10 +9,11 @@ const { emitExitWithLock, acquireReservationsLock, failWithLock, writeAllOrNothi
 const { usage } = require('./help.cjs');
 const { productMirrorHook } = require('./vault-product-hook.cjs');
 const { productDirFromFlags, buildRoadmapWritesWithChangelog, featureMdWrite, parseRoadmapFile, assertSlug } = require('./product-txn.cjs');
-const { readProductFeature } = require('./product-derived.cjs');
+const { readProductFeature, withPendingFeatureFm } = require('./product-derived.cjs');
 
 const TARGET_RE = /^[0-9]{4}-(0[1-9]|1[0-2])$/;
 const EDIT_WHY = 'via product edit';
+const PATH_MAX_LENGTH = 512;
 const PATH_FIELDS = { 'spec-path': 'spec_path', 'plan-path': 'plan_path' };
 
 function parseIdList(value) {
@@ -51,17 +52,29 @@ function dependsOnError(features, id, deps) {
   return cyc ? `dependency cycle: '${cyc}' already depends on '${id}' (directly or through others)` : null;
 }
 
-/** Error text when `title` would not survive the write path byte for byte, else null (spec 049 D3). */
+/** The one scalar value check of --title, --spec-path and --plan-path: error text when `value` would not survive the
+ * write path byte for byte, else null. `extra(value)` adds field specific rules before the serializer round trip. */
+function scalarError(flag, value, extra = () => null) {
+  if (typeof value !== 'string' || value.trim() === '') return `--${flag} must not be empty`;
+  if (value !== value.trim()) return `--${flag} must not have leading or trailing whitespace`;
+  // C0, DEL and C1 controls plus the line and paragraph separators (U+2028, U+2029).
+  if (/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value)) return `--${flag} must not contain a line break or other control character`;
+  if (value.startsWith('--')) return `--${flag} value ${JSON.stringify(value)} looks like a flag (a value was probably forgotten)`;
+  const extraError = extra(value);
+  if (extraError) return extraError;
+  const notBack = `--${flag} ${JSON.stringify(value)} does not read back as the same text from frontmatter`;
+  try {
+    const serialized = serializeNestedFrontmatter({ value }, ['value']);
+    const back = parseNestedFrontmatter(`---\n${serialized}\n---\n`).fm.value;
+    return back === value ? null : `${notBack} (it would become ${JSON.stringify(back)})`;
+  } catch (e) {
+    return `${notBack} (${e.message})`;
+  }
+}
+
+/** Error text when `title` is not storable, else null (spec 049 D3). */
 function titleError(title) {
-  if (typeof title !== 'string' || title === '' || title.trim() === '') return '--title must not be empty';
-  if (title !== title.trim()) return '--title must not have leading or trailing whitespace';
-  // eslint-disable-next-line no-control-regex
-  if (/[\u0000-\u001F\u007F]/.test(title)) return '--title must not contain a line break or other control character';
-  if (title.startsWith('--')) return `--title value ${JSON.stringify(title)} looks like a flag (a value was probably forgotten)`;
-  const serialized = serializeNestedFrontmatter({ title }, ['title']);
-  const back = parseNestedFrontmatter(`---\n${serialized}\n---\n`).fm.title;
-  if (back !== title) return `--title ${JSON.stringify(title)} does not read back as the same text from frontmatter (it would become ${JSON.stringify(back)})`;
-  return null;
+  return scalarError('title', title);
 }
 
 /** Plan for `--by <id> --title <text>`; the title was validated by titleError already. */
@@ -78,20 +91,22 @@ function planTitleEdit(roadmapFm, features, flags) {
   };
 }
 
+/** Path rules on top of scalarError: relative, no traversal, no URL or home prefix, bounded length. */
+function pathShapeError(flag, value) {
+  const shown = JSON.stringify(value);
+  if (value.length > PATH_MAX_LENGTH) return `--${flag} must be at most ${PATH_MAX_LENGTH} characters, got ${value.length}`;
+  if (value.includes('\\')) return `--${flag} must not contain a backslash, got ${shown}`;
+  if (/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(value)) return `--${flag} must not have a URL scheme, got ${shown}`;
+  if (/^[A-Za-z]:/.test(value)) return `--${flag} must not start with a drive letter ("X:"), got ${shown}`;
+  if (value.startsWith('~')) return `--${flag} must not start with "~", got ${shown}`;
+  if (value.startsWith('/')) return `--${flag} must be a relative path, got ${shown}`;
+  if (value.split('/').includes('..')) return `--${flag} must not contain a ".." segment, got ${shown}`;
+  return null;
+}
+
 /** Error text when `value` is not a storable relative path for `--<flag>`, else null. The literal "null" clears the field. */
 function pathValueError(flag, value) {
-  if (typeof value !== 'string' || value.trim() === '') return `--${flag} must not be empty`;
-  if (value === 'null') return null;
-  if (value !== value.trim()) return `--${flag} must not have leading or trailing whitespace`;
-  // eslint-disable-next-line no-control-regex
-  if (/[\x00-\x1F\x7F]/.test(value)) return `--${flag} must not contain a line break or other control character`;
-  if (value.startsWith('--')) return `--${flag} value ${JSON.stringify(value)} looks like a flag (a value was probably forgotten)`;
-  if (value.includes('\\')) return `--${flag} must not contain a backslash, got ${JSON.stringify(value)}`;
-  if (value.startsWith('/') || /^[A-Za-z]:/.test(value)) return `--${flag} must be a relative path, got ${JSON.stringify(value)}`;
-  if (value.split('/').includes('..')) return `--${flag} must not contain a ".." segment, got ${JSON.stringify(value)}`;
-  const serialized = serializeNestedFrontmatter({ path: value }, ['path']);
-  const back = parseNestedFrontmatter(`---\n${serialized}\n---\n`).fm.path;
-  return back === value ? null : `--${flag} ${JSON.stringify(value)} does not read back as the same text from frontmatter`;
+  return value === 'null' ? null : scalarError(flag, value, (v) => pathShapeError(flag, v));
 }
 
 /** { spec_path?, plan_path? } for the path flags present in `flags` (validated before by pathValueError). */
@@ -118,20 +133,6 @@ function planPathEdit(dir, roadmapFm, id, patch) {
   };
 }
 
-/** index.json is derived before feature.md is rewritten and falls back to it for a null path, so a cleared
- * field is set to null in the pending index.json content. Returns a new list. */
-function applyCleared(writes, dir, plan) {
-  const cleared = Object.entries(plan.featureMdPatch || {}).filter(([k, v]) => v === null && Object.values(PATH_FIELDS).includes(k));
-  if (cleared.length === 0) return writes;
-  const indexFile = path.join(dir, 'index.json');
-  return writes.map((w) => {
-    if (w.target !== indexFile) return w;
-    const index = JSON.parse(w.content);
-    const features = index.features.map((f) => (f.id === plan.featureId ? { ...f, ...Object.fromEntries(cleared) } : f));
-    return { ...w, content: JSON.stringify({ ...index, features }, null, 2) + '\n' };
-  });
-}
-
 /** Write one plan in one all-or-nothing transaction (or report unchanged), release the lock and exit. */
 function commitPlan({ dir, lockPath, roadmap, plan, why, command }) {
   if (plan.error) failWithLock(lockPath, `${command}: ${plan.error}`);
@@ -139,9 +140,10 @@ function commitPlan({ dir, lockPath, roadmap, plan, why, command }) {
     return emitExitWithLock(lockPath, 0, JSON.stringify({ status: 'unchanged', ...plan }, null, 2) + '\n', '');
   }
   const updatedFm = { ...plan.updatedFm, updated: nowIso().slice(0, 10) };
-  const built = buildRoadmapWritesWithChangelog(dir, updatedFm, roadmap.body, plan.what, why, lockPath).writes;
+  const pending = plan.featureId ? { id: plan.featureId, patch: plan.featureMdPatch } : null;
+  const built = withPendingFeatureFm(pending, () => buildRoadmapWritesWithChangelog(dir, updatedFm, roadmap.body, plan.what, why, lockPath)).writes;
   const md = plan.featureId ? featureMdWrite(dir, plan.featureId, plan.featureMdPatch) : null;
-  const writes = applyCleared(md === null ? built : [...built, md], dir, plan);
+  const writes = md === null ? built : [...built, md];
   const vaultMirror = writeAllOrNothing(lockPath, writes, command, productMirrorHook(dir));
   const out = { status: 'OK', edited: plan.what, files_written: writes.map((w) => w.target), vault_mirror: vaultMirror };
   return emitExitWithLock(lockPath, 0, JSON.stringify(out, null, 2) + '\n', '');

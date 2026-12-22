@@ -110,12 +110,19 @@ regular file). Module-specific rules: §8.
 - `product edit --by <feature-id> --title <text>` replaces the feature `title` in `ROADMAP.md`, the
   regenerated `index.json` / `NEXT.md` / module views and, when it exists, the `feature.md` frontmatter
   (the body is never touched). It refuses (exit 1, nothing written) an empty value, leading or trailing
-  whitespace, a line break or other control character (U+0000-U+001F, U+007F), a value that does not read
+  whitespace, a line break or other control character (U+0000-U+001F, U+007F-U+009F, U+2028, U+2029), a value that does not read
   back as the same string through the frontmatter serializer/parser (`null`, `true`, `false`, `123`) and any
   mix with `--depends-on`, `--milestone` or `--target`, a value that starts with `--` (it looks like a
   flag, a value was probably forgotten) and extra arguments after the value (quote a multi-word title).
   There is no length cap. The changelog line reads
   `feature '<id>' title set to <JSON-quoted title> — via product edit`.
+- `product edit --by <feature-id> --spec-path|--plan-path <p|null>` sets one path field per call (`null` clears
+  it) in `ROADMAP.md`, `index.json`, `NEXT.md`, the module views and, when it exists, `feature.md`. The value is
+  a vault-relative path. It refuses (exit 1, nothing written) an empty value, leading or trailing whitespace, a
+  control character or line separator, a leading `--`, more than 512 characters, a backslash, a URL scheme, a
+  drive letter, a leading `~`, an absolute path, a `..` segment and a value that does not read back as the same
+  text. `product feature-init --id <id> --spec-path|--plan-path` on an existing `feature.md` sets the same fields
+  (both in one transaction). Every edit mode refuses unknown flags and extra arguments.
 - Every edit mode takes `.product-stage.lock.json` and writes every output file in one all-or-nothing
   transaction with exactly one changelog line per call.
 
@@ -231,8 +238,8 @@ to that schema.
       "depends_on": ["<other-feature-id>"],
       "started": "2026-07-01",            // YYYY-MM-DD or null
       "finished": null,                   // YYYY-MM-DD or null
-      "spec_path": "docs/product/features/012-foo/spec.md",  // or null
-      "plan_path": "docs/product/features/012-foo/plan.md"   // or null
+      "spec_path": "project/<slug>/spec/012-foo.md",  // vault-relative, or null
+      "plan_path": "project/<slug>/plans/012-foo-wave-plan.md"   // vault-relative, or null
     }
   ],
   "next": "<feature-id>",                 // recommended next feature id, or null

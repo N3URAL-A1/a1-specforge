@@ -254,7 +254,7 @@ The status update runs only on depth-check exit 0. Link the wave-plan into the s
 
 ```bash
 node <repo>/_shared/a1-tools.cjs spec update-status <spec-path> planned --wave-plan-path "<plan-path>"
-node <repo>/_shared/a1-tools.cjs product feature-init --id <spec-id> --plan-path "<plan-path>"
+node <repo>/_shared/a1-tools.cjs product feature-init --id <spec-id> --plan-path "<vault-relative plan-path>"
 ```
 
 Helper sets `wave_plan_path` and appends `phase: plan, completed: <iso>` to `phase_history`. `feature-init` wants the vault-relative path; skip it without a `docs/product/` entry.

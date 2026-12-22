@@ -169,6 +169,60 @@ et_g_docs() {
   assert_true "et-docs-schema-documents-title-mode" "$(et_tf "$(grep -qF 'product edit --by <feature-id> --title' "$schema" && echo true)")"
 }
 
+# --- review round 1 of the 2026-12-22 fix ---
+et_next_has() { grep -qF -- "$2" "$1" && echo true || echo false; }
+et_g_derived_follow() {
+  local pd root mod; pd="$(et_fresh derived)"; root="$pd/NEXT.md"; mod="$pd/modules/alpha/NEXT.md"
+  et_run product add-milestone --id m-alpha --title Alpha --module alpha --status in-progress --dir "$pd"
+  et_run product add-feature --id 009-mod --milestone m-alpha --title Mod --status in-flight --dir "$pd"
+  et_run product feature-init --id 009-mod --spec-path old/spec.md --plan-path old/plan.md --dir "$pd"
+  assert_true "et-derived-setup-module-next-names-scope" "$(et_next_has "$mod" 'scope: old/spec.md, old/plan.md')"
+  et_run product edit --by 009-mod --spec-path new/spec.md --dir "$pd"
+  assert_true "et-derived-set-project-next" "$(et_next_has "$root" 'scope: new/spec.md, old/plan.md')"
+  assert_true "et-derived-set-module-next" "$(et_next_has "$mod" 'scope: new/spec.md, old/plan.md')"
+  et_run product edit --by 009-mod --spec-path null --dir "$pd"
+  assert_true "et-derived-clear-one-project-next" "$(et_tf "$([[ "$(et_next_has "$root" 'scope: old/plan.md')" == true && "$(et_next_has "$root" new/spec.md)" == false ]] && echo true)")"
+  assert_true "et-derived-clear-one-module-next" "$(et_tf "$([[ "$(et_next_has "$mod" 'scope: old/plan.md')" == true && "$(et_next_has "$mod" new/spec.md)" == false ]] && echo true)")"
+  et_run product feature-init --id 009-mod --plan-path null --dir "$pd"
+  assert_true "et-derived-clear-both-project-next" "$(et_tf "$([[ $et_RC -eq 0 && "$(et_next_has "$root" 'scope:')" == false ]] && echo true)")"
+  assert_true "et-derived-clear-both-module-next" "$(et_next_has "$mod" '009-mod')"
+  assert_true "et-derived-clear-both-module-next-no-scope" "$(et_tf "$([[ "$(et_next_has "$mod" 'scope:')" == false ]] && echo true)")"
+  assert_true "et-derived-clear-all-files" "$(et_paths "$pd" 009-mod plan_path null)"
+}
+
+et_g_add_unknown_args() {
+  local pd; pd="$(et_fresh add-unknown)"
+  et_cli_refused "et-add-milestone-unknown" "$pd" "--targt" product add-milestone --id m9-x --title X --targt 2026-12
+  et_cli_refused "et-add-feature-unknown" "$pd" "--depends_on" product add-feature --id 009-x --milestone m1-first --title X --depends_on 001-first-feature
+  et_run product feature-init --id 002-second-feature --update --dir "$pd"
+  assert_true "et-init-refusal-is-one-line" "$(et_tf "$([[ $et_RC -eq 1 && "$(wc -l <<<"$et_ERR")" -le 3 ]] && echo true)")"
+}
+
+et_g_path_strict() {
+  local pd field flag name value want long; pd="$(et_fresh strict)"; et_feat_md "$pd" 002-second-feature
+  long="$(printf 'a%.0s' $(seq 1 513))"
+  for field in spec_path plan_path; do
+    flag="$(et_flag "$field")"
+    while IFS='|' read -r name value want; do
+      value="$(printf '%b' "$value")"
+      et_refused "et-$field-$name" "$pd" "$want" --by 002-second-feature "$flag" "$value"
+      et_cli_refused "et-init-$field-$name" "$pd" "$want" product feature-init --id 002-second-feature "$flag" "$value"
+    done <<'EOF_CASES'
+c1|a\xc2\x85b.md|control character
+linesep|a\xe2\x80\xa8b.md|control character
+parasep|a\xe2\x80\xa9b.md|control character
+scheme|https://x.example/a.md|scheme
+home|~/a.md|~
+drive-space|a: b.md|drive letter
+EOF_CASES
+    et_refused "et-$field-too-long" "$pd" "512" --by 002-second-feature "$flag" "$long"
+    et_run product edit --by 002-second-feature "$flag" "${long:1}" --dir "$pd"
+    assert_rc "et-$field-512-accepted" 0 "$et_RC" "$et_ERR"
+  done
+  et_refused "et-title-c1" "$pd" "control character" --by 002-second-feature --title $'a\xc2\x85b'
+  et_refused "et-title-linesep" "$pd" "control character" --by 002-second-feature --title $'a\xe2\x80\xa8b'
+}
+
 # --- fix 2026-12-22: spec_path / plan_path of an existing feature (product edit, feature-init on-touch) ---
 et_flag() { [[ "$1" == spec_path ]] && echo --spec-path || echo --plan-path; }
 # et_paths <pd> <id> <field> <want>: ROADMAP.md, index.json and feature.md (when present) all hold <want> ("null" for none)
@@ -228,7 +282,7 @@ et_g_path_refusals() {
 traversal|../../etc/passwd|segment
 traversal-mid|a/../b.md|segment
 absolute|/etc/passwd|relative
-drive|C:/x.md|relative
+drive|C:/x.md|drive letter
 backslash|a\\b.md|backslash
 empty||must not be empty
 flaglike|--phase|looks like a flag
@@ -277,3 +331,4 @@ echo ""
 echo "--- spec 049 product-edit-title cases ---"
 et_g_happy; et_g_refusals; et_g_modes; et_g_quotes_changelog; et_g_changelog_paths; et_g_existing_modes; et_g_docs
 et_g_path_happy; et_g_path_refusals; et_g_unknown_args; et_g_init_existing
+et_g_derived_follow; et_g_add_unknown_args; et_g_path_strict
