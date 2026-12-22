@@ -739,6 +739,16 @@ features:
     finished: null
     spec_path: null
     plan_path: null
+  - id: 072-agent-blocked-stop-rule
+    milestone: continuous
+    title: "Every a1 agent file carries the rule \"blocked: stop and report\", checked by a lint"
+    status: planned
+    stage: null
+    depends_on: []
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
 next: 006-specforge-kritis-profile
 ---
 
@@ -825,7 +835,6 @@ None.
 
 ## Changelog
 
-- **2026-12-09** — feature.md created for '052-owner-cli-followups' — formal spec/plan attached via `product feature-init`
 - **2026-12-10** — 052-owner-cli-followups -> started — stage transition via `product stage`
 - **2026-12-10** — 052-owner-cli-followups -> merge — stage transition via `product stage`
 - **2026-12-10** — 052-owner-cli-followups -> origin-cleanup — stage transition via `product stage`
@@ -925,6 +934,7 @@ None.
 - **2026-12-22** — feature '069-product-unknown-args' added — PR 303 fixed feature-init, add-milestone and add-feature. 13 further sites are recorded as class-sweep dispositions; five of them are in files claimed by 066. Includes repeated flags (last value wins today).
 - **2026-12-22** — feature '070-ci-suite-rebalance' added — fixtures-rest needs 22 to 34 minutes (limit raised to 40 in PR 305). Redistribute the suites across jobs, refresh the timings table in suite-groups.json, pass a per-suite timeout in CI and check the limit of fixtures-snapshot-locale-rest.
 - **2026-12-22** — feature '071-plugin-definitions-baseline' added — Owner decision F3 = A of 2026-12-22 for 067: the plugin cache is not hashed in 067. Design a baseline keyed by plugin version.
+- **2026-12-22** — feature '072-agent-blocked-stop-rule' added — Backlog 074 of ai-harness (Oskar, 2026-12-22): a command blocked by the permission system or a hook is never repeated another way; the agent stops that step and reports it. One central text in _shared/spawn-policy.md, one line in all 21 agent files, a deterministic check that no agent file lacks it.
 
 ## Appendix — migrated details
 
