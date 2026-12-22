@@ -31,13 +31,18 @@ function injected(spec, seen) {
     ...(has('probe') ? { probe: () => ({ route: spec.probe }) } : {}),
     ...(spec.failAppend ? { appendAudit: boom('append') } : {}),
     ...(spec.failWrite ? { writeLock: boom('write') } : {}),
-    // the owner's answer; `mutate` changes a file while the question is open
-    confirm: (listing) => {
-      seen.listing = listing;
-      seen.asked += 1;
-      if (spec.mutate) fs.appendFileSync(spec.mutate.file, spec.mutate.text);
-      return spec.answer === 'yes';
-    },
+    ...(has('answer') ? { confirm: answering(spec, seen) } : {}),
+  };
+}
+
+// the owner's answer; `mutate` changes a file while the question is open. Without `answer` the real
+// terminal prompt is used.
+function answering(spec, seen) {
+  return (listing) => {
+    seen.listing = listing;
+    seen.asked += 1;
+    if (spec.mutate) fs.appendFileSync(spec.mutate.file, spec.mutate.text);
+    return spec.answer === 'yes';
   };
 }
 

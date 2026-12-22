@@ -37,6 +37,12 @@
 #   IC-A6  `by` taken from an argument, or an error reads as owner         -> IC-V6, IC-A6
 #   IC-L2  the exclusive lock removed                                     -> IC-L2, IC-L4
 #   IC-L4  hash and lock content taken before the exclusive section       -> IC-L4
+#   IC-O12 the TTY test of the owner check removed                        -> IC-O12
+#   IC-O12 the context test of the owner check removed                    -> IC-O12
+#   IC-T1  the second snapshot is not compared                            -> IC-T1, IC-T2, IC-T3
+#   IC-Q5  any refresh-all line acknowledges                              -> IC-Q5, IC-U7
+#   IC-O13 typed text is not discarded before the prompt                  -> IC-O13
+#   IC-H3  the lock directory follows the current worktree                -> IC-H3
 
 IC_LIB="$(dirname "$TOOLS")/lib"
 IC_DRIVER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/integrity-driver.cjs"
@@ -631,19 +637,219 @@ ic_gate_cases() {
   ic_ref_base g1; ic_file "$AG/a.md" changed
   ic_refresh agents/a.md
   ic_fired
-  ic_true "IC-G2 a refresh as the last call reads as fail" grep -q '"verdict": *"fail"' <<<"$OUT"
+  ic_true "IC-G2 a refresh as the last call reads as fail" grep -qF '{id: fix-integrity, verdict: fail, caught: true}' <<<"$OUT"
   ic_cli
   local two; two="$(tail -n 2 "$REPO/.a1/phases/fix-x/gate-log.jsonl" | node -e 'console.log(require("fs").readFileSync(0, "utf8").trim().split("\n").map((l) => { const d = JSON.parse(l); return d.verdict + " " + d.exit; }).join(","))')"
   ic_true "IC-G1 the last two gate lines: error 3, pass 0" test "$two" = "error 3,pass 0"
   ic_fired
-  ic_true "IC-G1 gates fired: pass and caught" grep -Eq '"verdict": *"pass"' <<<"$OUT"
-  ic_true "IC-G1 gates fired: caught true" grep -Eq '"caught": *true' <<<"$OUT"
+  ic_true "IC-G1 gates fired: pass and caught" grep -qF '{id: fix-integrity, verdict: pass, caught: true}' <<<"$OUT"
 
   ic_ref_base g3; ic_file "$AG/a.md" changed
   local out_dir="$IC/nogit"; mkdir -p "$out_dir"; REPO="$out_dir"
   ic_refresh agents/a.md
   assert_rc "IC-G3 outside a git work tree: exit" 3 "$RC" "$OUT $ERR"
   ic_true "IC-G3 no gate log, but the audit line" test ! -e "$out_dir/.a1" -a "$(ic_audit_count)" = 1
+}
+
+# ---------- the owner's mass approval, hosts, open refreshes ----------
+
+IC_OWNER='"isTty":true,"context":null'
+# ic_all [extra deps] : a confirmed owner --refresh-all
+ic_all() { ic_drv "{$IC_OWNER,\"answer\":\"yes\"${1:+,$1}}" --refresh-all --reason "first baseline"; }
+ic_doc() { node -e 'const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log(eval(process.argv[2]) ? 1 : 0)' "$HOSTLOCK" "$1"; }
+
+ic_owner_cases() {
+  ic_env o1; ic_file "$AG/a.md"; ic_file "$SK/s1/SKILL.md"
+  ic_all
+  ic_is "IC-O1 first baseline without any lock: exit 3, both entries listed as new" "d.code === 3 && d.asked === 1 && r.status === 'ok' && r.refreshed.length === 2 && r.refreshed.every((c) => c.old === null)"
+  ic_true "IC-O1 the host lock: schema 2, 2 entries with 64 hex" test "$(ic_doc "d.schema === 2 && d.host === '$IC_HOST' && Object.values(d.hashes).every((h) => /^[0-9a-f]{64}$/.test(h)) && Object.keys(d.hashes).length === 2")" = 1
+  ic_cli
+  assert_rc "IC-O1 the next plain check: exit" 0 "$RC" "$OUT $ERR"
+
+  ic_env o2; ic_file "$AG/a.md"; ic_lock "$LEGACY" 1 16 a.md "$AG/a.md"
+  local legacy; legacy="$(ic_sha "$LEGACY")"
+  ic_cli; ic_all
+  ic_true "IC-O2 the legacy lock is byte-identical after check and --refresh-all" test "$(ic_sha "$LEGACY")" = "$legacy"
+  ic_cli
+  ic_is "IC-O2 the next check reads the host lock, schema 2" "d.lock_path === '$HOSTLOCK' && d.lock_schema === 2 && d.status === 'ok'"
+
+  ic_ref_base o3
+  ic_file "$AG/a.md" changed; ic_away "$SK/s1/w.md"; ic_file "$AG/new.md"
+  local old; old="$(ic_entry agents/a.md)"
+  ic_all
+  ic_is "IC-O3 every change is listed with key, old and new before the question" "d.listing.includes('agents/a.md') && d.listing.includes('$old') && d.listing.includes('$(ic_sha "$AG/a.md")') && d.listing.includes('skills/s1/w.md') && d.listing.includes('agents/new.md') && !d.listing.includes('skills/s1/SKILL.md')"
+  ic_is "IC-O3 all entries are replaced" "d.code === 3 && r.status === 'ok' && r.refreshed.map((c) => c.file).join() === 'agents/a.md,agents/new.md,skills/s1/w.md'"
+  OUT="$(tail -n 1 "$AUDIT")"
+  ic_is "IC-O3 the audit line: by owner, action refresh-all, three changes" "d.by === 'owner' && d.action === 'refresh-all' && d.changes.length === 3 && d.scope === null"
+
+  ic_ref_base o4; ic_file "$AG/a.md" changed
+  ic_refresh agents/a.md
+  ic_all
+  ic_is "IC-O4 the owner sees the unacknowledged agent refresh" "d.listing.includes('agents/a.md') && d.listing.includes('agent text updated in commit abc1234') && d.listing.includes('fix-x')"
+  ic_is "IC-O4 without other changes: exit 3, nothing refreshed, list empty" "d.code === 3 && r.refreshed.length === 0 && r.agent_refreshes.length === 0"
+  ic_true "IC-O4 the audit line is appended all the same" test "$(ic_audit_count)" = 2
+
+  ic_ref_base o5; printf '{broken' >"$HOSTLOCK"
+  ic_cli; assert_rc "IC-O5 malformed host lock: the check" 2 "$RC" "$OUT"
+  ic_refresh agents/a.md; assert_rc "IC-O5 malformed host lock: --refresh" 2 "$RC" "$OUT"
+  ic_all
+  ic_is "IC-O5 a confirmed --refresh-all replaces it" "d.code === 3 && r.status === 'ok'"
+
+  ic_ref_base o6; printf '{broken\n' >"$AUDIT"
+  ic_cli; assert_rc "IC-O6 malformed audit file: the check" 2 "$RC" "$OUT"
+  ic_refresh agents/a.md; assert_rc "IC-O6 malformed audit file: --refresh" 2 "$RC" "$OUT"
+  ic_all
+  ic_is "IC-O6 a confirmed --refresh-all is accepted" "d.code === 3 && r.status === 'ok'"
+  ic_cli; assert_rc "IC-O6 the check after it" 0 "$RC" "$OUT $ERR"
+
+  # synthetic rollout: a legacy lock over the agents only, skills without an entry
+  ic_env o7; ic_file "$AG/a.md"; ic_file "$AG/new.md"; ic_file "$SK/s1/SKILL.md"
+  ic_file "$IC/gone.md"; ic_lock "$LEGACY" 1 16 a.md "$AG/a.md" gone.md "$IC/gone.md"
+  legacy="$(ic_sha "$LEGACY")"
+  ic_cli; assert_rc "IC-O7 the legacy state: exit" 1 "$RC" "$OUT"
+  ic_all
+  ic_cli; assert_rc "IC-O7 after one confirmed --refresh-all: exit" 0 "$RC" "$OUT $ERR"
+  ic_true "IC-O7 the legacy lock is unchanged" test "$(ic_sha "$LEGACY")" = "$legacy"
+
+  ic_ref_base o8; printf '{"schema": 3, "hashes": {}}' >"$HOSTLOCK"
+  BEFORE="$(ic_canon)"; ic_all
+  ic_is "IC-O8 a lock of a newer version is refused before the question" "d.code === 2 && r.reason === 'schema_unsupported' && d.asked === 0"
+  ic_true "IC-O8 nothing is written" ic_unchanged
+
+  ic_ref_base o9; ic_away "$AG/a.md"; ln -s "$IC/nowhere" "$AG/a.md"
+  BEFORE="$(ic_canon)"; ic_all
+  ic_is "IC-O9 an unreadable file in scope: entry_unreadable, no question" "d.code === 2 && r.reason === 'entry_unreadable' && d.asked === 0"
+  ic_true "IC-O9 nothing is written" ic_unchanged
+  ic_ref_base o9b; mkdir "$AUDIT"
+  BEFORE="$(ic_canon)"; ic_all
+  ic_is "IC-O9 the audit path is a directory: audit_write_failed" "d.code === 2 && r.reason === 'audit_write_failed'"
+  ic_true "IC-O9 the lock is unchanged" ic_unchanged
+
+  ic_ref_base o10; ic_file "$AG/a.md" changed
+  ic_refused "IC-O10 --refresh-all without a terminal" owner_terminal_required --refresh-all --reason x
+  ic_refused "IC-O11 --refresh-all --yes" arguments_invalid --refresh-all --reason x --yes
+  ic_refused "IC-O11 --refresh-all without a reason" reason_invalid --refresh-all
+  ic_refused "IC-O11 --refresh-all with a two-line reason" reason_invalid --refresh-all --reason $'a\nb'
+  ic_refused "IC-O11 --refresh-all with a value" arguments_invalid --refresh-all=yes --reason x
+
+  local case_
+  for case_ in 'owner_terminal_required|"isTty":false,"context":null,"answer":"yes"' \
+    'owner_terminal_required|"isTty":false,"context":"environment: CLAUDECODE","answer":"yes"' \
+    'claude_code_context|"isTty":true,"context":"environment: CLAUDECODE","answer":"yes"' \
+    'claude_code_context|"isTty":true,"context":"throw","answer":"yes"' 'not_confirmed|"isTty":true,"context":null,"answer":"y"'; do
+    BEFORE="$(ic_canon)"
+    ic_drv "{${case_#*|}}" --refresh-all --reason x
+    ic_is "IC-O12 refused: ${case_%%|*}" "d.code === 2 && r.status === 'refresh_refused' && r.reason === '${case_%%|*}'"
+    ic_true "IC-O12 ${case_%%|*}: nothing is written" ic_unchanged
+  done
+
+  ic_env o14; ic_file "$AG/a.md"; ic_file "$AG/esc"$'\x1b'"[2K.md"
+  ic_all
+  ic_is "IC-O14 control characters of a file name are escaped in the listing" "d.code === 3 && !d.listing.includes(String.fromCharCode(27)) && d.listing.includes('{1b}')"
+}
+
+# the real prompt on a pseudo-terminal; only the two owner checks are injected
+ic_prompt_cases() {
+  if ! script -qec true /dev/null >/dev/null 2>&1; then
+    results+=("SKIP  IC-O13 the real prompt (no util-linux script)")
+    return
+  fi
+  local cmd
+  ic_env o13; ic_file "$AG/a.md"
+  cmd="$(printf '%q ' env -u A1_HOST_ID A1_VAULT_ROOT="$VA" HOME="$HO" node "$IC_DRIVER" "$IC_LIB" refresh "{$IC_OWNER}" --agents-dir "$AG" --skills-dir "$SK" --refresh-all --reason x)"
+  # typed before the prompt: discarded; only "no" arrives at the prompt
+  { printf 'yes\n'; sleep 3; printf 'no\n'; sleep 1; } | script -qec "$cmd >$(printf %q "$IC/early")" /dev/null >"$IC/tty" 2>&1
+  OUT="$(cat "$IC/early")"
+  ic_is "IC-O13 a yes typed before the prompt does not count" "d.code === 2 && r.reason === 'not_confirmed'"
+  { sleep 3; printf 'yes\n'; sleep 1; } | script -qec "$cmd >$(printf %q "$IC/late")" /dev/null >"$IC/tty" 2>&1
+  OUT="$(cat "$IC/late")"
+  ic_is "IC-O13 a yes typed at the prompt approves" "d.code === 3"
+  ic_true "IC-O13 the listing was shown on the terminal" grep -q 'agents/a.md' "$IC/tty"
+}
+
+ic_race_cases() {
+  local what target text
+  for what in T1 T2 T3; do
+    ic_ref_base "$what"
+    printf '%s\n' '{"action":"refresh","by":"agent","id":"r-1"}' >"$AUDIT"
+    case "$what" in
+      T1) target="$AG/a.md"; text='changed while the question was open' ;;
+      T2) target="$HOSTLOCK"; text=' ' ;;
+      T3) target="$AUDIT"; text='{"action":"refresh","by":"agent","id":"r-2"}' ;;
+    esac
+    ic_drv "{$IC_OWNER,\"answer\":\"yes\",\"mutate\":{\"file\":\"$target\",\"text\":$(node -e 'process.stdout.write(JSON.stringify(process.argv[1]))' "$text")}}" --refresh-all --reason x
+    ic_is "IC-$what a change after the listing: changed_since_listing" "d.code === 2 && r.reason === 'changed_since_listing' && d.asked === 1"
+    ic_true "IC-$what no refresh-all line is written" test "$(grep -c refresh-all "$AUDIT")" = 0
+  done
+}
+
+ic_host_cases() {
+  ic_env h1x; ic_file "$AG/a.md"; ic_lock "$LEGACY" 1 16 a.md "$AG/a.md"
+  local legacy; legacy="$(ic_sha "$LEGACY")"
+  ic_lib h2; local before="$OUT"
+  ic_all '"hostname":"h1"'
+  ic_true "IC-H1 --refresh-all on h1 writes agents.lock.h1.json" test -f "$CANON/agents.lock.h1.json"
+  ic_lib h2
+  ic_true "IC-H1 the check on h2 returns the same result as before" test "$OUT" = "$before"
+  ic_true "IC-H1 the legacy lock is byte-identical" test "$(ic_sha "$LEGACY")" = "$legacy"
+  ic_all '"hostname":"h2"'
+  ic_file "$AG/a.md" changed
+  ic_drv '{"hostname":"h1","isTty":false,"scope":"fix-x"}' --refresh agents/a.md --reason r1
+  ic_drv '{"hostname":"h2","isTty":false,"scope":"fix-x"}' --refresh agents/a.md --reason r2
+  ic_true "IC-H2 two hosts write two audit files" test "$(grep -c '"reason":"r1"' "$CANON/agents.lock.h1.audit.jsonl") $(grep -c '"reason":"r2"' "$CANON/agents.lock.h2.audit.jsonl") $(grep -c '"reason":"r1"' "$CANON/agents.lock.h2.audit.jsonl")" = "1 1 0"
+
+  # no A1_VAULT_ROOT: a linked worktree and the main checkout share the store of the main checkout
+  ic_env h3; ic_file "$AG/a.md"
+  local git_env=(env GIT_CEILING_DIRECTORIES="$IC" GIT_CONFIG_NOSYSTEM=1 HOME="$HO")
+  (cd "$REPO" && "${git_env[@]}" git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init && "${git_env[@]}" git worktree add -q "$IC/linked-wt" -b wt)
+  local store="$REPO/.a1/learnings/pattern/a1-learnings/_canonical"
+  mkdir -p "$store"; ic_lock "$store/agents.lock.$IC_HOST.json" 2 64 agents/a.md "$AG/a.md"
+  local d
+  for d in "$REPO" "$IC/linked-wt"; do
+    OUT="$(cd "$d" && env -u A1_VAULT_ROOT -u A1_HOST_ID GIT_CEILING_DIRECTORIES="$IC" HOME="$HO" node "$TOOLS" fix integrity-check --agents-dir "$AG" --skills-dir "$SK" --phase fix-x 2>/dev/null)"; RC=$?
+    ic_is "IC-H3 from ${d##*/}: the lock of the main checkout, ok" "d.status === 'ok' && d.lock_path === require('fs').realpathSync('$store/agents.lock.$IC_HOST.json')"
+  done
+  ic_file "$AG/a.md" changed
+  (cd "$IC/linked-wt" && env -u A1_VAULT_ROOT -u A1_HOST_ID GIT_CEILING_DIRECTORIES="$IC" HOME="$HO" node "$TOOLS" fix integrity-check --agents-dir "$AG" --skills-dir "$SK" --phase fix-x --refresh agents/a.md --reason r >/dev/null 2>&1)
+  ic_true "IC-H3 a refresh from the worktree writes the main checkout's lock" grep -q "$(ic_sha "$AG/a.md")" "$store/agents.lock.$IC_HOST.json"
+  ic_true "IC-H3 and its audit file" grep -q "$(ic_sha "$AG/a.md")" "$store/agents.lock.$IC_HOST.audit.jsonl"
+}
+
+ic_open_cases() {
+  ic_ref_base q1; ic_file "$AG/a.md" changed; ic_file "$SK/s1/SKILL.md" changed
+  ic_refresh agents/a.md
+  ic_drv '{"isTty":false,"scope":"fix-y"}' --refresh skills/s1/SKILL.md --reason second
+  ic_cli --phase fix-z
+  assert_rc "IC-Q1 two agent refreshes, a later check: exit" 0 "$RC" "$OUT $ERR"
+  ic_is "IC-Q1 both are listed oldest first as {id, ts, file, scope, reason}" "d.agent_refreshes.length === 2 && d.agent_refreshes.every((l) => Object.keys(l).join() === 'id,ts,file,scope,reason') && d.agent_refreshes.map((l) => l.file + ' ' + l.scope).join() === 'agents/a.md fix-x,skills/s1/SKILL.md fix-y' && d.agent_refreshes[1].reason === 'second'"
+  ic_true "IC-Q1 one stderr line with the count 2" test "$(ic_summary_lines) $(grep -c '^fix integrity-check: 2 ' "$IC/stderr")" = "1 1"
+  ic_file "$SK/s1/w.md" drift
+  ic_cli
+  assert_rc "IC-Q2 the list does not change the exit code of drift" 1 "$RC" "$OUT"
+  ic_true "IC-Q2 the summary line and the count line" test "$(ic_summary_lines) $(grep -c '^fix integrity-check: 2 ' "$IC/stderr")" = "2 1"
+  printf '{broken' >"$HOSTLOCK"
+  ic_cli
+  ic_is "IC-Q3 an unusable lock does not hide the open refreshes" "d.status === 'lock_unusable' && d.agent_refreshes.length === 2"
+
+  ic_ref_base q4
+  local i
+  for i in $(seq 1 30); do printf '{"action":"refresh","by":"agent","id":"r-%s","ts":"2020-01-01T00:00:00Z","scope":"wave-3","changes":[{"file":"agents/a.md"}]}\n' "$i"; done >"$AUDIT"
+  ic_cli
+  ic_is "IC-Q4 no time window, no cap, any scope" "d.agent_refreshes.length === 30 && d.agent_refreshes[0].id === 'r-1' && d.agent_refreshes[0].scope === 'wave-3'"
+  printf '%s\n' '{"action":"refresh-all","by":"agent","id":"r-forged"}' >>"$AUDIT"
+  ic_cli
+  ic_is "IC-Q5 a forged agent refresh-all acknowledges nothing: audit_unusable" "d.status === 'lock_unusable' && d.reason === 'audit_unusable'"
+}
+
+# SC-003, synthetic: every SKILL.md below the skills directory is an entry after --refresh-all
+ic_all_skills_case() {
+  ic_env s2
+  local i
+  for i in $(seq 1 12); do ic_file "$SK/s$i/SKILL.md"; done
+  ic_file "$IC/clone/linked/SKILL.md"; ln -s "$IC/clone/linked" "$SK/linked"; ln -s "$SK/s1" "$SK/alias"
+  ic_all
+  local found; found="$(find -L "$SK" -name SKILL.md | wc -l)"
+  ic_true "IC-S2 every SKILL.md is an entry ($found by find -L)" test "$(ic_doc "Object.keys(d.hashes).filter((k) => k.endsWith('/SKILL.md')).length === $found")" = 1
 }
 
 run_integrity_cases() {
@@ -659,4 +865,10 @@ run_integrity_cases() {
   ic_audit_cases
   ic_lock_cases
   ic_gate_cases
+  ic_owner_cases
+  ic_prompt_cases
+  ic_race_cases
+  ic_host_cases
+  ic_open_cases
+  ic_all_skills_case
 }
