@@ -160,6 +160,30 @@ pp_case pp-d3c; pp_append "$PP_CHECKLIST" 'A1_TOOLS="${A1_TOOLS:-_shared/a1-tool
 pp_new "PP-D3c the default line of a1-progress: cli_path" "$PP_CHECKLIST:$PP_N: cli_path"
 pp_case pp-d3d; pp_append "$PP_CHECKLIST" 'echo "$CLAUDE_PROJECT_DIR"'
 pp_new "PP-D3d CLAUDE_PROJECT_DIR alone: cli_path" "$PP_CHECKLIST:$PP_N: cli_path"
+pp_case pp-d3e; pp_append "$PP_CHECKLIST" 'node <repo-name>/_shared/a1-tools.cjs worktree enter <id>'
+pp_new 'PP-D3e <repo-name> in a CLI call: cli_path' "$PP_CHECKLIST:$PP_N: cli_path"
+pp_case pp-d3f; pp_append "$PP_CHECKLIST" 'node <project_root>/_shared/a1-tools.cjs spec list'
+pp_new 'PP-D3f <project_root> in a CLI call: cli_path' "$PP_CHECKLIST:$PP_N: cli_path"
+pp_case pp-d3g; pp_append "$PP_CHECKLIST" 'node ./_shared/a1-tools.cjs spec list'
+pp_new 'PP-D3g ./_shared: cli_path' "$PP_CHECKLIST:$PP_N: cli_path"
+pp_case pp-d3h; pp_append "$PP_CHECKLIST" 'node "_shared/a1-tools.cjs" spec list'
+pp_new 'PP-D3h quoted relative path: cli_path' "$PP_CHECKLIST:$PP_N: cli_path"
+pp_case pp-d3i; pp_append "$PP_CHECKLIST" 'node  _shared/a1-tools.cjs spec list'
+pp_new 'PP-D3i two spaces after node: cli_path' "$PP_CHECKLIST:$PP_N: cli_path"
+pp_case pp-d3j; pp_append "$PP_CHECKLIST" 'node "$PWD/_shared/a1-tools.cjs" spec list'
+pp_new 'PP-D3j $PWD/_shared: cli_path' "$PP_CHECKLIST:$PP_N: cli_path"
+pp_case pp-d3k; pp_append "$PP_CHECKLIST" 'TOOLS=_shared/a1-tools.cjs'
+pp_new 'PP-D3k another variable assigned: cli_path' "$PP_CHECKLIST:$PP_N: cli_path"
+pp_case pp-d3l; pp_append "$PP_CHECKLIST" 'node ~/claude-projects/a1-specforge/_shared/a1-tools.cjs spec list'
+pp_new 'PP-D3l a clone below the home folder: cli_path' "$PP_CHECKLIST:$PP_N: cli_path"
+pp_case pp-d3m; pp_append "$PP_CHECKLIST" 'cd _shared && node a1-tools.cjs spec list'
+pp_new 'PP-D3m cd into _shared, then the bare file name: cli_path' "$PP_CHECKLIST:$PP_N: cli_path"
+pp_case pp-d3n; pp_append "$PP_CHECKLIST" 'The shared helper lives in `<repo-name>/_shared/` of the target.'
+pp_new 'PP-D3n <repo-name>/_shared/ in prose: cli_path' "$PP_CHECKLIST:$PP_N: cli_path"
+pp_case pp-d3o; pp_append "$PP_CHECKLIST" 'node "<repo>/_shared/a1-tools.cjs" spec list
+A1_TOOLS="<repo>/_shared/a1-tools.cjs"; node "$A1_TOOLS" spec list; node $A1_TOOLS spec list
+The helper `_shared/a1-tools.cjs` runs it, as `<repo>/_shared/a1-tools.cjs` does.'
+pp_new "PP-D3o the allowed spellings and prose without node: nothing" ''
 
 # PP-D4: home_path
 pp_case pp-d4a
@@ -173,6 +197,10 @@ pp_case pp-d4d; pp_append "$PP_CHECKLIST" 'cp $HOME/.claude/agents/a1-alex-archi
 pp_new "PP-D4d agent file below \$HOME/.claude/agents: home_path" "$PP_CHECKLIST:$PP_N: home_path"
 pp_case pp-d4e; pp_append "$PP_CHECKLIST" 'Use `vf-brand` (`~/.claude/skills/vf-brand`).'
 pp_new "PP-D4e the path of a foreign skill: nothing" ''
+pp_case pp-d4f; pp_append "$PP_CHECKLIST" 'Read /home/<user>/.claude/skills/a1-fix/templates/bug-report-template.md'
+pp_new "PP-D4f absolute home prefix before /.claude/skills/a1-: home_path" "$PP_CHECKLIST:$PP_N: home_path"
+pp_case pp-d4g; pp_append "$PP_CHECKLIST" 'cp /Users/someone/.claude/agents/a1-alex-architekt.md .'
+pp_new "PP-D4g absolute macOS home prefix before /.claude/agents/a1-: home_path" "$PP_CHECKLIST:$PP_N: home_path"
 
 # PP-D5: agent_type
 pp_case pp-d5a; pp_append "$PP_CHECKLIST" 'Use the `Agent` tool with `subagent_type: "a1-reinhard-reviewer"`.'
@@ -186,6 +214,10 @@ pp_case pp-d5d; mkdir -p "$PP_T/skills/a1-checklist/agents"; echo 'x' > "$PP_T/s
 pp_new "PP-D5d a new link stub: agent_type" "skills/a1-checklist/agents/x-link.md:1: agent_type" "$((PP_FILES + 1))"
 pp_case pp-d5e; pp_append "$PP_CHECKLIST" 'See `agents/walter-link.md`; spawn a1-specforge:a1-<agent> as usual.'
 pp_new "PP-D5e a text that names a link stub: agent_type" "$PP_CHECKLIST:$PP_N: agent_type"
+pp_case pp-d5f; pp_append "$PP_CHECKLIST" '| subagent_type | a1-reinhard-reviewer |'
+pp_new "PP-D5f the name in a table cell: agent_type" "$PP_CHECKLIST:$PP_N: agent_type"
+pp_case pp-d5g; pp_append "$PP_CHECKLIST" 'Set the subagent_type of `a1-reinhard-reviewer` here.'
+pp_new "PP-D5g a short word between subagent_type and the name: agent_type" "$PP_CHECKLIST:$PP_N: agent_type"
 
 # ---------- PP-O: the open lines ----------
 # pp_exact <label> <exact stdout>: exit 1, nothing on stderr
@@ -290,6 +322,25 @@ pp_new "PP-R2d short agent type back: one agent_type finding" "skills/a1-pr-revi
 pp_tree pp-r2e; pp_js skills/a1-plan/SKILL.md 's = s.replace(" " + l, () => "");'
 pp_new "PP-R2e Paths line removed from a1-plan: one paths_line finding" \
   "skills/a1-plan/SKILL.md:$(pp_lineno "$PP_T/skills/a1-plan/SKILL.md" 'Language:'): paths_line"
+pp_tree pp-r2f; pp_append skills/a1-worktree/SKILL.md 'node <repo-name>/_shared/a1-tools.cjs worktree enter <id>'
+pp_new "PP-R2f the worktree CLI call below <repo-name>: one cli_path finding" "skills/a1-worktree/SKILL.md:$PP_N: cli_path"
+
+# PP-W: 03-exit.md is held by feature 066 and still says <repo> for the target project in two git lines. The override
+# in a1-worktree/SKILL.md stands exactly as long as those lines do, so it cannot go stale.
+pp_override() { # pp_override <tree> -> 0 when override and open lines match
+  pp_open_lines="$(grep -cF -- 'git -C <repo> ' "$1/$PP_EXIT")"
+  pp_over="$(awk '/^## /{f=/^## Origin cleanup \(Step 4\.5 of Exit\)$/} f' "$1/skills/a1-worktree/SKILL.md" \
+    | grep -cF -- 'in the two `git -C` lines of `workflows/03-exit.md` Step 4.5 (`ls-remote`, `push --delete`) the `repo` placeholder means `<project_root>`, never the a1-specforge install')"
+  if [[ "$pp_open_lines" -gt 0 ]]; then [[ "$pp_over" -eq 1 ]]; else [[ "$(grep -cF 'the `repo` placeholder means' "$1/skills/a1-worktree/SKILL.md")" -eq 0 ]]; fi
+}
+pp_override "$REPO_ROOT" && ok "PP-W1 the Step 4.5 override stands exactly while 03-exit.md holds the open git lines" \
+  || bad "PP-W1 (open lines=$pp_open_lines override=$pp_over)"
+pp_tree pp-w2; plant "$PP_T/$PP_EXIT" "$PP_T/$PP_EXIT" 's = s.split("git -C <repo> ").join("git -C <project_root> ");'
+pp_override "$PP_T" && bad "PP-W2 (open lines corrected, override still accepted: open=$pp_open_lines override=$pp_over)" \
+  || ok "PP-W2 open lines corrected while the override stays: the pin fails"
+pp_tree pp-w3; plant "$PP_T/skills/a1-worktree/SKILL.md" "$PP_T/skills/a1-worktree/SKILL.md" 's = s.replace("the `repo` placeholder means", "the placeholder means");'
+pp_override "$PP_T" && bad "PP-W3 (override removed, still accepted: open=$pp_open_lines override=$pp_over)" \
+  || ok "PP-W3 the override removed while the open lines stay: the pin fails"
 
 # PP-S2: independent of the Check: the line stands once in the 18 skills and 12 agents of the spec, nowhere else
 pp_line="$(node -e 'process.stdout.write(require(process.argv[1]).PATHS_LINE)' "$PP_CHK" 2>/dev/null)"
