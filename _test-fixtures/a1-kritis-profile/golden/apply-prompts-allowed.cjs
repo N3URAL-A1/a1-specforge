@@ -11,6 +11,8 @@
 // insert-after + line…: the golden line must occur EXACTLY once; the
 //   following "line" rules are inserted after it, so the current text must
 //   carry exactly those lines there.
+// insert-before + line…: as insert-after, but the lines stand before the golden line (spec 062: a line above the
+//   first heading).
 // delete-after + gone…: the golden line must occur EXACTLY once and the golden
 //   lines right after it must equal the following "gone" rows in order (else
 //   exit 3: an allowance that no longer matches cannot pass silently); they
@@ -41,16 +43,16 @@ const die = (msg) => {
 };
 for (let i = 0; i < rules.length; i += 1) {
   const r = rules[i];
-  if (r.op === 'insert-after') {
+  if (r.op === 'insert-after' || r.op === 'insert-before') {
     const lines = [];
     while (rules[i + 1] && rules[i + 1].op === 'line') {
       lines.push(rules[i + 1].text);
       i += 1;
     }
-    if (lines.length === 0) die(`insert-after without a following line: ${r.text}`);
+    if (lines.length === 0) die(`${r.op} without a following line: ${r.text}`);
     const hits = golden.filter((l) => l === r.text).length;
     if (hits !== 1) die(`golden line occurs ${hits} times (need 1): ${r.text}`);
-    const at = golden.indexOf(r.text) + 1;
+    const at = golden.indexOf(r.text) + (r.op === 'insert-after' ? 1 : 0);
     golden = [...golden.slice(0, at), ...lines, ...golden.slice(at)];
   } else if (r.op === 'delete-after') {
     const gone = [];

@@ -345,9 +345,11 @@ A1_INS_EOF
       -e "/^## Isolation Gate (HARD RULE/r $work/ins-isol.txt" \
       -e "/^  are GREEN\\. Never cherry-pick as a merge workaround/r $work/ins-hard.txt" \
     "$work/simulated-current.s5b" >"$work/simulated-current.stripped"
-  # Spec 062 (2026-12-22): three golden lines change in place. Written out literally as old/new line pairs (not read
+  # Spec 062 (2026-12-22): four golden lines change in place. Written out literally as old/new line pairs (not read
   # from prompts.allowed-diff).
   cat >"$work/repl.txt" <<'A1_INS_EOF'
+Language: English-first; German trigger aliases supported.
+Language: English-first; German trigger aliases supported. **Paths:** `<repo>` is the a1-specforge install: `${CLAUDE_PLUGIN_ROOT}`. If this shows a variable name instead of a path, use the output of `cd -P ~/.claude/skills/_shared/.. && pwd`. Put the absolute path in before you run a command or write a brief, also in files you read later. `_shared/...` means `<repo>/_shared/...`, `templates/...` means `<repo>/skills/<this skill>/templates/...`. `<project_root>` is the root of the project you work on. If `<repo>/_shared/a1-tools.cjs` does not exist, stop and report.
 git -C <repo> ls-remote --heads origin <feature-branch>
 git -C <project_root> ls-remote --heads origin <feature-branch>
 | 1–3 | Rene | `~/.claude/agents/a1-rene-requirement-engineer.md` (see `agents/rene-link.md`) |

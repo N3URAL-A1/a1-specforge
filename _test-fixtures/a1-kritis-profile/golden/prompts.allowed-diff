@@ -213,6 +213,10 @@ SKILL.md	md	insert-after	  are GREEN. Never cherry-pick as a merge workaround. N
 SKILL.md	md	line	- If `origin/main` is red for reasons unrelated to this feature: STOP, do not layer on top, report to Robert.
 # Review fix 033-review-dedupe-verify (2026-12-15): Samuel gets a documented JSON block section (evidence/class contract,
 # spec 054 FR-001, FR-012). The 15 lines are inserted after the MINOR severity line, outside every kritis block.
+# Spec 062-plugin-path-resolution: the Paths line and one empty line above the first heading of the two agent files.
+a1-samuel-security.md	md	insert-before	# Samuel — Security Specialist
+a1-samuel-security.md	md	line	**Paths:** `<repo>` is the a1-specforge install: `${CLAUDE_PLUGIN_ROOT}`. If this shows a variable name instead of a path, use the output of `cd -P ~/.claude/skills/_shared/.. && pwd`. Put the absolute path in before you run a command or write a brief, also in files you read later. `_shared/...` means `<repo>/_shared/...`, `templates/...` means `<repo>/skills/<this skill>/templates/...`. `<project_root>` is the root of the project you work on. If `<repo>/_shared/a1-tools.cjs` does not exist, stop and report.
+a1-samuel-security.md	md	line	
 a1-samuel-security.md	md	insert-after	- **MINOR** — hardening gap / defense-in-depth
 a1-samuel-security.md	md	line	
 a1-samuel-security.md	md	line	### JSON block (when the brief asks for it)
@@ -233,6 +237,9 @@ a1-samuel-security.md	md	line	`evidence` and `class` are optional on every entry
 # Spec 061-agent-blocked-stop-rule (2026-12-22): every agent file ends with the rule "Blocked: stop and report".
 # Pure insertions after the last golden line of the two agent files: one empty line, the heading, one empty line,
 # the paragraph. No golden line touched. The Samuel rows follow the spec 054 rows above.
+a1-rene-requirement-engineer.md	md	insert-before	# Role
+a1-rene-requirement-engineer.md	md	line	**Paths:** `<repo>` is the a1-specforge install: `${CLAUDE_PLUGIN_ROOT}`. If this shows a variable name instead of a path, use the output of `cd -P ~/.claude/skills/_shared/.. && pwd`. Put the absolute path in before you run a command or write a brief, also in files you read later. `_shared/...` means `<repo>/_shared/...`, `templates/...` means `<repo>/skills/<this skill>/templates/...`. `<project_root>` is the root of the project you work on. If `<repo>/_shared/a1-tools.cjs` does not exist, stop and report.
+a1-rene-requirement-engineer.md	md	line	
 a1-rene-requirement-engineer.md	md	insert-after	| UX mockups during Clarify | `a1-uwe-ux-expert` (orchestrator spawns him in Step 2b) |
 a1-rene-requirement-engineer.md	md	line	
 a1-rene-requirement-engineer.md	md	line	## Blocked: stop and report
@@ -265,3 +272,5 @@ SKILL.md	md	with	| 5 | Code agents | Agent pool: read from target project's CLAU
 03-clarify.md	md	with	Use the **Agent** tool with `subagent_type: "a1-specforge:a1-uwe-ux-expert"` and this brief:
 03-clarify.md	md	replace	One cheap agent dispatch — either Rene (`subagent_type: "a1-rene-requirement-engineer"`)
 03-clarify.md	md	with	One cheap agent dispatch — either Rene (`subagent_type: "a1-specforge:a1-rene-requirement-engineer"`)
+SKILL.md	md	replace	Language: English-first; German trigger aliases supported.
+SKILL.md	md	with	Language: English-first; German trigger aliases supported. **Paths:** `<repo>` is the a1-specforge install: `${CLAUDE_PLUGIN_ROOT}`. If this shows a variable name instead of a path, use the output of `cd -P ~/.claude/skills/_shared/.. && pwd`. Put the absolute path in before you run a command or write a brief, also in files you read later. `_shared/...` means `<repo>/_shared/...`, `templates/...` means `<repo>/skills/<this skill>/templates/...`. `<project_root>` is the root of the project you work on. If `<repo>/_shared/a1-tools.cjs` does not exist, stop and report.

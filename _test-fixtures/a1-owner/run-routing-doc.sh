@@ -23,9 +23,10 @@ PINNED="skills/a1-new-feature/workflows/03-clarify.md agents/a1-rene-requirement
 # Pinned sha256 of 03-clarify.md at base d683f76 (computed once from `git show d683f76:<path> | sha256sum`). No git at test time:
 # shallow CI clones and `git archive` shards have no history.
 # Spec 061-agent-blocked-stop-rule (2026-12-22): the Rene pin is the base file plus the rule "Blocked: stop and report" at its end.
-# Spec 062-plugin-path-resolution (2026-12-22): the 03-clarify.md pin holds the prefixed agent names and <project_root>.
+# Spec 062-plugin-path-resolution (2026-12-22): the 03-clarify.md pin holds the prefixed agent names and <project_root>,
+# and the Rene pin holds the Paths line above its first heading.
 PINNED_SHA="skills/a1-new-feature/workflows/03-clarify.md|552d0e93a293aaf8d45f77e342f044c764236be4c219b2faa94ff21c0b8c0b58
-agents/a1-rene-requirement-engineer.md|58188f0383eefa6bfe9a2a2aee3890f288874ee94bb538b39f42c23b94fc5e9a"
+agents/a1-rene-requirement-engineer.md|d5534746e9756eb67793137e12b6e804304cac9c9cc01d65aaee00c1aec0c861"
 # portable sha256 of a file (sha256sum, else shasum -a 256); prints nothing when neither exists or the file is missing
 sha256_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" 2>/dev/null; else shasum -a 256 "$1" 2>/dev/null; fi | cut -d' ' -f1; }
 # files whose queue relay text must stay: file|fixed string

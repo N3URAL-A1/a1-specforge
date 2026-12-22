@@ -93,30 +93,26 @@ $PP_COUNT files, 0 findings" && -z "$PP_ERR" ]] \
 pp_tree pp-base
 pp_with_line "$PP_T/$PP_CHECKLIST"
 PP_BASE="$PP_T"
-pp_run --root "$PP_BASE"
-PP_BASE_RC=$PP_RC
-printf '%s\n' "$PP_OUT" | sed '$d' | LC_ALL=C sort > "$WORK/pp-base.out"
-PP_BASE_SUM="${PP_OUT##*$'\n'}"
+PP_FILES="$(find "$PP_BASE" -type f -name '*.md' ! -name _learning.md | wc -l | tr -d ' ')"
 
 # pp_case <name> -> PP_T: a fresh copy of the base tree
 pp_case() { PP_T="$WORK/$1"; a1_fx_rm_tree "$PP_T"; cp -R "$PP_BASE" "$PP_T"; }
 
-# pp_new <label> <expected new lines, may be empty>: nothing else appears or disappears
+# pp_new <label> <expected findings, may be empty> [<file count>]: exactly the open lines, these findings and the
+# summary line; exit 1 with a finding, exit 0 without
 pp_new() {
   pp_run --root "$PP_T"
-  printf '%s\n' "$PP_OUT" | sed '$d' | LC_ALL=C sort > "$WORK/pp-case.out"
-  pp_add="$(LC_ALL=C comm -13 "$WORK/pp-base.out" "$WORK/pp-case.out")"
-  pp_gone="$(LC_ALL=C comm -23 "$WORK/pp-base.out" "$WORK/pp-case.out")"
-  pp_want="$(printf '%s' "$2" | LC_ALL=C sort)"
-  pp_rc=1; [[ -n "$2" ]] || pp_rc=$PP_BASE_RC
-  if [[ $PP_RC -eq $pp_rc && "$pp_add" == "$pp_want" && -z "$pp_gone" && "$PP_OUT" == *" findings" && -z "$PP_ERR" ]]; then ok "$1"
-  else bad "$1 (rc=$PP_RC want=$pp_rc; new=$pp_add; gone=$pp_gone; err=$PP_ERR)"; fi
+  pp_n=0; pp_rc=0
+  if [[ -n "$2" ]]; then pp_n="$(printf '%s\n' "$2" | wc -l | tr -d ' ')"; pp_rc=1; fi
+  pp_want="$(printf '%s\n%s\n' "$PP_OPEN" "$2" | sed '/^$/d' | LC_ALL=C sort)"
+  pp_got="$(printf '%s\n' "$PP_OUT" | sed '$d' | LC_ALL=C sort)"
+  if [[ $PP_RC -eq $pp_rc && "$pp_got" == "$pp_want" && "${PP_OUT##*$'\n'}" == "${3:-$PP_FILES} files, $pp_n findings" && -z "$PP_ERR" ]]; then ok "$1"
+  else bad "$1 (rc=$PP_RC want=$pp_rc; out=$PP_OUT; err=$PP_ERR)"; fi
 }
 
 pp_case pp-c2
 pp_append skills/a1-fix/_learning.md 'git -C <repo> diff; cat >> ~/.claude/skills/a1-fix/_learning.md'
-pp_new "PP-C2 an old line in a _learning.md: no new finding, same file count" ''
-[[ "${PP_OUT##*$'\n'}" == "$PP_BASE_SUM" ]] && ok "PP-C2b the summary line is unchanged" || bad "PP-C2b (${PP_OUT##*$'\n'} != $PP_BASE_SUM)"
+pp_new "PP-C2 an old line in a _learning.md: no finding, same file count" ''
 
 # PP-D1: the Paths line at its place
 pp_lang="$PP_CHECKLIST:$(pp_lineno "$PP_BASE/$PP_CHECKLIST" 'Language:')"
@@ -137,11 +133,8 @@ pp_new "PP-D1d Paths line not at the end of the line: paths_line" "$pp_lang: pat
 # agent form: the line below the first heading, without the empty line
 pp_case pp-d1e
 pp_js "$PP_WALTER" 's = s.replace(l + "\n\n", () => ""); s = s.replace(/^## .*$/m, (m) => m + "\n" + l);'
-pp_head="$(pp_lineno "$PP_T/$PP_WALTER" '## CORE PRINCIPLES')"
-pp_run --root "$PP_T"
-[[ $PP_RC -eq 1 && "$PP_OUT" == *"$PP_WALTER:$pp_head: paths_line"* && -z "$PP_ERR" ]] \
-  && ok "PP-D1e agent with the Paths line below the heading: paths_line at the heading" \
-  || bad "PP-D1e (rc=$PP_RC head=$pp_head out=$(printf '%s' "$PP_OUT" | grep -F "$PP_WALTER") err=$PP_ERR)"
+pp_new "PP-D1e agent with the Paths line below the heading: paths_line at the heading" \
+  "$PP_WALTER:$(pp_lineno "$PP_T/$PP_WALTER" '## CORE PRINCIPLES'): paths_line"
 pp_case pp-d1f; pp_js agents/a1-diana-docs.md 's = s.replace(/^# .*$/m, (m) => l + "\n\n" + m);'
 pp_new "PP-D1f a file that is no Path user holds the line: paths_line" \
   "agents/a1-diana-docs.md:$(($(pp_lineno "$PP_T/agents/a1-diana-docs.md" '# Diana') )): paths_line"
@@ -184,7 +177,7 @@ pp_new "PP-D5b the name on the next line: agent_type on the first one" "$PP_CHEC
 pp_case pp-d5c; pp_append "$PP_CHECKLIST" 'Spawn a1-specforge:a1-nobody.'
 pp_new "PP-D5c a prefixed name the plugin does not ship: agent_type" "$PP_CHECKLIST:$PP_N: agent_type"
 pp_case pp-d5d; mkdir -p "$PP_T/skills/a1-checklist/agents"; echo 'x' > "$PP_T/skills/a1-checklist/agents/x-link.md"
-pp_new "PP-D5d a new link stub: agent_type" "skills/a1-checklist/agents/x-link.md:1: agent_type"
+pp_new "PP-D5d a new link stub: agent_type" "skills/a1-checklist/agents/x-link.md:1: agent_type" "$((PP_FILES + 1))"
 pp_case pp-d5e; pp_append "$PP_CHECKLIST" 'See `agents/walter-link.md`; spawn a1-specforge:a1-<agent> as usual.'
 pp_new "PP-D5e a text that names a link stub: agent_type" "$PP_CHECKLIST:$PP_N: agent_type"
 
@@ -222,13 +215,6 @@ $pp_open_2
 $PP_COUNT files, 1 findings"
 
 # ---------- PP-T: the real tree after the change of the text ----------
-node "$PP_CHK" >"$WORK/pp-real.out" 2>"$WORK/pp-real.err"; pp_real_rc=$?
-for pp_rule in repo_meaning cli_path home_path agent_type; do
-  pp_hits="$(grep -E ": $pp_rule$" "$WORK/pp-real.out")"
-  [[ ( $pp_real_rc -eq 0 || $pp_real_rc -eq 1 ) && "$(tail -n 1 "$WORK/pp-real.out")" == *" findings" && -z "$pp_hits" ]] \
-    && ok "PP-T1 $pp_rule real tree: 0 findings" || bad "PP-T1 $pp_rule (rc=$pp_real_rc; $pp_hits)"
-done
-
 # PP-T2: a template named in a workflow exists below its skill; ~/.claude/templates/ is the user's own folder
 pp_tpl="$(node -e '
   const fs = require("fs"), path = require("path"), root = path.join(process.argv[1], "skills");
@@ -276,6 +262,121 @@ pp_stubs="$(find "$REPO_ROOT/skills" -name '*-link.md' | wc -l | tr -d ' ')"
 
 pp_quick="$(grep -cF 'git -C <project_root>' "$REPO_ROOT/skills/a1-quick/SKILL.md")"
 [[ "$pp_quick" == 8 ]] && ok "PP-T6 a1-quick has 8 git lines with <project_root>" || bad "PP-T6 ($pp_quick)"
+
+# ---------- PP-R: the real tree (CI fails here on every old pattern) ----------
+pp_count="$(cd "$REPO_ROOT" && find skills agents _shared packs -type f -name '*.md' ! -name _learning.md 2>/dev/null | wc -l | tr -d ' ')"
+pp_run
+pp_extra="$(printf '%s\n' "$PP_OUT" | sed '$d' | grep -vxF -e "$PP_OPEN")"
+[[ $PP_RC -eq 0 && -z "$pp_extra" && "${PP_OUT##*$'\n'}" == "$pp_count files, 0 findings" && -z "$PP_ERR" ]] \
+  && ok "PP-R1 real tree: exit 0, 0 findings, at most the three open lines of the spec table" \
+  || bad "PP-R1 (rc=$PP_RC extra=$pp_extra summary=${PP_OUT##*$'\n'} err=$PP_ERR)"
+
+# PP-R2: one old line per rule in a copy of the real tree: exactly one finding
+pp_tree pp-r2a; pp_append skills/a1-quick/SKILL.md 'git -C <repo> diff'
+PP_FILES="$pp_count"
+pp_new "PP-R2a git -C <repo> back in a1-quick: one repo_meaning finding" "skills/a1-quick/SKILL.md:$PP_N: repo_meaning"
+pp_tree pp-r2b; pp_append skills/a1-phantom/workflows/01-check.md 'node _shared/a1-tools.cjs phantom list-tasks <plan-path>'
+pp_new "PP-R2b relative CLI call back: one cli_path finding" "skills/a1-phantom/workflows/01-check.md:$PP_N: cli_path"
+pp_tree pp-r2c; pp_append skills/a1-fix/workflows/01-report.md 'Read `~/.claude/skills/a1-fix/templates/bug-report-template.md` and substitute:'
+pp_new "PP-R2c home template read back: one home_path finding" "skills/a1-fix/workflows/01-report.md:$PP_N: home_path"
+pp_tree pp-r2d; pp_append skills/a1-pr-review/workflows/02-review.md 'Use the `Agent` tool with `subagent_type: "a1-reinhard-reviewer"`.'
+pp_new "PP-R2d short agent type back: one agent_type finding" "skills/a1-pr-review/workflows/02-review.md:$PP_N: agent_type"
+pp_tree pp-r2e; pp_js skills/a1-plan/SKILL.md 's = s.replace(" " + l, () => "");'
+pp_new "PP-R2e Paths line removed from a1-plan: one paths_line finding" \
+  "skills/a1-plan/SKILL.md:$(pp_lineno "$PP_T/skills/a1-plan/SKILL.md" 'Language:'): paths_line"
+
+# PP-S2: independent of the Check: the line stands once in the 18 skills and 12 agents of the spec, nowhere else
+pp_line="$(node -e 'process.stdout.write(require(process.argv[1]).PATHS_LINE)' "$PP_CHK" 2>/dev/null)"
+pp_want_files=''
+for pp_s in analyze checklist constitution evolve execute fix modernize new-feature new-project phantom plan pr-review progress quick reconcile roadmap ux-studio worktree; do
+  pp_want_files="$pp_want_files skills/a1-$pp_s/SKILL.md"
+done
+for pp_s in adam-auditor erik-executor falk-fault-finder pablo-planner reinhard-reviewer rene-requirement-engineer rico-researcher samuel-security theo-test-engineer victor-verifier vincente-vibe-optimizer walter-web-developer; do
+  pp_want_files="$pp_want_files agents/a1-$pp_s.md"
+done
+pp_wrong=''
+for pp_f in $pp_want_files; do
+  [[ -n "$pp_line" && "$(grep -cF -- "$pp_line" "$REPO_ROOT/$pp_f")" == 1 ]] || pp_wrong="$pp_wrong $pp_f"
+  case "$pp_f" in
+    skills/*) pp_l="$(grep -m1 '^Language:' "$REPO_ROOT/$pp_f")"; [[ "$pp_l" == *" $pp_line" ]] || pp_wrong="$pp_wrong $pp_f(end)" ;;
+  esac
+done
+pp_holders="$( [[ -n "$pp_line" ]] && (cd "$REPO_ROOT" && grep -rlF --include='*.md' -- "$pp_line" skills agents _shared packs) | wc -l | tr -d ' ')"
+[[ -z "$pp_wrong" && "$pp_holders" == 30 ]] \
+  && ok "PP-S2 the Paths line once in 18 SKILL.md (end of the Language: line) and 12 agents, in no other file" \
+  || bad "PP-S2 (holders=$pp_holders wrong:$pp_wrong)"
+
+# ---------- PP-X: the commands of the instruction files, run outside the clone (spec FR-010 a) ----------
+PP_COPY="$WORK/pp-x-plugin"
+mkdir -p "$PP_COPY" "$WORK/pp-x-cwd/.a1/phases/probe"
+cp -R "$REPO_ROOT/_shared" "$REPO_ROOT/skills" "$REPO_ROOT/agents" "$PP_COPY/"
+printf '%s\n' '# Plan' '' '## Wave 1' '' '- [x] Task one - README.md' > "$WORK/pp-x-cwd/.a1/phases/probe/PLAN.md"
+PP_PHYS="$(cd -P "$PP_COPY" && pwd)"
+PP_SCAN="$PP_COPY/skills/a1-progress/workflows/01-scan.md"
+# the command lines as they stand in the two files
+pp_c1="$(grep -m1 -E '^node <repo>/_shared/a1-tools\.cjs phantom check ' "$PP_COPY/agents/a1-victor-verifier.md")"
+pp_c2="$(grep -m1 -E '^node <repo>/_shared/a1-tools\.cjs code-scope list' "$PP_SCAN")"
+pp_c3="$(grep -m1 '^A1_TOOLS=' "$PP_SCAN"); $(grep -m1 -oE 'node "\$A1_TOOLS" vault status --json' "$PP_SCAN")"
+
+# pp_line_of <file> -> the Paths line in it, with the variable replaced by the copy path
+pp_line_of() { grep -m1 -oF -- "$pp_line" "$1" >/dev/null && printf '%s' "${pp_line//'${CLAUDE_PLUGIN_ROOT}'/$PP_COPY}"; }
+# pp_install_of <line> -> the path the line gives for <repo>
+pp_install_of() { printf '%s' "$1" | sed -n 's/.*a1-specforge install: `\([^`]*\)`.*/\1/p'; }
+
+# pp_in <dir> <command> -> output and exit code, without the CLAUDE_* and vault variables
+pp_in() {
+  (cd "$1" && env -u CLAUDE_PLUGIN_ROOT -u CLAUDE_SKILL_DIR -u CLAUDE_PROJECT_DIR -u A1_VAULT_ROOT bash -c "$2" 2>&1; echo "rc=$?")
+}
+
+# pp_reach <install path> <cwd> -> PP_FAIL: empty when each command reaches the CLI of the copy
+pp_reach() {
+  PP_FAIL=''
+  [[ -n "$1" && -n "$pp_c1" && -n "$pp_c2" && "$pp_c3" == *'vault status'* ]] || { PP_FAIL="no path or command (path=$1)"; return; }
+  for pp_cmd in "$pp_c1" "$pp_c2" "$pp_c3"; do
+    pp_cmd="${pp_cmd//<phase>/probe}"
+    pp_o="$(pp_in "$2" "${pp_cmd//<repo>/$1}")"
+    pp_d="${pp_cmd//<repo>/$PP_COPY}"; pp_d="$(pp_in "$2" "$pp_d")"
+    pp_o="${pp_o//$PP_PHYS/$PP_COPY}"
+    [[ "$pp_o" != *'Cannot find module'* && "$pp_o" == "$pp_d" ]] || PP_FAIL="$PP_FAIL [$pp_cmd -> $pp_o]"
+  done
+  pp_o="$(pp_in "$2" "node '$1/_shared/a1-tools.cjs' phantom list-tasks '$WORK/pp-x-cwd/.a1/phases/probe/PLAN.md'")"
+  [[ "$pp_o" == *'rc=0' && "$pp_o" != *'Cannot find module'* ]] || PP_FAIL="$PP_FAIL [list-tasks -> $pp_o]"
+}
+
+pp_i1="$(pp_install_of "$(pp_line_of "$PP_COPY/skills/a1-progress/SKILL.md")")"
+pp_i2="$(pp_install_of "$(pp_line_of "$PP_COPY/agents/a1-victor-verifier.md")")"
+pp_reach "$pp_i1" "$WORK/pp-x-cwd"
+[[ -z "$PP_FAIL" && "$pp_i1" == "$PP_COPY" && "$pp_i2" == "$PP_COPY" && "$PP_COPY" != *a1-specforge* ]] \
+  && ok "PP-X1 variable replaced: the commands of 01-scan.md and Victor reach the CLI of the copy outside the clone" \
+  || bad "PP-X1 (skill=$pp_i1 agent=$pp_i2 copy=$PP_COPY; $PP_FAIL)"
+
+# the fallback command as it stands in the line
+pp_fb="$(printf '%s' "$pp_line" | sed -n 's/.*use the output of `\([^`]*\)`.*/\1/p')"
+mkdir -p "$WORK/pp-x-home/.claude/skills" "$WORK/pp-x-real/.claude/skills/_shared"
+ln -s "$PP_COPY/_shared" "$WORK/pp-x-home/.claude/skills/_shared"
+pp_i3="$( [[ -n "$pp_fb" ]] && grep -qF -- "$pp_line" "$PP_COPY/skills/a1-progress/SKILL.md" && cd "$WORK/pp-x-cwd" && HOME="$WORK/pp-x-home" bash -c "$pp_fb")"
+pp_reach "$pp_i3" "$WORK/pp-x-cwd"
+[[ -z "$PP_FAIL" && "$pp_i3" == "$PP_PHYS" ]] \
+  && ok "PP-X2 symlink layout: the fallback of the line prints the real path of the copy and the commands run" \
+  || bad "PP-X2 (fallback=$pp_fb printed=$pp_i3 want=$PP_PHYS; $PP_FAIL)"
+
+pp_i4="$( [[ -n "$pp_fb" ]] && HOME="$WORK/pp-x-real" bash -c "$pp_fb")"
+[[ -n "$pp_i4" && ! -f "$pp_i4/_shared/a1-tools.cjs" ]] \
+  && ok "PP-X3 _shared as a real directory: the fallback path holds no CLI, so the line says stop and report" \
+  || bad "PP-X3 (printed=$pp_i4)"
+
+# PP-X4: the current directory is a second copy with its own CLI
+mkdir -p "$WORK/pp-x-second/_shared" "$WORK/pp-x-second/.a1/phases/probe"
+echo 'console.log("PP-SECOND-COPY")' > "$WORK/pp-x-second/_shared/a1-tools.cjs"
+cp "$WORK/pp-x-cwd/.a1/phases/probe/PLAN.md" "$WORK/pp-x-second/.a1/phases/probe/PLAN.md"
+pp_out4=''
+for pp_cmd in "$pp_c1" "$pp_c2" "$pp_c3"; do
+  pp_cmd="${pp_cmd//<phase>/probe}"
+  pp_out4="$pp_out4$(pp_in "$WORK/pp-x-second" "${pp_cmd//<repo>/$pp_i1}")"
+done
+[[ -n "$pp_i1" && -n "$pp_c1" && "$pp_out4" != *PP-SECOND-COPY* && "$pp_out4" != *'Cannot find module'* ]] \
+  && ok "PP-X4 inside a second copy the call still runs the CLI of the install" \
+  || bad "PP-X4 (install=$pp_i1 out=$pp_out4)"
 
 # ---------- PP-E: cannot judge ----------
 # pp_cannot <label> <stderr fragment>: exit 2, empty stdout, the reason on stderr
