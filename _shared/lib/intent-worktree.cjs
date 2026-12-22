@@ -44,7 +44,6 @@
 // child-mode path.
 // ---------------------------------------------------------------------------
 
-const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
@@ -53,7 +52,7 @@ const { INTENT_MAX_OPEN_WORKTREES, INTENT_ID_RE, SAFE_PATH_RE } = require('./int
 const { GIT_BIN, GIT_LEADING, runnerEnv, repoConfigProblemAt } = require('./intent-git.cjs');
 const { childDeps } = require('./intent-child.cjs');
 const guard = require('./rm-guard.cjs');
-const { registryTransaction } = require('./worktree-registry.cjs');
+const { registryTransaction, writeRegistryAtomic } = require('./worktree-registry.cjs');
 
 const REGISTRY_FILE = '.a1-worktrees-registry.json';
 const PROJECTS_DIR = 'claude-projects';
@@ -93,14 +92,11 @@ function readIntentRegistry(d) {
   return doc;
 }
 
-// Same bytes as worktree-registry's writeRegistryAtomic, at the passwd home;
-// the temp name carries random bytes, so a stale temp file of an earlier
-// process with the same pid never blocks the write (review m3).
+// worktree-registry's writeRegistryAtomic, at the passwd home: one writer for
+// both sides (random temp name in the registry's lock directory, removed when
+// the rename fails).
 function writeIntentRegistry(reg, d) {
-  const file = registryPath(d);
-  const tmp = `${file}.tmp.${process.pid}.${crypto.randomBytes(4).toString('hex')}`;
-  fs.writeFileSync(tmp, `${JSON.stringify(reg, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
-  fs.renameSync(tmp, file);
+  writeRegistryAtomic(reg, registryPath(d));
 }
 
 // One locked read-modify-write of the passwd home's registry: `mutate` gets the registry as read under the lock and
@@ -227,6 +223,8 @@ function createIntentWorktree(input, deps = {}) {
       return { registry: { ...cur, worktrees: [...cur.worktrees, entry] } };
     });
   } catch (e) {
+    // the registry file is fine, another process held its lock for the whole wait: say so (the owner retries)
+    if (e && e.code === 'A1_LOCK_TIMEOUT') return undo(`registry_busy: ~/${REGISTRY_FILE} is locked by another process`);
     return undo(`registry_unreadable: cannot write ~/${REGISTRY_FILE} (${e.code || e.message})`);
   }
   if (!txn.registry) {

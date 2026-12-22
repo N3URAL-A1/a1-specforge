@@ -64,13 +64,25 @@ const RESERVATIONS_LOCK_FUTURE_SKEW_MS = 60 * 1000;
 // An empty or unparseable lock younger than this (file mtime) is LIVE: its
 // holder may sit between creating the file and writing the payload (a writer
 // of the format before the atomic create, or the no-hard-link fallback).
-// Older ones are stale, so a corrupt file never blocks for good.
-const RESERVATIONS_LOCK_UNPARSEABLE_GRACE_MS = 10 * 1000;
+// Older ones are stale, so a corrupt file never blocks for good. Kept well
+// below RESERVATIONS_LOCK_WAIT_MS: a waiter outlives the grace period and
+// recovers such a lock inside its own wait.
+const RESERVATIONS_LOCK_UNPARSEABLE_GRACE_MS = 2000;
+// A removal claim (see the state model below) older than this (file mtime) is
+// abandoned: its holder crashed inside a section of a few file operations.
+// Below the wait as well, for the same reason.
+const REMOVAL_CLAIM_EXPIRY_MS = 2000;
 // A real payload is ~150 bytes; anything this large is not a lock we wrote.
 const RESERVATIONS_LOCK_MAX_BYTES = 4096;
 const LOCK_TOKEN_BYTES = 16;
 const LOCK_TMP_SUFFIX_CHARS = 8;
 const LOCK_TIMEOUT_CODE = 'A1_LOCK_TIMEOUT';
+// The lock path cannot be used safely (not a regular file, or in a directory
+// the deletion guard refuses): refused at once, never waited on.
+const LOCK_UNSAFE_CODE = 'A1_LOCK_UNSAFE';
+const REMOVAL_CLAIM_INFIX = '.steal.';
+const LOCK_ID_CHARS = 16;
+const OWNER_TOKEN_RE = /^[0-9a-f]{32}$/;
 // link(2) errors of a file system without hard links (exFAT, some network mounts).
 const LINK_UNSUPPORTED_CODES = Object.freeze(['EPERM', 'ENOSYS', 'ENOTSUP', 'EOPNOTSUPP', 'EXDEV', 'EMLINK']);
 
@@ -147,8 +159,25 @@ function readLockBounded(lockPath) {
   }
 }
 
-/** readLockBounded, or null when the file is gone or unreadable. */
+/** What sits at a lock path: null (nothing), 'file' (a regular file), or the
+ * name of anything else. lstat: a symbolic link is never followed. */
+function lockEntryKind(p) {
+  let st;
+  try {
+    st = fs.lstatSync(p);
+  } catch (_e) {
+    return null;
+  }
+  if (st.isFile()) return 'file';
+  if (st.isSymbolicLink()) return 'symbolic link';
+  if (st.isDirectory()) return 'directory';
+  return 'special file';
+}
+
+/** readLockBounded, or null when the entry is gone, unreadable or not a
+ * regular file (a fifo or a link is never opened). */
 function readLockOrNull(lockPath) {
+  if (lockEntryKind(lockPath) !== 'file') return null;
   try {
     return readLockBounded(lockPath);
   } catch (_e) {
@@ -184,7 +213,8 @@ function isUnparseableLockStale(lockPath) {
 
 /** Decide whether an existing `<file>.lock` is stale (safe to reclaim)
  * rather than actively held. Reads the {pid, createdAt, hostname, token} JSON
- * payload written by acquireLockOrThrow. A parseable lock is stale if the
+ * payload written by acquireLockOrThrow. An entry that is not a regular file is never
+ * stale (it is refused by the acquirer). A parseable lock is stale if the
  * owning pid is no longer running (own host only — a foreign host's pid says
  * nothing about processes here, FR-033), if it carries no valid date, or if
  * it is older than RESERVATIONS_LOCK_STALE_MS. An oversized file is stale at
@@ -212,103 +242,259 @@ function isLockStale(lockPath) {
   return ageMs > RESERVATIONS_LOCK_STALE_MS;
 }
 
-/** Remove a file this module created next to the lock (temp file, lock moved
- * aside, the lock itself). The guard root is the lock's directory; a refusal
- * leaves its FAIL line on stderr and the file in place. */
+// ---------------------------------------------------------------------------
+// State model of the lock name L = `<file>.lock` (review round 1 of PR 301).
+//
+//   free          L does not exist.
+//   held-live     L is a regular file with the payload of a holder that
+//                 isLockStale judges live.
+//   held-stale    L exists and isLockStale judges it stale: its pid is dead on
+//                 this host, it is older than 5 minutes, it is unparseable and
+//                 older than the grace period, or it is oversized.
+//   being-removed a fresh removal claim `L.steal.<id>.<n>` exists for the lock
+//                 generation <id> that L holds.
+//
+// Transitions and who may make them:
+//   free -> held-live           any contender, with ONE atomic step: the lock
+//                               appears under L with its full payload
+//                               (createExclusive). Never while L exists.
+//   held-live -> free           only the owner (releaseReservationsLock), and
+//                               only as holder of the removal claim of its own
+//                               generation.
+//   held-live -> held-stale     nobody acts: the holder died or outlived the
+//                               5-minute bound.
+//   held-stale -> being-removed any contender, by creating the removal claim
+//                               of that generation with one atomic step. One
+//                               process gets it.
+//   being-removed -> free       only the claim holder, after it has read L
+//                               again UNDER the claim: still the generation it
+//                               observed and still stale (a steal), or still
+//                               its own token (a release). Otherwise it leaves
+//                               L alone and drops its claim.
+//
+// Nobody ever moves L. Nobody removes L without the removal claim of exactly
+// the generation L holds, and the generation id comes from L's content (the
+// owner token; for a lock without one: a hash of content, mtime and inode), so
+// a claim for a lock that is gone can never remove the lock that came after.
+// A claim is a file of its own name per generation and attempt
+// (`.<n>`): it is created exclusively, never moved, and removed only by its
+// creator or, when the lock of its generation is gone for good, by the claim
+// holder that removed that lock. A claim whose holder crashed expires by
+// mtime; the next claimant takes `.<n+1>`, again with one exclusive create.
+//
+// What this guarantees: at most one process holds L at a time, as long as
+//   (1) every holder finishes within RESERVATIONS_LOCK_STALE_MS (5 minutes) —
+//       a holder that is alive beyond it loses the lock by design;
+//   (2) no process stalls longer than REMOVAL_CLAIM_EXPIRY_MS between the
+//       re-read under its claim and the removal that follows (a few file
+//       operations); a successor may then hold a newer claim, which the
+//       stalled process checks for right before it removes;
+//   (3) all processes run this code on one host and one file system with an
+//       atomic exclusive create (link, or open with O_EXCL). A writer of the
+//       older lock code, or the other host of a synced checkout, is outside
+//       the guarantee.
+// ---------------------------------------------------------------------------
+
+function unsafeLockError(message) {
+  const err = new Error(message);
+  err.code = LOCK_UNSAFE_CODE;
+  return err;
+}
+
+/** Remove a file this module owns next to the lock (temp file, claim, or the
+ * lock itself under its claim). The guard root is the lock's directory.
+ * -> true when the file is gone afterwards. */
 function removeLockFile(target, lockPath) {
   try {
     rmGuard.rmFile(path.resolve(target), { roots: [path.dirname(path.resolve(lockPath))], force: true });
+    return true;
   } catch (_e) {
-    // refused (line on stderr) or not removable — nothing else to do here
+    return false; // refused (line on stderr) or not removable
   }
 }
 
 /** Fallback for a file system without hard links: exclusive create, then the
- * payload. The file is empty for a moment; isUnparseableLockStale keeps it
- * live for that time. -> true when created, false when the lock exists. */
-function createLockWithoutLink(lockPath, payload) {
+ * content. The file is empty for a moment; isUnparseableLockStale keeps a
+ * lock live for that time. -> true when created, false when the name exists. */
+function createWithoutLink(target, content) {
   let fd;
   try {
-    fd = fs.openSync(lockPath, 'wx');
+    fd = fs.openSync(target, 'wx');
   } catch (e) {
     if (e.code === 'EEXIST') return false;
     throw e;
   }
   try {
-    fs.writeFileSync(fd, payload);
+    fs.writeFileSync(fd, content);
   } finally {
     fs.closeSync(fd);
   }
   return true;
 }
 
-/** One attempt to create the lock WITH its content in one atomic step: the
- * payload goes to a unique temp file, linkSync publishes it under the lock
- * name (link fails with EEXIST when the lock exists, and a reader never sees
- * an empty or half-written lock). -> the owner token, or null when the lock
- * is held. */
-function tryCreateLock(lockPath) {
-  const token = crypto.randomBytes(LOCK_TOKEN_BYTES).toString('hex');
-  const payload = lockPayload(token);
-  const tmp = `${lockPath}.new.${process.pid}.${token.slice(0, LOCK_TMP_SUFFIX_CHARS)}`;
-  fs.writeFileSync(tmp, payload, { flag: 'wx' });
+/** Create `target` WITH its content in one atomic step, and only when the
+ * name is free: the content goes to a unique temp file, linkSync publishes it
+ * under the name (link fails with EEXIST when the name exists — also for a
+ * dangling symbolic link — and a reader never sees an empty or half-written
+ * file). -> true when created. */
+function createExclusive(target, content, lockPath) {
+  const tmp = `${target}.new.${process.pid}.${crypto.randomBytes(LOCK_TMP_SUFFIX_CHARS / 2).toString('hex')}`;
+  fs.writeFileSync(tmp, content, { flag: 'wx' });
   try {
-    fs.linkSync(tmp, lockPath);
-    return token;
+    fs.linkSync(tmp, target);
+    return true;
   } catch (e) {
-    if (e.code === 'EEXIST') return null;
+    if (e.code === 'EEXIST') return false;
     if (!LINK_UNSUPPORTED_CODES.includes(e.code)) throw e;
-    return createLockWithoutLink(lockPath, payload) ? token : null;
+    return createWithoutLink(target, content);
   } finally {
     removeLockFile(tmp, lockPath);
   }
 }
 
-/** Put a lock that was moved aside by mistake back under its name — only if
- * the name is still free (link and exclusive copy both fail with EEXIST when
- * a newer lock took the place; that one stays). */
-function restoreLock(aside, lockPath) {
-  try {
-    fs.linkSync(aside, lockPath);
-  } catch (e) {
-    if (!LINK_UNSUPPORTED_CODES.includes(e.code)) return;
-    try { fs.copyFileSync(aside, lockPath, fs.constants.COPYFILE_EXCL); } catch (_e2) { /* a newer lock took the place */ }
-  }
+/** free -> held-live. -> the owner token, or null when L exists. */
+function tryCreateLock(lockPath) {
+  const token = crypto.randomBytes(LOCK_TOKEN_BYTES).toString('hex');
+  return createExclusive(lockPath, lockPayload(token), lockPath) ? token : null;
 }
 
-/** Take a stale lock out of the way. The lock is first moved aside (rename is
- * atomic, so of two reclaimers only one gets it), then checked again: it must
- * still be the content this process observed AND still be stale. Only then is
- * it deleted. If another process replaced the lock in between, the moved file
- * is a live lock: it is put back and nothing is won. The caller creates its
- * own lock afterwards through tryCreateLock, like every other contender. */
-function stealStaleLock(lockPath, observedRaw) {
-  const aside = `${lockPath}.stale.${process.pid}.${crypto.randomBytes(LOCK_TMP_SUFFIX_CHARS / 2).toString('hex')}`;
+/** The id of the lock generation whose content is `raw`: the start of its
+ * owner token, or — for a lock without one (older format, planted, corrupt,
+ * empty) — a hash of content, mtime and inode, so that two such locks with
+ * the same bytes are still two generations. null when the lock is gone. */
+function lockGenerationId(lockPath, raw) {
+  const payload = parseLockPayload(raw);
+  if (payload && typeof payload.token === 'string' && OWNER_TOKEN_RE.test(payload.token)) {
+    return payload.token.slice(0, LOCK_ID_CHARS);
+  }
+  let st;
   try {
-    fs.renameSync(lockPath, aside);
+    st = fs.statSync(lockPath);
   } catch (_e) {
-    return; // already gone, or another reclaimer moved it first
+    return null;
   }
-  if (!(readLockOrNull(aside) === observedRaw && isLockStale(aside))) restoreLock(aside, lockPath);
-  removeLockFile(aside, lockPath);
+  const hash = crypto.createHash('sha256').update(`${raw}\n${st.mtimeMs}\n${st.ino}`).digest('hex');
+  return `x${hash.slice(0, LOCK_ID_CHARS - 1)}`;
 }
 
-/** Acquire the exclusive lock `<file>.lock` for a read-check-write sequence
- * on `file`. Mutual exclusion rests on three rules:
- *   1. the lock appears with its full payload in one atomic step
- *      (tryCreateLock), so no reader ever sees an empty lock of a live holder;
- *   2. a lock is taken over only when isLockStale says so (dead pid on this
- *      host, older than 5 minutes, or unparseable AND older than the grace
- *      period) and stealStaleLock has verified what it moved aside;
- *   3. release removes the lock only while it still carries this
- *      acquisition's owner token.
- * A live holder is waited for up to RESERVATIONS_LOCK_WAIT_MS. Returns the
- * lock path; throws an Error with code A1_LOCK_TIMEOUT when the wait ends
- * without the lock. */
+const claimPath = (lockPath, id, n) => `${lockPath}${REMOVAL_CLAIM_INFIX}${id}.${n}`;
+
+/** The attempt numbers of the removal claims that exist for generation `id`. */
+function claimNumbers(lockPath, id) {
+  const prefix = `${path.basename(lockPath)}${REMOVAL_CLAIM_INFIX}${id}.`;
+  let names;
+  try {
+    names = fs.readdirSync(path.dirname(lockPath));
+  } catch (_e) {
+    return [];
+  }
+  return names
+    .filter((name) => name.startsWith(prefix) && /^[0-9]+$/.test(name.slice(prefix.length)))
+    .map((name) => Number(name.slice(prefix.length)));
+}
+
+/** A claim is abandoned when it is gone, older than the expiry, or dated in
+ * the future beyond the clock skew. */
+function isClaimAbandoned(claim) {
+  let mtimeMs;
+  try {
+    mtimeMs = fs.statSync(claim).mtimeMs;
+  } catch (_e) {
+    return true;
+  }
+  const ageMs = Date.now() - mtimeMs;
+  return ageMs > REMOVAL_CLAIM_EXPIRY_MS || ageMs < -RESERVATIONS_LOCK_FUTURE_SKEW_MS;
+}
+
+/** held-stale / held-live -> being-removed for generation `id`: one exclusive
+ * create (O_EXCL) of the next claim name. A claim has no content — nobody
+ * reads one, its name and mtime say everything — so it needs no temp file and
+ * no link, and a release writes nothing but this one empty file. Refused
+ * while the newest claim of that generation is fresh (its holder is at work).
+ * -> the attempt number, or null. */
+function tryClaimRemoval(lockPath, id) {
+  const top = Math.max(0, ...claimNumbers(lockPath, id));
+  if (top > 0 && !isClaimAbandoned(claimPath(lockPath, id, top))) return null;
+  try {
+    fs.closeSync(fs.openSync(claimPath(lockPath, id, top + 1), 'wx'));
+    return top + 1;
+  } catch (e) {
+    if (e.code === 'EEXIST') return null;
+    throw e;
+  }
+}
+
+/** being-removed -> free, or back. Removes L only as holder of the removal
+ * claim of generation `id`, only when `stillRemovable()` — evaluated UNDER
+ * the claim — says L is still that generation in a removable state, and only
+ * while no newer claim exists (this process then stalled past the expiry).
+ * After a removal the claims of that generation are moot and go with it;
+ * otherwise only this attempt's own claim is dropped. -> true when L was
+ * removed by this call. */
+function removeUnderClaim(lockPath, id, stillRemovable) {
+  const mine = tryClaimRemoval(lockPath, id);
+  if (mine === null) return false;
+  let removed = false;
+  try {
+    const newest = () => Math.max(0, ...claimNumbers(lockPath, id));
+    removed = stillRemovable() && newest() === mine && removeLockFile(lockPath, lockPath);
+    return removed;
+  } finally {
+    const drop = removed ? claimNumbers(lockPath, id).filter((n) => n <= mine) : [mine];
+    for (const n of drop) removeLockFile(claimPath(lockPath, id, n), lockPath);
+  }
+}
+
+/** held-stale -> free for the lock this process observed as `observedRaw`.
+ * Under the claim the lock must still be that generation (same content, same
+ * id) and still stale. A lock that another process took over in the meantime
+ * is a different generation: it is not touched. -> true when removed. */
+function removeStaleLock(lockPath, observedRaw) {
+  const id = lockGenerationId(lockPath, observedRaw);
+  if (id === null) return false;
+  return removeUnderClaim(lockPath, id, () => {
+    const raw = readLockOrNull(lockPath);
+    return raw === observedRaw && lockGenerationId(lockPath, raw) === id && isLockStale(lockPath);
+  });
+}
+
+/** Refuse a lock path that cannot be used safely, before anything is created:
+ * a directory the deletion guard does not accept as a root (the account home,
+ * `/` …) — a lock or temp file there could never be removed again. The
+ * guard's own FAIL line names the reason. */
+function assertLockDirUsable(lockPath) {
+  const dir = path.dirname(path.resolve(lockPath));
+  try {
+    rmGuard.assertRemovable(path.resolve(lockPath), { roots: [dir] });
+  } catch (e) {
+    if (!(e instanceof rmGuard.RmGuardError)) throw e;
+    throw unsafeLockError(
+      `cannot lock ${lockPath}: the deletion guard refuses its directory ${dir} (${e.reason}), so a lock there could never be removed — use a file in a subdirectory`
+    );
+  }
+}
+
+/** Refuse a lock entry that is not a regular file (symbolic link, directory,
+ * fifo …): it is not a lock this code wrote, it is never read, waited on or
+ * removed. */
+function assertRegularLock(lockPath) {
+  const kind = lockEntryKind(lockPath);
+  if (kind === null || kind === 'file') return;
+  throw unsafeLockError(`lock path ${lockPath} is a ${kind}, not a regular file — refusing to use or remove it; check it and remove it by hand`);
+}
+
+/** Acquire the lock `<file>.lock` for a read-check-write sequence on `file`
+ * (state model and its exact guarantee: the comment block above). The lock is
+ * created with its payload in one atomic step; a stale lock is removed only
+ * under the removal claim of its generation; a live holder is waited for up
+ * to RESERVATIONS_LOCK_WAIT_MS. Returns the lock path. Throws an Error with
+ * code A1_LOCK_TIMEOUT when the wait ends without the lock, and with code
+ * A1_LOCK_UNSAFE (at once) when the lock path is not usable. */
 function acquireLockOrThrow(file) {
   const dir = path.dirname(file);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   const lockPath = `${file}.lock`;
+  assertLockDirUsable(lockPath);
   const deadline = Date.now() + RESERVATIONS_LOCK_WAIT_MS;
   do {
     const token = tryCreateLock(lockPath);
@@ -316,11 +502,9 @@ function acquireLockOrThrow(file) {
       heldLocks.set(path.resolve(lockPath), token);
       return lockPath;
     }
+    assertRegularLock(lockPath);
     const observed = readLockOrNull(lockPath);
-    if (observed !== null && isLockStale(lockPath)) {
-      stealStaleLock(lockPath, observed);
-      continue;
-    }
+    if (observed !== null && isLockStale(lockPath) && removeStaleLock(lockPath, observed)) continue;
     sleepSyncMs(RESERVATIONS_LOCK_POLL_MS + Math.floor(Math.random() * RESERVATIONS_LOCK_POLL_JITTER_MS));
   } while (Date.now() < deadline);
   const err = new Error(
@@ -332,14 +516,14 @@ function acquireLockOrThrow(file) {
 }
 
 /** acquireLockOrThrow for the CLI commands: returns the lock path on success;
- * calls fail() (exit 1) on timeout so callers never proceed without the lock.
- * The returned string goes to releaseReservationsLock / exitWithLock /
- * emitExitWithLock / failWithLock. */
+ * calls fail() (exit 1) on a timeout or an unusable lock path, so callers
+ * never proceed without the lock. The returned string goes to
+ * releaseReservationsLock / exitWithLock / emitExitWithLock / failWithLock. */
 function acquireReservationsLock(file) {
   try {
     return acquireLockOrThrow(file);
   } catch (e) {
-    if (!e || e.code !== LOCK_TIMEOUT_CODE) throw e;
+    if (!e || (e.code !== LOCK_TIMEOUT_CODE && e.code !== LOCK_UNSAFE_CODE)) throw e;
     return fail(e.message);
   }
 }
@@ -351,16 +535,23 @@ function lockOwnerToken(lockPath) {
   return payload && typeof payload.token === 'string' ? payload.token : null;
 }
 
-/** Release a lock acquired by THIS process. A no-op when this process does
- * not hold the path, when the lock is gone, or when the file carries another
- * owner's token (the lock was taken over: it is somebody else's now). */
+/** held-live -> free by the owner. A no-op when this process does not hold
+ * the path. The token check and the removal both run under the removal claim
+ * of this acquisition's generation, so no stealer can act between them; when
+ * a stealer holds that claim (the lock outlived the 5-minute bound), or the
+ * file carries another owner's token (it was taken over), nothing is removed:
+ * the lock is somebody else's business now. Never throws. */
 function releaseReservationsLock(lockPath) {
   const key = path.resolve(String(lockPath));
   const token = heldLocks.get(key);
   if (token === undefined) return;
   heldLocks.delete(key);
-  if (lockOwnerToken(key) !== token) return;
-  removeLockFile(key, key);
+  try {
+    removeUnderClaim(key, token.slice(0, LOCK_ID_CHARS), () => lockOwnerToken(key) === token);
+  } catch (e) {
+    // A release runs on exit paths and must not throw. The lock stays; it names this pid and is taken over once the process is gone.
+    process.stderr.write(`warning: could not release lock ${key} (${e.code || e.message}); it is recovered after this process ends\n`);
+  }
 }
 
 /** process.exit() does NOT run try/finally blocks in Node, so every exit
@@ -595,6 +786,7 @@ module.exports = {
   acquireLockOrThrow,
   acquireReservationsLock,
   LOCK_TIMEOUT_CODE,
+  LOCK_UNSAFE_CODE,
   releaseReservationsLock,
   exitWithLock,
   emitExitWithLock,

@@ -159,16 +159,17 @@ sec('locks.cjs acquire then release (219) and stale reclaim with a failed rename
   L.push(`acquired: ${lock} tree ${JSON.stringify(tree(s.dir))}`);
   K.releaseReservationsLock(lock);
   L.push(`released: tree ${JSON.stringify(tree(s.dir))}`);
-  // a stale lock (garbage content, older than the grace period) is moved aside by rename before it is deleted; the
-  // first rename throws, the acquirer tries again and wins, and neither a moved lock nor a temp file is left
+  // a stale lock (garbage content, older than the grace period) is removed in place under the removal claim of its
+  // generation (review round 1 of PR 301: it is never moved); the first removal throws, the acquirer drops its claim,
+  // tries again and wins, and neither a claim nor a temp file is left
   fs.writeFileSync(`${file}.lock`, 'not json');
   aged(`${file}.lock`, 60 * 1000);
-  const realRename = fs.renameSync;
+  const realUnlink = fs.unlinkSync;
   let n = 0;
-  fs.renameSync = function patched(a, b) { if (String(b).includes('.stale.') && n < 1) { n += 1; throw new Error('EXDEV injected'); } return realRename.call(fs, a, b); };
+  fs.unlinkSync = function patched(a) { if (String(a) === `${file}.lock` && n < 1) { n += 1; throw new Error('EIO injected'); } return realUnlink.call(fs, a); };
   let got;
-  try { got = capture(() => K.acquireReservationsLock(file)); } finally { fs.renameSync = realRename; }
-  L.push(`reclaim of an old unparseable lock after one failed rename (${n} injected): exit ${got.exit} threw ${got.threw || '-'} value ${got.value === `${file}.lock`} tree ${JSON.stringify(tree(s.join('res')))}`);
+  try { got = capture(() => K.acquireReservationsLock(file)); } finally { fs.unlinkSync = realUnlink; }
+  L.push(`reclaim of an old unparseable lock after one failed removal (${n} injected): exit ${got.exit} threw ${got.threw || '-'} value ${got.value === `${file}.lock`} tree ${JSON.stringify(tree(s.join('res')))}`);
   K.releaseReservationsLock(`${file}.lock`);
   L.push(`released: tree ${JSON.stringify(tree(s.join('res')))}`);
 });
@@ -515,18 +516,11 @@ function withMkdtemp(dir, fn) {
 { // locks.cjs
   const K = mod('locks.cjs');
   let s = scene('site-locks-219'); let H = siteHome(s);
-  // Rewritten with bug 2026-10-21-locks-empty-lockfile-stolen (release is owner-checked, the reclaim moves the stale lock aside):
-  // both sites now run on a lock this process holds, directly in the stubbed account home, where the guard refuses every removal.
-  const named = (dir, part) => fs.readdirSync(dir).some((n) => n.includes(part));
-  siteCheck('site locks.cjs releaseReservationsLock (and the temp file of the acquire)', { home: H, reason: PROTECTED, lines: 2, kept: () => exists(H, 'canary.txt') && exists(H, 'own.json.lock') && named(H, 'own.json.lock.new.'), run: () => {
-    K.releaseReservationsLock(K.acquireReservationsLock(path.join(H, 'own.json')));
-  } });
-  s = scene('site-locks-196'); H = siteHome(s);
-  const file196 = path.join(H, 'r.json');
-  fs.writeFileSync(`${file196}.lock`, 'not json');
-  aged(`${file196}.lock`, 60 * 1000);
-  siteCheck('site locks.cjs stale lock moved aside and the temp files', { home: H, reason: PROTECTED, lines: 3, kept: () => exists(H, 'canary.txt') && named(H, 'r.json.lock.stale.') && named(H, 'r.json.lock.new.'), run: () => {
-    K.acquireReservationsLock(file196);
+  // Rewritten in review round 1 of PR 301: a lock in a directory the guard refuses as a root (here the stubbed account home)
+  // could never be removed, so the acquire now refuses BEFORE it creates anything. The former two site checks (release and
+  // moved-aside lock in the home, each leaving files behind) are unreachable; this one replaces them.
+  siteCheck('site locks.cjs acquire in a guard-protected directory: refused before anything is created', { home: H, reason: PROTECTED, lines: 1, kept: () => fs.readdirSync(H).join(',') === 'canary.txt', run: () => {
+    K.acquireReservationsLock(path.join(H, 'own.json'));
   } });
   s = scene('site-locks-365'); H = siteHome(s);
   fs.writeFileSync(s.join('p.lock'), '{}');

@@ -7,7 +7,7 @@ release of a path that is a directory: no throw, tree ["d dir.json.lock/","f res
 == locks.cjs acquire then release (219) and stale reclaim with a failed rename (196)
 acquired: <W>/s2-locks-acquire/res/r.json.lock tree ["d res/","f res/r.json.lock","d tmp/"]
 released: tree ["d res/","d tmp/"]
-reclaim of an old unparseable lock after one failed rename (1 injected): exit null threw - value true tree ["f r.json.lock"]
+reclaim of an old unparseable lock after one failed removal (1 injected): exit null threw - value true tree ["f r.json.lock"]
 released: tree []
 
 == locks.cjs writeAllOrNothing success: write, overwrite, delete (365), rmdir (366)

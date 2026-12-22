@@ -5,6 +5,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
+const rmGuard = require('./rm-guard.cjs');
 
 const WORKTREE_STATUSES = new Set(['prepared', 'active', 'handoff', 'cleaned']);
 const WORKTREE_EXIT_MODES = new Set(['keep', 'discard', 'handoff']);
@@ -31,12 +32,38 @@ function readRegistry(p = worktreeRegistryPath()) {
   }
 }
 
-// The temp name carries random bytes: a stale temp file of an earlier process
-// with the same pid never collides, and two writers never share one.
+/** The registry's lock directory, created when missing. Anything else under
+ * that name (a file, a symbolic link) is refused with one clear error (code
+ * A1_LOCK_UNSAFE) instead of a failing mkdir or a lock taken somewhere else. */
+function ensureRegistryLockDir(registryFile) {
+  const dir = `${registryFile}${REGISTRY_LOCK_DIR_SUFFIX}`;
+  let st = null;
+  try { st = fs.lstatSync(dir); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  if (st === null) {
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  }
+  if (st.isDirectory()) return dir;
+  const kind = st.isSymbolicLink() ? 'a symbolic link' : 'a file';
+  const err = new Error(`worktree registry lock: ${dir} is ${kind}, not a directory — check it and remove it by hand`);
+  err.code = 'A1_LOCK_UNSAFE';
+  throw err;
+}
+
+// The temp file lives in the registry's lock directory (same file system, a
+// sibling of the registry) and carries random bytes: two writers never share
+// one, and a failed rename can remove it again — in the account home itself
+// the deletion guard would refuse that.
 function writeRegistryAtomic(reg, p = worktreeRegistryPath()) {
-  const tmp = `${p}.tmp.${process.pid}.${crypto.randomBytes(REGISTRY_TMP_RANDOM_BYTES).toString('hex')}`;
+  const dir = ensureRegistryLockDir(p);
+  const tmp = path.join(dir, `${REGISTRY_LOCK_NAME}.tmp.${process.pid}.${crypto.randomBytes(REGISTRY_TMP_RANDOM_BYTES).toString('hex')}`);
   fs.writeFileSync(tmp, JSON.stringify(reg, null, 2) + '\n', { encoding: 'utf8', flag: 'wx' });
-  fs.renameSync(tmp, p);
+  try {
+    fs.renameSync(tmp, p);
+  } catch (e) {
+    try { rmGuard.rmFile(tmp, { roots: [dir], force: true }); } catch (_e2) { /* refused: the guard's line is on stderr */ }
+    throw e;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -72,14 +99,17 @@ function registryLockTarget(registryFile) {
  * key of its result, when there is one. Returns the mutator's result.
  * opts: { file, read, write } — defaults are this module's registry path,
  * readRegistry and writeRegistryAtomic (intent-worktree passes its own).
- * Throws what read/mutate/write throw, and an Error with code A1_LOCK_TIMEOUT
- * when the lock is not free in time; the lock is released on every way out.
+ * Throws what read/mutate/write throw, an Error with code A1_LOCK_TIMEOUT
+ * when the lock is not free in time, and one with code A1_LOCK_UNSAFE when the
+ * lock directory or the lock entry is not what it must be; the lock is
+ * released on every way out.
  */
 function registryTransaction(mutate, opts = {}) {
   const { acquireLockOrThrow, releaseReservationsLock } = require('./locks.cjs');
   const file = opts.file || worktreeRegistryPath();
   const read = opts.read || (() => readRegistry(file));
   const write = opts.write || ((reg) => writeRegistryAtomic(reg, file));
+  ensureRegistryLockDir(file);
   const lock = acquireLockOrThrow(registryLockTarget(file));
   try {
     const out = mutate(read());
@@ -90,13 +120,14 @@ function registryTransaction(mutate, opts = {}) {
   }
 }
 
-/** registryTransaction for the CLI commands: a lock timeout is a user-facing
- * error (stderr line, exit 1), not an internal one. Runs outside any lock. */
+/** registryTransaction for the CLI commands: a lock timeout or an unusable
+ * lock path is a user-facing error (stderr line, exit 1), not an internal
+ * one. Runs outside any lock. */
 function registryTransactionOrExit(mutate) {
   try {
     return registryTransaction(mutate);
   } catch (e) {
-    if (!e || e.code !== 'A1_LOCK_TIMEOUT') throw e;
+    if (!e || (e.code !== 'A1_LOCK_TIMEOUT' && e.code !== 'A1_LOCK_UNSAFE')) throw e;
     process.stderr.write(`error: ${e.message}\n`);
     return process.exit(1);
   }

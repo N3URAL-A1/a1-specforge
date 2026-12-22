@@ -7,10 +7,12 @@
 #   contention   the lock is created empty and filled in a second step, an unparseable lock counts as stale
 #   claims       `check reservations --claim` reads and writes without the lock
 #   held lock    same: the claim path ignores a lock a live process holds
+#   crash holders, planter   (review round 1, red on e49bbc3) a stale lock is moved or removed by name without the
+#                removal claim: two of the waiting contenders then both take the dead holder's lock over
 # No sleep proves anything here: the contenders share a start time and the rounds are bounded.
 
 LK_LOCKS="$REPO_ROOT/_shared/lib/locks.cjs"
-LK_UNIT_CASES=16
+LK_UNIT_CASES=25
 LK_PROCS=8
 LK_ITERATIONS=150
 LK_ROUNDS=3
@@ -18,6 +20,19 @@ LK_CLAIMS=20
 LK_SAME_CLAIMANTS=4
 LK_SAME_ROUNDS=10
 LK_START_DELAY_MS=400
+# crash-holder contention (review round 1 of PR 301)
+# (measured on e49bbc3: about one round in four has a marker collision; one planter round in three loses updates
+# or ends with every worker timed out on a lock nobody holds)
+LK_CRASH_ROUNDS=10
+LK_CRASH_PARALLEL=16
+LK_CRASH_WORKERS=96
+LK_CRASH_ITERATIONS=3
+LK_CRASH_EVERY=2
+LK_CRASH_DEADLINE_MS=90000
+LK_PLANT_ROUNDS=6
+LK_PLANT_PROCS=16
+LK_PLANT_ITERATIONS=100
+LK_PLANT_PAUSE_US=200
 mk_workdir LK_WORK lock
 
 lk_expect() { # name expected actual
@@ -56,6 +71,36 @@ for lk_round in $(seq 1 "$LK_ROUNDS"); do
   done
   lk_wait_all "${lk_pids[@]}"
   lk_expect "contention round $lk_round: failed workers | counter | lock files left" "0|$((LK_PROCS * LK_ITERATIONS))|0" "$LK_BAD|$(cat "$lk_d/counter")|$(lk_leftovers "$lk_d")"
+done
+
+# --- crash holders: 16 contenders at a time, every second worker exits while it holds the lock. Each holder creates an
+# exclusive marker inside its critical section; a marker that already exists is a second holder. No collision, no
+# failed (timed out) worker, no wedge before the deadline, counter = completed increments, no claim/temp/marker left. ---
+for lk_round in $(seq 1 "$LK_CRASH_ROUNDS"); do
+  lk_d="$LK_WORK/crash-$lk_round"
+  lk_json="$(node "$DIR/lock-crash-driver.cjs" "$LK_LOCKS" "$lk_d" "$LK_CRASH_PARALLEL" "$LK_CRASH_WORKERS" "$LK_CRASH_ITERATIONS" "$LK_CRASH_EVERY" "$LK_CRASH_DEADLINE_MS" 2>"$LK_WORK/crash-$lk_round.err")"
+  lk_got="$(node -e 'let j;try{j=JSON.parse(process.argv[1])}catch(e){process.stdout.write("no result");process.exit(0)}
+    process.stdout.write([j.collisions,j.failed,j.wedged,j.counter===j.completed&&j.completed>0,j.left.length].join("|")+" (counter "+j.counter+" of "+j.completed+(j.errors.length?"; "+j.errors.join(" / "):"")+")")' "$lk_json" 2>&1)"
+  lk_expect "crash holders round $lk_round: collisions | failed | wedged | counter = completed | files left" "0|0|false|true|0" "${lk_got%% (*}"
+  echo "      crash holders round $lk_round: $lk_got"
+done
+
+# --- stale-lock planter: a helper plants a dead holder's lock whenever the name is free, so 16 contenders meet a stale
+# lock again and again and all try to take it over at the same time. The counter must not lose an update. ---
+for lk_round in $(seq 1 "$LK_PLANT_ROUNDS"); do
+  lk_d="$LK_WORK/plant-$lk_round"; mkdir -p "$lk_d"; printf '0' > "$lk_d/counter"
+  lk_start="$(LK_DELAY="$LK_START_DELAY_MS" node -e 'process.stdout.write(String(Date.now() + Number(process.env.LK_DELAY)))')"
+  node "$DIR/lock-planter.cjs" "$lk_d/res.json" "$lk_d/stop" "$lk_start" "$LK_PLANT_PAUSE_US" > "$lk_d/planted.out" 2>&1 &
+  lk_planter="$!"
+  lk_pids=()
+  for lk_p in $(seq 1 "$LK_PLANT_PROCS"); do
+    node "$DIR/lock-worker.cjs" "$LK_LOCKS" "$lk_d/res.json" "$lk_d/counter" "$LK_PLANT_ITERATIONS" "$lk_start" > "$lk_d/worker-$lk_p.out" 2>&1 &
+    lk_pids+=("$!")
+  done
+  lk_wait_all "${lk_pids[@]}"
+  : > "$lk_d/stop"; wait "$lk_planter"
+  lk_planted="$(cat "$lk_d/planted.out")"
+  lk_expect "stale-lock planter round $lk_round: failed workers | counter | stale locks were planted" "0|$((LK_PLANT_PROCS * LK_PLANT_ITERATIONS))|yes" "$LK_BAD|$(cat "$lk_d/counter")|$([[ "$lk_planted" =~ ^[0-9]+$ && "$lk_planted" -gt "$LK_PLANT_PROCS" ]] && echo yes || echo "no ($lk_planted)")"
 done
 
 # --- parallel claims of distinct values: every claim is kept ---

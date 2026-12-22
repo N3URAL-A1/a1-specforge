@@ -10,7 +10,7 @@
 
 RL_PREPARES=12
 RL_ROUNDS=3
-RL_HOME_CASES=3
+RL_HOME_CASES=4
 RL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 rl_entries() { node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).worktrees.length))' "$1" 2>&1; }
@@ -56,6 +56,13 @@ OUT=$(A1_WORKTREE_REGISTRY="$rl_reg" node "$TOOLS" pr mark-status no-such-entry 
 A1_WORKTREE_REGISTRY="$rl_reg" node "$TOOLS" worktree gc > /dev/null 2>&1
 assert_eq "registry writers release: enter | pr mark-status | failed mark-status exit | after fail and gc" "0|0|1|0" "$rl_after_enter|$rl_after_pr|$EX|$(rl_leftovers "$rl_reg")"
 assert_eq "registry writers: status after enter, handoff, mark-status" "in-review" "$(node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(String((r.worktrees.find((w)=>w.id===process.argv[2])||{}).status))' "$rl_reg" "$rl_id" 2>&1)"
+
+# --- <registry>.lockdir exists as a file: one clear error, exit 1, nothing written (review round 1 of PR 301) ---
+rl_reg="$WORK/rl-registry-lockdir-file.json"
+printf 'x' > "$rl_reg.lockdir"
+OUT=$(A1_WORKTREE_REGISTRY="$rl_reg" node "$TOOLS" worktree prepare "$rl_repo" rl-lockdir-file 2>&1); EX=$?
+assert_eq "registry lock dir is a file: exit | names it | registry written" "1|yes|no" \
+  "$EX|$(printf '%s' "$OUT" | grep -q 'lockdir is a file, not a directory' && echo yes || echo no)|$([[ -e "$rl_reg" ]] && echo yes || echo no)"
 
 # --- the registry directly in the account home (stubbed to a scene dir): see registry-lock-home.cjs ---
 mkdir -p "$WORK/rl-home"
