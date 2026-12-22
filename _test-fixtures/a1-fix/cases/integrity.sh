@@ -69,7 +69,11 @@ ic_lock() {
   while [[ $# -ge 2 ]]; do body+="$sep\"$1\": \"$(ic_sha "$2" | cut -c1-"$len")\""; sep=", "; shift 2; done
   if [[ "$schema" == 2 ]]; then printf '{"schema": 2, "host": "h1", "generated_at": "2026-12-22T00:00:00Z", "hashes": {%s}}\n' "$body" >"$out"
   else printf '{"generated_at": "2026-12-22T00:00:00Z", "hashes": {%s}}\n' "$body" >"$out"; fi
+  # a schema-2 host lock comes with the audit line its own write would have left
+  local audit="${out%.json}.audit.jsonl"
+  if [[ "$schema" == 2 && "$out" == */agents.lock.*.json && ! -e "$audit" && ! -L "$audit" ]]; then ic_seed >"$audit"; fi
 }
+ic_seed() { printf '%s\n' '{"action":"refresh-all","by":"owner","id":"r-seed"}'; }
 ic_walk() { OUT="$(node "$IC_DRIVER" "$IC_LIB" walk "$AG" "$SK" "$@" 2>&1)"; RC=$?; }
 ic_check() { OUT="$(node "$IC_DRIVER" "$IC_LIB" check "$AG" "$SK" "$IC/lock.json" 2>&1)"; RC=$?; }
 # ic_is <name> <js expression over d>: the driver output is JSON and the expression is true
@@ -137,7 +141,7 @@ ic_scope_cases() {
   ic_tree w6
   ic_file "$AG/a.md"; mkfifo "$AG/pipe.md"; ln -s /dev/null "$AG/dev.md"
   ic_walk
-  ic_is "IC-W6 a FIFO and a device are not opened, no entries and not unreadable" "d.keys.join() === 'agents/a.md' && d.unreadable.length === 0"
+  ic_is "IC-W6 a FIFO and a device are not opened: no entries, listed as unreadable" "d.keys.join() === 'agents/a.md' && d.unreadable.join() === 'agents/dev.md,agents/pipe.md'"
 }
 
 ic_compare_cases() {
@@ -346,7 +350,7 @@ ic_unusable_cases() {
 
   ic_env_base u6; printf '{broken\n' >"$AUDIT"
   ic_unusable "IC-U6 an invalid audit line" "d.reason === 'audit_unusable' && d.lock_schema === 2"
-  ic_env_base u6b; mkdir "$AUDIT"
+  ic_env_base u6b; ic_away "$AUDIT"; mkdir "$AUDIT"
   ic_unusable "IC-U6 the audit path is a directory" "d.reason === 'audit_unusable'"
   ic_env_base u6c; printf '%s\n' '{"action":"refresh","by":"agent","id":"r-1"}' >"$AUDIT"; printf '{"action":"refre' >>"$AUDIT"
   ic_unusable "IC-U6 a half line at the end" "d.reason === 'audit_unusable'"
@@ -422,7 +426,8 @@ ic_drv() {
 }
 # ic_entry <key>: the value in the host lock, "-" when there is no entry
 ic_entry() { node -e 'const h = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).hashes; process.stdout.write(Object.prototype.hasOwnProperty.call(h, process.argv[2]) ? h[process.argv[2]] : "-")' "$HOSTLOCK" "$1"; }
-ic_audit_count() { [[ -f "$AUDIT" ]] && grep -c . "$AUDIT" || echo 0; }
+# lines written by the code under test (the seeded one does not count)
+ic_audit_count() { { grep -v '"id":"r-seed"' "$AUDIT" 2>/dev/null || true; } | grep -c .; }
 # ic_true <name> <command...>: the command succeeds
 ic_true() { local name="$1"; shift; if "$@"; then assert "$name" 1; else assert "$name" 0; results+=("      output (rc ${RC:-}): ${OUT:0:600} ${ERR:-}"); fi; }
 ic_unchanged() { [[ "$(ic_canon)" == "$BEFORE" ]]; }
@@ -552,8 +557,8 @@ ic_audit_cases() {
   ic_ref_base a1; ic_file "$AG/a.md" changed
   ic_refresh agents/a.md
   ic_true "IC-A1 exactly one audit line" test "$(ic_audit_count)" = 1
-  OUT="$(cat "$AUDIT")"
-  ic_is "IC-A1 audit fields" "Object.keys(d).join() === 'id,ts,host,by,action,scope,reason,changes' && /^r-[0-9a-f]{12}$/.test(d.id) && !isNaN(Date.parse(d.ts)) && d.host === '$IC_HOST' && d.by === 'agent' && d.action === 'refresh' && d.scope === 'fix-x' && d.reason === 'agent text updated in commit abc1234'"
+  OUT="$(tail -n 1 "$AUDIT")"
+  ic_is "IC-A1 audit fields" "Object.keys(d).join() === 'id,ts,host,by,action,scope,reason,changes,scope_dirs' && /^r-[0-9a-f]{12}$/.test(d.id) && !isNaN(Date.parse(d.ts)) && d.host === '$IC_HOST' && d.by === 'agent' && d.action === 'refresh' && d.scope === 'fix-x' && d.reason === 'agent text updated in commit abc1234'"
   ic_is "IC-A1 one change for agents/a.md" "d.changes.length === 1 && d.changes[0].file === 'agents/a.md' && d.changes[0].new === '$(ic_sha "$AG/a.md")' && /^[0-9a-f]{64}$/.test(d.changes[0].old)"
 
   ic_ref_base a2; ic_file "$AG/a.md" changed
@@ -562,9 +567,9 @@ ic_audit_cases() {
   ic_is "IC-A2 a failing append: audit_write_failed" "d.code === 2 && r.reason === 'audit_write_failed'"
   ic_true "IC-A2 the lock is unchanged" ic_unchanged
 
-  ic_ref_base a3; ic_file "$AG/a.md" changed; mkdir "$AUDIT"
+  ic_ref_base a3; ic_file "$AG/a.md" changed; ic_away "$AUDIT"; mkdir "$AUDIT"
   ic_refused "IC-A3 the audit path is a directory" audit_unusable --refresh agents/a.md --reason r
-  ic_ref_base a3b; ic_file "$AG/a.md" changed; printf '' >"$IC/elsewhere"; ln -s "$IC/elsewhere" "$AUDIT"
+  ic_ref_base a3b; ic_file "$AG/a.md" changed; printf '' >"$IC/elsewhere"; ic_away "$AUDIT"; ln -s "$IC/elsewhere" "$AUDIT"
   ic_refused "IC-A3 a planted audit link" audit_unusable --refresh agents/a.md --reason r
   ic_true "IC-A3 nothing is written through the link" test ! -s "$IC/elsewhere"
 
@@ -586,9 +591,9 @@ ic_audit_cases() {
   local case_
   for case_ in 'owner|{"isTty":true,"context":null}' 'agent|{"isTty":false,"context":null,"scope":"fix-x"}' \
     'agent|{"isTty":true,"context":"environment: CLAUDECODE","scope":"fix-x"}' 'agent|{"isTty":true,"context":"throw","scope":"fix-x"}'; do
-    ic_ref_base a6; ic_away "$AUDIT" 2>/dev/null; ic_file "$AG/a.md" "changed for ${case_#*|}"
+    ic_ref_base a6; ic_seed >"$AUDIT"; ic_file "$AG/a.md" "changed for ${case_#*|}"
     ic_drv "${case_#*|}" --refresh agents/a.md --reason r
-    OUT="$(cat "$AUDIT" 2>/dev/null)"
+    OUT="$(tail -n 1 "$AUDIT")"
     ic_is "IC-A6 by is derived: ${case_#*|} -> ${case_%%|*}" "d.by === '${case_%%|*}'"
   done
 }
@@ -727,7 +732,7 @@ ic_owner_cases() {
   BEFORE="$(ic_canon)"; ic_all
   ic_is "IC-O9 an unreadable file in scope: entry_unreadable, no question" "d.code === 2 && r.reason === 'entry_unreadable' && d.asked === 0"
   ic_true "IC-O9 nothing is written" ic_unchanged
-  ic_ref_base o9b; mkdir "$AUDIT"
+  ic_ref_base o9b; ic_away "$AUDIT"; mkdir "$AUDIT"
   BEFORE="$(ic_canon)"; ic_all
   ic_is "IC-O9 the audit path is a directory: audit_write_failed" "d.code === 2 && r.reason === 'audit_write_failed'"
   ic_true "IC-O9 the lock is unchanged" ic_unchanged
@@ -928,8 +933,8 @@ ic_message_cases() {
   local old new id want
   old="$(ic_sha "$AG/a.md" | cut -c1-12)"; ic_file "$AG/a.md" "new agent text"; new="$(ic_sha "$AG/a.md" | cut -c1-12)"
   ic_refresh agents/a.md
-  id="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8").trim()).id)' "$AUDIT")"
-  want="[lock-refresh:$id] host=$IC_HOST scope=fix-x file=agents/a.md old=$old new=$new reason=agent text updated in commit abc1234"
+  id="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8").trim().split("\n").pop()).id)' "$AUDIT")"
+  want="[lock-refresh:$id] host=$IC_HOST scope=fix-x file=\"agents/a.md\" old=$old new=$new reason=\"agent text updated in commit abc1234\""
   ic_is "IC-M1 the message names host, scope, key, 12 hex of both hashes and the reason" "d.notify.route === 'report' && d.notify.message === '$want'"
 
   ic_file "$AG/a.md" third
@@ -941,15 +946,15 @@ ic_message_cases() {
 
   ic_file "$AG/new.md"
   ic_drv '{"isTty":false,"scope":"fix-x"}' --refresh agents/new.md --reason r
-  ic_is "IC-M3 a new file: old=none" "r.notify.message.includes('file=agents/new.md old=none new=')"
+  ic_is "IC-M3 a new file: old=none" "r.notify.message.includes('file=\"agents/new.md\" old=none new=')"
   ic_away "$AG/new.md"
   ic_drv '{"isTty":false,"scope":"fix-x"}' --refresh agents/new.md --reason r
-  ic_is "IC-M3 a deleted file: new=none" "/file=agents\/new.md old=[0-9a-f]{12} new=none reason=r$/.test(r.notify.message)"
+  ic_is "IC-M3 a deleted file: new=none" "/file=\"agents\/new.md\" old=[0-9a-f]{12} new=none reason=\"r\"$/.test(r.notify.message)"
 
   local odd=$'b\nc.md'
   ic_file "$AG/$odd"
   ic_drv '{"isTty":false,"scope":"fix-x"}' --refresh "agents/$odd" --reason r
-  ic_is "IC-M4 a control character in the key is escaped: one line" "d.code === 3 && !r.notify.message.includes(String.fromCharCode(10)) && r.notify.message.includes('file=agents/b<U+000a>c.md ')"
+  ic_is "IC-M4 a control character in the key is escaped: one line" "d.code === 3 && !r.notify.message.includes(String.fromCharCode(10)) && r.notify.message.includes('file=\"agents/b' + String.fromCharCode(92) + 'u{a}c.md\" ')"
 
   ic_env m5; ic_file "$AG/a.md"; ic_file "$SK/s1/SKILL.md"
   ic_all
@@ -987,6 +992,8 @@ ic_text_cases() {
   done
 }
 
+. "$(dirname "${BASH_SOURCE[0]}")/integrity-review.sh"
+
 run_integrity_cases() {
   ic_scope_cases
   ic_compare_cases
@@ -1009,4 +1016,5 @@ run_integrity_cases() {
   ic_retro_cases
   ic_message_cases
   ic_text_cases
+  run_integrity_review_cases
 }

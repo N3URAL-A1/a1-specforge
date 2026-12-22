@@ -28,11 +28,13 @@ const AUDIT_AUTHORS = Object.freeze(['owner', 'agent']);
 const REASON_MAX = 300;
 const TTY_PATH = '/dev/tty';
 const ANSWER_MAX_BYTES = 64;
+const NOTE_REFRESH = 'one known cause per entry: `a1-tools fix integrity-check --refresh <entry key> --reason "<why>" --phase fix-<bug-slug>`';
 const NOTE_REFRESH_ALL = 'the owner runs `a1-tools fix integrity-check --refresh-all --reason "<why>"` in a terminal';
 const NO_BASELINE_HINT = 'no baseline for this host: the owner runs `a1-tools fix integrity-check --refresh-all --reason "<why>"` in a terminal';
 
 const isExcluded = (name) => name.startsWith('.') || name === MODULES_DIR || name === LEARNING_FILE;
 const sha256Hex = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
+const isInScope = (name) => name.toLowerCase().endsWith(SCOPE_SUFFIX);
 
 // Reads a regular file without ever blocking on a FIFO that replaced it after the stat.
 function readRegularFile(file) {
@@ -53,19 +55,32 @@ function visit(walk, full, key, ancestors) {
     link = fs.lstatSync(full);
     stat = link.isSymbolicLink() ? fs.statSync(full) : link;
   } catch (e) {
-    const danglingOtherFile = link && e.code === 'ENOENT' && !key.endsWith(SCOPE_SUFFIX);
+    const danglingOtherFile = link && e.code === 'ENOENT' && !isInScope(key);
     if (!danglingOtherFile) walk.unreadable.push(key);
     return;
   }
   if (stat.isDirectory()) {
     walkDirectory(walk, full, key, ancestors);
-  } else if (stat.isFile() && key.endsWith(SCOPE_SUFFIX)) {
+  } else if (isInScope(key)) {
     try {
+      // a FIFO, device or socket makes readRegularFile (or the open before it) throw
       walk.files.set(key, sha256Hex(readRegularFile(full)));
     } catch (_e) {
       walk.unreadable.push(key);
     }
   }
+}
+
+// A name that is not UTF-8 decodes to U+FFFD and may collide with another file: never hashed, and reported
+// when it could be in scope (an .md name, or a directory or link).
+function reportUndecodable(walk, dir, bytes, key) {
+  let stat = null;
+  try {
+    stat = fs.lstatSync(Buffer.concat([Buffer.from(`${dir}${path.sep}`), bytes]));
+  } catch (_e) {
+    // what cannot even be looked at is reported too
+  }
+  if (stat === null || !stat.isFile() || isInScope(key)) walk.unreadable.push(key);
 }
 
 // Loop guard: only a directory that is its own ancestor is skipped, so a second link to an already walked
@@ -76,20 +91,24 @@ function walkDirectory(walk, dir, key, ancestors) {
   try {
     real = fs.realpathSync(dir);
     if (ancestors.includes(real)) return;
-    names = fs.readdirSync(dir).filter((name) => !isExcluded(name)).sort();
+    names = fs.readdirSync(dir, { encoding: 'buffer' })
+      .map((bytes) => ({ bytes, name: bytes.toString('utf8') }))
+      .filter(({ name }) => !isExcluded(name))
+      .sort((a, b) => (a.name < b.name ? -1 : Number(a.name > b.name)));
   } catch (e) {
     // a role directory that does not exist holds no files; anything else is reported
     if (!(ancestors.length === 0 && e.code === 'ENOENT')) walk.unreadable.push(key);
     return;
   }
-  for (const name of names) {
+  for (const { bytes, name } of names) {
     if (walk.exceeded) return;
     if (walk.entries >= walk.limit) {
       walk.exceeded = true;
       return;
     }
     walk.entries += 1;
-    visit(walk, path.join(dir, name), `${key}/${name}`, [...ancestors, real]);
+    if (Buffer.from(name, 'utf8').equals(bytes)) visit(walk, path.join(dir, name), `${key}/${name}`, [...ancestors, real]);
+    else reportUndecodable(walk, dir, bytes, `${key}/${name}`);
   }
 }
 
@@ -153,7 +172,7 @@ function compare({ scope, lock, host, agentRefreshes = [] }) {
     removed: removed.sort(),
     unreadable: [...scope.unreadable].sort(),
     agent_refreshes: [...agentRefreshes],
-  });
+  }, drift ? { hint: lock.schema === 1 ? `this lock is the legacy one: ${NOTE_REFRESH_ALL}` : NOTE_REFRESH } : {});
 }
 
 // The fixed field set of a result (FR-009); `extra` is `hint` or `reason` when the status is not ok.
@@ -180,9 +199,17 @@ const hostId = (hostname) => String(hostname).toLowerCase().split('.')[0].replac
 
 const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-// Control characters and Unicode line separators never reach a human-facing line as they are.
-const UNPRINTABLE_RE = new RegExp('[\\x00-\\x1f\\x7f-\\x9f' + String.fromCharCode(0x2028, 0x2029) + ']', 'g');
-const oneLine = (text) => String(text).replace(UNPRINTABLE_RE, (c) => `<U+${c.charCodeAt(0).toString(16).padStart(4, '0')}>`);
+// Control, format and line separator characters never reach a human-facing line as they are.
+const oneLine = (text) => String(text).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (c) => `<U+${c.codePointAt(0).toString(16).padStart(4, '0')}>`);
+
+// The same allowlist as the owner listings: anything it would not show as it is comes out as \u{hex}.
+const visible = (value) => require('./intent-approve.cjs').terminalSafe(value);
+const quoted = (value) => `"${visible(value).replace(/"/g, '\\"')}"`;
+
+// Result JSON without raw DEL, C1, format or line separator characters; parsing gives the same values.
+const escapeUnit = (unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, '0')}`;
+const printedJson = (result) => `${JSON.stringify(result, null, 2)
+  .replace(/[\x7f-\x9f\p{Cf}\p{Zl}\p{Zp}]/gu, (c) => c.split('').map(escapeUnit).join(''))}\n`;
 
 function parseLock(file, bytes) {
   let doc;
@@ -239,13 +266,13 @@ function parseAuditLine(text) {
  * @returns {{unusable: boolean, refreshes: Object[]}} the agent refreshes, oldest first
  */
 function readAudit(file, { acknowledged = false } = {}) {
-  const unusable = { unusable: true, refreshes: [] };
+  const unusable = { unusable: true, empty: false, refreshes: [] };
   let text;
   try {
     if (!fs.lstatSync(file).isFile()) return unusable;
     text = readRegularFile(file).toString('utf8');
   } catch (e) {
-    return e.code === 'ENOENT' ? { unusable: false, refreshes: [] } : unusable;
+    return e.code === 'ENOENT' ? { unusable: false, empty: true, refreshes: [] } : unusable;
   }
   const refreshes = [];
   let older = false;
@@ -261,8 +288,11 @@ function readAudit(file, { acknowledged = false } = {}) {
       older = true;
     } else if (line.by === 'agent') refreshes.push(openRefresh(line));
   }
-  return { unusable: false, refreshes: refreshes.reverse() };
+  return { unusable: false, empty: text.trim() === '', refreshes: refreshes.reverse() };
 }
+
+// Every write of a schema-2 host lock follows its audit line, so one without any line has lost its history.
+const auditLost = (hostLock, audit) => hostLock?.schema === LOCK_SCHEMA && audit.empty;
 
 // The repo-local store of the main checkout (parent of the git common dir), or null when git names no such
 // directory: a submodule or a bare repository keeps the store of the current checkout.
@@ -315,17 +345,35 @@ function storeOfHost(deps) {
   };
 }
 
-const walkDirs = ({ agentsDir, skillsDir }) => walkScope({
-  agentsDir: agentsDir || path.join(os.homedir(), '.claude', 'agents'),
-  skillsDir: skillsDir || path.join(os.homedir(), '.claude', 'skills'),
+const defaultDir = (role) => path.join(os.homedir(), '.claude', role);
+const effectiveDirs = ({ agentsDir, skillsDir }) => ({
+  agents: path.resolve(agentsDir || defaultDir('agents')),
+  skills: path.resolve(skillsDir || defaultDir('skills')),
 });
+const walkDirs = (dirs) => {
+  const { agents, skills } = effectiveDirs(dirs);
+  return walkScope({ agentsDir: agents, skillsDir: skills });
+};
+
+// `{scope_dirs}` when another directory than the default is checked, so that it never goes unnoticed.
+function scopeNote(dirs) {
+  const used = effectiveDirs(dirs);
+  const isDefault = SCOPE_ROLES.every((role) => used[role] === path.resolve(defaultDir(role)));
+  return isDefault ? {} : { scope_dirs: used };
+}
 
 /** The library entry: never ends the process on drift, no baseline or an unusable lock. */
-function runIntegrityCheck({ agentsDir, skillsDir, deps = {} } = {}) {
+const runIntegrityCheck = ({ agentsDir, skillsDir, deps = {} } = {}) => ({
+  ...checkHost({ agentsDir, skillsDir, deps }),
+  ...scopeNote({ agentsDir, skillsDir }),
+});
+
+function checkHost({ agentsDir, skillsDir, deps }) {
   const { host, hostLockPath, legacyLockPath, auditPath } = storeOfHost(deps);
   const lock = readLock(hostLockPath) ?? readLock(legacyLockPath);
   const audit = readAudit(auditPath);
-  const lockReason = lock?.reason ?? (audit.unusable ? 'audit_unusable' : null);
+  const lost = auditLost(lock?.path === hostLockPath ? lock : null, audit);
+  const lockReason = lock?.reason ?? (audit.unusable || lost ? 'audit_unusable' : null);
   if (lockReason !== null) {
     const fields = { status: 'lock_unusable', host, lock_path: lock?.path ?? hostLockPath, lock_schema: lock?.schema, lock_generated_at: lock?.generated_at, agent_refreshes: audit.refreshes };
     return checkResult(fields, { reason: lockReason });
@@ -359,7 +407,7 @@ function parseRefreshArgs(args) {
       continue;
     }
     if (!VALUE_FLAGS.includes(name)) return null;
-    // a missing value is kept as null so that each flag reports it in its own words
+    // a missing value is kept as null and refused by the flag that needs one
     const next = args[i + 1];
     const takesNext = inline === undefined && next !== undefined && !next.startsWith('--');
     flags.set(name, inline ?? (takesNext ? next : null));
@@ -367,10 +415,21 @@ function parseRefreshArgs(args) {
   }
   const forms = Number(flags.has('refresh')) + Number(flags.has('refresh-all'));
   if (forms !== 1 || flags.has('fix-id') || flags.get('refresh') === null) return null;
-  return { flags };
+  return dirFlagsValid(args) ? { flags } : null;
 }
 
-const isReason = (text) => typeof text === 'string' && text.length > 0 && [...text].length <= REASON_MAX && oneLine(text) === text;
+// A directory flag without a value would silently check, and record, the default directory.
+const dirFlagsValid = (args) => args.every((arg, i) => {
+  if (arg === '--agents-dir' || arg === '--skills-dir') return Boolean(args[i + 1]) && !args[i + 1].startsWith('--');
+  return arg !== '--agents-dir=' && arg !== '--skills-dir=';
+});
+
+// the backslash is left out of the comparison: the allowlist doubles it
+function isReason(text) {
+  if (typeof text !== 'string' || text.length === 0 || [...text].length > REASON_MAX) return false;
+  const bare = text.split('\\').join('');
+  return visible(bare) === bare;
+}
 
 // ---------- refresh: who calls, what is refused, what is written ----------
 
@@ -427,7 +486,7 @@ const lockDocument = ({ host, hashes, generatedAt, now }) => ({
 function record(ctx, { action, changes, hashes, generatedAt }) {
   const id = `r-${crypto.randomBytes(6).toString('hex')}`;
   const now = new Date().toISOString();
-  const line = { id, ts: now, host: ctx.host, by: ctx.by, action, scope: ctx.scope, reason: ctx.reason, changes };
+  const line = { id, ts: now, host: ctx.host, by: ctx.by, action, scope: ctx.scope, reason: ctx.reason, changes, ...scopeNote(ctx.dirs) };
   try {
     (ctx.deps.appendAudit || appendAuditLine)(ctx.auditPath, line);
   } catch (_e) {
@@ -472,9 +531,9 @@ function massCounts(changes) {
 // One line; every value from disk or from the command line is escaped.
 function refreshMessage(ctx, id, action, changes) {
   const what = action === 'refresh-all'
-    ? `refresh-all: ${massCounts(changes)} lock=${oneLine(ctx.hostLockPath)}`
-    : changes.map((c) => `file=${oneLine(c.file)} old=${shortHash(c.old)} new=${shortHash(c.new)}`).join(' ');
-  return `[lock-refresh:${id}] host=${ctx.host} scope=${oneLine(ctx.scope ?? 'none')} ${what} reason=${ctx.reason}`;
+    ? `refresh-all: ${massCounts(changes)} lock=${visible(ctx.hostLockPath)}`
+    : changes.map((c) => `file=${quoted(c.file)} old=${shortHash(c.old)} new=${shortHash(c.new)}`).join(' ');
+  return `[lock-refresh:${id}] host=${ctx.host} scope=${visible(ctx.scope ?? 'none')} ${what} reason=${quoted(ctx.reason)}`;
 }
 
 // Who the run has to tell. Nothing is sent here; a probe that fails means the final report.
@@ -507,7 +566,8 @@ function singleRefreshState(ctx) {
   if (lock.reason !== undefined) return { reason: lock.reason };
   // the first baseline is the owner's: a host lock without schema 2 is none
   if (lock.schema !== LOCK_SCHEMA) return { reason: 'no_host_lock', hint: NOTE_REFRESH_ALL };
-  return readAudit(ctx.auditPath).unusable ? { reason: 'audit_unusable' } : { lock };
+  const audit = readAudit(ctx.auditPath);
+  return audit.unusable || auditLost(lock, audit) ? { reason: 'audit_unusable' } : { lock };
 }
 
 // A key that lies on or below an unreadable path cannot be judged, so it is never taken as deleted.
@@ -577,6 +637,15 @@ function massChanges(lock, scope) {
   });
 }
 
+// Where a write really lands: links in the directory resolved; a store that does not exist yet stays as named.
+function resolvedPath(file) {
+  try {
+    return path.join(fs.realpathSync(path.dirname(file)), path.basename(file));
+  } catch (_e) {
+    return path.resolve(file);
+  }
+}
+
 // What the owner reads before the question. Names and reasons come from disk, so every value is escaped.
 function listingText(ctx, { lock, audit }, changes) {
   const { terminalSafe } = require('./intent-approve.cjs');
@@ -584,6 +653,10 @@ function listingText(ctx, { lock, audit }, changes) {
   return [
     `fix integrity-check --refresh-all on host ${ctx.host}`,
     `reason: ${terminalSafe(ctx.reason)}`,
+    `host lock: ${terminalSafe(resolvedPath(ctx.hostLockPath))}`,
+    `audit file: ${terminalSafe(resolvedPath(ctx.auditPath))}`,
+    ...Object.entries(scopeNote(ctx.dirs).scope_dirs ?? {}).map(([role, dir]) => `not the default ${role} directory: ${terminalSafe(dir)}`),
+    ...(auditLost(lock, audit) ? ['the audit file is missing or empty: earlier refreshes cannot be shown'] : []),
     ...(lock?.reason ? [`the host lock is unusable (${terminalSafe(lock.reason)}) and is replaced`] : []),
     ...(audit.unusable ? ['the audit file is unusable: its lines are acknowledged unread'] : []),
     `${changes.length} change(s), key: old -> new`,
@@ -675,15 +748,17 @@ function runRefresh({ args, deps = {} }) {
   if (!isReason(flags.get('reason'))) return refused(host, 'reason_invalid', `--reason needs one line of 1 to ${REASON_MAX} characters`);
   const notOwner = ownerRefusal(deps);
   if (flags.has('refresh-all') && notOwner !== null) return refused(host, notOwner);
+  const dirs = { agentsDir: flags.get('agents-dir'), skillsDir: flags.get('skills-dir') };
   const ctx = {
     ...storeOfHost(deps),
     deps,
-    dirs: { agentsDir: flags.get('agents-dir'), skillsDir: flags.get('skills-dir') },
+    dirs,
     reason: flags.get('reason'),
     scope: runScope(deps),
     by: notOwner === null ? 'owner' : 'agent',
   };
-  return flags.has('refresh-all') ? refreshAll(ctx) : refreshOne(ctx, flags.get('refresh'));
+  const outcome = flags.has('refresh-all') ? refreshAll(ctx) : refreshOne(ctx, flags.get('refresh'));
+  return { ...outcome, result: { ...outcome.result, ...scopeNote(dirs) } };
 }
 
 // The one stderr line of a check that does not pass.
@@ -699,6 +774,7 @@ function stderrNotes(result) {
   const open = result.agent_refreshes?.length ?? 0;
   const lines = [
     ...(result.status === 'ok' ? [] : [summaryLine(result)]),
+    ...(result.scope_dirs ? [`fix integrity-check scope: not the default directories: agents=${oneLine(result.scope_dirs.agents)} skills=${oneLine(result.scope_dirs.skills)}`] : []),
     ...(open === 0 ? [] : [`fix integrity-check: ${open} unacknowledged agent refresh(es), listed in agent_refreshes`]),
   ];
   return lines.map((line) => `${line}\n`).join('');
@@ -710,4 +786,4 @@ function exitCodeFor(result) {
   return result.status === 'mismatch' || result.status === 'no_baseline' ? 1 : 2;
 }
 
-module.exports = { walkScope, resolveLegacyKeys, compare, exitCodeFor, runIntegrityCheck, runRefresh, isRefreshCall, lockStoreDir, stderrNotes, refreshesOfRun };
+module.exports = { walkScope, resolveLegacyKeys, compare, exitCodeFor, runIntegrityCheck, runRefresh, isRefreshCall, dirFlagsValid, printedJson, lockStoreDir, stderrNotes, refreshesOfRun };

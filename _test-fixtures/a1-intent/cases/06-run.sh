@@ -124,6 +124,8 @@ w6_baseline() {
   local d="$VAULT/pattern/a1-learnings/_canonical"
   mkdir -p "$d"
   printf '{"schema": 2, "host": "%s", "generated_at": "2026-12-22T00:00:00Z", "hashes": {}}\n' "$(w6_hostid)" >"$d/agents.lock.$(w6_hostid).json"
+  # a schema-2 host lock is usable only with the audit line its write left behind
+  printf '%s\n' '{"action":"refresh-all","by":"owner","id":"r-seed"}' >"$d/agents.lock.$(w6_hostid).audit.jsonl"
 }
 
 # w6_clean_registry — marks every registry entry `cleaned` (as the owner's

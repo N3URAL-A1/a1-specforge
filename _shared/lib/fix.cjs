@@ -6,7 +6,7 @@ const path = require('path');
 const { BUG_STATUSES, BUG_SEVERITIES } = require('./status-constants.cjs');
 const { usage } = require('./help.cjs');
 const { emitExit } = require('./emit-exit.cjs');
-const { runIntegrityCheck, runRefresh, isRefreshCall, exitCodeFor, stderrNotes, refreshesOfRun } = require('./fix-integrity.cjs');
+const { runIntegrityCheck, runRefresh, isRefreshCall, dirFlagsValid, printedJson, exitCodeFor, stderrNotes, refreshesOfRun } = require('./fix-integrity.cjs');
 const {
   vaultRoot,
   peekVaultRoot,
@@ -282,7 +282,7 @@ function fixRetroEntryCheck(fixId) {
 }
 
 function emitRetroFailure(code, result, message) {
-  emitExit(code, JSON.stringify(result, null, 2) + '\n', `fix integrity-check: ${message}\n`);
+  emitExit(code, printedJson(result), `fix integrity-check: ${message}\n`);
   return result;
 }
 
@@ -293,7 +293,7 @@ function refreshesOfFix(fixId) {
 }
 
 // Ids and keys come from disk; control characters are shown, never passed through.
-const printable = (value) => String(value).replace(/\p{Cc}|\p{Zl}|\p{Zp}/gu, (c) => `<U+${c.charCodeAt(0).toString(16).padStart(4, '0')}>`);
+const printable = (value) => String(value).replace(/\p{Cc}|\p{Cf}|\p{Zl}|\p{Zp}/gu, (c) => `<U+${c.codePointAt(0).toString(16).padStart(4, '0')}>`);
 
 // A refresh is named when one line of the store holds both its id and its entry key.
 function unnamedRefreshes(refreshes, text) {
@@ -306,12 +306,17 @@ function unnamedRefreshes(refreshes, text) {
 // spec 060: a refresh (or a refused one) ends with the module's exit code; 3 means recorded
 function cmdFixIntegrityRefresh(args) {
   const { code, result, note } = runRefresh({ args });
-  emitExit(code, JSON.stringify(result, null, 2) + '\n', stderrNotes(result) + (note ? `${note}\n` : ''));
+  emitExit(code, printedJson(result), stderrNotes(result) + (note ? `${note}\n` : ''));
   return result;
 }
 
 function cmdFixIntegrityCheck(args) {
   if (isRefreshCall(args)) return cmdFixIntegrityRefresh(args);
+  if (!dirFlagsValid(args)) {
+    const result = { status: 'usage_error', reason: 'arguments_invalid' };
+    emitExit(2, printedJson(result), 'fix integrity-check: --agents-dir and --skills-dir need a value\n');
+    return result;
+  }
   const flags = parseFlags(args, {
     'agents-dir': 'value',
     'skills-dir': 'value',
@@ -321,8 +326,8 @@ function cmdFixIntegrityCheck(args) {
   // spec 060: a check that does not pass ends with its own exit code, which the gate log records
   const result = runIntegrityCheck({ agentsDir: flags['agents-dir'], skillsDir: flags['skills-dir'] });
   const code = exitCodeFor(result);
-  if (code !== 0) emitExit(code, JSON.stringify(result, null, 2) + '\n', stderrNotes(result));
-  else process.stderr.write(stderrNotes(result)); // the facade prints the result and ends with 0
+  // printed here for every code: the facade's own print would not escape; its later emit is a no-op
+  emitExit(code, printedJson(result), stderrNotes(result));
   return result;
 }
 
