@@ -52,6 +52,19 @@ text, once). While the route is `oskar` and the question is open, do not switch 
 
 Free text from Oskar counts only as `other`; it is never mapped to an option automatically.
 
+## Round limit question
+
+The stop of gate `review-round-limit` has its own question class, bound to the repository root, the `--phase` scope and the kind of
+`review round`. The options are fixed (`simplify`, `split`, `accept`) and the first sentence of the question is built from the binding;
+`--question` only adds context. Run it from the work tree of the stop:
+
+`node <repo>/_shared/a1-tools.cjs owner ask --class round-limit --scope <scope> --kind <plan|pr> --recommended <simplify|split|accept> --question "<open findings>" --session "$CLAUDE_CODE_SESSION_ID"`
+
+On `route=oskar` follow the Flow above up to the answer, then pass the qid to `review round --kind <kind> --qid <qid> --transcript <path> --phase <scope>`
+instead of step 4: it runs the same checks as `owner verify` and consumes the question. Calling `owner verify` first uses the qid up
+(`already_used`). On `route=dialog` ask with `AskUserQuestion` and record with `review round --decision <label> --dialog-unverified`; that
+record is not a proof and is shown as `dialog-unverified` in the gate log and the Verlauf block.
+
 ## Dialog only (never routed)
 
 These classes are never sent to `owner ask`. They go straight to `AskUserQuestion`:

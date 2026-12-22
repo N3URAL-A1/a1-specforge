@@ -9,7 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { newRepo, cli, head, commit, readLog, writeFindings, ROOT, t, assert, summary } = require('./gate-lib.cjs');
+const { newRepo, cli, head, commit, readLog, writeFindings, legacyRound, ROOT, t, assert, summary } = require('./gate-lib.cjs');
 
 const LIB = path.join(ROOT, '_shared', 'lib');
 const roundLib = require(path.join(LIB, 'review-round.cjs'));
@@ -49,15 +49,14 @@ function sweepRound(repo, n, unfixed) {
   const r = cli(repo, ['review', 'sweep', '--kind', 'pr', '--round', String(n), '--file', `sweep-${n}.json`, '--phase', SCOPE]);
   assert(r.code === 0, `sweep ${n}: exit ${r.code} ${r.out}${r.err}`.slice(0, 300));
 }
-const counts = (repo, b, m) => cli(repo, ['review', 'round', '--kind', 'pr', '--blockers', String(b), '--majors', String(m), '--phase', SCOPE]);
 const MAJOR = { major: [{ class: 'fail-open' }] };
 const STEP = {
   C: (repo) => findingsRound(repo, {}),
   m: (repo) => findingsRound(repo, { minor: [{}] }),
   M: (repo) => findingsRound(repo, MAJOR),
   X: (repo) => { const r = findingsRound(repo, MAJOR); assert(r.code === 1 && J(r).state === 'owner_decision_pending', `X not refused: ${r.out}`.slice(0, 200)); },
-  L: (repo) => { const r = counts(repo, 0, 0); assert(r.code === 0, 'legacy round'); },
-  D: (repo) => { const r = cli(repo, ['review', 'round', '--kind', 'pr', '--decision', 'simplify', '--phase', SCOPE]); assert(r.code === 0, `decision: ${r.out}${r.err}`.slice(0, 200)); },
+  L: (repo) => legacyRound(repo, SCOPE, 'pr', 0, 0),
+  D: (repo) => { const r = cli(repo, ['review', 'round', '--kind', 'pr', '--decision', 'simplify', '--dialog-unverified', '--phase', SCOPE]); assert(r.code === 0, `decision: ${r.out}${r.err}`.slice(0, 200)); },
 };
 function chain(label, steps) {
   const repo = newRepo(label);
@@ -115,9 +114,22 @@ t('VC-LEGACY counts-only rounds before the first --findings round are counted as
 });
 t('VC-DECISIONS owner decisions appear in order', () => {
   const a = renderOut(chain('vc-dec', 'MSMDMSMXD'));
-  assert(a.includes('rounds=4 rows=4 legacy=0 decisions=simplify,simplify\n'), a);
+  assert(a.includes('rounds=4 rows=4 legacy=0 decisions=simplify:dialog-unverified,simplify:dialog-unverified\n'), a);
 });
 const CHAINS = ['C', 'm', 'MSC', 'MSm', 'MSMD', 'MSMXD', 'MSMDC', 'MSMDMSC', 'LC', 'LLC', 'LLm', 'LMSC', 'LLMSMD', 'CC', 'CCC', 'MSCmC', 'MSMXXD', 'MSMDMSMXD', 'LCCMSC', 'mmMSC'];
+t('VC-DECISION-NO-PROOF a decision line written before the proof existed renders without a suffix and its block checks green', () => {
+  const repo = chain('vc-old', 'MSM');
+  const gateLog = require(path.join(ROOT, '_shared', 'lib', 'gate-log.cjs'));
+  const ctx = gateLog.gitContext(repo);
+  gateLog.appendGateLine({
+    root: ctx.root, commonDir: ctx.commonDir, scope: SCOPE, gateId: 'review-round-limit', verdict: 'pass', exitCode: 0, headSha: head(repo),
+    extra: { round_kind: 'pr', round_decision: 'split' },
+  });
+  const out = renderOut(repo);
+  assert(out.includes('decisions=split\n'), out);
+  const c = V(repo, 'check', ['--kind', 'pr', '--pr-body-file', body(repo, 'b.md', out)]);
+  assert(c.code === 0 && J(c).verifiable === true, `${c.code} ${c.out}`.slice(0, 200));
+});
 t('VC-CHAINS-20 for 20 chains `rounds` equals roundRecords(...).length, `legacy` the rounds without rows_sha, and the block checks green', () => {
   assert(CHAINS.length === 20, 'chain table');
   for (const spec of CHAINS) {
@@ -125,7 +137,7 @@ t('VC-CHAINS-20 for 20 chains `rounds` equals roundRecords(...).length, `legacy`
     const recs = roundLib.roundRecords(readLog(repo, SCOPE), 'pr');
     const legacy = recs.filter((r) => typeof r.rows_sha !== 'string').length;
     const nd = spec.split('').filter((c) => c === 'D').length;
-    const want = `v1 rounds=${recs.length} rows=${rowsOf(repo).filter((r) => r.t === 'finding').length} legacy=${legacy} decisions=${nd === 0 ? 'none' : Array(nd).fill('simplify').join(',')}`;
+    const want = `v1 rounds=${recs.length} rows=${rowsOf(repo).filter((r) => r.t === 'finding').length} legacy=${legacy} decisions=${nd === 0 ? 'none' : Array(nd).fill('simplify:dialog-unverified').join(',')}`;
     const out = renderOut(repo);
     assert(out.split('\n')[3] === want, `${spec}: ${out.split('\n')[3]} want ${want}`);
     const f = body(repo, 'b.md', `intro\n\n${out}`);
@@ -144,7 +156,7 @@ t('VC-TOO-MANY-ROWS more than 500 rows: exit 1 too_many_rows', () => {
 });
 t('VC-MODEL-INVALID a chain the grammar cannot carry (100 rounds): exit 2 model_invalid JSON, no stack trace', () => {
   const repo = newRepo('vc-model');
-  for (let i = 0; i < 100; i += 1) assert(counts(repo, 0, 0).code === 0, 'legacy round');
+  for (let i = 0; i < 100; i += 1) legacyRound(repo, SCOPE, 'pr', 0, 0);
   const r = V(repo, 'render', ['--kind', 'pr']);
   assert(r.code === 2 && J(r).reason === 'model_invalid' && J(r).detail === 'header', `${r.code} ${r.out}`.slice(0, 200));
   assert(!/\n\s+at /.test(r.err) && !/Error:/.test(r.out + r.err), r.err.slice(0, 200));

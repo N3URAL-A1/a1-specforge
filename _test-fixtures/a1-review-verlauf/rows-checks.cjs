@@ -224,11 +224,11 @@ t('RW-EXCLUDE-SECOND an info/exclude that holds only the old pattern gets the ro
   const file = path.join(ctx.commonDir, 'info', 'exclude');
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, `# seed\n${OLD_PATTERN}\n`);
-  const r = cli(repo, ['review', 'round', '--kind', 'pr', '--blockers', '0', '--majors', '1', '--phase', SCOPE]);
+  const r = cli(repo, ['review', 'round', '--kind', 'plan', '--blockers', '0', '--majors', '1', '--phase', 'phase-excl']);
   assert(r.code === 0, `exit ${r.code} ${r.err}`);
   const lines = fs.readFileSync(file, 'utf8').split('\n');
   assert(lines.filter((l) => l === OLD_PATTERN).length === 1 && lines.filter((l) => l === ROWS_PATTERN).length === 1, lines.join('|'));
-  cli(repo, ['review', 'round', '--kind', 'pr', '--blockers', '0', '--majors', '0', '--phase', SCOPE]);
+  cli(repo, ['review', 'round', '--kind', 'plan', '--blockers', '0', '--majors', '0', '--phase', 'phase-excl']);
   assert(fs.readFileSync(file, 'utf8').split('\n').filter((l) => l === ROWS_PATTERN).length === 1, 'pattern added twice');
   assert(gateLog().EXCLUDE_PATTERNS.join() === [OLD_PATTERN, ROWS_PATTERN].join() && gateLog().EXCLUDE_PATTERN === OLD_PATTERN, 'exports');
 });

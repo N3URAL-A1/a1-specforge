@@ -7,7 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { newRepo, cli, head, commit, readLog, writeFindings, writeBlock, t, assert, summary } = require('./gate-lib.cjs');
+const { newRepo, cli, head, commit, readLog, writeFindings, writeBlock, legacyRound, t, assert, summary } = require('./gate-lib.cjs');
 
 const SCOPE = 'pr-1';
 const CANARY = 'A1-CANARY-7f3a9c';
@@ -43,10 +43,12 @@ t('RD-FINDINGS-EQ-COUNTS --findings gives the same state, exit and JSON as the c
   const a = newRepo('rd-eq-a');
   const b = newRepo('rd-eq-b');
   const ra = round1(a, THREE);
+  legacyRound(b, SCOPE, 'pr', 0, 0); // the counts-only form lives on only in a chain that already has such a round
   const rb = CO(b, 1, 2, 3);
   assert(ra.code === rb.code && ra.code === 0, `exit ${ra.code}/${rb.code}`);
   const { findings, ...rest } = J(ra);
-  assert(JSON.stringify(rest) === JSON.stringify(J(rb)), `json differs ${JSON.stringify(rest)} vs ${rb.out}`);
+  const plain = (o) => JSON.stringify({ ...o, scope_first_seen: undefined }); // only the seeded chain has a first line
+  assert(plain(rest) === plain(J(rb)), `json differs ${JSON.stringify(rest)} vs ${rb.out}`);
   assert(Array.isArray(findings) && findings.length === 6, 'findings list');
   const line = readLog(a, SCOPE).pop();
   assert(line.round_minors === 3 && line.round_blockers === 1 && line.round_majors === 2 && /^[0-9a-f]{64}$/.test(line.rows_sha), JSON.stringify(line));

@@ -106,7 +106,7 @@ function modelRows(rows) {
 
 const decisionsOf = (records, kind) => records
   .filter((r) => r.gate === GATE && r.round_kind === kind && r.verdict !== 'error' && typeof r.round_decision === 'string')
-  .map((r) => r.round_decision);
+  .map((r) => (typeof r.round_proof === 'string' ? `${r.round_decision}:${r.round_proof}` : r.round_decision));
 
 /** The model of a scope: rounds and legacy from the chain, decisions in order, rows from the pinned file. */
 function loadModel(root, scope, kind) {

@@ -5,6 +5,8 @@
 //
 //   owner ask --question <text> --option <label> --option <label> [...] --recommended <label>
 //             [--class decision|excluded] [--kind <name>] [--header <text>] [--session <id>] [--repo <path>]
+//   owner ask --class round-limit --scope <scope> --kind plan|pr --recommended simplify|split|accept
+//             [--question <context>] [--session <id>] [--repo <path>]   (fields and question: owner-round-class.cjs)
 //
 // Order of checks (a refusal never causes a route probe):
 //   1. syntax (unknown flag, missing value)                                  exit 2
@@ -30,6 +32,7 @@ const text = require('./owner-text.cjs');
 const audit = require('./owner-audit.cjs');
 const route = require('./owner-route.cjs');
 const OH = require('./xprov-owner-home.cjs');
+const RC = require('./owner-round-class.cjs');
 
 const EXIT_OK = 0;
 const EXIT_USAGE = 2;
@@ -39,9 +42,9 @@ const MIN_OPTIONS = 2;
 const MAX_OPTIONS = 8;
 const TTL_MS = 24 * 60 * 60 * 1000;
 const QID_TRIES = 3;
-const CLASSES = Object.freeze(['decision', 'excluded']);
+const CLASSES = Object.freeze(['decision', 'excluded', RC.ROUND_CLASS]);
 const REQUEST_KINDS = Object.freeze(['permit', 'waiver']);
-const FLAGS = Object.freeze(['question', 'option', 'recommended', 'class', 'kind', 'header', 'session', 'repo']);
+const FLAGS = Object.freeze(['question', 'option', 'recommended', 'class', 'kind', 'header', 'session', 'repo', 'scope']);
 const FORMAT_RE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\p{Cf}]/gu;
 const REPEATABLE_FLAG = 'option';   // every other flag is single-valued: a repeat is a usage error, never "the last one wins"
 const XPROV_RE = /^xprov/;
@@ -91,10 +94,12 @@ function refuse(event, reason, sha) {
   if (!r.ok) err(`audit line not written (${r.reason})`);
 }
 
-/** { problem } or { question, options, recommended } (cleaned). */
+/** { problem } or { question, options, recommended } (cleaned); class round-limit also { repo, binding }. */
 function validate(flags) {
   const cls = first(flags, 'class');
   if (cls !== undefined && !CLASSES.includes(cls)) return { problem: `unknown class (expected ${CLASSES.join(' or ')})` };
+  if (cls === RC.ROUND_CLASS) return RC.askFields(flags, process.cwd());
+  if (flags.scope) return { problem: `--scope belongs to class ${RC.ROUND_CLASS}` };
   const question = first(flags, 'question');
   if (question === undefined || text.cleanText(question).trim() === '') return { problem: '--question is required' };
   const options = (flags.option || []).map(text.cleanText);
@@ -119,10 +124,11 @@ function buildRecord(v, flags, qid, sessionId) {
   const rec = {
     version: 1, qid,
     session_id: sessionId,
-    repo: text.cleanText(first(flags, 'repo') || process.cwd()),
+    repo: text.cleanText(v.repo || first(flags, 'repo') || process.cwd()),
     class: first(flags, 'class') || 'decision',
     question: v.question, options: v.options, recommended: v.recommended,
     created: new Date(created).toISOString(), expires: new Date(created + TTL_MS).toISOString(), state: 'open',
+    ...(v.binding ? { binding: v.binding } : {}),
   };
   return { ...rec, question_sha256: text.sha256Question(rec) };
 }
@@ -166,7 +172,7 @@ function run(args) {
   }
   const v = validate(flags);
   if (v.problem) return usage(v.problem);
-  const secret = text.refuseSecret([first(flags, 'question'), ...(flags.option || []), first(flags, 'recommended')]);
+  const secret = text.refuseSecret([first(flags, 'question'), v.question, ...(flags.option || []), first(flags, 'recommended')]);
   if (!secret.ok) {
     refuse('refusal', `secret_refused:${secret.pattern_name}`);
     return usage(`secret_refused (${secret.pattern_name}); nothing was stored`);

@@ -8,7 +8,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { newRepo, cli, head, commit, readLog, writeFindings, ROOT, t, assert, summary } = require('./gate-lib.cjs');
+const { newRepo, cli, head, commit, readLog, writeFindings, legacyRound, ROOT, t, assert, summary } = require('./gate-lib.cjs');
 
 const rowsLib = require(path.join(ROOT, '_shared', 'lib', 'review-rows.cjs'));
 const SCOPE = 'pr-1';
@@ -19,7 +19,7 @@ const logFile = (repo) => path.join(repo, '.a1', 'phases', SCOPE, 'gate-log.json
 const read = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null);
 
 function plantRows(repo) { rowsLib.appendRows(repo, SCOPE, [], [ROW]); assert(read(rowsFile(repo)) !== '', 'setup: rows'); }
-function countsRound(repo) { return cli(repo, ['review', 'round', '--kind', 'pr', '--blockers', '0', '--majors', '0', '--phase', SCOPE]); }
+function countsRound(repo) { legacyRound(repo, SCOPE, 'pr', 0, 0); }
 function realChain(label) {
   const repo = newRepo(label);
   commit(repo);
@@ -83,7 +83,7 @@ t('PIN-LOG-DELETED rows and a deleted gate log: all five call shapes exit 2 rows
 });
 t('PIN-NO-PIN-LINE the log exists but holds no rows_sha record (only a counts round): all five call shapes exit 2 rows_without_pin', () => {
   const repo = newRepo('pin-nopin');
-  assert(countsRound(repo).code === 0, 'counts round');
+  countsRound(repo);
   assert(readLog(repo, SCOPE).every((r) => typeof r.rows_sha !== 'string'), 'setup: no pin line');
   plantRows(repo);
   allRefused(repo);
@@ -97,8 +97,7 @@ t('PIN-FIRST-ROUND-CRASH a fresh scope with rows and no log line at all (crash b
 t('PIN-COUNTS-BETWEEN rows without a pin, a counts-only round runs in between: the next --findings round and the other shapes are still refused', () => {
   const repo = newRepo('pin-between');
   plantRows(repo);
-  const c = countsRound(repo);
-  assert(c.code === 0, `counts round ${c.code} ${c.out}${c.err}`.slice(0, 200));
+  countsRound(repo);
   assert(readLog(repo, SCOPE).length > 0, 'setup: the counts round wrote a log line');
   allRefused(repo);
 });

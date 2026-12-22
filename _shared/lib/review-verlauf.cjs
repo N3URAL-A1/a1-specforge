@@ -24,7 +24,8 @@
 //   ## Review-Verlauf
 //
 //   ```a1-verlauf
-//   v1 rounds=<0..99> rows=<0..500> legacy=<0..99> decisions=<none|simplify|split|accept[,..]>
+//   v1 rounds=<0..99> rows=<0..500> legacy=<0..99> decisions=<none|d[,..]>   d = simplify|split|accept[:owner-verified|:dialog-unverified]
+//   (a decision recorded before the proof existed has no suffix)
 //   round|reviewer|severity|class|fixed|caused_by_fix
 //   <round>|<reinhard|samuel|reinhard+samuel>|<B|M|m>|<slug>|<yes|no>|<yes|no>
 //   ```
@@ -47,6 +48,7 @@ const COLUMNS = 'round|reviewer|severity|class|fixed|caused_by_fix';
 const REVIEWERS = ['reinhard', 'samuel', 'reinhard+samuel'];
 const SEVERITIES = ['B', 'M', 'm'];
 const DECISIONS = ['simplify', 'split', 'accept'];
+const PROOFS = ['owner-verified', 'dialog-unverified'];
 const UNCLASSIFIED = 'unclassified';
 const ROW_COLUMNS = 6;
 const HEADER_TOKENS = 5;
@@ -107,13 +109,20 @@ function fieldValue(token, name) {
   return token.startsWith(prefix) ? digits(token.slice(prefix.length)) : null;
 }
 
+/** `<label>` or `<label>:<proof>`. */
+function isDecisionToken(t) {
+  if (typeof t !== 'string') return false;
+  const parts = t.split(':');
+  return parts.length <= 2 && DECISIONS.includes(parts[0]) && (parts.length === 1 || PROOFS.includes(parts[1]));
+}
+
 function parseDecisions(token) {
   const prefix = 'decisions=';
   if (!token.startsWith(prefix)) return null;
   const list = token.slice(prefix.length);
   if (list === 'none') return [];
   const parts = list.split(',');
-  if (parts.length > MAX_DECISIONS || !parts.every((p) => DECISIONS.includes(p))) return null;
+  if (parts.length > MAX_DECISIONS || !parts.every(isDecisionToken)) return null;
   return parts;
 }
 
@@ -194,7 +203,7 @@ function modelProblem(m) {
   const inRange = (v, max) => Number.isInteger(v) && v >= 0 && v <= max;
   if (!inRange(m.rounds, MAX_ROUNDS) || !inRange(m.legacy, MAX_LEGACY)) return 'header';
   const decisions = Array.isArray(m.decisions) ? m.decisions : null;
-  if (decisions === null || decisions.length > MAX_DECISIONS || !decisions.every((d) => DECISIONS.includes(d))) return 'header';
+  if (decisions === null || decisions.length > MAX_DECISIONS || !decisions.every(isDecisionToken)) return 'header';
   if (!Array.isArray(m.rows) || m.rows.length > MAX_ROWS) return 'row_count';
   const bad = m.rows.map((r) => (r !== null && typeof r === 'object' ? rowDetail(r, m.rounds) : 'row')).find((d) => d !== null);
   return bad === undefined ? null : bad;
@@ -266,5 +275,5 @@ function spliceBody(body, blockText) {
 
 module.exports = {
   renderBlock, parseBody, compareBlocks, spliceBody, isSlug, HINT,
-  MAX_ROWS, MAX_ROUNDS, MAX_LEGACY, MAX_BLOCK_BYTES, SLUG_MIN, SLUG_MAX, COLUMNS, REVIEWERS, SEVERITIES, DECISIONS, UNCLASSIFIED,
+  MAX_ROWS, MAX_ROUNDS, MAX_LEGACY, MAX_BLOCK_BYTES, SLUG_MIN, SLUG_MAX, COLUMNS, REVIEWERS, SEVERITIES, DECISIONS, PROOFS, UNCLASSIFIED,
 };

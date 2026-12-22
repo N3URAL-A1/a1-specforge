@@ -12,6 +12,9 @@ const TOOLS = path.join(ROOT, '_shared', 'a1-tools.cjs');
 const CLI_TIMEOUT_MS = 60000;
 const GIT_ID = ['-c', 'user.name=fx', '-c', 'user.email=fx@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null'];
 
+// Never the orchestrator route in this suite: a --dialog-unverified call must not depend on the host it runs on.
+process.env.A1_HOST_ID = 'fixture-host';
+
 let pass = 0;
 let fail = 0;
 
@@ -84,6 +87,19 @@ function writeBlock(repo, name, block) {
   return file;
 }
 
+/**
+ * Appends one counts-only round line as the CLI wrote it before the findings form. The CLI refuses to start such a chain
+ * today, so a legacy chain is seeded here (real gate-log writer, same chain and keys).
+ */
+function legacyRound(repo, scope, kind, blockers, majors) {
+  const gateLog = require(path.join(ROOT, '_shared', 'lib', 'gate-log.cjs'));
+  const ctx = gateLog.gitContext(repo);
+  gateLog.appendGateLine({
+    root: ctx.root, commonDir: ctx.commonDir, scope, gateId: 'review-round-limit', verdict: 'pass', exitCode: 0, headSha: head(repo),
+    extra: { round_kind: kind, round_blockers: blockers, round_majors: majors },
+  });
+}
+
 function assert(cond, msg) { if (!cond) throw new Error(msg || 'assertion failed'); }
 
 function t(label, fn) {
@@ -102,4 +118,4 @@ function summary() {
   return { pass, fail };
 }
 
-module.exports = { ROOT, TOOLS, newRepo, git, head, commit, cli, readLog, writeFindings, writeBlock, assert, t, summary };
+module.exports = { ROOT, TOOLS, newRepo, git, head, commit, cli, readLog, writeFindings, writeBlock, legacyRound, assert, t, summary };
