@@ -4,7 +4,7 @@ project: a1-specforge
 milestone: continuous
 title: "Roadmap Gate + Parallel Feature Lifecycle"
 status: done
-stage: null
+stage: done
 depends_on: []
 started: 2026-07-10
 finished: 2026-07-10

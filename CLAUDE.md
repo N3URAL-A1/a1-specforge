@@ -10,7 +10,7 @@ vault: "[[project/a1-specforge]]"
 
 ## WHAT — Das Projekt
 
-**a1-specforge** — Spec-driven Development Pipeline für Claude Code: 19 Skills + 21 Agents, von der Idee bis zum reviewten PR, mit deterministischen Gates und Self-Learning-Loop. Open Source, für Claude-Code-Nutzer.
+**a1-specforge** — Spec-driven Development Pipeline für Claude Code: 19 Skills + 21 Agents, von der Idee bis zum reviewten PR, mit deterministischen Gates und Self-Learning-Loop. Internes Werkzeug mit öffentlichem Quelltext (MIT), kein Launch geplant (Robert, 2026-12-22).
 
 **Tech Stack:** Node.js ≥ 18 (CLI `_shared/a1-tools.cjs` + `_shared/lib/`), Bash (Tests, Install), Markdown (Skills, Agents, Specs)
 **Repository:** `~/claude-projects/a1-specforge/` (GitHub `N3URAL-A1/a1-specforge`)
@@ -22,6 +22,7 @@ vault: "[[project/a1-specforge]]"
 - `bin/install.sh` ist die Single Source of Truth für das installierte Set; README muss dazu passen (Wächter `bin/verify-install-sync.sh`).
 - Gates sind deterministisch (Code, nicht Prompt). Jede Gate-ID muss in `_shared/gates-registry.md` stehen.
 - xprov-Gates schicken nur Plan- und Architektur-Dokumente an Codex, und nur mit Repo-Freigabe (Regel `xprov-codex.md`); Code-Diffs und UX-Design nie (Spec 025); Allowlist-PRs nur per `--rebase` mergen.
+- Selbstschutz-Stopp nach 065 und 066 (Robert, 2026-12-22): neue Schutz-Features (Hülle, Guard, Lint) nur nach einem gemessenen Vorfall, Folgepunkte als Fix-Report.
 
 ## HOW — Der praktische Betrieb
 

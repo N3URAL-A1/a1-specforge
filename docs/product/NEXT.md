@@ -8,7 +8,6 @@ updated: 2026-12-22
 
 ## You are here
 
-- **m8-launch-community** — Launch & Community (target: 2026-09)
 - **continuous** — Continuous / Unscheduled (target: unset)
 
 ## In-flight features

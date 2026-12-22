@@ -41,7 +41,7 @@ milestones:
     target: 2026-08
   - id: m8-launch-community
     title: "Launch & Community"
-    status: in-progress
+    status: cancelled
     target: 2026-09
   - id: continuous
     title: "Continuous / Unscheduled"
@@ -52,7 +52,7 @@ features:
     milestone: continuous
     title: "Roadmap Gate + Parallel Feature Lifecycle"
     status: done
-    stage: null
+    stage: done
     depends_on: []
     started: 2026-07-10
     finished: 2026-07-10
@@ -787,7 +787,7 @@ next: 006-specforge-kritis-profile
 
 # a1-specforge — Roadmap
 
-> Two priorities, in order: **(1) reliability for daily production use** (gates, cost, ergonomics), **(2) open-source launch** (reputation + community adoption). Decisions 2026-07-04: product name is `a1-specforge`; learning store becomes repo-local (`.a1/learnings/`) by default with the Obsidian vault as optional sink via `A1_VAULT_ROOT`; no commercial layer. Vision: [`docs/VISION.md`](../VISION.md).
+> Two priorities, in order: **(1) reliability for daily production use** (gates, cost, ergonomics), **(2) low upkeep** (fewer parts, less self-protection code). Since the owner decision of 2026-12-22 this is an internal tool with public source; the launch milestone is cancelled. Decisions 2026-07-04: product name is `a1-specforge`; learning store becomes repo-local (`.a1/learnings/`) by default with the Obsidian vault as optional sink via `A1_VAULT_ROOT`; no commercial layer. Vision: [`docs/VISION.md`](../VISION.md).
 
 ## Milestones
 
@@ -848,8 +848,8 @@ Goal: An external user goes from `git clone` to first verified feature without e
 - (scope tracked as phase waves, not feature IDs; details in Appendix)
 
 ### Launch & Community <!-- entry: m8-launch-community -->
-Status: in-progress · Target: 2026-09
-Goal: Real adoption: stars, first external contributors, first shared patterns. Plugin-marketplace packaging and gate-pack shipped 2026-07-05; launch posts and first external PR are time-deferred outcomes (drafts and enablers ready, publication is Robert/Sabine's call).
+Status: cancelled · Target: 2026-09
+Goal (cancelled 2026-12-22, internal tool with public source): real adoption. Plugin-marketplace packaging and gate-pack shipped 2026-07-05 and stay; the launch posts are no longer planned.
 
 **Features:**
 - (scope tracked as phase waves, not feature IDs; details in Appendix)
@@ -868,8 +868,6 @@ None.
 
 ## Changelog
 
-- **2026-12-11** — 053-outer-sandbox-declaration -> merge — stage transition via `product stage`
-- **2026-12-11** — 053-outer-sandbox-declaration -> origin-cleanup — stage transition via `product stage`
 - **2026-12-11** — 053-outer-sandbox-declaration -> done — stage transition via `product stage`
 - **2026-12-11** — feature.md created for '054-stale-dispositions' — formal spec/plan attached via `product feature-init`
 - **2026-12-12** — feature '055-fidelity-unresolved-ci-match' added — new feature via `product add-feature`
@@ -968,6 +966,8 @@ None.
 - **2026-12-22** — feature.md created for '067-agents-lock-refresh' — formal spec/plan attached via `product feature-init`
 - **2026-12-22** — feature.md created for '072-agent-blocked-stop-rule' — formal spec/plan attached via `product feature-init`
 - **2026-12-22** — feature.md created for '073-plugin-path-resolution' — formal spec/plan attached via `product feature-init`
+- **2026-12-22** — 001-roadmap-gate-parallel-features -> done — stage transition via `product stage`
+- **2026-12-22** — milestone 'm8-launch-community' cancelled — Owner decision 2026-12-22: a1-specforge is an internal tool with public source, no launch planned. Packaging and gate-pack shipped 2026-07-05 and stay.
 
 ## Appendix — migrated details
 
