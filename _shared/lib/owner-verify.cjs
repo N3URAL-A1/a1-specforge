@@ -42,7 +42,7 @@
 //     file, text that merely looks like an envelope, a nested block or another sender all give peer_mismatch. The display
 //     name is never read. Without --transcript the check is skipped (open point O-2).
 //     Checked last, right before the consume: a refusal never consumes the question.
-//   - transcript_too_large (a line or the file over the reader's caps) and transcript_malformed (a newline-terminated line
+//   - transcript_too_large (a line or the file over the reader's caps, or a scan past the reader's deadline) and transcript_malformed (a newline-terminated line
 //     that is not a JSON object): same stage. Both are terminal for that transcript: the log is append-only, so asking
 //     again with the same file gives the same refusal. One unterminated final line is skipped by the reader, not refused.
 //   - already_used: state `used`, and the store's `state_mismatch` of a lost consume race (FR-008). The store's `busy` (the

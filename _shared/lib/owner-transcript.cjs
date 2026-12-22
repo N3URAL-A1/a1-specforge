@@ -24,9 +24,12 @@
 //       - every non-empty newline-terminated line is a JSON object, else the whole transcript is refused (`malformed`).
 //         So a raw newline inside peer text cannot smuggle in an envelope: the fragment before it is a malformed line.
 //       - exactly one unterminated final line (an entry mid-write) is skipped WITHOUT being parsed. It is never an
-//         envelope; it can only hide one (`no_envelope`, retry), and its content is not checked.
+//         envelope; it can only hide one (the reader then says `no_envelope`; the caller reports peer_mismatch, which
+//         _shared/owner-question-routing.md treats as terminal), and its content is not checked.
 //       - a line over MAX_LINE_BYTES (the unterminated one included) or a file over MAX_BYTES is refused (`too_large`).
-//         MAX_BYTES is a sanity bound on scan time, not a memory bound (memory is bounded by the line cap and chunks).
+//       - a scan past SCAN_DEADLINE_MS of wall-clock time (checked once per chunk) is refused (`too_large`).
+//       - the reader holds one chunk and at most one line up to MAX_LINE_BYTES (its pieces, their joined copy and the
+//         parsed value), whatever the file size; an empty line allocates nothing.
 //   - The caller (owner-verify) reports `too_large` as transcript_too_large and `malformed` as transcript_malformed; every
 //     other refusal is `peer_mismatch`.
 //   - The path must be a regular file opened without following a symlink (O_NOFOLLOW, O_NONBLOCK so a FIFO cannot hang
@@ -35,9 +38,12 @@
 
 const fs = require('fs');
 
-const MAX_BYTES = 4 * 1024 * 1024 * 1024;
+const MAX_BYTES = 1024 * 1024 * 1024;
 const MAX_LINE_BYTES = 16 * 1024 * 1024;
 const CHUNK_BYTES = 64 * 1024;
+// The consent claim scans while it holds the owner-store lock (no heartbeat), which another process takes over after
+// LOCK_STALE_MS = 15000 (xprov-audit.cjs). The scan must end well below that, whatever the file size or line shape.
+const SCAN_DEADLINE_MS = 8000;
 const NEWLINE = 0x0a;
 const QID_HEX_RE = /^[0-9a-f]{32}$/;
 const F = fs.constants;
@@ -68,8 +74,13 @@ function openRegular(file) {
   } catch (_e) { try { fs.closeSync(fd); } catch (_c) { /* closed */ } return fail('unreadable'); }
 }
 
-/** Calls onLine(Buffer) per newline-terminated line; returns { ok: true } or a refusal. A final unterminated line is skipped. */
-function eachLine(fd, maxBytes, maxLineBytes, onLine) {
+/**
+ * Calls onLine(Buffer) per non-empty newline-terminated line; returns { ok: true } or a refusal. A final unterminated line is
+ * skipped. The Buffer may be a view into the read chunk: onLine must not keep it.
+ */
+function eachLine(fd, limits, onLine) {
+  const { maxBytes, maxLineBytes, deadlineMs, now } = limits;
+  const startedAt = now();
   const chunk = Buffer.alloc(CHUNK_BYTES);
   let pending = [];
   let pendingBytes = 0;
@@ -79,14 +90,18 @@ function eachLine(fd, maxBytes, maxLineBytes, onLine) {
     try { n = fs.readSync(fd, chunk, 0, CHUNK_BYTES, null); } catch (_e) { return fail('unreadable'); }
     if (n === 0) break;
     total += n;
-    if (total > maxBytes) return fail('too_large');
+    if (total > maxBytes || now() - startedAt > deadlineMs) return fail('too_large');
     let start = 0;
     for (let i = 0; i < n; i++) {
       if (chunk[i] !== NEWLINE) continue;
       pendingBytes += i - start;
       if (pendingBytes > maxLineBytes) return fail('too_large');
-      const line = Buffer.concat([...pending, Buffer.from(chunk.subarray(start, i))]);
-      pending = []; pendingBytes = 0; start = i + 1;
+      const from = start;
+      start = i + 1;
+      if (i === from && pending.length === 0) continue;   // empty line: nothing to build
+      const piece = chunk.subarray(from, i);
+      const line = pending.length === 0 ? piece : Buffer.concat([...pending, piece]);
+      pending = []; pendingBytes = 0;
       const r = onLine(line);
       if (r) return r;
     }
@@ -94,27 +109,35 @@ function eachLine(fd, maxBytes, maxLineBytes, onLine) {
     if (pendingBytes > maxLineBytes) return fail('too_large');
     if (start < n) pending.push(Buffer.from(chunk.subarray(start, n)));
   }
-  return { ok: true };
+  return { ok: true };   // an unterminated tail left in `pending` is dropped unparsed
+}
+
+/** The scan bounds; opts (tests only) may override each: maxBytes, maxLineBytes, deadlineMs, now (a clock in ms). */
+function limitsOf(opts) {
+  const o = isObject(opts) ? opts : {};
+  return {
+    maxBytes: Number.isInteger(o.maxBytes) ? o.maxBytes : MAX_BYTES,
+    maxLineBytes: Number.isInteger(o.maxLineBytes) ? o.maxLineBytes : MAX_LINE_BYTES,
+    deadlineMs: Number.isInteger(o.deadlineMs) ? o.deadlineMs : SCAN_DEADLINE_MS,
+    now: typeof o.now === 'function' ? o.now : Date.now,
+  };
 }
 
 /**
  * ok only when some top-level entry is a structural peer envelope with `origin.from === from` whose body holds
- * `[owner-answer:<qid>]` AND every newline-terminated line of the file is a JSON object. opts: { maxBytes, maxLineBytes } (tests).
+ * `[owner-answer:<qid>]` AND every newline-terminated line of the file is a JSON object. opts: see limitsOf.
  */
 function findAnswer(file, want, opts) {
   if (typeof file !== 'string' || file === '') return fail('unreadable');
   if (!isObject(want) || typeof want.from !== 'string' || want.from === '' || typeof want.qid !== 'string' || !QID_HEX_RE.test(want.qid)) return fail('bad_lookup');
-  const o = isObject(opts) ? opts : {};
-  const maxBytes = Number.isInteger(o.maxBytes) ? o.maxBytes : MAX_BYTES;
-  const maxLineBytes = Number.isInteger(o.maxLineBytes) ? o.maxLineBytes : MAX_LINE_BYTES;
+  const limits = limitsOf(opts);
   const opened = openRegular(file);
   if (!opened.ok) return opened;
-  if (opened.size > maxBytes) { fs.closeSync(opened.fd); return fail('too_large'); }
+  if (opened.size > limits.maxBytes) { fs.closeSync(opened.fd); return fail('too_large'); }
   const marker = markerOf(want.qid);
   let found = false;
   try {
-    const r = eachLine(opened.fd, maxBytes, maxLineBytes, (line) => {
-      if (line.length === 0) return null;
+    const r = eachLine(opened.fd, limits, (line) => {
       let entry;
       try { entry = JSON.parse(line.toString('utf8')); } catch (_e) { return fail('malformed'); }
       if (!isObject(entry)) return fail('malformed');
@@ -129,4 +152,4 @@ function findAnswer(file, want, opts) {
   return found ? { ok: true } : fail('no_envelope');
 }
 
-module.exports = { MAX_BYTES, MAX_LINE_BYTES, envelopeOf, findAnswer };
+module.exports = { MAX_BYTES, MAX_LINE_BYTES, SCAN_DEADLINE_MS, envelopeOf, findAnswer };

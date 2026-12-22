@@ -145,6 +145,9 @@ mut58 "vodafone check removed at the claim" T14b $CCL 'if (vf !== null) return f
 mut58 "buildFor refusal unchecked at the ask" T14c $ASK 'if (!b.ok) return refuseAudited(b.reason, b.detail);' ''
 mut58 "foreign-owned transcript accepted" T15c $OV "if (strict && !ownRegularFile(file)) return refusal('peer_mismatch', ctx);" ''
 mut58 "symlinked transcript followed (owner-verify lstat and O_NOFOLLOW both removed)" T15b $OV "if (strict && !ownRegularFile(file)) return refusal('peer_mismatch', ctx);" '' _shared/lib/owner-transcript.cjs 'F.O_RDONLY | F.O_NOFOLLOW | F.O_NONBLOCK' 'F.O_RDONLY | F.O_NONBLOCK'
+mut58 "unterminated tail handed to the line check" T15d _shared/lib/owner-transcript.cjs 'return { ok: true };   // an unterminated tail' 'if (pending.length > 0) { const r = onLine(Buffer.concat(pending)); if (r) return r; }
+  return { ok: true };   // an unterminated tail'
+mut58 "terminated non-object line accepted" T15e _shared/lib/owner-transcript.cjs "if (!isObject(entry)) return fail('malformed');" ''
 mut58 "gate does not compare the Oskar fields" T16a _shared/lib/xprov-request-gate.cjs 'if (oskarDiffers.length > 0) return unverified(' 'if (false) return unverified('
 mut58 "gate does not require the chain line" T16b,T16c _shared/lib/xprov-request-gate.cjs "if (v.state !== AU.STATE.OK || line === null) return unverified(v.why || 'the audit line of the request is not in the chain');" ''
 mut58 "answer record bound to another qid accepted (store and verify compare removed)" R1 _shared/lib/owner-store.cjs "return r.ok && r.record.qid !== qid ? fail('bad_record') : r;" 'return r;' $OV "if (rec.qid !== qid) return refusal('qid_mismatch', q.ctx);" ''

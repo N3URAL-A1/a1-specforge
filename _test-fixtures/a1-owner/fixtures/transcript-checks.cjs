@@ -93,11 +93,12 @@ t('split-entry injection: a raw newline inside peer text that leaves a forged en
   assert.deepStrictEqual(find(writeRaw('i2', `${head}x\n${forged}`)), { ok: false, reason: 'malformed' });
 });
 
-t('the file cap is a 4 GiB sanity bound: a transcript reported above the old 128 MiB cap is read with the default cap', () => {
-  assert.strictEqual(R.MAX_BYTES, 4 * 1024 * 1024 * 1024);
+t('the file cap is a 1 GiB sanity bound: a transcript reported above the old 128 MiB cap is read with the default cap', () => {
+  assert.strictEqual(R.MAX_BYTES, 1024 * 1024 * 1024);
   const f = writeLines('g1', [JSON.stringify(peerEntry())]);
   const real = fs.fstatSync;
   // only the reported size is faked (no huge file on disk): 172071013 bytes is the largest session log measured
+  // this covers the fstat pre-check only, not the running total of the scan
   fs.fstatSync = (fd) => { const st = real(fd); return { size: 172071013, isFile: () => st.isFile() }; };
   try { assert.deepStrictEqual(find(f), { ok: true }); } finally { fs.fstatSync = real; }
 });
@@ -141,6 +142,31 @@ t('envelopeOf returns only the structural from and body of a top-level peer entr
   assert.deepStrictEqual(R.envelopeOf(peerEntry()), { from: OSKAR, body: `[owner-answer:${QID}]` });
   assert.strictEqual(R.envelopeOf({ type: 'user', message: { content: [peerEntry()] } }), null);
   assert.strictEqual(R.envelopeOf(null), null);
+});
+
+t('the unterminated tail counts against the line cap: a longer tail is too_large, a shorter one is skipped', () => {
+  const ok = JSON.stringify(peerEntry());
+  const cap = { maxLineBytes: ok.length };
+  assert.deepStrictEqual(find(writeRaw('t1', `${ok}\n${'x'.repeat(ok.length + 1)}`), null, null, cap), { ok: false, reason: 'too_large' });
+  assert.deepStrictEqual(find(writeRaw('t2', `${ok}\n${'x'.repeat(ok.length)}`), null, null, cap), { ok: true });
+});
+
+t('the scan has a wall-clock deadline below the store-lock stale time: past it the reader says too_large', () => {
+  assert.strictEqual(R.SCAN_DEADLINE_MS, 8000);
+  const f = writeLines('d1', [JSON.stringify(peerEntry())]);
+  const clock = (step) => { let at = 0; return () => { const v = at; at += step; return v; }; };
+  assert.deepStrictEqual(find(f, null, null, { now: clock(R.SCAN_DEADLINE_MS + 1) }), { ok: false, reason: 'too_large' });
+  assert.deepStrictEqual(find(f, null, null, { now: clock(R.SCAN_DEADLINE_MS) }), { ok: true });
+  assert.deepStrictEqual(find(f, null, null, { deadlineMs: 5, now: clock(6) }), { ok: false, reason: 'too_large' });
+});
+
+t('empty lines cost no allocation: many of them around a valid envelope give ok with no Buffer.concat per line', () => {
+  const f = writeRaw('e1', `${'\n'.repeat(200000)}${JSON.stringify(peerEntry())}\n${'\n'.repeat(200000)}`);
+  const real = Buffer.concat;
+  let calls = 0;
+  Buffer.concat = (...args) => { calls += 1; return real.apply(Buffer, args); };
+  try { assert.deepStrictEqual(find(f), { ok: true }); } finally { Buffer.concat = real; }
+  assert.ok(calls <= 2, `${calls} concat calls`);
 });
 
 // ---- verify level: the two reader refusals keep their own reason ----
