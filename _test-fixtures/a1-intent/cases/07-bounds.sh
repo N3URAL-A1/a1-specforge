@@ -288,6 +288,7 @@ else bad "B15 plan: child exit 0 + failing gate -> parent_step_failed (xprov_gat
 
 # ---------- B16: the postmortem post-step (fix) ----------
 b16_script() { printf 'mkdir -p "$A1_VAULT_ROOT/project/real-proj/fixes"\nprintf -- "---\\ntitle: Crash\\nstatus: fixed\\n---\\n# Crash\\n" >"$A1_VAULT_ROOT/project/real-proj/fixes/2026-09-29-crash-on-start%s.md"\n' "$1" >"$FHOME/.a1-intents/tmp/stub-script"; }
+w6_baseline
 w6_claim action=fix
 b16_script ""
 stub_mode script

@@ -117,6 +117,15 @@ w6_sandbox() {
   rm -f "$FHOME/.a1-intents/tmp/stub-mode" "$FHOME/.a1-intents/tmp/stub-script"
 }
 
+# w6_baseline — an empty schema-2 host lock in the sandbox vault (spec 060): the real integrity check
+# of a `fix` intent passes only with a baseline; the sandbox HOME holds no agents or skills.
+w6_hostid() { hostname | tr '[:upper:]' '[:lower:]' | cut -d. -f1 | sed 's/[^a-z0-9-]/-/g'; }
+w6_baseline() {
+  local d="$VAULT/pattern/a1-learnings/_canonical"
+  mkdir -p "$d"
+  printf '{"schema": 2, "host": "%s", "generated_at": "2026-12-22T00:00:00Z", "hashes": {}}\n' "$(w6_hostid)" >"$d/agents.lock.$(w6_hostid).json"
+}
+
 # w6_clean_registry — marks every registry entry `cleaned` (as the owner's
 # `a1-worktree exit` would), so earlier write runs of a sandbox do not count
 # toward INTENT_MAX_OPEN_WORKTREES. X33 sets W6_KEEP_REG=1 to keep them.
@@ -773,6 +782,7 @@ else bad "X34 existing folder, existing branch, no repository, neither main nor 
 
 # ---------- X35: lifecycle, no auto-merge ----------
 w6_sandbox w6-x35
+w6_baseline
 x35_main="$(w6_git "$W6_PRIMARY" rev-parse main)"
 w6_claim action=fix
 w6_run

@@ -17,6 +17,15 @@
 #   IC-K2  legacy bare key takes skills/ first                           -> IC-K2
 #   IC-K3  hashes compared as startsWith(expected.slice(0, 16))          -> IC-K3
 #   IC-K4  file read as utf8 before hashing                              -> IC-K4
+#   IC-X2  the delegate's emitExit call removed                          -> IC-X2, IC-X3, IC-X4
+#   IC-U3  the hash format test removed                                  -> IC-U3
+#   IC-U5  the schema test removed                                       -> IC-U5
+#   IC-U6  an unusable audit file is read as empty                       -> IC-U6, IC-U7
+#   IC-U7  the 'by owner' test of a refresh-all line removed             -> IC-U7
+#   IC-U8  a host lock that cannot be read falls back to the legacy lock -> IC-U8
+#   IC-U9  the host id keeps the upper case                              -> IC-U9
+#   IC-N1  no_baseline writes a lock                                     -> IC-N1, IC-X4
+#   IC-S1  removed computed as []                                        -> IC-S1
 
 IC_LIB="$(dirname "$TOOLS")/lib"
 IC_DRIVER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/integrity-driver.cjs"
@@ -211,8 +220,174 @@ ic_key_cases() {
   assert "IC-P1 the walk over 271 files takes under 2 seconds" "$([[ $((t1 - t0)) -lt 2000 ]] && echo 1 || echo 0)"
 }
 
+# ---------- through the CLI and the library entry (scratch vault, scratch git repo for the gate log) ----------
+
+# the host id of spec 060, from the shell
+IC_HOST="$(hostname | tr '[:upper:]' '[:lower:]' | cut -d. -f1 | sed 's/[^a-z0-9-]/-/g')"
+
+# ic_env <name>: ic_tree plus a scratch vault, HOME and git repo
+ic_env() {
+  ic_tree "$1"
+  VA="$IC/vault"; CANON="$VA/pattern/a1-learnings/_canonical"; HO="$IC/home"; REPO="$IC/repo"
+  HOSTLOCK="$CANON/agents.lock.$IC_HOST.json"; LEGACY="$CANON/agents.lock.json"; AUDIT="$CANON/agents.lock.$IC_HOST.audit.jsonl"
+  mkdir -p "$CANON" "$HO" "$REPO"
+  (cd "$REPO" && GIT_CEILING_DIRECTORIES="$IC" GIT_CONFIG_NOSYSTEM=1 HOME="$HO" git init -q .)
+}
+# one agent, one skill, a matching host lock
+ic_env_base() {
+  ic_env "$1"
+  ic_file "$AG/a.md"; ic_file "$SK/s1/SKILL.md"
+  ic_lock "$HOSTLOCK" 2 64 agents/a.md "$AG/a.md" skills/s1/SKILL.md "$SK/s1/SKILL.md"
+}
+# the plain check; OUT stdout, ERR stderr, RC exit
+ic_cli() {
+  OUT="$(cd "$REPO" && env -u A1_HOST_ID GIT_CEILING_DIRECTORIES="$IC" A1_VAULT_ROOT="$VA" HOME="$HO" node "$TOOLS" fix integrity-check --agents-dir "$AG" --skills-dir "$SK" --phase fix-x "$@" 2>"$IC/stderr")"
+  RC=$?
+  ERR="$(cat "$IC/stderr")"
+}
+ic_canon() { [[ -d "$CANON" ]] && (cd "$CANON" && find . | sort && find . -type f -exec sha256sum {} + | sort); }
+ic_gate() { tail -n 1 "$REPO/.a1/phases/fix-x/gate-log.jsonl" 2>/dev/null | node -e 'let s = ""; process.stdin.on("data", (c) => { s += c; }).on("end", () => { try { const l = JSON.parse(s); console.log([l.gate, l.verdict, l.exit].join(" ")); } catch (e) { console.log("no gate line"); } });'; }
+ic_summary_lines() { grep -c '^fix integrity-check: ' "$IC/stderr"; }
+# ic_status <name> <exit> <status> <verdict>: exit code, JSON status, gate-log line, and _canonical unchanged since $BEFORE
+ic_status() {
+  assert_rc "$1: exit" "$2" "$RC" "$OUT $ERR"
+  ic_is "$1: status $3" "d.status === '$3'"
+  assert "$1: gate-log line fix-integrity $4 $2" "$([[ "$(ic_gate)" == "fix-integrity $4 $2" ]] && echo 1 || echo 0)"
+  assert "$1: _canonical byte-identical" "$([[ "$(ic_canon)" == "$BEFORE" ]] && echo 1 || echo 0)"
+}
+# ic_unusable <name> <reason js expression over d.reason>
+ic_unusable() {
+  BEFORE="$(ic_canon)"
+  ic_cli
+  ic_status "$1" 2 lock_unusable error
+  ic_is "$1: reason" "$2"
+  assert "$1: one summary line on stderr" "$([[ "$(ic_summary_lines)" == 1 ]] && echo 1 || echo 0)"
+}
+
+ic_cli_cases() {
+  ic_env_base x1
+  BEFORE="$(ic_canon)"; ic_cli
+  ic_status "IC-X1 matching host lock" 0 ok pass
+  ic_is "IC-X1 lock path, schema 2, host id from the hostname" "d.lock_path === '$HOSTLOCK' && d.lock_schema === 2 && d.host === '$IC_HOST'"
+
+  ic_env_base x2
+  ic_file "$SK/s1/SKILL.md" overwritten
+  BEFORE="$(ic_canon)"; ic_cli
+  ic_status "IC-X2 one overwritten file" 1 mismatch fail
+  ic_is "IC-X2 exactly that key with expected and actual" "d.mismatches.length === 1 && d.mismatches[0].file === 'skills/s1/SKILL.md' && d.mismatches[0].actual === '$(ic_sha "$SK/s1/SKILL.md")' && /^[0-9a-f]{64}$/.test(d.mismatches[0].expected)"
+  assert "IC-X2 one summary line on stderr" "$([[ "$(ic_summary_lines)" == 1 ]] && echo 1 || echo 0)"
+
+  ic_env_base x3
+  printf '{broken' >"$HOSTLOCK"
+  ic_unusable "IC-X3 host lock {broken" "d.reason.startsWith('invalid_json: ') && d.lock_path === '$HOSTLOCK'"
+
+  ic_env x4
+  ic_file "$AG/a.md"
+  BEFORE="$(ic_canon)"; ic_cli
+  ic_status "IC-X4 no lock at all (IC-N1)" 1 no_baseline fail
+  ic_is "IC-N1 no baseline: hint names --refresh-all, files are counted" "d.hint.includes('--refresh-all') && d.files_checked === 1 && d.lock_schema === null && d.added.length === 0"
+  assert "IC-N1 no file under _canonical" "$([[ -z "$(find "$CANON" -type f)" ]] && echo 1 || echo 0)"
+
+  # IC-N2: a check writes nothing with a legacy lock either (ok and mismatch)
+  ic_env n2
+  ic_file "$AG/a.md"; ic_lock "$LEGACY" 1 16 a.md "$AG/a.md"
+  BEFORE="$(ic_canon)"; ic_cli
+  ic_status "IC-N2 legacy lock, clean" 0 ok pass
+  ic_is "IC-N2 the legacy lock is used read-only" "d.lock_path === '$LEGACY' && d.lock_schema === 1"
+  ic_file "$AG/a.md" changed; ic_cli
+  ic_status "IC-N2 legacy lock, drift" 1 mismatch fail
+
+  ic_env_base n4
+  ic_file "$AG/a.md" changed
+  ic_lock "$LEGACY" 1 16 a.md "$AG/a.md" # the legacy lock would match: the host lock wins
+  BEFORE="$(ic_canon)"; ic_cli
+  ic_status "IC-N4 host lock wins over a matching legacy lock" 1 mismatch fail
+}
+
+ic_unusable_cases() {
+  ic_env_base u1; printf '{"schema": 2}\n' >"$HOSTLOCK"
+  ic_unusable "IC-U1 no hashes object" "d.reason === 'hashes_missing'"
+  ic_env_base u2; printf '{"schema": 2, "hashes": ["a"]}\n' >"$HOSTLOCK"
+  ic_unusable "IC-U2 hashes is a list" "d.reason === 'hashes_missing'"
+  local v n=0
+  for v in '"ABCDEF0123456789"' '"0123456789abcde"' '"0123456789abcdef0"' '17' 'null'; do
+    n=$((n + 1))
+    ic_env_base "u3-$n"; printf '{"schema": 2, "hashes": {"agents/a.md": %s}}\n' "$v" >"$HOSTLOCK"
+    ic_unusable "IC-U3 hash value $v" "d.reason === 'hash_invalid'"
+  done
+  ic_env_base u4; a1_dir="$HOSTLOCK"; ic_away "$a1_dir"; mkdir "$HOSTLOCK"
+  ic_unusable "IC-U4 the lock cannot be read (a directory)" "d.reason.startsWith('unreadable')"
+  ic_env_base u5; printf '{"schema": 3, "hashes": {}}\n' >"$HOSTLOCK"
+  ic_unusable "IC-U5 lock written by a newer version" "d.reason === 'schema_unsupported' && d.lock_schema === null"
+
+  ic_env_base u6; printf '{broken\n' >"$AUDIT"
+  ic_unusable "IC-U6 an invalid audit line" "d.reason === 'audit_unusable' && d.lock_schema === 2"
+  ic_env_base u6b; mkdir "$AUDIT"
+  ic_unusable "IC-U6 the audit path is a directory" "d.reason === 'audit_unusable'"
+  ic_env_base u6c; printf '%s\n' '{"action":"refresh","by":"agent","id":"r-1"}' >"$AUDIT"; printf '{"action":"refre' >>"$AUDIT"
+  ic_unusable "IC-U6 a half line at the end" "d.reason === 'audit_unusable'"
+  ic_env_base u7; printf '%s\n' '{"action":"refresh-all","by":"agent","id":"r-1"}' >"$AUDIT"
+  ic_unusable "IC-U7 an agent refresh-all line" "d.reason === 'audit_unusable'"
+  ic_env u7b; ic_file "$AG/a.md"; printf '{broken\n' >"$AUDIT"
+  ic_unusable "IC-U7 an invalid audit line without any lock" "d.reason === 'audit_unusable'"
+
+  ic_env_base u7c
+  printf '%s\n' '{broken' '{"action":"refresh","by":"agent","id":"r-old"}' '{"action":"refresh-all","by":"owner","id":"r-2"}' '{"action":"refresh","by":"owner","id":"r-3"}' '{"action":"refresh","by":"agent","id":"r-4"}' >"$AUDIT"
+  printf '%s' '{"action":"refresh","by":"agent","id":"r-5"}' >>"$AUDIT"
+  BEFORE="$(ic_canon)"; ic_cli
+  ic_status "IC-N3 lines before the owner's refresh-all are not parsed" 0 ok pass
+  ic_is "IC-N3 the agent refreshes after it are listed, oldest first" "d.agent_refreshes.map((l) => l.id).join() === 'r-4,r-5'"
+
+  ic_env_base u8
+  ic_lock "$LEGACY" 1 16 a.md "$AG/a.md"
+  ic_away "$HOSTLOCK"; ln -s "$IC/nowhere" "$HOSTLOCK"
+  ic_unusable "IC-U8 a dangling host lock does not fall back to the legacy lock" "d.reason.startsWith('unreadable') && d.lock_path === '$HOSTLOCK'"
+  ic_env u8b; ic_file "$AG/a.md"; printf 'not json\n' >"$LEGACY"
+  ic_unusable "IC-U8 an unusable legacy lock" "d.reason.startsWith('invalid_json: ') && d.lock_path === '$LEGACY'"
+}
+
+# ic_lib [hostname]: fix.cjs's library function; OUT = {result, alive}
+ic_lib() {
+  OUT="$(cd "$REPO" && env GIT_CEILING_DIRECTORIES="$IC" A1_VAULT_ROOT="$VA" HOME="$HO" A1_HOST_ID=other-host node "$IC_DRIVER" "$IC_LIB" library "$AG" "$SK" "$@" 2>"$IC/stderr")"
+  RC=$?
+}
+
+ic_library_cases() {
+  ic_env_base l1; ic_file "$AG/a.md" changed
+  ic_lib
+  ic_is "IC-L0 library: drift is returned, the process goes on, exit code untouched" "d.alive === true && d.exitCode === null && r.status === 'mismatch' && d.exit === 1"
+  ic_env l2
+  ic_lib
+  ic_is "IC-L0 library: no baseline is returned" "d.alive === true && r.status === 'no_baseline' && d.exitCode === null"
+  ic_env l3; printf '{broken' >"$HOSTLOCK"
+  ic_lib
+  ic_is "IC-L0 library: an unusable lock is returned" "d.alive === true && r.status === 'lock_unusable' && d.exitCode === null"
+
+  ic_env u9; ic_file "$AG/a.md"
+  ic_lock "$CANON/agents.lock.my-mac.json" 2 64 agents/a.md "$AG/a.md"
+  ic_lib 'My_Mac.local'
+  ic_is "IC-U9 host id: lower case, cut at the first dot, other characters '-'; A1_HOST_ID has no influence" "r.host === 'my-mac' && r.status === 'ok'"
+}
+
+# SC-002, synthetic: 21 legacy keys (19 on disk and matching, 2 gone), 22 agent files (3 unknown)
+ic_state_case() {
+  ic_env s1
+  local i pairs=()
+  for i in $(seq 1 19); do ic_file "$AG/a$i.md"; pairs+=("a$i.md" "$AG/a$i.md"); done
+  for i in 1 2; do ic_file "$IC/gone/g$i.md"; pairs+=("g$i.md" "$IC/gone/g$i.md"); done
+  for i in 1 2 3; do ic_file "$AG/new$i.md"; done
+  ic_lock "$LEGACY" 1 16 "${pairs[@]}"
+  BEFORE="$(ic_canon)"; ic_cli
+  ic_status "IC-S1 the measured state" 1 mismatch fail
+  ic_is "IC-S1 19 matching, 3 added agents, 2 removed" "d.files_checked === 22 && d.mismatches.length === 0 && d.added.join() === 'agents/new1.md,agents/new2.md,agents/new3.md' && d.removed.length === 2"
+}
+
 run_integrity_cases() {
   ic_scope_cases
   ic_compare_cases
   ic_key_cases
+  ic_cli_cases
+  ic_unusable_cases
+  ic_library_cases
+  ic_state_case
 }
