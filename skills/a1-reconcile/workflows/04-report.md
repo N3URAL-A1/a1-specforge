@@ -106,7 +106,7 @@ Wait for the user's decision. **Never auto-trigger another skill.**
 ## Retro (mandatory, every run)
 
 Write one retro entry exactly as defined in `_shared/retro-template.md`
-(entry format + write targets: learning store first, dev cache best-effort),
+(entry format + write target: learning store only),
 with skill = `a1-reconcile`.
 
 - task wording: <short description of what was reconciled>

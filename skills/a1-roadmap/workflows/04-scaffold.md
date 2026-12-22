@@ -163,7 +163,7 @@ If user says yes: hand off to `a1-plan` with the phase goal from GOAL.md.
 ## Retro (mandatory, every run)
 
 Write one retro entry exactly as defined in `_shared/retro-template.md`
-(entry format + write targets: learning store first, dev cache best-effort),
+(entry format + write target: learning store only),
 with skill = `a1-roadmap`.
 
 - task wording: <short description: new project or new milestone>

@@ -66,16 +66,6 @@ Format for new pattern rows:
 
 Also update `index.md` — set "Last synthesis" date in the intro block.
 
-### Update local cache
-```bash
-cat > ~/.claude/skills/_shared/learnings-index.md << EOF
-# Learning Index (cache — canonical is the learning store's pattern/a1-learnings/patterns.md, repo-local by default with A1_VAULT_ROOT for an optional external sink, e.g. Obsidian)
-
-Last synthesis: $(date +%Y-%m-%d)
-Applied: <count> | Skipped: <count> | Monitoring: <count>
-EOF
-```
-
 ### Commit applied changes
 ```bash
 REPO_ROOT="$(git rev-parse --show-toplevel)"
@@ -107,7 +97,7 @@ Next evolution: after ~5 more skill runs.
 ## Retro (mandatory, every run)
 
 Write one retro entry exactly as defined in `_shared/retro-template.md`
-(entry format + write targets: learning store first, dev cache best-effort),
+(entry format + write target: learning store only),
 with skill = `a1-evolve`.
 
 - task wording: synthesize learnings → propose+apply improvements

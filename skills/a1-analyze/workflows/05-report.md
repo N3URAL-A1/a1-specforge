@@ -144,7 +144,7 @@ a hard rule violation, it's simply skipped like any other opt-in offer.
 
 After every run — pass, partial, or fail — write one retro entry **before you
 tell the user the analysis is done**, per `_shared/retro-template.md` (entry
-format + write targets: learning store first, dev cache best-effort), with
+format + write target: learning store only), with
 skill = `a1-analyze`. This is not optional — without it `a1-evolve` is blind
 and the skills stop improving.
 

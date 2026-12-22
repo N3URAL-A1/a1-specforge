@@ -285,8 +285,8 @@ fi
 ## Retro (mandatory, every run)
 
 After presenting the verdict — PASS, PARTIAL, or FAIL — write one retro entry
-per `_shared/retro-template.md` (entry format + write targets: learning store
-first, dev cache best-effort), with skill = `a1-execute`.
+per `_shared/retro-template.md` (entry format + write target: learning store
+only), with skill = `a1-execute`.
 
 ### Step 1 — Gather observation metrics
 
@@ -345,8 +345,8 @@ if [ $RC -ne 0 ]; then echo "fix the gates_fired block above before the entry co
 
 ### Step 3 — Threshold check
 
-Count entries in the **learning store** (not the dev cache — plugin installs
-have no cache):
+Count entries in the **learning store** (the only write
+target):
 
 ```bash
 VAULT="${A1_VAULT_ROOT:-$(git rev-parse --show-toplevel)/.a1/learnings}"

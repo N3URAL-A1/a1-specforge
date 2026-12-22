@@ -120,7 +120,7 @@ exit comes before the forbidden-keys exit 1). The skipped fails are reported as 
 \r, U+2028, U+2029, U+0085 to \n, anywhere in the file, not only in parsed blocks) is exit 1 (`forbidden_machine_keys`).
 Residual risk: the flag is the caller's word; if it is passed and `feature close` never runs, the run has no gate-ROI carrier at all.
 
-## Write targets (in this order)
+## Write target
 
 1. **Learning store — required, canonical source:**
 
@@ -132,11 +132,6 @@ Residual risk: the flag is the caller's word; if it is passed and `feature close
    The store resolves via the 3-tier chain (env `A1_VAULT_ROOT` > repo-local
    `.a1/learnings/` > legacy vault); the CLI prints the resolved root on
    every invocation.
-
-2. **Dev cache — optional, best effort:** if `~/.claude/skills/<skill>/`
-   exists as a writable checkout (contributor symlink install), append the
-   same entry to `~/.claude/skills/<skill>/_learning.md`. Plugin installs
-   skip this silently — the store entry alone is complete.
 
 ## Rules
 

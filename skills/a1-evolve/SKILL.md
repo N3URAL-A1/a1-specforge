@@ -2,7 +2,7 @@
 name: a1-evolve
 description: >
   Self-optimization engine for the a1 skill set. Reads accumulated observations
-  (`.a1/phases/*/observations.jsonl`) and per-skill _learning.md files plus the
+  (`.a1/phases/*/observations.jsonl`) and the
   learning store's `pattern/a1-learnings/*.md` (repo-local `.a1/learnings/` by
   default; set `A1_VAULT_ROOT` to use an external vault, e.g. Obsidian),
   clusters recurring patterns, scores
@@ -48,13 +48,9 @@ globs in `workflows/01-collect.md` in the same commit (framework invariant 4).
 
 | # | Source | What it contains |
 |---|--------|-----------------|
-| 1 | `~/.claude/skills/<skill>/_learning.md` | Per-skill _learning.md caches — per-run retros with structured observations |
-| 2 | `.a1/phases/*/observations.jsonl` | Raw inline observations from agents during execution |
-| 3 | Learning stores `<code-root>/*/.a1/learnings/pattern/a1-learnings/*.md` | **Canonical learning stores** — synthesized per-skill retros, repo-local ONE PER PROJECT; collect reads ALL of them, not just the current repo's. Code roots are resolved by `a1-tools learnings roots` (`A1_CODE_ROOTS` → autodetect → repo parent), never hardcoded — the path differs per machine. `A1_VAULT_ROOT` adds an optional external vault (e.g. Obsidian) |
-| 4 | a1-fix postmortems | Learning store `project/*/postmortems/` (detail) + promoted lessons in `pattern/a1-learnings/lessons/`, plus the normalized retros a1-fix appends to `pattern/a1-learnings/a1-fix.md` |
-
-**Not an input:** `~/.claude/skills/_shared/learnings-index.md` is an OUTPUT cache
-written by this skill after synthesis — it is never read as an input source.
+| 1 | `.a1/phases/*/observations.jsonl` | Raw inline observations from agents during execution |
+| 2 | Learning stores `<code-root>/*/.a1/learnings/pattern/a1-learnings/*.md` | **Canonical learning stores** — synthesized per-skill retros, repo-local ONE PER PROJECT; collect reads ALL of them, not just the current repo's. Code roots are resolved by `a1-tools learnings roots` (`A1_CODE_ROOTS` → autodetect → repo parent), never hardcoded — the path differs per machine. `A1_VAULT_ROOT` adds an optional external vault (e.g. Obsidian) |
+| 3 | a1-fix postmortems | Learning store `project/*/postmortems/` (detail) + promoted lessons in `pattern/a1-learnings/lessons/`, plus the normalized retros a1-fix appends to `pattern/a1-learnings/a1-fix.md` |
 
 ### Learning-enabled skill set (honesty note)
 
@@ -63,7 +59,7 @@ not literally every skill in the repo. Verified live against every
 `skills/*/SKILL.md` + `workflows/*.md` file (grep for a Retro heading), the
 learning-enabled set is 15: `a1-execute`, `a1-analyze`, `a1-checklist`,
 `a1-new-feature`, `a1-new-project` (originally documented group), `a1-fix`
-(postmortem-based — a distinct mechanism, see source #4 above, not a
+(postmortem-based — a distinct mechanism, see source #3 above, not a
 `_learning.md` Retro block), plus `a1-plan`, `a1-roadmap`, `a1-reconcile`,
 `a1-modernize`, `a1-constitution` (added M11-audit-fixes Wave 6, Task 6.1),
 plus `a1-phantom`, `a1-pr-review`, `a1-worktree` — all three carry a wired,

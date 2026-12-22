@@ -192,8 +192,8 @@ into code.
   diffs it after. Any on-disk change is a hard breach → revert, discard findings,
   BLOCKER Notes entry. (If the tree is not a git repo, the tripwire can't run —
   Notes must say the lane was prompt-only guarded.)
-- The Retro in Phase 5 (Report) is MANDATORY on every run, writes to the local
-  cache + canonical Vault, and offers `a1-evolve` at every 5th entry. See the
+- The Retro in Phase 5 (Report) is MANDATORY on every run, writes to the
+  learning store, and offers `a1-evolve` at every 5th entry. See the
   Self-learning loop section for the canonical statement — do not skip it.
 - Auto-dispatch in Phase 3 is allowed because sub-agents are read-only. No user
   approval needed before each dispatch.
@@ -226,7 +226,7 @@ self-learning system so that what an analysis surfaces gets carried into future
 implementations:
 
 1. **Retro (Phase 5, mandatory)** — every run appends a structured entry to
-   `_learning.md` (cache) and the learning store's `pattern/a1-learnings/a1-analyze.md`
+   the learning store's `pattern/a1-learnings/a1-analyze.md`
    (canonical; defaults to repo-local `.a1/learnings/`, set `A1_VAULT_ROOT` for an
    external vault), tagged with `issue_classes` including `simplification_opportunity`
    and `security_vuln` from the two always-on lanes.
