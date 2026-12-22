@@ -48,6 +48,8 @@ mk_workdir WORK work
 VAULT="$WORK/vault"
 mkdir -p "$VAULT"
 
+. "$(dirname "${BASH_SOURCE[0]}")/cases/integrity.sh"
+
 # ---------------------------------------------------------------------------
 # next-suffix — happy-path numbering
 # ---------------------------------------------------------------------------
@@ -847,6 +849,7 @@ run_update_status
 run_class_query_gate
 run_find_duplicates
 run_integrity_check
+run_integrity_cases
 run_fix_retro_entry
 run_init_postmortem
 run_init_postmortem_hostile
