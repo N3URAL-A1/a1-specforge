@@ -329,7 +329,7 @@ Override via env var `A1_VAULT_ROOT` if testing.
 | 1–3 | Rene | `a1-specforge:a1-rene-requirement-engineer` |
 | 3 (UX) | **Uwe** — frontend features only | global `a1-uwe-ux-expert`; uses project design-system skill (see below) |
 | 4 | Vincente | global `a1-vincente-vibe-optimizer` |
-| 5 | Code agents | Agent pool: read from target project's CLAUDE.md → Agent Workflow table. Fallbacks: a1-walter-web-developer, backend-bernd, a1-aik-ai-engineer, felix-flutter-engineer, a1-alex-architekt. **User confirms** per wave brief. |
+| 5 | Code agents | Agent pool: read from target project's CLAUDE.md → Agent Workflow table. Fallbacks: a1-walter-web-developer, a1-aik-ai-engineer, a1-alex-architekt; backend-bernd and felix-flutter-engineer if installed, else a1-walter-web-developer. **User confirms** per wave brief. |
 | 6 | The skill itself (and Tobi, optional) | — |
 
 ### Design-System Skill per Project

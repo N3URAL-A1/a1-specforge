@@ -152,7 +152,7 @@ Learning store defaults to repo-local `.a1/learnings/`; set `A1_VAULT_ROOT` to u
 |---|---|---|
 | 1 Scope | — (the skill itself) | — |
 | 2 Parse | — (CLI helper only) | `_shared/a1-tools.cjs reconcile parse-spec` |
-| 3 Probe | a1-marco-mapper, Alex (optional, for architecture-level DIVERGED) | `agents/*-link.md` |
+| 3 Probe | a1-marco-mapper, Alex (optional, for architecture-level DIVERGED) | `a1-specforge:a1-marco-mapper`, `a1-specforge:a1-alex-architekt` |
 | 4 Report | — (the skill itself) | — |
 
 Sub-agents in Phase 3 receive a probe brief (`templates/agent-probe-brief.md`)

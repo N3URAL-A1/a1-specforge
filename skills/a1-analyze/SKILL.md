@@ -151,7 +151,7 @@ Override via env var `A1_VAULT_ROOT` if testing.
 | 5 Report | — (the skill itself) | — |
 
 Sub-agents are spawned via the Agent tool with the `subagent_type` matching the
-agent name (e.g. `subagent_type: "a1-reinhard-reviewer"`). The brief is
+agent name (e.g. `subagent_type: "a1-specforge:a1-reinhard-reviewer"`). The brief is
 constructed from `templates/agent-brief-template.md` and provides Project
 Context (Discover output), Focus, Output-Contract, and Out-of-Scope. They MUST
 return findings in the contract schema; the skill rejects anything else and
@@ -203,7 +203,7 @@ into code.
 - User-facing output language: see `_shared/language-policy.md` (artifacts English,
   conversation in the user's language).
 - One question per turn in Phase 1 (Scope). Max 2 clarifying questions.
-- Sub-agents are referenced via `agents/<name>-link.md`, never redefined here.
+- Sub-agents are spawned as `a1-specforge:a1-<agent>`, never redefined here.
 - Analyses in `cancelled` status keep their date+focus+suffix slot; it is not
   recycled.
 

@@ -98,7 +98,7 @@ Project: <name>
 Features done: <N>/<total>
 Repo: <path>   (Remote: <yes/no>)
 
-Next steps: deployment (Dirk/Dennis), or a new milestone via a1-roadmap.
+Next steps: deployment (a1-specforge:a1-dario-devops, or Dirk/Dennis if installed), or a new milestone via a1-roadmap.
 ```
 
 Then write the Retro (below).

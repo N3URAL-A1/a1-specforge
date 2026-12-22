@@ -32,7 +32,7 @@ Construct the brief by filling `templates/alex-brief-template.md` with:
 ## Step 2 — Dispatch Alex via the Agent tool
 
 Use the `Agent` tool with:
-- **subagent_type:** `a1-alex-architekt`
+- **subagent_type:** `a1-specforge:a1-alex-architekt`
 - **description:** "Draft constitution.md body for <slug>"
 - **prompt:** the fully populated brief from Step 1
 

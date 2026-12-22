@@ -47,7 +47,7 @@ Task(subagent_type="general-purpose",
 > files — check first: `git ls-files | wc -l` (or `find . -type f -not -path
 > './node_modules/*' -not -path './.git/*' | wc -l` outside git).
 
-For agents with a dedicated `subagent_type` (e.g. `a1-marco-mapper`), use
+For agents with a dedicated `subagent_type` (e.g. `a1-specforge:a1-marco-mapper`), use
 that type. Otherwise `general-purpose` with the agent persona on line 1 of
 the brief.
 
@@ -119,7 +119,7 @@ After collecting a1-marco-mapper results, check if any drift has
 Dispatch Alex as a focused DIVERGED semantic probe:
 
 ```
-Task(subagent_type="a1-alex-architekt",
+Task(subagent_type="a1-specforge:a1-alex-architekt",
      description="Alex DIVERGED semantic probe <slug>",
      prompt="IMPORTANT: Return ONLY a JSON array. No prose.\n\n
 You are Alex (a1-alex-architekt). Task: semantic analysis of DIVERGED spec findings.\n\n

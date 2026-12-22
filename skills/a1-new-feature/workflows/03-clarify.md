@@ -52,7 +52,7 @@ On S the one Rene spawn of `01-discover.md` Step 3b already ran this 3-category 
 
 ## Step 2 — Spawn Rene with the Clarify brief (model: the pinned reasoning-tier model)
 
-Use the **Agent** tool with `subagent_type: "a1-rene-requirement-engineer"` and
+Use the **Agent** tool with `subagent_type: "a1-specforge:a1-rene-requirement-engineer"` and
 `model: "opus"` to spawn Rene with this brief:
 
 > You are Rene. The spec at `<spec-path>` has N open `[NEEDS CLARIFICATION]` markers —
@@ -148,7 +148,7 @@ wireframes as before.
 
 ### 2b-3 — Spawn Uwe
 
-Use the **Agent** tool with `subagent_type: "a1-uwe-ux-expert"` and this brief:
+Use the **Agent** tool with `subagent_type: "a1-specforge:a1-uwe-ux-expert"` and this brief:
 
 > You are Uwe. We are in Phase 3 (Clarify) of the a1-new-feature flow for the feature
 > `<feature-name>`.
@@ -207,7 +207,7 @@ Runs only when `--simulate <csv>` was given. Render the role cards, brief Rene, 
 node <repo>/_shared/a1-tools.cjs profile simulate-roles --roles <csv>
 ```
 
-Spawn Rene (`subagent_type: "a1-rene-requirement-engineer"`, no `name`) with: the role cards,
+Spawn Rene (`subagent_type: "a1-specforge:a1-rene-requirement-engineer"`, no `name`) with: the role cards,
 the spec path, and the instruction to write `## Stakeholder Simulation` with one `### <role-id>`
 block per role, each with an `Assumption challenged:` line. Append this clause to the brief:
 
@@ -245,7 +245,7 @@ map onto the app that actually exists; Gate 3 proves the built code works.
 
 ### 3.5-1 — Dispatch the dry-run pass
 
-One cheap agent dispatch — either Rene (`subagent_type: "a1-rene-requirement-engineer"`)
+One cheap agent dispatch — either Rene (`subagent_type: "a1-specforge:a1-rene-requirement-engineer"`)
 in a second pass, or the clarify agent itself. Brief:
 
 > You are running Gate C — the AC dry-run walkthrough for the spec at `<spec-path>`.
@@ -305,7 +305,7 @@ Runs after the AC dry-run is all PASS and before Step 4.
 
 1. Require `docs/product/`. If it is absent, use the on-touch adopt offer of `SKILL.md`. If the
    user declines, stop with: "KRITIS profile needs docs/product for the threat model".
-2. Spawn `a1-samuel-security` by `subagent_type: "a1-samuel-security"` without `name`. Brief: use
+2. Spawn `a1-samuel-security` by `subagent_type: "a1-specforge:a1-samuel-security"` without `name`. Brief: use
    `_shared/profiles/kritis/threat-model-template.md`, cover all six STRIDE categories, write to
    `docs/product/features/<id>/threat-model.md` (create the folder; `product feature-init` runs
    later and only refuses an existing `feature.md`). Append this clause to the brief:

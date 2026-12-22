@@ -160,7 +160,7 @@ set-body` and transitions to `drafted`.
 - One question per turn in Phase 1 interview. Max 3 user-facing questions.
 - User-facing output language: see `_shared/language-policy.md` (artifacts English,
   conversation in the user's language).
-- Alex is referenced via `agents/alex-link.md`, never redefined here.
+- Alex is spawned as `a1-specforge:a1-alex-architekt`, never redefined here.
 - The skill NEVER auto-spawns Reinhard, Tobi, or any other agent after Phase 4.
   Post-write recommendations are surface-level suggestions only.
 - A `cancelled` constitution keeps its file slot. The user must manually delete

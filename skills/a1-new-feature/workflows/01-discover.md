@@ -91,7 +91,7 @@ soundly skip.
 
 ## Step 3 — Spawn Rene with the Discovery brief
 
-Use the **Agent** tool with `subagent_type: "a1-rene-requirement-engineer"` and this brief:
+Use the **Agent** tool with `subagent_type: "a1-specforge:a1-rene-requirement-engineer"` and this brief:
 
 > You are Rene conducting the discovery for a new feature idea. Your task: run a
 > structured interview, **one question per turn**. You must cover the following

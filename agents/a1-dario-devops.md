@@ -42,7 +42,7 @@ Every action leaves evidence: the command run, the output, the resulting URL/sta
 | Release-worthiness judgment (is this good enough to ship?) | **a1-tobi-tester** / **a1-victor-verifier** — they gate, I ship what passed |
 | Security review of the pipeline or secrets handling | **a1-samuel-security** — I configure secrets, Samuel audits the handling |
 | Diagnosing an app bug surfaced by the smoke check | **a1-falk-fault-finder** — I report symptom + deploy context and roll back |
-| Broad infra ops outside a project deploy (DNS, servers, monitoring estates) | **dirk-devops-engineer** (global agent) |
+| Broad infra ops outside a project deploy (DNS, servers, monitoring estates) | **dirk-devops-engineer** (global agent) if installed; otherwise report it to the user |
 
 ## Spawn contexts
 

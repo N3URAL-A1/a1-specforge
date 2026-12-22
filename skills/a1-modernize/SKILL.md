@@ -170,16 +170,16 @@ Override via env var `A1_VAULT_ROOT`.
 
 | Phase | Agent(s) | Source |
 |---|---|---|
-| 2 Reverse-Spec | a1-rafael-reverse-spec + a1-marco-mapper | `agents/*-link.md` |
-| 3 Gap-Analysis | a1-reinhard-reviewer + a1-alex-architekt + a1-reconcile (sub-process) | `agents/*-link.md` |
-| 4 Tech-Proposals | walter / felix / dirk / aik (stack-conditional) | `agents/*-link.md` |
-| 5 Plan | a1-pablo-planner + a1-adam-auditor | `agents/*-link.md` |
-| 6 Execute | a1-erik-executor + a1-victor-verifier + a1-theo-test-engineer | `agents/*-link.md` |
+| 2 Reverse-Spec | a1-rafael-reverse-spec + a1-marco-mapper | `a1-specforge:a1-<agent>` |
+| 3 Gap-Analysis | a1-reinhard-reviewer + a1-alex-architekt + a1-reconcile (sub-process) | `a1-specforge:a1-<agent>` |
+| 4 Tech-Proposals | walter / felix (if installed) / dirk (if installed) / aik (stack-conditional) | `a1-specforge:a1-<agent>` |
+| 5 Plan | a1-pablo-planner + a1-adam-auditor | `a1-specforge:a1-<agent>` |
+| 6 Execute | a1-erik-executor + a1-victor-verifier + a1-theo-test-engineer | `a1-specforge:a1-<agent>` |
 
 Phase 4 dispatch rule — only spawn agents whose stack is present in `discover.tech_stack`:
 - Web/Frontend (react, next, vue, angular) → walter
-- Mobile (flutter, swift, kotlin) → felix
-- Infra (docker, k8s, terraform, ci/cd) → dirk
+- Mobile (flutter, swift, kotlin) → felix if installed, else `a1-specforge:a1-walter-web-developer`
+- Infra (docker, k8s, terraform, ci/cd) → dirk if installed, else `a1-specforge:a1-dario-devops`
 - AI/LLM components → aik
 
 Agents in Phases 2–3 are read-only. No code edits until Phase 6.
@@ -195,7 +195,7 @@ Agents in Phases 2–3 are read-only. No code edits until Phase 6.
 - User-facing output language: see `_shared/language-policy.md` (artifacts English,
   conversation in the user's language).
 - One question per turn in Phase 1. Max 2 clarifying questions total.
-- Sub-agents referenced via `agents/<name>-link.md`. Never redefine them here.
+- Sub-agents are spawned as `a1-specforge:a1-<agent>`. Never redefine them here.
 - `open_question:` entries in the reverse-spec are never filled by the skill — only Robert can resolve them.
 - Functional parity (`verify-parity` green) is the definition-of-done per wave.
 - Notion publish: on failure, show clear message + fallback to local Markdown export. No silent skip.

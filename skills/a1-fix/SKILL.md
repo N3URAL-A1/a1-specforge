@@ -235,7 +235,7 @@ Robert manually promotes to `_active.md`.
 | 0 Pre-Flight | Skill itself (no agent) | — |
 | 1 Report | Falk | `a1-specforge:a1-falk-fault-finder` |
 | 2 Diagnose | Falk | same |
-| 3 Fix | Project code agent (a1-walter-web-developer / backend-bernd / a1-aik-ai-engineer / felix-flutter-engineer / a1-alex-architekt) | Read target CLAUDE.md |
+| 3 Fix | Project code agent (a1-walter-web-developer / a1-aik-ai-engineer / a1-alex-architekt; backend-bernd and felix-flutter-engineer if installed, else a1-walter-web-developer) | Read target CLAUDE.md |
 | 4 Verify | Skill itself; optionally a1-tobi-tester (severity ≥ MAJOR) | — |
 
 Falk is spawned via the `Agent` tool. Falk never edits code.
@@ -266,4 +266,4 @@ Falk is spawned via the `Agent` tool. Falk never edits code.
 - New features: `a1-new-feature`.
 - PR code review: Reinhard.
 - QA regression suite design: a1-tobi-tester (Phase 4, severity ≥ MAJOR).
-- Cross-cutting incident response: Pablo + Dirk.
+- Cross-cutting incident response: Pablo, plus Dirk if installed, else a1-specforge:a1-dario-devops.

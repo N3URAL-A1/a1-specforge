@@ -232,7 +232,7 @@ Build: ✓  Tests: ✓  TypeScript: ✓
 Commits: <list>
 
 What's next?
-- Deploy: use a1-checklist then Dirk/Dennis
+- Deploy: use a1-checklist then a1-specforge:a1-dario-devops (or Dirk/Dennis if installed)
 - New phase: use a1-plan
 - Check project status: use a1-progress
 ```

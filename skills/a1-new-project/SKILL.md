@@ -166,4 +166,4 @@ Learning store defaults to repo-local `.a1/learnings/`; set `A1_VAULT_ROOT` to u
 - Per-feature implementation detail: owned by `a1-new-feature`.
 - Adding a milestone to an already-bootstrapped project: `a1-roadmap` directly.
 - Bug fixes: `a1-fix`. Status: `a1-progress`. Analysis: `a1-analyze`.
-- Production deployment: Dirk / Dennis after features are verified.
+- Production deployment: a1-specforge:a1-dario-devops (or Dirk / Dennis if installed) after features are verified.
