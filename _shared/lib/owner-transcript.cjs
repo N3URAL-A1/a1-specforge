@@ -27,7 +27,9 @@
 //         envelope; it can only hide one (the reader then says `no_envelope`; the caller reports peer_mismatch, which
 //         _shared/owner-question-routing.md treats as terminal), and its content is not checked.
 //       - a line over MAX_LINE_BYTES (the unterminated one included) or a file over MAX_BYTES is refused (`too_large`).
-//       - a scan past SCAN_DEADLINE_MS of wall-clock time (checked once per chunk) is refused (`too_large`).
+//       - a scan past SCAN_DEADLINE_MS of elapsed time (monotonic clock, checked between reads) is refused (`too_large`).
+//         Accepted residual: a read blocked on a stalled file system is not interrupted, and the lines of the last chunk
+//         are parsed after the last check (at most one of them up to MAX_LINE_BYTES, the rest within one chunk).
 //       - the reader holds one chunk and at most one line up to MAX_LINE_BYTES (its pieces, their joined copy and the
 //         parsed value), whatever the file size; an empty line allocates nothing.
 //   - The caller (owner-verify) reports `too_large` as transcript_too_large and `malformed` as transcript_malformed; every
@@ -45,6 +47,7 @@ const CHUNK_BYTES = 64 * 1024;
 // LOCK_STALE_MS = 15000 (xprov-audit.cjs). The scan must end well below that, whatever the file size or line shape.
 const SCAN_DEADLINE_MS = 8000;
 const NEWLINE = 0x0a;
+const NS_PER_MS = 1000000n;
 const QID_HEX_RE = /^[0-9a-f]{32}$/;
 const F = fs.constants;
 
@@ -112,6 +115,9 @@ function eachLine(fd, limits, onLine) {
   return { ok: true };   // an unterminated tail left in `pending` is dropped unparsed
 }
 
+/** Milliseconds on a monotonic clock: a step of the system clock cannot stretch or cancel the deadline. */
+const monotonicMs = () => Number(process.hrtime.bigint() / NS_PER_MS);
+
 /** The scan bounds; opts (tests only) may override each: maxBytes, maxLineBytes, deadlineMs, now (a clock in ms). */
 function limitsOf(opts) {
   const o = isObject(opts) ? opts : {};
@@ -119,7 +125,7 @@ function limitsOf(opts) {
     maxBytes: Number.isInteger(o.maxBytes) ? o.maxBytes : MAX_BYTES,
     maxLineBytes: Number.isInteger(o.maxLineBytes) ? o.maxLineBytes : MAX_LINE_BYTES,
     deadlineMs: Number.isInteger(o.deadlineMs) ? o.deadlineMs : SCAN_DEADLINE_MS,
-    now: typeof o.now === 'function' ? o.now : Date.now,
+    now: typeof o.now === 'function' ? o.now : monotonicMs,
   };
 }
 

@@ -160,6 +160,14 @@ t('the scan has a wall-clock deadline below the store-lock stale time: past it t
   assert.deepStrictEqual(find(f, null, null, { deadlineMs: 5, now: clock(6) }), { ok: false, reason: 'too_large' });
 });
 
+t('a wall-clock step during the scan does not touch the default deadline clock', () => {
+  const f = writeLines('d2', [JSON.stringify(peerEntry())]);
+  const real = Date.now;
+  let at = real();
+  Date.now = () => { at += 3600000; return at; };   // the system clock jumps an hour between any two readings
+  try { assert.deepStrictEqual(find(f), { ok: true }); } finally { Date.now = real; }
+});
+
 t('empty lines cost no allocation: many of them around a valid envelope give ok with no Buffer.concat per line', () => {
   const f = writeRaw('e1', `${'\n'.repeat(200000)}${JSON.stringify(peerEntry())}\n${'\n'.repeat(200000)}`);
   const real = Buffer.concat;
