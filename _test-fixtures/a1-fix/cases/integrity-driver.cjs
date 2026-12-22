@@ -28,7 +28,7 @@ function injected(spec, seen) {
     ...(has('context') ? { contextRefusal: spec.context === 'throw' ? boom('context') : () => spec.context } : {}),
     ...(has('hostname') ? { hostname: () => spec.hostname } : {}),
     ...(has('scope') ? { scope: () => spec.scope } : {}),
-    ...(has('probe') ? { probe: () => ({ route: spec.probe }) } : {}),
+    ...(has('probe') ? { probe: spec.probe === 'throw' ? boom('probe') : () => ({ route: spec.probe }) } : {}),
     ...(spec.failAppend ? { appendAudit: boom('append') } : {}),
     ...(spec.failWrite ? { writeLock: boom('write') } : {}),
     ...(has('answer') ? { confirm: answering(spec, seen) } : {}),
@@ -65,8 +65,8 @@ if (cmd === 'walk') {
 } else if (cmd === 'refresh') {
   const [json, ...cliArgs] = args;
   const seen = { listing: null, asked: 0 };
-  const { code, result } = mod.runRefresh({ args: cliArgs, deps: injected(JSON.parse(json), seen) });
-  print({ code, result, ...seen });
+  const { code, result, note } = mod.runRefresh({ args: cliArgs, deps: injected(JSON.parse(json), seen) });
+  print({ code, result, note, ...seen });
 } else if (cmd === 'exit') {
   print({ exit: mod.exitCodeFor({ status: args[0] }) });
 } else {

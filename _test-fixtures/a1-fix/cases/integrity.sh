@@ -43,6 +43,13 @@
 #   IC-Q5  any refresh-all line acknowledges                              -> IC-Q5, IC-U7
 #   IC-O13 typed text is not discarded before the prompt                  -> IC-O13
 #   IC-H3  the lock directory follows the current worktree                -> IC-H3
+#   IC-I1  the retro check does not read the audit file                   -> IC-I1, IC-I4, IC-I5
+#   IC-I2  the id alone (or the key alone) names a refresh                -> IC-I2
+#   IC-I3  refreshes of every scope count                                 -> IC-I3
+#   IC-I4  the lookup stops at the last refresh-all line                  -> IC-I4
+#   IC-I7  the retro check takes the store that creates it                -> IC-I7
+#   IC-M2  a probe error is not caught                                    -> IC-M2
+#   IC-M4  the key is put into the message unescaped                      -> IC-M4
 
 IC_LIB="$(dirname "$TOOLS")/lib"
 IC_DRIVER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/integrity-driver.cjs"
@@ -852,6 +859,134 @@ ic_all_skills_case() {
   ic_true "IC-S2 every SKILL.md is an entry ($found by find -L)" test "$(ic_doc "Object.keys(d.hashes).filter((k) => k.endsWith('/SKILL.md')).length === $found")" = 1
 }
 
+# ---------- the retro check (FR-018, FR-021) ----------
+
+ic_audit_line() { printf '{"action":"%s","by":"%s","id":"%s","scope":"%s","changes":[{"file":"%s"}]}\n' "$@" >>"$AUDIT"; }
+ic_retro() { mkdir -p "$VA/pattern/a1-learnings"; printf '%s\n' "$@" >"$VA/pattern/a1-learnings/a1-fix.md"; }
+ic_fixid() { BEFORE="$(ic_canon)"; ic_cli --fix-id "$1"; }
+
+ic_retro_cases() {
+  ic_env i1
+  ic_retro 'task: 2026-12-22-x - fixed' 'task: x - fixed'
+  ic_audit_line refresh agent r-0123456789ab fix-x agents/a.md
+  ic_fixid 2026-12-22-x
+  assert_rc "IC-I1 an unnamed agent refresh of the run: exit" 1 "$RC" "$OUT $ERR"
+  ic_is "IC-I1 present, unnamed_refreshes [{id, file}], a hint with the line to add" "d.retro_entry === 'present' && JSON.stringify(d.unnamed_refreshes) === '[{\"id\":\"r-0123456789ab\",\"file\":\"agents/a.md\"}]' && d.hint.includes('- r-0123456789ab agents/a.md')"
+  ic_true "IC-I1 nothing is written" ic_unchanged
+
+  ic_retro 'task: 2026-12-22-x - fixed' '  - r-0123456789ab' '  - agents/a.md'
+  ic_fixid 2026-12-22-x
+  assert_rc "IC-I2 id and key on two lines name nothing: exit" 1 "$RC" "$OUT"
+  ic_retro 'task: 2026-12-22-x - fixed' 'lock_refreshes:' '  - r-0123456789ab agents/a.md'
+  ic_fixid 2026-12-22-x
+  assert_rc "IC-I2 one line with id and key: exit" 0 "$RC" "$OUT $ERR"
+  ic_is "IC-I2 no unnamed_refreshes field" "Object.keys(d).join() === 'fix_id,store_file,retro_entry'"
+
+  ic_env i3
+  ic_retro 'task: 2026-12-22-x - fixed'
+  ic_audit_line refresh agent r-1 fix-other agents/a.md
+  ic_fixid 2026-12-22-x
+  assert_rc "IC-I3 a refresh of another run does not matter: exit" 0 "$RC" "$OUT $ERR"
+
+  ic_env i4
+  ic_retro 'task: 2026-12-22-x - fixed'
+  printf '{broken\n' >"$AUDIT"
+  ic_audit_line refresh agent r-1 fix-x agents/a.md
+  ic_audit_line refresh-all owner r-2 fix-x agents/a.md
+  ic_fixid 2026-12-22-x
+  assert_rc "IC-I4 an acknowledged refresh still counts, an older broken line is skipped: exit" 1 "$RC" "$OUT $ERR"
+  ic_is "IC-I4 only the agent refresh is unnamed" "d.unnamed_refreshes.map((r) => r.id).join() === 'r-1'"
+
+  printf '{broken\n' >>"$AUDIT"
+  ic_fixid 2026-12-22-x
+  assert_rc "IC-I5 an unusable audit file: exit" 2 "$RC" "$OUT $ERR"
+  ic_is "IC-I5 reason audit_unusable" "d.reason === 'audit_unusable'"
+  ic_retro 'task: x - fixed'
+  ic_fixid x
+  assert_rc "IC-I6 an id without a date has no run scope: exit" 0 "$RC" "$OUT $ERR"
+  ic_fixid '../x'
+  assert_rc "IC-I6 an unsafe id: exit" 2 "$RC" "$OUT $ERR"
+
+  # no A1_VAULT_ROOT, a repo without a store: the check creates none
+  ic_env i7
+  local store="$REPO/.a1/learnings"
+  (cd "$REPO" && env -u A1_VAULT_ROOT -u A1_HOST_ID GIT_CEILING_DIRECTORIES="$IC" HOME="$HO" node "$TOOLS" fix integrity-check --fix-id 2026-12-22-x --phase fix-x >"$IC/out" 2>/dev/null); RC=$?
+  OUT="$(cat "$IC/out")"
+  assert_rc "IC-I7 no store, no entry: exit" 1 "$RC" "$OUT"
+  ic_is "IC-I7 the output of a missing entry is unchanged" "Object.keys(d).join() === 'fix_id,store_file,retro_entry,hint' && d.retro_entry === 'missing'"
+  ic_true "IC-I7 no store directory is created" test ! -e "$store"
+  printf '{broken' >"$HOSTLOCK"
+  ic_retro 'task: 2026-12-22-x - fixed'
+  ic_fixid 2026-12-22-x
+  assert_rc "IC-I7 the lock is never read: exit" 0 "$RC" "$OUT $ERR"
+}
+
+# ---------- notify (FR-022) ----------
+
+ic_message_cases() {
+  ic_ref_base m1
+  local old new id want
+  old="$(ic_sha "$AG/a.md" | cut -c1-12)"; ic_file "$AG/a.md" "new agent text"; new="$(ic_sha "$AG/a.md" | cut -c1-12)"
+  ic_refresh agents/a.md
+  id="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8").trim()).id)' "$AUDIT")"
+  want="[lock-refresh:$id] host=$IC_HOST scope=fix-x file=agents/a.md old=$old new=$new reason=agent text updated in commit abc1234"
+  ic_is "IC-M1 the message names host, scope, key, 12 hex of both hashes and the reason" "d.notify.route === 'report' && d.notify.message === '$want'"
+
+  ic_file "$AG/a.md" third
+  ic_drv '{"isTty":false,"scope":"fix-x","probe":"oskar"}' --refresh agents/a.md --reason r
+  ic_is "IC-M2 probe says oskar: route oskar" "r.notify.route === 'oskar'"
+  ic_file "$AG/a.md" fourth
+  ic_drv '{"isTty":false,"scope":"fix-x","probe":"throw"}' --refresh agents/a.md --reason r
+  ic_is "IC-M2 a failing probe: route report" "d.code === 3 && r.notify.route === 'report'"
+
+  ic_file "$AG/new.md"
+  ic_drv '{"isTty":false,"scope":"fix-x"}' --refresh agents/new.md --reason r
+  ic_is "IC-M3 a new file: old=none" "r.notify.message.includes('file=agents/new.md old=none new=')"
+  ic_away "$AG/new.md"
+  ic_drv '{"isTty":false,"scope":"fix-x"}' --refresh agents/new.md --reason r
+  ic_is "IC-M3 a deleted file: new=none" "/file=agents\/new.md old=[0-9a-f]{12} new=none reason=r$/.test(r.notify.message)"
+
+  local odd=$'b\nc.md'
+  ic_file "$AG/$odd"
+  ic_drv '{"isTty":false,"scope":"fix-x"}' --refresh "agents/$odd" --reason r
+  ic_is "IC-M4 a control character in the key is escaped: one line" "d.code === 3 && !r.notify.message.includes(String.fromCharCode(10)) && r.notify.message.includes('file=agents/b<U+000a>c.md ')"
+
+  ic_env m5; ic_file "$AG/a.md"; ic_file "$SK/s1/SKILL.md"
+  ic_all
+  ic_is "IC-M5 --refresh-all: one line with the counts and the lock path, no entry keys" "r.notify.message.includes(' refresh-all: 0 changed, 2 added, 0 removed lock=$HOSTLOCK ') && !r.notify.message.includes('agents/a.md') && !r.notify.message.includes(String.fromCharCode(10))"
+  ic_is "IC-M5 the line is also printed" "d.note === r.notify.message"
+  ic_all
+  ic_is "IC-M5 without a change the line says so" "r.notify.message.includes(' refresh-all: no change lock=$HOSTLOCK ')"
+}
+
+# ---------- texts (FR-019, FR-022) ----------
+
+ic_text_cases() {
+  local skill="$REPO_ROOT/skills/a1-fix" pre rep top ver f sum help
+  top="$skill/SKILL.md"; pre="$skill/workflows/00-preflight.md"; rep="$skill/workflows/01-report.md"; ver="$skill/workflows/04-verify.md"
+  for f in "$top" "$pre" "$rep"; do
+    ic_true "IC-D1 ${f##*/}: no bootstrap, no deleting of the lock" test "$(grep -cE 'bootstrapped|delete `pattern' "$f")" = 0
+    ic_true "IC-D2 ${f##*/}: --refresh-all is named as an owner action" grep -qiE 'owner.*--refresh-all|--refresh-all.*owner' "$f"
+    ic_true "IC-D2 ${f##*/}: continues only after a plain check with exit 0" grep -qi 'plain check.*exit 0' "$f"
+  done
+  for f in 0 1 2 3; do
+    ic_true "IC-D2 00-preflight names exit $f" grep -qi "exit $f" "$pre"
+  done
+  ic_true "IC-D3 the whitelist names the host lock and the audit file, not the legacy lock" test "$(grep -c 'agents\.lock\.<host>\.json' "$top") $(grep -c 'agents\.lock\.<host>\.audit\.jsonl' "$top") $(grep -c 'agents\.lock\.json' "$top")" = "1 1 0"
+  sum="$(cat "$top" "$skill"/workflows/*.md | wc -l)"
+  ic_true "IC-D4 the a1-fix files have 1202 lines or fewer ($sum)" test "$sum" -le 1202
+  help="$(node "$TOOLS" --help 2>&1 | grep -A8 'a1-tools fix integrity-check')"
+  for f in -- '--refresh <entry key>' '--refresh-all' '--reason' '3 refresh recorded'; do
+    [[ "$f" == -- ]] && continue
+    ic_true "IC-D5 help names $f" grep -qF -- "$f" <<<"$help"
+  done
+  ic_true "IC-D6 00-preflight keeps one bash block with integrity-check --phase" test "$(awk '/^```bash/{on=1;next} /^```/{on=0} on' "$pre" | grep -c 'integrity-check --phase')" = 1
+  ic_true "IC-D6 04-verify names lock_refreshes" grep -q 'lock_refreshes' "$ver"
+  for f in notify agent_refreshes SendMessage 'never for a file this run changed'; do
+    ic_true "IC-D6 00-preflight names $f" grep -qF -- "$f" "$pre"
+  done
+}
+
 run_integrity_cases() {
   ic_scope_cases
   ic_compare_cases
@@ -871,4 +1006,7 @@ run_integrity_cases() {
   ic_host_cases
   ic_open_cases
   ic_all_skills_case
+  ic_retro_cases
+  ic_message_cases
+  ic_text_cases
 }
