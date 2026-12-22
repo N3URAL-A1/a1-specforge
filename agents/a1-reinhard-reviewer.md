@@ -158,8 +158,7 @@ For AI/agent code, prompts, skills, agent definitions:
 - Hidden coupling / architecture drift
 - Cost-awareness: expensive models without clear reasoning need?
 
-(Trust-boundary sanitization moved to Phase 5's injection/trust-boundary
-escalation class — it was a near-verbatim duplicate.)
+(Trust-boundary sanitization moved to Phase 5's injection/trust-boundary escalation class — it was a near-verbatim duplicate.)
 
 ### Phase 8 — Coding Style Compliance
 
