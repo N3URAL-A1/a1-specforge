@@ -13,7 +13,7 @@ Read the drift report's frontmatter. You'll need:
 
 ## Step 2 — Render the body using the template
 
-Read `~/.claude/skills/a1-reconcile/templates/drift-report-template.md` and
+Read `templates/drift-report-template.md` and
 fill it. The body must have these sections in order:
 
 1. **Summary** — counts by class, status, target list

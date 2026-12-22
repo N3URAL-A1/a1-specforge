@@ -146,7 +146,7 @@ Override via env var `A1_VAULT_ROOT` if testing.
 |---|---|---|
 | 1 Scope | — (the skill itself) | — |
 | 2 Discover | — (CLI helper only) | `_shared/a1-tools.cjs analyze discover` |
-| 3 Analyze | a1-reinhard-reviewer, a1-alex-architekt, a1-ludwig-legal, a1-walter-web-developer, a1-aik-ai-engineer, a1-marco-mapper + **always-on lanes:** `code-simplifier` (read-only), security lane owned by `a1-samuel-security` | `~/.claude/agents/*.md` (see `agents/*-link.md`); `code-simplifier` plugin; `a1-samuel-security` (fallback: built-in `security-review` skill) |
+| 3 Analyze | a1-reinhard-reviewer, a1-alex-architekt, a1-ludwig-legal, a1-walter-web-developer, a1-aik-ai-engineer, a1-marco-mapper + **always-on lanes:** `code-simplifier` (read-only), security lane owned by `a1-samuel-security` | `a1-specforge:a1-<agent>`; `code-simplifier` plugin; `a1-samuel-security` (fallback: built-in `security-review` skill) |
 | 4 Synthesize | — (the skill itself) | — |
 | 5 Report | — (the skill itself) | — |
 

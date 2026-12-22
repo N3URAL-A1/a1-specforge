@@ -326,7 +326,7 @@ Override via env var `A1_VAULT_ROOT` if testing.
 
 | Phase | Agent | Source |
 |---|---|---|
-| 1–3 | Rene | `~/.claude/agents/a1-rene-requirement-engineer.md` (see `agents/rene-link.md`) |
+| 1–3 | Rene | `a1-specforge:a1-rene-requirement-engineer` |
 | 3 (UX) | **Uwe** — frontend features only | global `a1-uwe-ux-expert`; uses project design-system skill (see below) |
 | 4 | Vincente | global `a1-vincente-vibe-optimizer` |
 | 5 | Code agents | Agent pool: read from target project's CLAUDE.md → Agent Workflow table. Fallbacks: a1-walter-web-developer, backend-bernd, a1-aik-ai-engineer, felix-flutter-engineer, a1-alex-architekt. **User confirms** per wave brief. |

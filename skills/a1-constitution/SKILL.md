@@ -132,7 +132,7 @@ Override via env var `A1_VAULT_ROOT` if testing.
 | Phase | Agent | Source |
 |---|---|---|
 | 1 Discover | — (skill itself + CLI) | `_shared/a1-tools.cjs constitution discover` |
-| 2 Draft | **Alex (a1-alex-architekt)** | `~/.claude/agents/a1-alex-architekt.md` (see `agents/alex-link.md`) |
+| 2 Draft | **Alex (a1-alex-architekt)** | `a1-specforge:a1-alex-architekt` |
 | 3 Review | — (skill itself + user) | — |
 | 4 Write | — (CLI only) | — |
 

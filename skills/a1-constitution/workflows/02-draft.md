@@ -17,7 +17,7 @@ If preconditions missing, route back to `01-discover.md`.
 ## Step 1 — Construct Alex's brief
 
 Read `DISCOVERY_PAYLOAD_PATH`. Also read the constitution template:
-`~/.claude/skills/a1-constitution/templates/constitution-template.md`.
+`templates/constitution-template.md`.
 
 Construct the brief by filling `templates/alex-brief-template.md` with:
 - `<PROJECT_SLUG>` — from payload

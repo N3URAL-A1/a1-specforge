@@ -48,7 +48,7 @@ implementations should learn from.
 
 ## Step 2 — Build briefs from the template
 
-For each selected agent, read `~/.claude/skills/a1-analyze/templates/agent-brief-template.md`
+For each selected agent, read `templates/agent-brief-template.md`
 and construct the brief by substituting:
 
 - `<AGENT_NAME>` — the agent name (e.g. `a1-reinhard-reviewer`)
@@ -67,7 +67,7 @@ Use the Agent tool with multiple invocations in a single turn (one Agent call
 per agent). This gives each sub-agent its own context window.
 
 Always pass the actual agent name as `subagent_type` — every a1 agent has its
-own dedicated definition under `~/.claude/agents/`:
+own dedicated definition in the plugin (`a1-specforge:a1-<agent>`):
 
 ```
 Task(subagent_type="a1-reinhard-reviewer", description="security scan",

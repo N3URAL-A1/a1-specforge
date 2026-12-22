@@ -3,7 +3,7 @@
 **Goal:** Resolve every blocking `[NEEDS CLARIFICATION]` marker AND proactively surface hidden
 scope assumptions that would otherwise cause rework during implementation.
 
-**Sub-agent:** Rene (`~/.claude/agents/a1-rene-requirement-engineer.md`).
+**Sub-agent:** Rene (`a1-specforge:a1-rene-requirement-engineer`).
 **Model: the pinned reasoning-tier model** — Clarify is the highest-leverage phase: wrong decisions here
 cascade into multiple fix cycles. Use the reasoning tier for deeper analysis.
 

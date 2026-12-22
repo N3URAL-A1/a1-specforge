@@ -3,7 +3,7 @@
 **Goal:** Capture the raw feature idea via a structured interview. Produce a `discovering`-status
 spec file with bullet-point answers to ten mandatory topics. No formal spec yet.
 
-**Sub-agent:** Rene (`~/.claude/agents/a1-rene-requirement-engineer.md`).
+**Sub-agent:** Rene (`a1-specforge:a1-rene-requirement-engineer`).
 
 **Status transition:** (none yet) → `discovering`.
 

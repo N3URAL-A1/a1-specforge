@@ -13,7 +13,7 @@ context once, not per-target).
 ## Step 2 — Build probe briefs from the template
 
 For each repo group, read
-`~/.claude/skills/a1-reconcile/templates/agent-probe-brief.md` and substitute:
+`templates/agent-probe-brief.md` and substitute:
 
 - `<AGENT_NAME>` — `a1-marco-mapper` for the structural probe; add `Alex`
   as a second parallel dispatch if any target has `kind: function` or

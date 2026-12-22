@@ -42,7 +42,7 @@ If user says "new report, but related": continue with Step 2 and add
 
 ## Step 2 — Spawn Falk for the triage interview
 
-Use the `Agent` tool to spawn Falk (`~/.claude/agents/a1-falk-fault-finder.md`) with this brief:
+Use the `Agent` tool to spawn Falk (`a1-specforge:a1-falk-fault-finder`) with this brief:
 
 > You are Falk in triage mode. Task: conduct a structured bug triage interview
 > with the user. Required topics, in this order:
@@ -87,7 +87,7 @@ project/<project-slug>/fixes/<YYYY-MM-DD>-<bug-slug><suffix>.md
 
 ## Step 4 — Render the bug report
 
-Read `~/.claude/skills/a1-fix/templates/bug-report-template.md` and substitute:
+Read `templates/bug-report-template.md` and substitute:
 
 - `<PROJECT_SLUG>`, `<BUG_SLUG>`, `<ONE_LINE_TITLE>`
 - `<YYYY-MM-DDTHH:MM>` for `reported_at` (use local time, minute precision)

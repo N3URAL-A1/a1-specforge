@@ -43,7 +43,7 @@ node <repo>/_shared/a1-tools.cjs analyze update-status \
 ## Step 3 — Render the Recommendations section in the body
 
 Use the Edit tool to replace the placeholder under `## Recommendations (Phase 5 — LLM)`.
-Follow the shape from `~/.claude/skills/a1-analyze/templates/report-sections.md`:
+Follow the shape from `templates/report-sections.md`:
 
 ```
 ## Recommendations

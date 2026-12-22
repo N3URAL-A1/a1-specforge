@@ -82,7 +82,7 @@ node <repo>/_shared/a1-tools.cjs analyze update-status \
 ## Step 8 — Render the Synthesis section in the body
 
 Use the Edit tool to replace the placeholder under `## Synthesis (Phase 4 — LLM)`.
-Follow the shape from `~/.claude/skills/a1-analyze/templates/report-sections.md`:
+Follow the shape from `templates/report-sections.md`:
 
 ```
 ## Synthesis
