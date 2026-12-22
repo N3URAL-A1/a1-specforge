@@ -135,7 +135,13 @@ t('SW-DUTY-NOBM a round with MINORs only owes no sweep', () => {
 });
 
 t('SW-DUTY-KIND the duty applies to kind pr only: a plan round after a pr round with B/M is not refused', () => {
-  const repo = round1('sw-kind');
+  const repo = newRepo('sw-kind'); // one shared non-pr scope: both kinds are legal there
+  commit(repo);
+  writeFindings(repo, { major: [{ class: 'a-b' }] });
+  const pr = cli(repo, ['review', 'round', '--kind', 'pr', '--findings', head(repo), '--phase', 'phase-kind']);
+  assert(pr.code === 0, `pr round: ${pr.out}${pr.err}`.slice(0, 200));
+  const owed = cli(repo, ['review', 'sweep', '--check', '--kind', 'pr', '--phase', 'phase-kind']);
+  assert(owed.code === 1 && J(owed).state === 'sweep_required', `setup, sweep owed: ${owed.out}`.slice(0, 200));
   const r = cli(repo, ['review', 'round', '--kind', 'plan', '--blockers', '0', '--majors', '1', '--phase', 'phase-kind']);
   assert(r.code === 0 && J(r).state === 'proceed', `${r.out}${r.err}`.slice(0, 200));
 });

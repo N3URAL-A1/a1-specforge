@@ -31,7 +31,7 @@ rr() { # rr <repo> <args...>: one CLI call; sets OUT (stdout) and RC
 field() { node -e 'try{const v=JSON.parse(process.argv[1])[process.argv[2]];process.stdout.write(String(v))}catch(e){process.stdout.write("unparsable")}' "$OUT" "$1"; }
 # legacy_pr <repo> <scope>: one passing counts-only pr round as written before the findings form (kept for legacy chains).
 legacy_pr() {
-  node -e 'const g=require(process.argv[1]);const c=g.gitContext(process.argv[2]);g.appendGateLine({root:c.root,commonDir:c.commonDir,scope:process.argv[3],gateId:"review-round-limit",verdict:"pass",exitCode:0,extra:{round_kind:"pr",round_blockers:0,round_majors:0}})' "$ROOT/_shared/lib/gate-log.cjs" "$1" "$2"
+  node -e 'const g=require(process.argv[1]);const c=g.gitContext(process.argv[2]);g.appendGateLine({root:c.root,commonDir:c.commonDir,scope:process.argv[3],gateId:"review-round-limit",verdict:"pass",exitCode:0,ts:"2026-12-01T00:00:00.000Z",extra:{round_kind:"pr",round_blockers:0,round_majors:0}})' "$ROOT/_shared/lib/gate-log.cjs" "$1" "$2"
 }
 expect() { # expect <case> <rc> <state>
   local st; st="$(field state)"
@@ -121,7 +121,14 @@ refuse "RP2 --dialog-unverified without --decision is refused" decision_invalid 
 refuse "RP3 the refused calls left the decision pending" no_decision_pending "$B" --kind plan --decision accept --dialog-unverified --phase p2
 rr "$G" --kind plan --decision accept --dialog-unverified --phase p4
 if [ "$RC" = "0" ] && [ "$(field proof)" = "dialog-unverified" ]; then pass_case "RP4 --dialog-unverified records without the orchestrator route"; else fail_case "RP4 exit $RC out=$OUT"; fi
-case "$(field next)" in *"PR body"*retro*) pass_case "RP4b next names the PR body and the retro" ;; *) fail_case "RP4b next=$(field next)" ;; esac
+case "$(field next)" in *"PR body"*) fail_case "RP4b a plan run has no PR body block: next=$(field next)" ;; *"plan audit summary"*retro*) pass_case "RP4b next of kind plan names the plan audit summary and the retro" ;; *) fail_case "RP4b next=$(field next)" ;; esac
+if [ "$(line_field "$G/.a1/phases/p4/gate-log.jsonl" round_route)" = "host_not_aiserver" ]; then pass_case "RP4d the gate line says why the route was dialog"; else fail_case "RP4d round_route=$(line_field "$G/.a1/phases/p4/gate-log.jsonl" round_route)"; fi
+new_repo J prnote
+legacy_pr "$J" pr-8
+rr "$J" --kind pr --blockers 0 --majors 1 --phase pr-8
+rr "$J" --kind pr --blockers 0 --majors 1 --phase pr-8
+rr "$J" --kind pr --decision split --dialog-unverified --phase pr-8
+case "$(field next)" in *"PR body Verlauf block"*retro*) pass_case "RP4e next of kind pr names the PR body Verlauf block and the retro" ;; *) fail_case "RP4e next=$(field next) out=$OUT" ;; esac
 if [ "$(line_field "$G/.a1/phases/p4/gate-log.jsonl" round_proof)" = "dialog-unverified" ]; then pass_case "RP4c the gate line carries round_proof"; else fail_case "RP4c no round_proof on the line"; fi
 
 new_repo H counts

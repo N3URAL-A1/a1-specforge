@@ -245,6 +245,28 @@ t('owner ask refuses --option, a missing scope, a bad scope or kind, a foreign r
   assert.strictEqual(stray.rc, 2, stray.out);
   assert.deepStrictEqual(records(sc.dir), []);
 });
+t('owner ask refuses a context that does not fit behind the fixed sentence and names the limit; the longest fitting one is kept whole', () => {
+  const sc = scene('rl-ask-long');
+  pinPane();
+  const over = ask([...ASK(repo), '--question', 'x'.repeat(300)]);
+  assert.strictEqual(over.rc, 2, over.out);
+  const limit = Number((over.out.match(/at most (\d+) characters/) || [])[1]);
+  assert.ok(limit > 0 && limit < 300, over.out);
+  assert.strictEqual(ask([...ASK(repo), '--question', 'y'.repeat(limit + 1)]).rc, 2);
+  assert.deepStrictEqual(records(sc.dir), []);
+  const fit = ask([...ASK(repo), '--question', 'z'.repeat(limit)]);
+  assert.strictEqual(fit.rc, 0, fit.out);
+  const rec = S.readQuestion(fit.out.match(/\[owner-question:([0-9a-f]{32})\]/)[1]).record;
+  assert.ok(rec.question.endsWith(` ${'z'.repeat(limit)}`) && rec.question.length === 300, `${rec.question.length}`);
+});
+t('the dialog line of an aiserver host without a pin records round_route pin_missing', () => {
+  scene('rl-nopin');
+  const r5 = newRepo('rl-route');
+  pending(r5);
+  const r = round(r5, ['--kind', 'plan', '--decision', 'split', '--dialog-unverified', '--phase', SCOPE], ORCH);
+  assert.strictEqual(r.rc, 0, r.out + r.err);
+  assert.strictEqual(logOf(r5, SCOPE).pop().round_route, 'pin_missing');
+});
 t('end to end: owner ask, answer inside the orchestrator tree, review round --qid from outside', () => {
   const r4 = newRepo('rl-e2e');
   pending(r4);

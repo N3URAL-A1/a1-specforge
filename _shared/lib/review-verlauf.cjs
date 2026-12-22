@@ -24,8 +24,8 @@
 //   ## Review-Verlauf
 //
 //   ```a1-verlauf
-//   v1 rounds=<0..99> rows=<0..500> legacy=<0..99> decisions=<none|d[,..]>   d = simplify|split|accept[:owner-verified|:dialog-unverified]
-//   (a decision recorded before the proof existed has no suffix)
+//   v1 rounds=<0..99> rows=<0..500> legacy=<0..99> decisions=<none|d[,..]>   d = simplify|split|accept[:owner-verified|:dialog-unverified|:legacy-unproven]
+//   (legacy-unproven: the gate line has no round_proof; a bare label still parses and is then a mismatch against the chain)
 //   round|reviewer|severity|class|fixed|caused_by_fix
 //   <round>|<reinhard|samuel|reinhard+samuel>|<B|M|m>|<slug>|<yes|no>|<yes|no>
 //   ```
@@ -48,7 +48,7 @@ const COLUMNS = 'round|reviewer|severity|class|fixed|caused_by_fix';
 const REVIEWERS = ['reinhard', 'samuel', 'reinhard+samuel'];
 const SEVERITIES = ['B', 'M', 'm'];
 const DECISIONS = ['simplify', 'split', 'accept'];
-const PROOFS = ['owner-verified', 'dialog-unverified'];
+const PROOFS = ['owner-verified', 'dialog-unverified', 'legacy-unproven'];
 const UNCLASSIFIED = 'unclassified';
 const ROW_COLUMNS = 6;
 const HEADER_TOKENS = 5;

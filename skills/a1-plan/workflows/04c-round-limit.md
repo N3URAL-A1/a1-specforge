@@ -28,7 +28,8 @@ echo "round snapshot N=$N"
 ## Round limit reached (exit 1)
 `review round` exited 1: two audit rounds without a pass since the last pass or owner decision.
 Stop revising. Ask the owner (one question) through `owner ask --class round-limit` with `--kind plan --scope <phase_name>`
-(command shape: `_shared/owner-question-routing.md` section `Round limit question`). On `route=dialog` ask with AskUserQuestion (header neutral, e.g. "Plan audit"). Name the phase, the open BLOCKERs in one line each, the round count, and `split_candidate` when set:
+(command shape: `_shared/owner-question-routing.md` section `Round limit question`). On `route=dialog` ask with AskUserQuestion (header neutral, e.g. "Plan audit"). Name the phase, the open BLOCKERs in one line each, the round count, and `split_candidate` when set
+(the `--question` context of `owner ask` holds under 150 characters, a longer one is refused: summarize there, list in full in your message):
 
 1. **Simplify**: cut the plan to the spec's ACs; the open BLOCKERs guide the cut.
 2. **Split**: move part of the scope into a follow-up phase (recommended when `split_candidate` is true).
@@ -52,7 +53,7 @@ node <repo>/_shared/a1-tools.cjs review round --kind plan --decision <simplify|s
 echo "review round decision exit=$RC"
 ```
 
-A `dialog-unverified` decision is named as such, with the label, in the PR body of the phase and in the retro of this run.
+A `dialog-unverified` decision is named as such, with the label, in the plan audit summary and in the retro of this run.
 
 No answer: keep the status unchanged, record `revision-limit-reached` and end the run with the open
 findings listed. Never record a decision the owner did not give.

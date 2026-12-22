@@ -194,12 +194,12 @@ t('VP-ROUNDTRIP-CLEAN', () => {
   eq(lib.renderBlock({ rounds: 1, legacy: 0, decisions: [], rows: [] }).split('\n')[3], 'v1 rounds=1 rows=0 legacy=0 decisions=none', 'clean round');
 });
 t('VP-DECISION-PROOF a decision carries its proof suffix through render, parse and compare; old and new mix', () => {
-  const model = { rounds: 1, legacy: 0, decisions: ['split', 'accept:dialog-unverified', 'simplify:owner-verified'], rows: [] };
+  const model = { rounds: 1, legacy: 0, decisions: ['split:legacy-unproven', 'accept:dialog-unverified', 'simplify:owner-verified'], rows: [] };
   const text = lib.renderBlock(model);
-  ok(text.split('\n')[3].endsWith('decisions=split,accept:dialog-unverified,simplify:owner-verified'), text);
+  ok(text.split('\n')[3].endsWith('decisions=split:legacy-unproven,accept:dialog-unverified,simplify:owner-verified'), text);
   const r = lib.parseBody(text);
   eq(r.decisions, model.decisions, 'parsed decisions');
-  eq(lib.compareBlocks(r, { ...model, decisions: ['split', 'accept:owner-verified', 'simplify:owner-verified'] }), { ok: false, field: 'decisions' }, 'a changed proof is a mismatch');
+  eq(lib.compareBlocks(r, { ...model, decisions: ['split:legacy-unproven', 'accept:owner-verified', 'simplify:owner-verified'] }), { ok: false, field: 'decisions' }, 'a changed proof is a mismatch');
 });
 for (const bad of ['accept:', 'accept:verified', 'accept:dialog-unverified:x', ':owner-verified', 'other:owner-verified']) {
   t(`VP-DECISION-PROOF-BAD decisions=${bad} is a malformed header`, () => expectMalformed(withLine(3, `v1 rounds=2 rows=1 legacy=0 decisions=${bad}`).join('\n') + '\n', 'header', bad));

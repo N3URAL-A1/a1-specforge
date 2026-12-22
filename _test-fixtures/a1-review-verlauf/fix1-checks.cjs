@@ -39,7 +39,7 @@ function parallel(repo, args, n) {
 /** Appends a hand-built line to the scope log (what a hand edit of the chain plus a re-link would write). */
 function forge(repo, f) {
   const ctx = gateLog().gitContext(repo);
-  gateLog().appendGateLine({ root: ctx.root, commonDir: ctx.commonDir, scope: SCOPE, gateId: f.gate, verdict: f.verdict, exitCode: f.exit, headSha: head(repo), extra: f.extra });
+  gateLog().appendGateLine({ root: ctx.root, commonDir: ctx.commonDir, scope: SCOPE, gateId: f.gate, verdict: f.verdict, exitCode: f.exit, headSha: head(repo), ts: '2026-12-01T00:00:00.000Z', extra: f.extra });
 }
 
 // --- class A: the pin comes from a real round record only -----------------------------------------------------

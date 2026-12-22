@@ -116,8 +116,12 @@ t('SW-DUTY-COUNTS-LEGACY a scope with only counts-only rounds keeps the counts-o
   assert(states.join() === '0:revise,1:owner_decision,1:owner_decision_pending', states.join());
   assert(CHECK(repo).code === 0, 'check');
 });
-t('SW-DUTY-COUNTS-PLAN the plan kind has no rows and stays counts-only in a repository whose pr scope has rows', () => {
-  const repo = round1('fx4-plan', { major: [{ class: 'a-b' }] });
+t('SW-DUTY-COUNTS-PLAN the plan kind has no rows and stays counts-only after rows in the same scope', () => {
+  const repo = newRepo('fx4-plan'); // one shared non-pr scope: both kinds are legal there
+  commit(repo);
+  writeFindings(repo, { major: [{ class: 'a-b' }] });
+  const pr = cli(repo, ['review', 'round', '--kind', 'pr', '--findings', head(repo), '--phase', 'phase-plan']);
+  assert(pr.code === 0 && fs.existsSync(path.join(repo, '.a1', 'phases', 'phase-plan', 'review-rows.jsonl')), `setup, rows: ${pr.out}${pr.err}`.slice(0, 200));
   const r = cli(repo, ['review', 'round', '--kind', 'plan', '--blockers', '0', '--majors', '1', '--phase', 'phase-plan']);
   assert(r.code === 0 && J(r).state === 'proceed', `${r.out}${r.err}`.slice(0, 200));
 });

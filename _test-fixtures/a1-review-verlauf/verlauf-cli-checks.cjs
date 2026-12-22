@@ -9,7 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { newRepo, cli, head, commit, readLog, writeFindings, legacyRound, ROOT, t, assert, summary } = require('./gate-lib.cjs');
+const { newRepo, cli, head, commit, readLog, writeFindings, legacyRound, unprovenDecision, ROOT, t, assert, summary } = require('./gate-lib.cjs');
 
 const LIB = path.join(ROOT, '_shared', 'lib');
 const roundLib = require(path.join(LIB, 'review-round.cjs'));
@@ -49,6 +49,7 @@ function sweepRound(repo, n, unfixed) {
   const r = cli(repo, ['review', 'sweep', '--kind', 'pr', '--round', String(n), '--file', `sweep-${n}.json`, '--phase', SCOPE]);
   assert(r.code === 0, `sweep ${n}: exit ${r.code} ${r.out}${r.err}`.slice(0, 300));
 }
+const counts = (repo, b, m) => cli(repo, ['review', 'round', '--kind', 'pr', '--blockers', String(b), '--majors', String(m), '--phase', SCOPE]);
 const MAJOR = { major: [{ class: 'fail-open' }] };
 const STEP = {
   C: (repo) => findingsRound(repo, {}),
@@ -117,18 +118,44 @@ t('VC-DECISIONS owner decisions appear in order', () => {
   assert(a.includes('rounds=4 rows=4 legacy=0 decisions=simplify:dialog-unverified,simplify:dialog-unverified\n'), a);
 });
 const CHAINS = ['C', 'm', 'MSC', 'MSm', 'MSMD', 'MSMXD', 'MSMDC', 'MSMDMSC', 'LC', 'LLC', 'LLm', 'LMSC', 'LLMSMD', 'CC', 'CCC', 'MSCmC', 'MSMXXD', 'MSMDMSMXD', 'LCCMSC', 'mmMSC'];
-t('VC-DECISION-NO-PROOF a decision line written before the proof existed renders without a suffix and its block checks green', () => {
+// A decision line without round_proof comes from a copy that predates the proof (stale plugin cache, git archive of the base).
+const AT_CUTOFF = '2026-12-23T00:00:00.000Z';
+const BEFORE_CUTOFF = '2026-12-22T23:59:59.999Z';
+const checkOld = (repo, text) => V(repo, 'check', ['--kind', 'pr', '--pr-body-file', body(repo, 'b.md', text)]);
+t('VC-DECISION-NO-PROOF an unproven decision before the cutoff counts, renders legacy-unproven, and the bare label is a mismatch', () => {
   const repo = chain('vc-old', 'MSM');
-  const gateLog = require(path.join(ROOT, '_shared', 'lib', 'gate-log.cjs'));
-  const ctx = gateLog.gitContext(repo);
-  gateLog.appendGateLine({
-    root: ctx.root, commonDir: ctx.commonDir, scope: SCOPE, gateId: 'review-round-limit', verdict: 'pass', exitCode: 0, headSha: head(repo),
-    extra: { round_kind: 'pr', round_decision: 'split' },
-  });
+  unprovenDecision(repo, SCOPE, 'pr', 'split', BEFORE_CUTOFF);
   const out = renderOut(repo);
-  assert(out.includes('decisions=split\n'), out);
-  const c = V(repo, 'check', ['--kind', 'pr', '--pr-body-file', body(repo, 'b.md', out)]);
-  assert(c.code === 0 && J(c).verifiable === true, `${c.code} ${c.out}`.slice(0, 200));
+  assert(out.includes('decisions=split:legacy-unproven\n'), out);
+  const good = checkOld(repo, out);
+  assert(good.code === 0 && J(good).verifiable === true, `${good.code} ${good.out}`.slice(0, 200));
+  const bare = checkOld(repo, out.replace(':legacy-unproven', ''));
+  assert(bare.code === 1 && J(bare).reason === 'mismatch' && J(bare).field === 'decisions', `${bare.code} ${bare.out}`.slice(0, 200));
+  assert(J(findingsRound(repo, {})).state === 'proceed', 'the old decision still counts');
+});
+t('VC-DOWNGRADE-DECISION an unproven decision at the cutoff does not count: the stop stays pending and a proven one can follow', () => {
+  const repo = chain('vc-late', 'MSM');
+  unprovenDecision(repo, SCOPE, 'pr', 'accept', AT_CUTOFF);
+  STEP.X(repo);
+  assert(renderOut(repo).includes('decisions=accept:legacy-unproven\n'), 'the line stays visible in the block');
+  STEP.D(repo);
+  assert(renderOut(repo).includes('decisions=accept:legacy-unproven,simplify:dialog-unverified\n'), 'both, in order');
+});
+t('VC-DOWNGRADE-SWEEP an unproven decision at the cutoff does not end the sweep duty', () => {
+  const repo = chain('vc-late-sweep', 'M');
+  unprovenDecision(repo, SCOPE, 'pr', 'accept', AT_CUTOFF);
+  const r = cli(repo, ['review', 'sweep', '--check', '--kind', 'pr', '--phase', SCOPE]);
+  assert(r.code === 1 && J(r).state === 'sweep_required', `${r.code} ${r.out}`.slice(0, 200));
+});
+t('VC-DOWNGRADE-COUNTS a counts-only pr line at the cutoff does not make a legacy chain; one a millisecond before does', () => {
+  const late = newRepo('vc-late-counts');
+  legacyRound(late, SCOPE, 'pr', 0, 1, AT_CUTOFF);
+  const r = counts(late, 0, 0);
+  assert(r.code === 2 && J(r).reason === 'findings_required', `${r.code} ${r.out}`.slice(0, 200));
+  const old = newRepo('vc-early-counts');
+  legacyRound(old, SCOPE, 'pr', 0, 1, BEFORE_CUTOFF);
+  const ok = counts(old, 0, 0);
+  assert(ok.code === 0 && J(ok).state === 'proceed', `${ok.code} ${ok.out}`.slice(0, 200));
 });
 t('VC-CHAINS-20 for 20 chains `rounds` equals roundRecords(...).length, `legacy` the rounds without rows_sha, and the block checks green', () => {
   assert(CHAINS.length === 20, 'chain table');

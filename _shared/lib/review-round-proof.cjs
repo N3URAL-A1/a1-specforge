@@ -15,8 +15,21 @@ const { ROUND_CLASS, OPTIONS } = require('./owner-round-class.cjs');
 
 const PROOF_VERIFIED = 'owner-verified';
 const PROOF_DIALOG = 'dialog-unverified';
+// A decision line without round_proof comes from an a1-tools copy that predates the proof (stale plugin cache, git archive
+// of an old commit) writing into the same chain. From this moment such a line is not counted, and a counts-only pr line no
+// longer makes a chain a legacy one. This is the limit of what an unkeyed chain can give: the writer sets `ts` itself, so the
+// cutoff stops an unchanged old copy on a correct clock, not a hand-built or backdated line.
+const ROUND_PROOF_REQUIRED_FROM = '2026-12-23T00:00:00Z';
+const PROOF_REQUIRED_MS = Date.parse(ROUND_PROOF_REQUIRED_FROM);
+/** True for a line written before the proof was required (the trusted log refuses a line without a readable ts). */
+const isBeforeCutoff = (r) => !(Date.parse(r.ts) >= PROOF_REQUIRED_MS);
+/** A decision line that ends a stop or a sweep duty: proven, or older than the cutoff. */
+const isCountedDecision = (r) => typeof r.round_decision === 'string' && (typeof r.round_proof === 'string' || isBeforeCutoff(r));
 const COUNT_KEYS = Object.freeze(['blockers', 'majors', 'minors', 'size']);
-const DIALOG_NOTE = `; the decision is ${PROOF_DIALOG}: name it in the PR body Verlauf block and in the retro`;
+const DIALOG_NOTE = Object.freeze({
+  plan: `; the decision is ${PROOF_DIALOG}: name it in the plan audit summary and in the retro`,
+  pr: `; the decision is ${PROOF_DIALOG}: name it in the PR body Verlauf block and in the retro`,
+});
 const WHY = Object.freeze({
   blocker_not_acceptable: 'the last pr round has an open BLOCKER; accept covers MAJORs only (fix or split the BLOCKER)',
   no_decision_pending: 'no owner decision is pending in this scope (fewer than 2 rounds without a pass)',
@@ -37,12 +50,13 @@ function flagProblem(flags) {
   return flags.decision === undefined ? p('decision_invalid', '--dialog-unverified needs --decision simplify|split|accept') : null;
 }
 
-/** null when the dialog is the route, else the refusal with the exact `owner ask` call. */
-function routeProblem(root, scope, kind) {
-  if (require('./owner-route.cjs').probe(process.env).route !== 'oskar') return null;
+/** { ok: true, routeReason } when the dialog is the route (the probe's enum), else the refusal with the exact `owner ask` call. */
+function dialogRoute(root, scope, kind) {
+  const probed = require('./owner-route.cjs').probe(process.env);
+  if (probed.route !== 'oskar') return { ok: true, routeReason: probed.reason };
   const tools = path.join(__dirname, '..', 'a1-tools.cjs');
   const ask = `node ${tools} owner ask --class ${ROUND_CLASS} --scope ${scope} --kind ${kind} --repo ${JSON.stringify(root)} --recommended <simplify|split|accept> --session "$CLAUDE_CODE_SESSION_ID"`;
-  return { reason: 'qid_required', message: `the orchestrator answers here, a dialog answer is not enough; ask with: ${ask}`, extra: { ask } };
+  return { ok: false, reason: 'qid_required', message: `the orchestrator answers here, a dialog answer is not enough; ask with: ${ask}`, extra: { ask } };
 }
 
 function auditNote(event, qid, reason, sha) {
@@ -75,8 +89,8 @@ function proofOf(flags, want) {
   const flag = flagProblem(flags);
   if (flag !== null) return { ok: false, ...flag };
   if (flags.qid === undefined) {
-    const route = routeProblem(want.root, want.scope, want.kind);
-    return route === null ? { ok: true, decision: flags.decision, proof: PROOF_DIALOG } : { ok: false, ...route };
+    const route = dialogRoute(want.root, want.scope, want.kind);
+    return route.ok ? { ...route, decision: flags.decision, proof: PROOF_DIALOG } : route;
   }
   const v = verifiedAnswer(flags, want);
   if (v.ok) return { ...v, proof: PROOF_VERIFIED };
@@ -96,16 +110,17 @@ function runDecision(flags, scope, kind, deps) {
   const { records } = deps.readChain(scope, true);
   const res = deps.evaluateDecision(deps.historyFrom(records, kind), kind, proof.decision);
   if (!res.ok) throw new deps.UsageError(res.reason, WHY[res.reason]);
-  const extra = { round_kind: kind, round_decision: proof.decision, round_proof: proof.proof };
   if (proof.proof === PROOF_VERIFIED) {
     const used = proof.consume();
     if (!used.ok) throw new deps.UsageError(used.reason, `the owner question could not be consumed (${used.reason}); nothing recorded`);
     auditNote('verify', flags.qid, 'ok', proof.ctx.sha);
-    extra.round_qid = flags.qid;
   }
-  gateLog.setRecordExtra(extra);
-  const next = proof.proof === PROOF_DIALOG ? `${deps.next}${DIALOG_NOTE}` : deps.next;
+  gateLog.setRecordExtra({
+    round_kind: kind, round_decision: proof.decision, round_proof: proof.proof,
+    ...(proof.proof === PROOF_VERIFIED ? { round_qid: flags.qid } : { round_route: proof.routeReason }),
+  });
+  const next = proof.proof === PROOF_DIALOG ? `${deps.next}${DIALOG_NOTE[kind]}` : deps.next;
   return emitExit(0, `${JSON.stringify({ ...res, proof: proof.proof, scope, scope_first_seen: deps.firstSeen(records), next })}\n`, '');
 }
 
-module.exports = { isDecisionCall, runDecision, PROOF_VERIFIED, PROOF_DIALOG };
+module.exports = { isDecisionCall, runDecision, isBeforeCutoff, isCountedDecision, PROOF_VERIFIED, PROOF_DIALOG, ROUND_PROOF_REQUIRED_FROM };

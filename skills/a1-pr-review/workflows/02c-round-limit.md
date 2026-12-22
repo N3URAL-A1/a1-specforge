@@ -37,7 +37,8 @@ unchanged PR diff again. A new finding outside the fix diff is at most MINOR, ma
 
 Two review rounds without a clean result (`owner_decision`), or a round while that stop is open
 (`owner_decision_pending`). Stop fixing. Ask the owner (one question) through `owner ask --class round-limit` with `--kind pr --scope pr-<n>`, run from the worktree
-(command shape: `_shared/owner-question-routing.md` section `Round limit question`). On `route=dialog` ask with AskUserQuestion (neutral header such as "PR review"). Name the PR, the open findings in one line each and the round count:
+(command shape: `_shared/owner-question-routing.md` section `Round limit question`). On `route=dialog` ask with AskUserQuestion (neutral header such as "PR review"). Name the PR, the open findings in one line each and the round count
+(the `--question` context of `owner ask` holds under 150 characters, a longer one is refused: summarize there, list in full in your message):
 
 1. **Simplify**: cut the change to its core, then one more round (count restarts).
 2. **Split**: move the open part into a follow-up PR or spec.

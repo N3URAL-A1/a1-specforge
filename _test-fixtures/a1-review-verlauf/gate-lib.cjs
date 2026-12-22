@@ -87,15 +87,29 @@ function writeBlock(repo, name, block) {
   return file;
 }
 
+// A seeded line carries a fixed ts: from ROUND_PROOF_REQUIRED_FROM on, an unproven line no longer counts, so the clock of
+// the host must not decide what a fixture means.
+const PRE_CUTOFF_TS = '2026-12-01T00:00:00.000Z';
+
+/** A decision line without round_proof, as an a1-tools copy from before the proof writes it (real gate-log writer). */
+function unprovenDecision(repo, scope, kind, decision, ts = PRE_CUTOFF_TS) {
+  const gateLog = require(path.join(ROOT, '_shared', 'lib', 'gate-log.cjs'));
+  const ctx = gateLog.gitContext(repo);
+  gateLog.appendGateLine({
+    root: ctx.root, commonDir: ctx.commonDir, scope, gateId: 'review-round-limit', verdict: 'pass', exitCode: 0, headSha: head(repo), ts,
+    extra: { round_kind: kind, round_decision: decision },
+  });
+}
+
 /**
  * Appends one counts-only round line as the CLI wrote it before the findings form. The CLI refuses to start such a chain
  * today, so a legacy chain is seeded here (real gate-log writer, same chain and keys).
  */
-function legacyRound(repo, scope, kind, blockers, majors) {
+function legacyRound(repo, scope, kind, blockers, majors, ts = PRE_CUTOFF_TS) {
   const gateLog = require(path.join(ROOT, '_shared', 'lib', 'gate-log.cjs'));
   const ctx = gateLog.gitContext(repo);
   gateLog.appendGateLine({
-    root: ctx.root, commonDir: ctx.commonDir, scope, gateId: 'review-round-limit', verdict: 'pass', exitCode: 0, headSha: head(repo),
+    root: ctx.root, commonDir: ctx.commonDir, scope, gateId: 'review-round-limit', verdict: 'pass', exitCode: 0, headSha: head(repo), ts,
     extra: { round_kind: kind, round_blockers: blockers, round_majors: majors },
   });
 }
@@ -118,4 +132,4 @@ function summary() {
   return { pass, fail };
 }
 
-module.exports = { ROOT, TOOLS, newRepo, git, head, commit, cli, readLog, writeFindings, writeBlock, legacyRound, assert, t, summary };
+module.exports = { ROOT, TOOLS, newRepo, git, head, commit, cli, readLog, writeFindings, writeBlock, legacyRound, unprovenDecision, assert, t, summary };

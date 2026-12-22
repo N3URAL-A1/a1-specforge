@@ -4,9 +4,10 @@
 // owner-round-class — the owner question class `round-limit` (gate review-round-limit).
 //
 // A question of this class asks the owner what happens after two review rounds without a clean result. Its record carries
-// a `binding` {repo, scope, kind} that ties the answer to exactly one stop, and the three fixed options. The canonical
-// first sentence is built here from the binding; the asker's --question is only context behind it. Only fs and path, no
-// child process, no environment variable.
+// a `binding` {repo, scope, kind} and the three fixed options. The binding does NOT identify one stop: an answered, unused
+// question also fits a later stop of the same repository, scope and kind until it expires. The canonical first sentence is
+// built here from the binding; the asker's --question is only context behind it, and a context that would be clipped is
+// refused. Only fs and path, no child process, no environment variable.
 //
 //   ROUND_CLASS          'round-limit'
 //   OPTIONS              simplify | split | accept (the only labels of the class, in this order)
@@ -54,9 +55,14 @@ function repoRootOf(dir) {
   }
 }
 
+/** { question } or { problem }: the whole question is clipped at MAX_TEXT_CHARS by the store, so nothing longer is taken. */
 function questionText(binding, context) {
   const head = `Review round limit (${binding.kind}) in ${path.basename(binding.repo)}, scope ${binding.scope}: two rounds without a clean result. simplify, split or accept?`;
-  return text.cleanText(context === undefined ? head : `${head} Context: ${context}`);
+  if (context === undefined) return { question: text.cleanText(head) };
+  const lead = `${head} Context: `;
+  const limit = Math.max(0, text.MAX_TEXT_CHARS - lead.length);
+  if (context.length > limit) return { problem: `--question context is ${context.length} characters; at most ${limit} characters fit behind the fixed first sentence` };
+  return { question: text.cleanText(`${lead}${context}`) };
 }
 
 const last = (flags, name) => (flags[name] ? flags[name][flags[name].length - 1] : undefined);
@@ -73,7 +79,8 @@ function askFields(flags, cwd) {
   const repo = repoRootOf(last(flags, 'repo') || cwd);
   if (repo === null) return { problem: `class ${ROUND_CLASS} needs a git work tree (--repo or the current directory)` };
   const binding = Object.freeze({ repo, scope, kind });
-  return { question: questionText(binding, last(flags, 'question')), options: [...OPTIONS], recommended, repo, binding };
+  const q = questionText(binding, last(flags, 'question'));
+  return q.problem ? q : { ...q, options: [...OPTIONS], recommended, repo, binding };
 }
 
 module.exports = { ROUND_CLASS, OPTIONS, KINDS, BINDING_KEYS, bindingProblem, repoRootOf, askFields };

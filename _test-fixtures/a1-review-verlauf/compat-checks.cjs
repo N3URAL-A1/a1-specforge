@@ -47,7 +47,10 @@ const NEXT_REVISE = 'one revision round; the next review checks only the open fi
 const NEXT_OWNER = 'stop; ask the owner (simplify, split or accept) with owner ask --class round-limit, on route=dialog with AskUserQuestion; record it with --qid <qid> or --decision <label> --dialog-unverified';
 const NEXT_DECIDED = 'apply the owner decision (simplify/split: counter reset; accept: continue with the open findings as Known Issues)';
 const NEXT_PENDING = 'stop; no further round before the owner decision is recorded with --qid or --decision <label> --dialog-unverified';
-const DIALOG_NOTE = '; the decision is dialog-unverified: name it in the PR body Verlauf block and in the retro';
+const DIALOG_NOTE = {
+  plan: '; the decision is dialog-unverified: name it in the plan audit summary and in the retro',
+  pr: '; the decision is dialog-unverified: name it in the PR body Verlauf block and in the retro',
+};
 const NEXT_PROCEED = 'continue; for kind plan, turn every MAJOR into a plan task or a Known Issue (no new audit round)';
 const R_PLAN_FAIL_2_1 = [0, '{"gate":"review-round-limit","kind":"plan","verdict":"fail","blockers":2,"majors":1,"max_rounds_without_pass":2,"ok":true,"state":"revise","rounds_without_pass":1,"rounds_left":1,"split_candidate":false,"growth_pct":0,"scope":"p1","next":"' + NEXT_REVISE + '"}\n'];
 const R_PLAN_FAIL_1_0 = [0, '{"gate":"review-round-limit","kind":"plan","verdict":"fail","blockers":1,"majors":0,"max_rounds_without_pass":2,"ok":true,"state":"revise","rounds_without_pass":1,"rounds_left":1,"split_candidate":false,"growth_pct":null,"scope":"p1","next":"' + NEXT_REVISE + '"}\n'];
@@ -55,7 +58,7 @@ const R_PLAN_STOP = [1, '{"gate":"review-round-limit","kind":"plan","verdict":"f
 const R_PR_REVISE_0_2 = [0, '{"gate":"review-round-limit","kind":"pr","verdict":"fail","blockers":0,"majors":2,"max_rounds_without_pass":2,"ok":true,"state":"revise","rounds_without_pass":1,"rounds_left":1,"split_candidate":false,"growth_pct":null,"scope":"pr-1","next":"' + NEXT_REVISE + '"}\n'];
 const R_PR_REVISE_0_1 = [0, '{"gate":"review-round-limit","kind":"pr","verdict":"fail","blockers":0,"majors":1,"max_rounds_without_pass":2,"ok":true,"state":"revise","rounds_without_pass":1,"rounds_left":1,"split_candidate":false,"growth_pct":null,"scope":"pr-1","next":"' + NEXT_REVISE + '"}\n'];
 const R_PR_STOP_1_0 = [1, '{"gate":"review-round-limit","kind":"pr","verdict":"fail","blockers":1,"majors":0,"max_rounds_without_pass":2,"ok":false,"state":"owner_decision","rounds_without_pass":2,"rounds_left":0,"split_candidate":false,"growth_pct":null,"scope":"pr-1","next":"' + NEXT_OWNER + '"}\n'];
-const R_DECIDED = (kind, decision, scope) => [0, '{"ok":true,"gate":"review-round-limit","kind":"' + kind + '","state":"decided","decision":"' + decision + '","rounds_without_pass":0,"proof":"dialog-unverified","scope":"' + scope + '","next":"' + NEXT_DECIDED + DIALOG_NOTE + '"}\n'];
+const R_DECIDED = (kind, decision, scope) => [0, '{"ok":true,"gate":"review-round-limit","kind":"' + kind + '","state":"decided","decision":"' + decision + '","rounds_without_pass":0,"proof":"dialog-unverified","scope":"' + scope + '","next":"' + NEXT_DECIDED + DIALOG_NOTE[kind] + '"}\n'];
 
 const GOLD = {
   'CG-01': [R_PLAN_FAIL_2_1],
@@ -84,7 +87,7 @@ const GOLD = {
 const K_ROUND = 'gate,verdict,exit,scope,round_kind,round_blockers,round_majors';
 const K_ROUND_SIZE = 'gate,verdict,exit,scope,round_kind,round_blockers,round_majors,round_size';
 const K_REFUSED = 'gate,verdict,exit,scope,round_kind,round_blockers,round_majors,round_state';
-const K_DECISION = 'gate,verdict,exit,scope,round_kind,round_decision,round_proof';
+const K_DECISION = 'gate,verdict,exit,scope,round_kind,round_decision,round_proof,round_route';
 const GOLD_KEYS = {
   'CG-01': [K_ROUND_SIZE],
   'CG-02': [K_ROUND_SIZE, K_ROUND_SIZE],

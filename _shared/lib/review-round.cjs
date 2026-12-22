@@ -46,7 +46,7 @@ const KINDS = Object.freeze(['plan', 'pr']);
 const PR_SCOPE_RE = /^pr-[0-9]+$/;
 const COUNT_MAX = 100000;
 const RESERVED_REMEDY = 'rename the class: it may not contain Review-Verlauf or a1-verlauf';
-const USAGE = 'a1-tools review round --kind plan|pr (--blockers N --majors N [--minors N] [--size N] | --findings <head_sha> | --qid <qid> [--transcript <file>] | --decision simplify|split|accept --dialog-unverified) --phase <scope>';
+const USAGE = 'a1-tools review round --kind plan|pr (--blockers N --majors N [--minors N] [--size N] | --findings <head_sha> | --qid <qid> [--transcript <file>] [--decision simplify|split|accept] | --decision simplify|split|accept --dialog-unverified) --phase <scope>';
 
 class UsageError extends Error {
   constructor(reason, detail, extra) {
@@ -109,7 +109,7 @@ function historyFrom(records, kind) {
   const out = [];
   for (const r of records) {
     if (!isOwnRecord(r, kind)) continue;
-    if (typeof r.round_decision === 'string') out.push({ decision: r.round_decision });
+    if (proofLib.isCountedDecision(r)) out.push({ decision: r.round_decision });
     else if (isCountedRound(r)) {
       const size = Number.isInteger(r.round_size) ? r.round_size : null;
       out.push({ blockers: r.round_blockers, majors: r.round_majors, size, refused: r.round_state === 'refused' });
@@ -216,7 +216,7 @@ function owedSweep(records, rows) {
   if (keys.length === 0) return none;
   const after = records.slice(records.indexOf(rounds[n - 1]) + 1);
   const swept = after.some((r) => rowsLib.isPinRecord(r) && r.gate === SWEEP_GATE && r.sweep_round === n);
-  const decided = after.some((r) => isOwnRecord(r, 'pr') && typeof r.round_decision === 'string');
+  const decided = after.some((r) => isOwnRecord(r, 'pr') && proofLib.isCountedDecision(r));
   return { owed: !swept && !decided, complete: swept, round: n, keys };
 }
 
@@ -341,7 +341,7 @@ const COUNTS_FRESH_REMEDY = 'self-reported counts are kept only for a scope that
 /** A pr round in counts-only form is legacy: refused once the chain has rows, and in a chain without an earlier one. */
 function checkCountsOnlyPr(records) {
   if (records.some((r) => rowsLib.isPinRecord(r))) throw new UsageError('findings_required', COUNTS_AFTER_ROWS_REMEDY);
-  if (roundRecords(records, 'pr').length === 0) throw new UsageError('findings_required', COUNTS_FRESH_REMEDY);
+  if (!roundRecords(records, 'pr').some(proofLib.isBeforeCutoff)) throw new UsageError('findings_required', COUNTS_FRESH_REMEDY);
 }
 
 /**
