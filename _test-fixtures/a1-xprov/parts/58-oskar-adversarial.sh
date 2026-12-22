@@ -48,12 +48,13 @@ assert_eq "X1 the fixture origin is restored" "$(git -C "$REPO58" config --get r
 # Updated by spec 042 (wave 0, FR-002): _shared/lib/owner-ask.cjs calls the shared session id helper of owner-text.cjs; its pin is the bytes after that change. Every other line is the base.
 # Updated by backlog 2 (2026-12-16): _shared/lib/owner-audit.cjs gains the event `clear_gate` (the audit line of `owner clear-gate`); the pin is the bytes after that one-word change in EVENTS.
 # Updated by spec 061-agent-blocked-stop-rule (2026-12-22): agents/a1-rene-requirement-engineer.md ends with the rule "Blocked: stop and report"; its pin is the base file plus that section.
+# Updated by spec 062-plugin-path-resolution (2026-12-22): 03-clarify.md names the agents with the plugin prefix and uses <project_root>.
 xp_pin58() { # <file> <sha256> — true when the file exists and has this sha256 (read only)
   local got; got="$(sha256sum "$1" 2>/dev/null | cut -c1-64)"
   [[ -n "$got" && "$got" == "$2" ]]
 }
 PINS58="3487a06f4b20eac83a5e4e779e1a9f40a0ac2ee011a4a7a73f9d8c84b562150f hooks/hooks.json
-056fdfe87ad7b1dd5196f2fe99f3844b3d7e410befa5373161ea4f1c30f7d3ac skills/a1-new-feature/workflows/03-clarify.md
+552d0e93a293aaf8d45f77e342f044c764236be4c219b2faa94ff21c0b8c0b58 skills/a1-new-feature/workflows/03-clarify.md
 58188f0383eefa6bfe9a2a2aee3890f288874ee94bb538b39f42c23b94fc5e9a agents/a1-rene-requirement-engineer.md
 7518c7f71b3fb3996dbebeba2b7e0871273defab801eb84320fc7dcaae4a77d3 _shared/lib/xprov-hook-rules.cjs
 a281424c0e28472e8d756b85c073cc169f25deb71c291e216225985a3ef3c4c3 _shared/lib/xprov-consent-marker.cjs

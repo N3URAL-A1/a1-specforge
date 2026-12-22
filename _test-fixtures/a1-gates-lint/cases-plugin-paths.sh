@@ -221,6 +221,62 @@ $pp_open_1
 $pp_open_2
 $PP_COUNT files, 1 findings"
 
+# ---------- PP-T: the real tree after the change of the text ----------
+node "$PP_CHK" >"$WORK/pp-real.out" 2>"$WORK/pp-real.err"; pp_real_rc=$?
+for pp_rule in repo_meaning cli_path home_path agent_type; do
+  pp_hits="$(grep -E ": $pp_rule$" "$WORK/pp-real.out")"
+  [[ ( $pp_real_rc -eq 0 || $pp_real_rc -eq 1 ) && "$(tail -n 1 "$WORK/pp-real.out")" == *" findings" && -z "$pp_hits" ]] \
+    && ok "PP-T1 $pp_rule real tree: 0 findings" || bad "PP-T1 $pp_rule (rc=$pp_real_rc; $pp_hits)"
+done
+
+# PP-T2: a template named in a workflow exists below its skill; ~/.claude/templates/ is the user's own folder
+pp_tpl="$(node -e '
+  const fs = require("fs"), path = require("path"), root = path.join(process.argv[1], "skills");
+  const bad = [], seen = [];
+  for (const skill of fs.readdirSync(root)) {
+    const dir = path.join(root, skill, "workflows");
+    if (!fs.existsSync(dir)) continue;
+    for (const f of fs.readdirSync(dir).filter((n) => n.endsWith(".md"))) {
+      const text = fs.readFileSync(path.join(dir, f), "utf8");
+      for (const m of text.matchAll(/([~\w.<>\/-]*?)templates\/([\w.\/-]+\.[a-z]+)/g)) {
+        const [all, prefix, file] = m;
+        if (prefix === "~/.claude/") continue;
+        const relative = ["", "../", "<skill-dir>/"].includes(prefix);
+        seen.push(skill + "/templates/" + file);
+        if (!relative || !fs.existsSync(path.join(root, skill, "templates", file))) bad.push(skill + "/workflows/" + f + ": " + all);
+      }
+    }
+  }
+  const report = seen.includes("a1-fix/templates/bug-report-template.md");
+  console.log((seen.length > 0) + " " + report + " " + bad.join(", "));
+' "$REPO_ROOT" 2>&1)"
+[[ "$pp_tpl" == "true true " ]] && ok "PP-T2 every templates/<file> of a workflow exists below its skill" || bad "PP-T2 ($pp_tpl)"
+
+# PP-T3: an agent the plugin does not ship is marked "if installed"
+pp_names="$( (cd "$REPO_ROOT" && grep -rnwiE 'dirk|dennis|felix|bernd' skills agents _shared packs --include='*.md' \
+  | grep -vE '/_learning\.md:|^_shared/profiles/|^_shared/agent-lessons\.md:') )"
+pp_unmarked="$(printf '%s\n' "$pp_names" | grep -v 'if installed' | cut -d: -f1,2 | tr '\n' ' ')"
+[[ -n "$pp_names" && -z "${pp_unmarked// /}" ]] && ok "PP-T3 every line that names Dirk, Dennis, Felix or Bernd says if installed" || bad "PP-T3 ($pp_unmarked)"
+
+# PP-T4: no bash block of the four learning files names ~/.claude/skills
+pp_blocks=''
+for pp_f in skills/a1-fix/workflows/04-verify.md _shared/retro-template.md skills/a1-evolve/workflows/04-apply.md skills/a1-evolve/workflows/01-collect.md; do
+  pp_hit="$(awk '/^ *```bash$/{b=1;next} /^ *```/{b=0} b' "$REPO_ROOT/$pp_f" | grep -F '.claude/skills')"
+  [[ -z "$pp_hit" && -s "$REPO_ROOT/$pp_f" ]] || pp_blocks="$pp_blocks $pp_f"
+done
+[[ -z "$pp_blocks" ]] && ok "PP-T4 no bash block of the four learning files names ~/.claude/skills" || bad "PP-T4 ($pp_blocks)"
+
+# PP-T5: every prefixed name is shipped, and no link stub is left
+pp_unknown=''
+for pp_n in $( (cd "$REPO_ROOT" && grep -rhoE 'a1-specforge:a1-[a-z0-9]+(-[a-z0-9]+)*' skills agents _shared packs --include='*.md') | sed 's/^a1-specforge://' | LC_ALL=C sort -u); do
+  [[ -f "$REPO_ROOT/agents/$pp_n.md" || -d "$REPO_ROOT/skills/$pp_n" ]] || pp_unknown="$pp_unknown $pp_n"
+done
+pp_stubs="$(find "$REPO_ROOT/skills" -name '*-link.md' | wc -l | tr -d ' ')"
+[[ -z "$pp_unknown" && "$pp_stubs" == 0 ]] && ok "PP-T5 every a1-specforge: name is shipped and no link stub is left" || bad "PP-T5 (unknown:$pp_unknown stubs=$pp_stubs)"
+
+pp_quick="$(grep -cF 'git -C <project_root>' "$REPO_ROOT/skills/a1-quick/SKILL.md")"
+[[ "$pp_quick" == 8 ]] && ok "PP-T6 a1-quick has 8 git lines with <project_root>" || bad "PP-T6 ($pp_quick)"
+
 # ---------- PP-E: cannot judge ----------
 # pp_cannot <label> <stderr fragment>: exit 2, empty stdout, the reason on stderr
 pp_cannot() {

@@ -18,6 +18,8 @@
 //   table of SKILL.md is replaced by a CLI pointer). Listed before the
 //   insert-after on the same anchor, so the insertion lands where the deletion
 //   was.
+// replace + with: the golden line must occur EXACTLY once; it is replaced by the text of the one "with" row that
+//   follows (spec 062: a wording change inside an existing line).
 // Any count other than one exits 3 — an allowance that matches nothing (or
 // twice) is itself a mismatch, never a silent pass.
 const fs = require('fs');
@@ -65,6 +67,13 @@ for (let i = 0; i < rules.length; i += 1) {
       die(`golden lines after the anchor differ from the gone rows: ${r.text}`);
     }
     golden = [...golden.slice(0, at), ...golden.slice(at + gone.length)];
+  } else if (r.op === 'replace') {
+    const next = rules[i + 1];
+    if (!next || next.op !== 'with') die(`replace without a following with row: ${r.text}`);
+    i += 1;
+    const hits = golden.filter((l) => l === r.text).length;
+    if (hits !== 1) die(`golden line occurs ${hits} times (need 1): ${r.text}`);
+    golden = golden.map((l) => (l === r.text ? next.text : l));
   } else {
     die(`unknown op ${r.op}`);
   }

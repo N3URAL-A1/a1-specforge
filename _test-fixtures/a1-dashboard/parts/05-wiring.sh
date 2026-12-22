@@ -48,15 +48,15 @@ expect "05.15 schema export holds no dashboard type (count 0)" "0" "$(grep -ci '
 expect "05.16 schema export is non-empty (count assert)" "true" "$([[ "$(printf '%s' "$schema" | wc -c | tr -d ' ')" -gt 200 ]] && echo true || echo false)"
 
 # ---- FR-019: a1-progress line ------------------------------------------------------------------------------
-# The documented scan block is extracted from the workflow and run as written, against the temp vault.
+# The documented scan block is extracted from the workflow, <repo> is replaced by the repo root, and it runs against the temp vault.
 SCAN_BLOCK="$WORK/scan-block.sh"
 node -e '
   const t = require("fs").readFileSync(process.argv[1], "utf8");
   const blocks = [...t.matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => m[1]).filter((b) => b.includes("VC_DIR="));
   if (blocks.length !== 1) { console.error("blocks " + blocks.length); process.exit(1); }
-  process.stdout.write(blocks[0]);' "$SKILLS/a1-progress/workflows/01-scan.md" > "$SCAN_BLOCK"
+  process.stdout.write(blocks[0].split("<repo>").join(process.argv[2]));' "$SKILLS/a1-progress/workflows/01-scan.md" "$REPO_ROOT" > "$SCAN_BLOCK"
 expect "05.17 exactly one documented vault block in the scan workflow (size > 0)" "true" "$([[ -s "$SCAN_BLOCK" ]] && echo true || echo false)"
-progress_run() { (cd "$R5" && A1_TOOLS="$TOOLS" A1_VAULT_ROOT="$V5" A1_HOST_ID=fx-writer bash "$SCAN_BLOCK" 2>&1); }
+progress_run() { (cd "$R5" && A1_VAULT_ROOT="$V5" A1_HOST_ID=fx-writer bash "$SCAN_BLOCK" 2>&1); }
 with_note="$(progress_run)"
 gen="$(grep -m1 '^generated:' "$T5" | sed 's/^generated:[[:space:]]*//')"
 expect "05.18 with the note: one dashboard line (count 1)" "1" "$(grep -c '^dashboard: ' <<<"$with_note")"
@@ -184,7 +184,7 @@ vault_run "$WORK/iso6/repo" "$W6PV" dashboard build --slug fixture-slug
 expect "05.47 roadmap-less: dashboard build --slug <slug> exits 0 (${ERR:0:120})" "0" "$RC"
 
 # a1-progress line: printed only with a generated value, sanitized to timestamp characters
-progress_run6() { (cd "$R5" && A1_TOOLS="$TOOLS" A1_VAULT_ROOT="$V5" A1_HOST_ID=fx-writer bash "$SCAN_BLOCK" 2>&1); }
+progress_run6() { (cd "$R5" && A1_VAULT_ROOT="$V5" A1_HOST_ID=fx-writer bash "$SCAN_BLOCK" 2>&1); }
 cp "$T5" "$T5.keep"
 printf -- '---\ntype: dashboard\ngenerated_by: a1-tools dashboard\ngenerated: 2026-10-26T10:00:00Z\033[31m `evil` $(id) ;x\n---\nbody\n' > "$T5"
 hostile="$(progress_run6 | grep '^dashboard: ')"

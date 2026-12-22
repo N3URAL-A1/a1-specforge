@@ -345,6 +345,23 @@ A1_INS_EOF
       -e "/^## Isolation Gate (HARD RULE/r $work/ins-isol.txt" \
       -e "/^  are GREEN\\. Never cherry-pick as a merge workaround/r $work/ins-hard.txt" \
     "$work/simulated-current.s5b" >"$work/simulated-current.stripped"
+  # Spec 062 (2026-12-22): three golden lines change in place. Written out literally as old/new line pairs (not read
+  # from prompts.allowed-diff).
+  cat >"$work/repl.txt" <<'A1_INS_EOF'
+git -C <repo> ls-remote --heads origin <feature-branch>
+git -C <project_root> ls-remote --heads origin <feature-branch>
+| 1–3 | Rene | `~/.claude/agents/a1-rene-requirement-engineer.md` (see `agents/rene-link.md`) |
+| 1–3 | Rene | `a1-specforge:a1-rene-requirement-engineer` |
+| 5 | Code agents | Agent pool: read from target project's CLAUDE.md → Agent Workflow table. Fallbacks: a1-walter-web-developer, backend-bernd, a1-aik-ai-engineer, felix-flutter-engineer, a1-alex-architekt. **User confirms** per wave brief. |
+| 5 | Code agents | Agent pool: read from target project's CLAUDE.md → Agent Workflow table. Fallbacks: a1-walter-web-developer, a1-aik-ai-engineer, a1-alex-architekt; backend-bernd and felix-flutter-engineer if installed, else a1-walter-web-developer. **User confirms** per wave brief. |
+A1_INS_EOF
+  node -e '
+    const fs = require("fs"), [file, list] = process.argv.slice(1);
+    const pairs = fs.readFileSync(list, "utf8").split("\n");
+    let lines = fs.readFileSync(file, "utf8").split("\n");
+    for (let i = 0; i + 1 < pairs.length; i += 2) lines = lines.map((l) => (l === pairs[i] ? pairs[i + 1] : l));
+    fs.writeFileSync(file, lines.join("\n"));
+  ' "$work/simulated-current.stripped" "$work/repl.txt"
   cp "$GOLDEN/prompts/SKILL.md" "$work/golden.body"
   if ! node "$GOLDEN/apply-prompts-allowed.cjs" "$GOLDEN/prompts.allowed-diff" "SKILL.md" \
        "$work/golden.body" "$work/simulated-current.stripped" "$work/golden.applied" "$work/current.applied" 2>"$work/apply.err"; then
@@ -358,6 +375,26 @@ A1_INS_EOF
   a1_fx_rm_tree "$work"
 }
 casePAllowedSimulated
+
+# ---------- P-replace: the replace operation refuses a row that does not match exactly once (spec 062) ----------
+caseReplaceRefuses() {
+  local work label body rc
+  mk_workdir work w1k-prepl; g_need_dir work "$work"
+  printf 'x.md\tmd\treplace\told\nx.md\tmd\twith\tnew\n' >"$work/rules"
+  for label in "0:other" "1:old" "2:old\nold"; do
+    body="${label#*:}"; printf "$body\n" >"$work/golden"
+    node "$GOLDEN/apply-prompts-allowed.cjs" "$work/rules" x.md "$work/golden" "$work/golden" "$work/og" "$work/oc" 2>"$work/err"; rc=$?
+    if [[ "${label%%:*}" == 1 ]]; then
+      if [[ $rc -eq 0 && "$(cat "$work/og")" == "new" ]]; then ok "P-replace 1 match: the line is replaced"; else bad "P-replace 1 match: rc=$rc $(cat "$work/err")"; fi
+    elif [[ $rc -eq 3 ]] && grep -q "occurs ${label%%:*} times" "$work/err"; then ok "P-replace ${label%%:*} matches: exit 3"
+    else bad "P-replace ${label%%:*} matches: rc=$rc $(cat "$work/err")"; fi
+  done
+  printf 'x.md\tmd\treplace\told\n' >"$work/rules"; printf 'old\n' >"$work/golden"
+  node "$GOLDEN/apply-prompts-allowed.cjs" "$work/rules" x.md "$work/golden" "$work/golden" "$work/og" "$work/oc" 2>"$work/err"; rc=$?
+  if [[ $rc -eq 3 ]] && grep -q 'without a following with row' "$work/err"; then ok "P-replace without a with row: exit 3"; else bad "P-replace without with: rc=$rc $(cat "$work/err")"; fi
+  a1_fx_rm_tree "$work"
+}
+caseReplaceRefuses
 
 # ---------- P-mut: RED proof 1 — a line outside a block turns the prompt case red ----------
 caseMutOutsideBlock() {
