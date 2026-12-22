@@ -3,6 +3,21 @@
 # git archive snapshot. Every case compares exit code AND output: node exits 1 for a missing script file, so an
 # exit code alone proves nothing. Planted lines are literal copies of the lines this spec removes, or string edits
 # of copies of the real files, one copy per case. Unreadable files are planted as directories.
+#
+# RED proof, measured 2026-12-22 (one edit of bin/check-plugin-paths.cjs each, suite run, file restored):
+#   lineRules(): repo_meaning off                -> PP-C1, PP-D1b, PP-D1c, PP-D2a, PP-O1a, PP-O1b, PP-O2, PP-O3
+#   lineRules(): cli_path off                    -> PP-D3a, PP-D3b, PP-D3c, PP-D3d
+#   lineRules(): home_path off                   -> PP-D1b, PP-D1c, PP-D4a, PP-D4b, PP-D4c, PP-D4d
+#   lineRules(): agent_type off                  -> PP-D5a, PP-D5b, PP-D5c, PP-D5e
+#   pathsLineFindings(): returns []              -> PP-C1, PP-D1a..PP-D1f, PP-O1a, PP-O1b, PP-O2
+#   applyExemptions(): every equal line open     -> PP-O1b
+#   applyExemptions(): no stale entry            -> PP-O2, PP-O3
+#   applyExemptions(): line text not compared    -> PP-O1c
+#   parseRoot(): unknown-argument throw removed  -> PP-E1
+#   parseRoot(): --root value check removed      -> PP-E2
+#   onDisk(): catch returns ''                   -> PP-E3
+#   loadTree(): no-SKILL.md check removed        -> PP-E4
+#   markdownFiles(): _learning.md scanned        -> PP-C2, PP-C2b
 
 PP_CHK="$REPO_ROOT/bin/check-plugin-paths.cjs"
 # sha256 of the Paths line with its newline (514 bytes), computed from the spec text
@@ -188,6 +203,12 @@ $PP_COUNT files, 1 findings"
 pp_mini pp-o1b; pp_append "$PP_EXIT" '   git -C <repo> ls-remote --heads origin <branch>'
 pp_exact "PP-O1b a second copy of a listed line: one entry tolerates one line" "$PP_OPEN
 $PP_EXIT:$PP_N: repo_meaning
+$PP_COUNT files, 1 findings"
+pp_mini pp-o1c; plant "$PP_T/$PP_EXIT" "$PP_T/$PP_EXIT" 's = s.replace("worktree list --status=active", () => "worktree list --status=active; git -C <repo> fetch");'
+pp_exact "PP-O1c another <repo> line above the listed ones: only that line, the listed ones stay open" "$pp_open_v
+$PP_EXIT:$(pp_lineno "$PP_T/$PP_EXIT" 'worktree list --status=active'): repo_meaning
+$pp_open_1
+$pp_open_2
 $PP_COUNT files, 1 findings"
 pp_mini pp-o2; plant "$PP_T/$PP_EXIT" "$PP_T/$PP_EXIT" 's = s.replace("git -C <repo> ls-remote", "git -C <project_root> ls-remote");'
 pp_exact "PP-O2 one listed line corrected: stale_exemption" "$pp_open_v
