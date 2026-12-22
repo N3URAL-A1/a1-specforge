@@ -206,6 +206,16 @@ t('claim: a transcript from another sender is peer_mismatch; a transcript that i
   const link = path.join(scratch('lnk'), 'tr.jsonl'); fs.symlinkSync(f.tr, link); refusedNothing(f, 'peer_mismatch', { tr: link });
   refusedNothing(f, 'peer_mismatch', { tr: path.join(scratch('none'), 'missing.jsonl') }); assert.strictEqual(qState(f.qid), 'open');
 });
+t('claim: a broken transcript is transcript_malformed, a line over the cap transcript_too_large; nothing written, the question stays open', () => {
+  const f = flow(); const good = fs.readFileSync(f.tr, 'utf8');
+  const cases = [['transcript_malformed', `${good}{broken\n`], ['transcript_too_large', `${good}"${'a'.repeat(16 * 1024 * 1024)}"\n`]];
+  for (const [reason, text] of cases) {
+    const tr = path.join(scratch('bad'), 'tr.jsonl'); fs.writeFileSync(tr, text, { mode: 0o600 });
+    const x = refusedNothing(f, reason, { tr });
+    assert.deepStrictEqual(x.lines.map((l) => [l.event, l.reason, l.source]), [['refusal', reason, 'delegation']]);
+    assert.strictEqual(qState(f.qid), 'open');
+  }
+});
 t('claim: a transcript whose envelope names another qid is peer_mismatch', () => { const o = flow(); const f = flow(); refusedNothing(f, 'peer_mismatch', { tr: o.tr }); });
 t('claim: a restarted Oskar (pin of another pane start) is pin_mismatch', () => {
   const f = flow(); const pin = path.join(stateDir, 'pin.json'); const saved = fs.readFileSync(pin, 'utf8'); const rec = JSON.parse(saved);

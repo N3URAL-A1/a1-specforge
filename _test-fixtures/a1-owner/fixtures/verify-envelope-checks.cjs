@@ -122,8 +122,8 @@ t('a transcript from the earlier id while the pin is the new one: peer_mismatch'
   refusedWith(verify([sc.q.qid, '--transcript', sc.tr]), 'peer_mismatch');
 });
 
-t('another question id, a missing marker, a malformed line, a missing file, a directory: peer_mismatch', () => {
-  ['wrong-qid.jsonl', 'no-marker.jsonl', 'malformed.jsonl'].forEach((fixture, i) => {
+t('another question id, a missing marker, a missing file, a directory: peer_mismatch', () => {
+  ['wrong-qid.jsonl', 'no-marker.jsonl'].forEach((fixture, i) => {
     const sc = scene(`ve-bad${i}`, fixture);
     refusedWith(verify([sc.q.qid, '--transcript', sc.tr]), 'peer_mismatch');
   });

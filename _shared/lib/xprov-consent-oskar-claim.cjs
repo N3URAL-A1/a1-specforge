@@ -11,7 +11,7 @@
 // tool_use_id `oskar:<qid>`, one index row), inside the consent-store lock. The checks run in ONE fixed order, the first failing one is the answer, and the owner
 // question is consumed (compare-and-swap open -> used) only after every check passed and only just before the first write:
 //    1 transcript_required   2 the owner verification of the answer (no_question, wrong_class, withdrawn, expired, already_used, no_answer_record, qid_mismatch,
-//    question_tampered, not_oskar, pin_mismatch, peer_mismatch, bad_source, delegation_*, store_unsafe, busy)   3 the target is rebuilt (plan_missing, request_not_possible)
+//    question_tampered, not_oskar, pin_mismatch, peer_mismatch, transcript_too_large and transcript_malformed [both terminal for that transcript], bad_source, delegation_*, store_unsafe, busy)   3 the target is rebuilt (plan_missing, request_not_possible)
 //    4 the vault root of this process must be the one in the binding (vodafone_repo: hub_root_mismatch; the delegation side, answer root vs binding root, is a delegation_mismatch of step 2), then the binding is compared (target_changed; a flipped recommendation of the SAME target differs in question_hash only and is judged by the yardstick:
 //    not_recommended)   5 with an equal binding the stored question and options equal the rebuilt ones (question_tampered; with a changed target the text differs legitimately)   6 Vodafone, from the vault root the question was asked under (= the answer's, = this process's; vodafone_repo)
 //    7 dialog wins (dialog_answer_present: a dialog marker of the same question hash answered within 24 h, in any state)   8 a No: the question is consumed, the owner

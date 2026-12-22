@@ -1,6 +1,6 @@
 {
   "base": "d683f76",
-  "note": "sha256 of the consent hook and consent store files at the base commit of spec 040 (FR-015); the manifest alone decides (no VCS history is read). A deliberate later change to these files updates this manifest on purpose. Updated by spec 041 for: _shared/lib/xprov-consent.cjs (subcommand oskar-ask, flags --via-oskar and --transcript on request), _shared/lib/xprov-consent-oskar.cjs (new: oskar-ask), _shared/lib/xprov-consent-request.cjs (exports headOf, firstClaim, claimedResult, markerOf, writeRecords, scopeOfClaim for the Oskar claim; behaviour unchanged), _shared/lib/xprov-consent-oskar-claim.cjs (new: claim --via-oskar). Updated by spec 042 for: _shared/lib/xprov-consent-oskar.cjs (session id fallback via the shared helper). Updated by spec 056 for: hooks/context-pressure-hook.cjs (new: opt-in Stop hook, not registered). Hooks and every other protected file stay pinned at the base bytes.",
+  "note": "sha256 of the consent hook and consent store files at the base commit of spec 040 (FR-015); the manifest alone decides (no VCS history is read). A deliberate later change to these files updates this manifest on purpose. Updated by spec 041 for: _shared/lib/xprov-consent.cjs (subcommand oskar-ask, flags --via-oskar and --transcript on request), _shared/lib/xprov-consent-oskar.cjs (new: oskar-ask), _shared/lib/xprov-consent-request.cjs (exports headOf, firstClaim, claimedResult, markerOf, writeRecords, scopeOfClaim for the Oskar claim; behaviour unchanged), _shared/lib/xprov-consent-oskar-claim.cjs (new: claim --via-oskar). Updated by spec 042 for: _shared/lib/xprov-consent-oskar.cjs (session id fallback via the shared helper). Updated by spec 056 for: hooks/context-pressure-hook.cjs (new: opt-in Stop hook, not registered). Updated by fix 2026-12-22-owner-transcript-size-cap for: _shared/lib/xprov-consent-oskar-claim.cjs (header comment only: the two transcript reasons). Hooks and every other protected file stay pinned at the base bytes.",
   "files": {
     "_shared/lib/xprov-consent-allowlist.cjs": "4c2a60fb2d62a8288b9c2293a8148ebbd292c81876fcbefad8da460f3e2c4713",
     "_shared/lib/xprov-consent-answer.cjs": "e195816cfd3c8fe084085a3ef3076a14e7b04beda4293da1063e2fe8eec7fcc4",
@@ -9,7 +9,7 @@
     "_shared/lib/xprov-consent-hits.cjs": "751eaf17bfacbeee4a721b5e49e5c3915b7288cf2568ba07f5940d2a98d72eba",
     "_shared/lib/xprov-consent-ludwig.cjs": "b27fd1c001fc440edcad4b3a4bf4bd0881448928444fd47fb25d0491a1d8bed2",
     "_shared/lib/xprov-consent-marker.cjs": "a281424c0e28472e8d756b85c073cc169f25deb71c291e216225985a3ef3c4c3",
-    "_shared/lib/xprov-consent-oskar-claim.cjs": "0e9720fa60065dbff5a6718f587ed632f71696ecc73592da49014c69caa889be",
+    "_shared/lib/xprov-consent-oskar-claim.cjs": "ccf2a9a892262f581c7d9ec3065692f29b7d66d22b61474afdb4a04e82502d5f",
     "_shared/lib/xprov-consent-oskar.cjs": "48bf8695c102b14c448c9fd3f135d3535ccde2c19468b0329270c234215c0025",
     "_shared/lib/xprov-consent-question.cjs": "8f176b6a5df0db6e0b1a8231bbaafeb09f8223d31458b6d4103d5057f723e87c",
     "_shared/lib/xprov-consent-record.cjs": "7644c82847f483980ae659f9c8942855d95ddcd9e91947a11733da7aa31f41e6",
