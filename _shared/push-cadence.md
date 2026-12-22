@@ -108,7 +108,7 @@ rule counts, not only `pull_request` (`required_status_checks`, `update` and
 - Protected `main`: record `T` = local `main`'s tip, create a branch
   `chore/<unit>-<step>` at `T`, push it, open the chore PR, and squash-merge
   it. Once the merge is proven (`gh pr view --json state,mergedAt`),
-  `git -C <project_root> fetch origin main`, then replace the originals with origin's
+  in the primary checkout, `git -C <project_root> fetch origin main`, then replace the originals with origin's
   squash commit without losing anything another session committed on `main`
   while the PR waited:
   - `main` still at `T` → `git -C <project_root> reset --keep origin/main`;

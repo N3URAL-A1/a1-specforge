@@ -18,7 +18,7 @@ For each repo group, read
 - `<AGENT_NAME>` — `a1-marco-mapper` for the structural probe; add `Alex`
   as a second parallel dispatch if any target has `kind: function` or
   `kind: endpoint` AND the project has > 5 such targets (architecture-level
-  scrutiny).
+  scrutiny). For Alex only, put this header on top of the brief: "Focus: Architecture drift. Do not spend time on file existence, a1-marco-mapper covers that. Look instead for boundary, layer and coupling drift against the spec." The header overrides the semantic-correctness bullet of Out of Scope for him. Alex is not used for MISSING or EXTRA.
 - `<PROJECT_SLUG>`, `<REPO_PATH>` — from frontmatter
 - `<SPEC_SUMMARY_BLOCK>` — bullet list of `parsed_targets[]` entries, grouped
   by spec_id, formatted as `- FR-### (<kind>): <ref> — <context>`

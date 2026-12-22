@@ -95,7 +95,7 @@ explicitly rather than substituting a config read for a measurement.
 > Look for: hardcoded secrets, missing input validation, auth-bypass risks,
 > RLS gaps (Supabase/Postgres), insecure default configs, outdated dependencies
 > with known CVEs, PII in logs, missing rate limiting, XSS/CSRF vectors.
-> Prioritize BLOCKER for anything enabling data exfiltration or account takeover.
+> Prioritize BLOCKER for anything enabling data exfiltration or account takeover. Ludwig checks GDPR Art. 5/6/9/13, the EU AI Act tier and, if the project is accounting-relevant, GoBD.
 
 ### architecture
 
