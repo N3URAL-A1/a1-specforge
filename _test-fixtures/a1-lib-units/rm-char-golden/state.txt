@@ -1,13 +1,14 @@
 == locks.cjs release (219): present, missing, directory-less path
-after release of a present lock: ["d tmp/"]
-second release (missing): no throw
+after release of a present lock this process does not hold: ["f res.json.lock","d tmp/"]
+release of a missing lock: no throw
 release below a missing dir: no throw
-release of a path that is a directory: no throw, tree ["d res.json.lock/","d tmp/"]
+release of a path that is a directory: no throw, tree ["d dir.json.lock/","f res.json.lock","d tmp/"]
 
 == locks.cjs acquire then release (219) and stale reclaim with a failed rename (196)
 acquired: <W>/s2-locks-acquire/res/r.json.lock tree ["d res/","f res/r.json.lock","d tmp/"]
 released: tree ["d res/","d tmp/"]
-reclaim after one failed rename: exit null threw - value true tree ["f r.json.lock"]
+reclaim of an old unparseable lock after one failed rename (1 injected): exit null threw - value true tree ["f r.json.lock"]
+released: tree []
 
 == locks.cjs writeAllOrNothing success: write, overwrite, delete (365), rmdir (366)
 exit null threw - stderr ""

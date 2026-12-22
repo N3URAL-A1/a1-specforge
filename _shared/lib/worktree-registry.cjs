@@ -17,8 +17,7 @@ function worktreeRegistryPath() {
   return path.join(os.homedir(), '.a1-worktrees-registry.json');
 }
 
-function readRegistry() {
-  const p = worktreeRegistryPath();
+function readRegistry(p = worktreeRegistryPath()) {
   if (!fs.existsSync(p)) return { version: 1, worktrees: [] };
   try {
     const raw = fs.readFileSync(p, 'utf8');
@@ -26,18 +25,87 @@ function readRegistry() {
     if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.worktrees)) {
       throw new Error('registry shape invalid');
     }
-    if (!parsed.version) parsed.version = 1;
-    return parsed;
+    return parsed.version ? parsed : { ...parsed, version: 1 };
   } catch (e) {
     throw new Error(`cannot parse worktree registry ${p}: ${e.message}`);
   }
 }
 
-function writeRegistryAtomic(reg) {
-  const p = worktreeRegistryPath();
-  const tmp = `${p}.tmp.${process.pid}`;
-  fs.writeFileSync(tmp, JSON.stringify(reg, null, 2) + '\n', 'utf8');
+// The temp name carries random bytes: a stale temp file of an earlier process
+// with the same pid never collides, and two writers never share one.
+function writeRegistryAtomic(reg, p = worktreeRegistryPath()) {
+  const tmp = `${p}.tmp.${process.pid}.${crypto.randomBytes(REGISTRY_TMP_RANDOM_BYTES).toString('hex')}`;
+  fs.writeFileSync(tmp, JSON.stringify(reg, null, 2) + '\n', { encoding: 'utf8', flag: 'wx' });
   fs.renameSync(tmp, p);
+}
+
+// ---------------------------------------------------------------------------
+// Registry transactions (bug 2026-10-21-locks-empty-lockfile-stolen, F-004).
+// The registry is one JSON file shared by every a1-worktree, a1-pr-review and
+// intent run of the user. Every read-modify-write goes through
+// registryTransaction: lock, read INSIDE the lock, mutate, atomic write,
+// release. Rules for a mutator:
+//   - it gets the registry as read under the lock and returns an object; the
+//     key `registry` (when present) is the NEW registry to write — build it
+//     with spreads/map/filter, never change the object it was handed;
+//   - no git call and nothing slow inside (the lock is held meanwhile);
+//   - never process.exit(), fail() or usage() inside: Node skips `finally` on
+//     exit, so the lock would stay. Return what went wrong and let the caller
+//     exit after the transaction.
+//
+// The lock lives in `<registry>.lockdir/`, a directory NEXT TO the registry
+// file, not as a file beside it: the real registry sits directly in the
+// account home, and the deletion guard (rm-guard.cjs) never accepts the home
+// as the root of a removal — a lock file there could not be released.
+// ---------------------------------------------------------------------------
+const REGISTRY_TMP_RANDOM_BYTES = 4;
+const REGISTRY_LOCK_DIR_SUFFIX = '.lockdir';
+const REGISTRY_LOCK_NAME = 'registry';
+
+/** The file whose `.lock` guards the registry at `registryFile`. */
+function registryLockTarget(registryFile) {
+  return path.join(`${registryFile}${REGISTRY_LOCK_DIR_SUFFIX}`, REGISTRY_LOCK_NAME);
+}
+
+/**
+ * Runs `mutate(registry)` under the registry lock and writes the `registry`
+ * key of its result, when there is one. Returns the mutator's result.
+ * opts: { file, read, write } — defaults are this module's registry path,
+ * readRegistry and writeRegistryAtomic (intent-worktree passes its own).
+ * Throws what read/mutate/write throw, and an Error with code A1_LOCK_TIMEOUT
+ * when the lock is not free in time; the lock is released on every way out.
+ */
+function registryTransaction(mutate, opts = {}) {
+  const { acquireLockOrThrow, releaseReservationsLock } = require('./locks.cjs');
+  const file = opts.file || worktreeRegistryPath();
+  const read = opts.read || (() => readRegistry(file));
+  const write = opts.write || ((reg) => writeRegistryAtomic(reg, file));
+  const lock = acquireLockOrThrow(registryLockTarget(file));
+  try {
+    const out = mutate(read());
+    if (out && out.registry) write(out.registry);
+    return out;
+  } finally {
+    releaseReservationsLock(lock);
+  }
+}
+
+/** registryTransaction for the CLI commands: a lock timeout is a user-facing
+ * error (stderr line, exit 1), not an internal one. Runs outside any lock. */
+function registryTransactionOrExit(mutate) {
+  try {
+    return registryTransaction(mutate);
+  } catch (e) {
+    if (!e || e.code !== 'A1_LOCK_TIMEOUT') throw e;
+    process.stderr.write(`error: ${e.message}\n`);
+    return process.exit(1);
+  }
+}
+
+/** A new registry with the entry `id` replaced by `change(entry)`; null when no entry has that id. */
+function withEntry(reg, id, change) {
+  if (!reg.worktrees.some((w) => w.id === id)) return null;
+  return { ...reg, worktrees: reg.worktrees.map((w) => (w.id === id ? change(w) : w)) };
 }
 
 // A1_NOW_OVERRIDE (ISO string) pins the clock for the id stamp only (tests).
@@ -265,6 +333,10 @@ module.exports = {
   worktreeRegistryPath,
   readRegistry,
   writeRegistryAtomic,
+  registryLockTarget,
+  registryTransaction,
+  registryTransactionOrExit,
+  withEntry,
   nowCompactId,
   git,
   gitIsRepo,

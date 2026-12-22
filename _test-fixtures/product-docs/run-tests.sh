@@ -849,17 +849,17 @@ RC=$?
 END_TS=$(node -e 'console.log(Date.now())')
 ELAPSED_MS=$((END_TS - START_TS))
 assert_rc "stale-lock-dead-pid-reclaimed-succeeds" 0 "$RC" "$OUT"
-# Reclaim happens on the first EEXIST hit (no backoff spent) — this must be
-# fast (well under the 20*50ms=1s full-retry-budget ceiling), proving it took
-# the reclaim path rather than exhausting retries against a live holder.
+# Reclaim happens on the first EEXIST hit (no wait spent) — this must be
+# fast (well under the 5 s wait for a live holder), proving it took the
+# reclaim path rather than waiting out a live holder.
 assert_true "stale-lock-dead-pid-reclaimed-fast" "$([[ $ELAPSED_MS -lt 1000 ]] && echo true || echo false)"
 assert_true "stale-lock-dead-pid-not-left-behind" "$([[ ! -e "$LOCK_FILE" ]] && echo true || echo false)"
 
 # Case B: lock owned by a LIVE pid (process.ppid inside the node -e child = this test script's pid, guaranteed
 # alive for the duration of the call) with a fresh timestamp -> must NOT be
-# reclaimed; acquireReservationsLock must fall back to its normal bounded
-# retry loop and eventually fail (exit 1) with the existing "held by another
-# process" message, proving real contention is still respected.
+# reclaimed; acquireReservationsLock must wait its bounded time (5 s) and
+# then fail (exit 1) with the "could not acquire lock" message, proving real
+# contention is still respected.
 node -e '
   const fs = require("fs");
   fs.writeFileSync(process.argv[1], JSON.stringify({ pid: process.ppid || process.pid, createdAt: new Date().toISOString() }));
@@ -871,9 +871,13 @@ assert_true "stale-lock-live-pid-error-mentions-lock" "$(echo "$OUT" | grep -q "
 rm -f "$LOCK_FILE"
 
 # Case C: lock with an unparseable/legacy payload (pre-fix format, or
-# corrupted) -> treated as stale (can't prove it's live) and reclaimed, same
-# as case A.
+# corrupted) that is OLDER than the grace period -> stale and reclaimed, same
+# as case A. Changed with bug 2026-10-21-locks-empty-lockfile-stolen: a YOUNG
+# unparseable or empty lock is a holder that has not written its payload yet
+# and is never reclaimed (a1-reservations lock-units U1, U3, U5, U6), so the
+# file is dated one minute back here (judged by file mtime).
 echo "not valid json" > "$LOCK_FILE"
+node -e 'const t = new Date(Date.now() - 60000); require("fs").utimesSync(process.argv[1], t, t);' "$LOCK_FILE"
 OUT="$(node "$TOOLS" product add-milestone --id stale-m3 --title "Stale M3" --dir "$STALE_PDIR" 2>&1)"
 RC=$?
 assert_rc "stale-lock-corrupt-payload-reclaimed-succeeds" 0 "$RC" "$OUT"
@@ -973,6 +977,31 @@ node -e 'const fs=require("fs");const f=process.argv[1];let t=fs.readFileSync(f,
 OUT="$(node "$TOOLS" product changelog --entry "stray check" --why "F-009" --dir "$STRAY_PDIR" 2>&1)"
 assert_rc "f009-intro-line-passes" 0 "$?" "$OUT"
 assert_true "f009-intro-line-kept" "$(grep -q '^footer note kept by hand$' "$STRAY_PDIR/ROADMAP.md" && echo true || echo false)"
+
+# --- Parallel writers (bug 2026-10-21-locks-empty-lockfile-stolen; analysis 2026-12-22-quality F-001): 24 parallel
+# `product add-feature` calls on one ROADMAP.md keep all 24 features. Measured red on the code before the fix: every
+# call exits 0 and features are lost (the lock was created empty and an empty lock counted as stale, so two writers
+# held it at once). Bounded rounds, no sleep.
+PAR_FEATURES=24
+PAR_ROUNDS=3
+mk_workdir PAR_WORK "a1-product-docs-parallel"
+for par_round in $(seq 1 "$PAR_ROUNDS"); do
+  PAR_PDIR="$PAR_WORK/r$par_round/docs/product"; mkdir -p "$PAR_WORK/r$par_round/out"
+  node "$TOOLS" product init --project pardemo --title "Par Demo" --dir "$PAR_PDIR" >/dev/null 2>&1
+  node "$TOOLS" product add-milestone --id m1 --title "M1" --dir "$PAR_PDIR" >/dev/null 2>&1
+  par_pids=()
+  for par_i in $(seq 1 "$PAR_FEATURES"); do
+    node "$TOOLS" product add-feature --id "$(printf '%03d' "$par_i")-par" --milestone m1 --title "Par $par_i" --dir "$PAR_PDIR" > "$PAR_WORK/r$par_round/out/$par_i.out" 2>&1 &
+    par_pids+=("$!")
+  done
+  par_bad=0
+  for par_pid in "${par_pids[@]}"; do wait "$par_pid" || par_bad=$((par_bad + 1)); done
+  par_kept="$(grep -c '^  - id: [0-9][0-9][0-9]-par$' "$PAR_PDIR/ROADMAP.md")"
+  par_index="$(node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).features.length))' "$PAR_PDIR/index.json" 2>&1)"
+  par_left="$(find "$PAR_PDIR" -maxdepth 1 -name '*.lock*' | wc -l | tr -d ' ')"
+  assert_true "parallel-add-feature round $par_round: failed=$par_bad roadmap=$par_kept index=$par_index locks_left=$par_left (want 0, $PAR_FEATURES, $PAR_FEATURES, 0)" \
+    "$([[ "$par_bad|$par_kept|$par_index|$par_left" == "0|$PAR_FEATURES|$PAR_FEATURES|0" ]] && echo true || echo false)"
+done
 
 echo "product-docs fixtures: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]

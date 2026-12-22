@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -41,25 +42,45 @@ function writeJsonAtomic(file, data) {
   fs.renameSync(tmp, file);
 }
 
-const RESERVATIONS_LOCK_RETRIES = 20;
-const RESERVATIONS_LOCK_RETRY_DELAY_MS = 50;
+// How long an acquirer waits for a live holder before it gives up, and how
+// often it looks again. The lock is mutually exclusive, so parallel commands
+// queue here (24 parallel product writers each hold it for a few ms); the
+// jitter keeps contenders from polling in step.
+const RESERVATIONS_LOCK_WAIT_MS = 5000;
+const RESERVATIONS_LOCK_POLL_MS = 10;
+const RESERVATIONS_LOCK_POLL_JITTER_MS = 10;
 // A lock whose owning process is dead is reclaimed immediately (see
 // isLockStale). A lock whose owning process is still alive but has held the
 // lock longer than this is also treated as stale — this is the crash-without-
-// cleanup safety net (SIGKILL/OOM between openSync and release leaves a lock
-// file with no process to detect as dead via process.kill(pid, 0) IF the pid
-// got reused, however unlikely; the timeout bounds that edge case too). Five
-// minutes is generously above any real product-command runtime.
+// cleanup safety net (SIGKILL/OOM before release leaves a lock file with no
+// process to detect as dead via process.kill(pid, 0) IF the pid got reused,
+// however unlikely; the timeout bounds that edge case too). Five minutes is
+// generously above any real product-command runtime.
 const RESERVATIONS_LOCK_STALE_MS = 5 * 60 * 1000;
 // Clock skew tolerated between the two hosts of a synced checkout. A lock
 // dated further ahead than this is invalid (a foreign lock is judged by age
 // alone, so a future date would otherwise keep it live forever) → stale.
 const RESERVATIONS_LOCK_FUTURE_SKEW_MS = 60 * 1000;
-// A real payload is ~100 bytes; anything this large is not a lock we wrote.
+// An empty or unparseable lock younger than this (file mtime) is LIVE: its
+// holder may sit between creating the file and writing the payload (a writer
+// of the format before the atomic create, or the no-hard-link fallback).
+// Older ones are stale, so a corrupt file never blocks for good.
+const RESERVATIONS_LOCK_UNPARSEABLE_GRACE_MS = 10 * 1000;
+// A real payload is ~150 bytes; anything this large is not a lock we wrote.
 const RESERVATIONS_LOCK_MAX_BYTES = 4096;
+const LOCK_TOKEN_BYTES = 16;
+const LOCK_TMP_SUFFIX_CHARS = 8;
+const LOCK_TIMEOUT_CODE = 'A1_LOCK_TIMEOUT';
+// link(2) errors of a file system without hard links (exFAT, some network mounts).
+const LINK_UNSUPPORTED_CODES = Object.freeze(['EPERM', 'ENOSYS', 'ENOTSUP', 'EOPNOTSUPP', 'EXDEV', 'EMLINK']);
+
+// The locks THIS process holds: resolved lock path -> owner token. Callers
+// keep passing the lock path string; the token stays here, so a release can
+// tell its own lock from one that was taken over in the meantime.
+const heldLocks = new Map();
 
 /** Best-effort synchronous sleep (busy-wait via Atomics) — no external deps,
- * bounded by the caller's retry count so it can never hang. */
+ * bounded by the caller's deadline so it can never hang. */
 function sleepSyncMs(ms) {
   const sab = new SharedArrayBuffer(4);
   const view = new Int32Array(sab);
@@ -90,10 +111,11 @@ function lockHostIdentity(env = process.env, osHost = os.hostname()) {
 }
 
 /** The lock file content (spec 010 FR-032): a fresh {pid, createdAt,
- * hostname} object. `hostname` lets a reader on the OTHER machine of a synced
- * checkout tell that the pid is not one of its own processes. */
-function lockPayload() {
-  return JSON.stringify({ pid: process.pid, createdAt: nowIso(), hostname: lockHostIdentity() });
+ * hostname, token} object. `hostname` lets a reader on the OTHER machine of a
+ * synced checkout tell that the pid is not one of its own processes; `token`
+ * is the random owner token of this one acquisition. */
+function lockPayload(token) {
+  return JSON.stringify({ pid: process.pid, createdAt: nowIso(), hostname: lockHostIdentity(), token });
 }
 
 /** True when the payload names a host other than this one (FR-033). A payload
@@ -106,48 +128,81 @@ function isForeignHost(payload) {
   return typeof host === 'string' && host !== '' && host !== lockHostIdentity();
 }
 
+// What readLockBounded returns for a file larger than RESERVATIONS_LOCK_MAX_BYTES:
+// never a text a real lock can hold (a payload is JSON), so it compares and
+// parses like no lock we wrote.
+const OVERSIZED_LOCK_TEXT = '\x00oversized';
+
 /** The lock file as utf8 when it is at most RESERVATIONS_LOCK_MAX_BYTES, else
- * '' (fails JSON.parse → stale); never reads more than MAX+1 bytes. Throws
- * like readFileSync when the file is gone. */
+ * OVERSIZED_LOCK_TEXT; never reads more than MAX+1 bytes. Throws like
+ * readFileSync when the file is gone. */
 function readLockBounded(lockPath) {
   const fd = fs.openSync(lockPath, 'r');
   try {
     const buf = Buffer.alloc(RESERVATIONS_LOCK_MAX_BYTES + 1);
     const n = fs.readSync(fd, buf, 0, buf.length, 0);
-    return n > RESERVATIONS_LOCK_MAX_BYTES ? '' : buf.subarray(0, n).toString('utf8');
+    return n > RESERVATIONS_LOCK_MAX_BYTES ? OVERSIZED_LOCK_TEXT : buf.subarray(0, n).toString('utf8');
   } finally {
     fs.closeSync(fd);
   }
 }
 
-/** Decide whether an existing `<file>.lock` is stale (safe to reclaim)
- * rather than actively held. Reads the {pid, createdAt, hostname} JSON payload
- * written by acquireReservationsLock. A lock is stale if: the file can't be
- * parsed (pre-fix lock format, or corrupted — never block forever on either),
- * the owning pid is no longer running (own host only — a foreign host's pid
- * says nothing about processes here, FR-033), or the lock is older than
- * RESERVATIONS_LOCK_STALE_MS. Never throws — any error while inspecting the
- * lock is treated as "stale" so a broken lock file can never wedge the
- * product-command family permanently. */
-function isLockStale(lockPath) {
-  let raw;
+/** readLockBounded, or null when the file is gone or unreadable. */
+function readLockOrNull(lockPath) {
   try {
-    raw = readLockBounded(lockPath);
+    return readLockBounded(lockPath);
   } catch (_e) {
-    // Lock disappeared between EEXIST and this read (another process beat
-    // us to reclaiming it, or released it normally) — not our lock to
-    // reclaim, but also not something to error out on; caller will just
-    // retry the openSync.
+    return null;
+  }
+}
+
+/** The parsed payload, or undefined when the text is not JSON (empty, half
+ * written, corrupt, the oversized marker). */
+function parseLockPayload(raw) {
+  try {
+    return JSON.parse(raw);
+  } catch (_e) {
+    return undefined;
+  }
+}
+
+/** An empty or unparseable lock carries no pid and no date, so only the file
+ * mtime can tell a holder that has just created it from an abandoned file.
+ * Young → live (never stolen). Older than the grace period, or dated in the
+ * future beyond the skew → stale. Gone → not stale (nothing to reclaim). */
+function isUnparseableLockStale(lockPath) {
+  let mtimeMs;
+  try {
+    mtimeMs = fs.statSync(lockPath).mtimeMs;
+  } catch (_e) {
     return false;
   }
-  let payload;
-  try {
-    payload = JSON.parse(raw);
-  } catch (_e) {
-    // Unreadable/legacy lock content — can't prove it's live, so treat as
-    // stale rather than blocking every future command on a corrupt file.
-    return true;
-  }
+  const ageMs = Date.now() - mtimeMs;
+  if (ageMs < -RESERVATIONS_LOCK_FUTURE_SKEW_MS) return true;
+  return ageMs > RESERVATIONS_LOCK_UNPARSEABLE_GRACE_MS;
+}
+
+/** Decide whether an existing `<file>.lock` is stale (safe to reclaim)
+ * rather than actively held. Reads the {pid, createdAt, hostname, token} JSON
+ * payload written by acquireLockOrThrow. A parseable lock is stale if the
+ * owning pid is no longer running (own host only — a foreign host's pid says
+ * nothing about processes here, FR-033), if it carries no valid date, or if
+ * it is older than RESERVATIONS_LOCK_STALE_MS. An oversized file is stale at
+ * once. An empty or unparseable lock
+ * is judged by its file mtime (isUnparseableLockStale): a young one is LIVE,
+ * because its holder may not have written the payload yet; an old one is
+ * stale, so a broken lock file can never wedge the product-command family
+ * permanently. Never throws; a lock that disappeared is not stale. */
+function isLockStale(lockPath) {
+  const raw = readLockOrNull(lockPath);
+  // Lock disappeared between EEXIST and this read (released, or reclaimed by
+  // another process) — nothing to reclaim; the caller just tries again.
+  if (raw === null) return false;
+  // Larger than any payload: not a lock a1-tools wrote and not a holder in
+  // the middle of writing one — stale at once, whatever its age.
+  if (raw === OVERSIZED_LOCK_TEXT) return true;
+  const payload = parseLockPayload(raw);
+  if (payload === undefined) return isUnparseableLockStale(lockPath);
   const { pid, createdAt } = payload || {};
   if (!isForeignHost(payload) && isPidDead(pid)) return true;
   const createdMs = typeof createdAt === 'string' ? Date.parse(createdAt) : NaN;
@@ -157,72 +212,155 @@ function isLockStale(lockPath) {
   return ageMs > RESERVATIONS_LOCK_STALE_MS;
 }
 
-/** Acquire an exclusive lock for read-check-write sequences on `file` by
- * creating `<file>.lock` with the 'wx' flag (fails if it already exists).
- * The lock file content is `{pid, createdAt, hostname}` JSON so a stale lock left
- * behind by a crashed process (SIGKILL, OOM — anything that skips
- * try/finally) can be detected and reclaimed instead of wedging every future
- * product-command invocation until a human runs `rm`. On EEXIST, inspects
- * the existing lock via isLockStale(): if stale, reclaims it atomically by
- * writing our payload to a unique tmp file and renameSync-ing it over the
- * stale lock, then reads the lock back to verify our pid actually won (if
- * another reclaimer renamed after us, we lost the race and retry instead of
- * proceeding) — this closes the unlink+open gap where two processes could
- * both believe they hold the lock; if live, falls back to the existing
- * bounded retry/backoff. Returns the lock path on success; calls fail()
- * (exit 1) on timeout so callers never proceed without the lock. */
-function acquireReservationsLock(file) {
+/** Remove a file this module created next to the lock (temp file, lock moved
+ * aside, the lock itself). The guard root is the lock's directory; a refusal
+ * leaves its FAIL line on stderr and the file in place. */
+function removeLockFile(target, lockPath) {
+  try {
+    rmGuard.rmFile(path.resolve(target), { roots: [path.dirname(path.resolve(lockPath))], force: true });
+  } catch (_e) {
+    // refused (line on stderr) or not removable — nothing else to do here
+  }
+}
+
+/** Fallback for a file system without hard links: exclusive create, then the
+ * payload. The file is empty for a moment; isUnparseableLockStale keeps it
+ * live for that time. -> true when created, false when the lock exists. */
+function createLockWithoutLink(lockPath, payload) {
+  let fd;
+  try {
+    fd = fs.openSync(lockPath, 'wx');
+  } catch (e) {
+    if (e.code === 'EEXIST') return false;
+    throw e;
+  }
+  try {
+    fs.writeFileSync(fd, payload);
+  } finally {
+    fs.closeSync(fd);
+  }
+  return true;
+}
+
+/** One attempt to create the lock WITH its content in one atomic step: the
+ * payload goes to a unique temp file, linkSync publishes it under the lock
+ * name (link fails with EEXIST when the lock exists, and a reader never sees
+ * an empty or half-written lock). -> the owner token, or null when the lock
+ * is held. */
+function tryCreateLock(lockPath) {
+  const token = crypto.randomBytes(LOCK_TOKEN_BYTES).toString('hex');
+  const payload = lockPayload(token);
+  const tmp = `${lockPath}.new.${process.pid}.${token.slice(0, LOCK_TMP_SUFFIX_CHARS)}`;
+  fs.writeFileSync(tmp, payload, { flag: 'wx' });
+  try {
+    fs.linkSync(tmp, lockPath);
+    return token;
+  } catch (e) {
+    if (e.code === 'EEXIST') return null;
+    if (!LINK_UNSUPPORTED_CODES.includes(e.code)) throw e;
+    return createLockWithoutLink(lockPath, payload) ? token : null;
+  } finally {
+    removeLockFile(tmp, lockPath);
+  }
+}
+
+/** Put a lock that was moved aside by mistake back under its name — only if
+ * the name is still free (link and exclusive copy both fail with EEXIST when
+ * a newer lock took the place; that one stays). */
+function restoreLock(aside, lockPath) {
+  try {
+    fs.linkSync(aside, lockPath);
+  } catch (e) {
+    if (!LINK_UNSUPPORTED_CODES.includes(e.code)) return;
+    try { fs.copyFileSync(aside, lockPath, fs.constants.COPYFILE_EXCL); } catch (_e2) { /* a newer lock took the place */ }
+  }
+}
+
+/** Take a stale lock out of the way. The lock is first moved aside (rename is
+ * atomic, so of two reclaimers only one gets it), then checked again: it must
+ * still be the content this process observed AND still be stale. Only then is
+ * it deleted. If another process replaced the lock in between, the moved file
+ * is a live lock: it is put back and nothing is won. The caller creates its
+ * own lock afterwards through tryCreateLock, like every other contender. */
+function stealStaleLock(lockPath, observedRaw) {
+  const aside = `${lockPath}.stale.${process.pid}.${crypto.randomBytes(LOCK_TMP_SUFFIX_CHARS / 2).toString('hex')}`;
+  try {
+    fs.renameSync(lockPath, aside);
+  } catch (_e) {
+    return; // already gone, or another reclaimer moved it first
+  }
+  if (!(readLockOrNull(aside) === observedRaw && isLockStale(aside))) restoreLock(aside, lockPath);
+  removeLockFile(aside, lockPath);
+}
+
+/** Acquire the exclusive lock `<file>.lock` for a read-check-write sequence
+ * on `file`. Mutual exclusion rests on three rules:
+ *   1. the lock appears with its full payload in one atomic step
+ *      (tryCreateLock), so no reader ever sees an empty lock of a live holder;
+ *   2. a lock is taken over only when isLockStale says so (dead pid on this
+ *      host, older than 5 minutes, or unparseable AND older than the grace
+ *      period) and stealStaleLock has verified what it moved aside;
+ *   3. release removes the lock only while it still carries this
+ *      acquisition's owner token.
+ * A live holder is waited for up to RESERVATIONS_LOCK_WAIT_MS. Returns the
+ * lock path; throws an Error with code A1_LOCK_TIMEOUT when the wait ends
+ * without the lock. */
+function acquireLockOrThrow(file) {
   const dir = path.dirname(file);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   const lockPath = `${file}.lock`;
-  for (let attempt = 0; attempt < RESERVATIONS_LOCK_RETRIES; attempt++) {
-    try {
-      const fd = fs.openSync(lockPath, 'wx');
-      fs.writeFileSync(fd, lockPayload());
-      fs.closeSync(fd);
+  const deadline = Date.now() + RESERVATIONS_LOCK_WAIT_MS;
+  do {
+    const token = tryCreateLock(lockPath);
+    if (token !== null) {
+      heldLocks.set(path.resolve(lockPath), token);
       return lockPath;
-    } catch (e) {
-      if (e.code !== 'EEXIST') throw e;
-      if (isLockStale(lockPath)) {
-        // Atomic reclaim: write our payload to a unique tmp file, then
-        // renameSync over the stale lock (atomic replace on POSIX — same
-        // pattern as writeJsonAtomic). Then read back and verify our pid
-        // actually won: if another reclaimer renamed after us, their payload
-        // is in place and we lost — retry instead of proceeding.
-        const tmpLock = `${lockPath}.reclaim.${process.pid}.${attempt}`;
-        try {
-          fs.writeFileSync(tmpLock, lockPayload());
-          fs.renameSync(tmpLock, lockPath);
-        } catch (_e2) {
-          try { rmGuard.rmFile(path.resolve(tmpLock), { roots: [path.dirname(path.resolve(lockPath))] }); } catch (_e3) { /* best effort */ }
-          continue;
-        }
-        let winner = null;
-        try { winner = JSON.parse(fs.readFileSync(lockPath, 'utf8')); } catch (_e4) { /* raced */ }
-        if (winner && winner.pid === process.pid) return lockPath;
-        continue; // lost the reclaim race — another live holder now owns the lock
-      }
-      if (attempt < RESERVATIONS_LOCK_RETRIES - 1) {
-        sleepSyncMs(RESERVATIONS_LOCK_RETRY_DELAY_MS);
-      }
     }
-  }
-  fail(
-    `could not acquire lock on ${lockPath} after ${RESERVATIONS_LOCK_RETRIES} attempts ` +
+    const observed = readLockOrNull(lockPath);
+    if (observed !== null && isLockStale(lockPath)) {
+      stealStaleLock(lockPath, observed);
+      continue;
+    }
+    sleepSyncMs(RESERVATIONS_LOCK_POLL_MS + Math.floor(Math.random() * RESERVATIONS_LOCK_POLL_JITTER_MS));
+  } while (Date.now() < deadline);
+  const err = new Error(
+    `could not acquire lock on ${lockPath} within ${RESERVATIONS_LOCK_WAIT_MS} ms ` +
       `(another process holds it) — retry, or remove the stale lock file if no process is running`
   );
+  err.code = LOCK_TIMEOUT_CODE;
+  throw err;
 }
 
-/** Release a lock acquired via acquireReservationsLock. Safe to call even if
- * the lock file is already gone. */
-function releaseReservationsLock(lockPath) {
+/** acquireLockOrThrow for the CLI commands: returns the lock path on success;
+ * calls fail() (exit 1) on timeout so callers never proceed without the lock.
+ * The returned string goes to releaseReservationsLock / exitWithLock /
+ * emitExitWithLock / failWithLock. */
+function acquireReservationsLock(file) {
   try {
-    const root = path.dirname(path.resolve(lockPath));
-    if (!fs.existsSync(root)) return;   // no dir, no lock
-    rmGuard.rmFile(path.resolve(lockPath), { roots: [root] });
-  } catch (_e) {
-    // already removed — nothing to do
+    return acquireLockOrThrow(file);
+  } catch (e) {
+    if (!e || e.code !== LOCK_TIMEOUT_CODE) throw e;
+    return fail(e.message);
   }
+}
+
+/** The owner token in the lock file, or null (gone, unparseable, no token). */
+function lockOwnerToken(lockPath) {
+  const raw = readLockOrNull(lockPath);
+  const payload = raw === null ? undefined : parseLockPayload(raw);
+  return payload && typeof payload.token === 'string' ? payload.token : null;
+}
+
+/** Release a lock acquired by THIS process. A no-op when this process does
+ * not hold the path, when the lock is gone, or when the file carries another
+ * owner's token (the lock was taken over: it is somebody else's now). */
+function releaseReservationsLock(lockPath) {
+  const key = path.resolve(String(lockPath));
+  const token = heldLocks.get(key);
+  if (token === undefined) return;
+  heldLocks.delete(key);
+  if (lockOwnerToken(key) !== token) return;
+  removeLockFile(key, key);
 }
 
 /** process.exit() does NOT run try/finally blocks in Node, so every exit
@@ -454,7 +592,9 @@ function runAfterCommit(opts, errPrefix) {
 
 module.exports = {
   writeJsonAtomic,
+  acquireLockOrThrow,
   acquireReservationsLock,
+  LOCK_TIMEOUT_CODE,
   releaseReservationsLock,
   exitWithLock,
   emitExitWithLock,

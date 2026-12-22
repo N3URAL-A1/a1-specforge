@@ -853,6 +853,7 @@ OUT=$(node "$TOOLS" worktree exit "$SQ_ID" --mode discard 2>&1); EX=$?
 assert_eq "unmerged-real-change-refused" "1" "$EX"
 
 . "$(dirname "${BASH_SOURCE[0]}")/cases-gatelog.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/cases-registry-lock.sh"
 
 # ----------------------------------------------------------------------------
 # Report

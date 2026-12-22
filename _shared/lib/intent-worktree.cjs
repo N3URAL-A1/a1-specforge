@@ -31,8 +31,11 @@
 // $A1_WORKTREE_REGISTRY or os.homedir(), and FR-043 names the passwd home's
 // registry; with $A1_WORKTREE_REGISTRY set, a1-worktree would read another
 // file than the one written here, so creation refuses (registry_override).
-// Known upstream gap: worktree-registry.cjs has no lock, so a concurrent
-// `a1-worktree` write can lose an entry written here (and vice versa).
+// Every read-modify-write of the registry here runs through
+// registryTransaction of worktree-registry.cjs (the same lock `a1-worktree`
+// and `a1-pr-review` take, with this module's reader and writer), so a
+// concurrent write on either side no longer loses an entry. Git never runs
+// inside that lock.
 // A worktree this run created and no child touched is rolled back
 // (rollbackIntentWorktree) when `run` stops before the spawn; after
 // `git worktree add` a folder at the wrong place or a registry write failure
@@ -50,6 +53,7 @@ const { INTENT_MAX_OPEN_WORKTREES, INTENT_ID_RE, SAFE_PATH_RE } = require('./int
 const { GIT_BIN, GIT_LEADING, runnerEnv, repoConfigProblemAt } = require('./intent-git.cjs');
 const { childDeps } = require('./intent-child.cjs');
 const guard = require('./rm-guard.cjs');
+const { registryTransaction } = require('./worktree-registry.cjs');
 
 const REGISTRY_FILE = '.a1-worktrees-registry.json';
 const PROJECTS_DIR = 'claude-projects';
@@ -98,6 +102,11 @@ function writeIntentRegistry(reg, d) {
   fs.writeFileSync(tmp, `${JSON.stringify(reg, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
   fs.renameSync(tmp, file);
 }
+
+// One locked read-modify-write of the passwd home's registry: `mutate` gets the registry as read under the lock and
+// returns { registry?: <new registry>, ... } (no git, no exit inside). -> the mutator's result.
+const intentRegistryTransaction = (d, mutate) =>
+  registryTransaction(mutate, { file: registryPath(d), read: () => readIntentRegistry(d), write: (reg) => writeIntentRegistry(reg, d) });
 
 const intentSlugRe = (project) => new RegExp(`^${project.replace(/[^a-z0-9-]/g, '')}-intent-${UUID_V4}$`);
 
@@ -209,10 +218,20 @@ function createIntentWorktree(input, deps = {}) {
   };
   if (!placedAsExpected(pre.folder, projectReal, slugOf(project, id), pre.env, d)) return undo('path_mismatch');
   const entry = registryEntry(input, pre.folder, pre.base, d);
+  let txn;
   try {
-    writeIntentRegistry({ ...reg, worktrees: [...reg.worktrees, entry] }, d);
+    // the cap is checked again on the registry as read under the lock: the first check ran before `git worktree add`
+    txn = intentRegistryTransaction(d, (cur) => {
+      const nowOpen = openCount(cur, project, projectReal);
+      if (nowOpen >= INTENT_MAX_OPEN_WORKTREES) return { open: nowOpen };
+      return { registry: { ...cur, worktrees: [...cur.worktrees, entry] } };
+    });
   } catch (e) {
     return undo(`registry_unreadable: cannot write ~/${REGISTRY_FILE} (${e.code || e.message})`);
+  }
+  if (!txn.registry) {
+    removeWorktreeAndBranch(projectReal, pre.folder, id, pre.env, d);
+    return Object.freeze({ ok: false, reason: 'intent_worktree_limit', detail: `${txn.open} open intent worktrees` });
   }
   return Object.freeze({ ok: true, path: pre.folder, branch: entry.branch, base: pre.base.branch });
 }
@@ -272,10 +291,8 @@ function rollbackIntentWorktree({ project, projectReal, id }, deps = {}) {
   const env = runnerEnv(d.passwdHome(), d.env, path.dirname(projectReal));
   const failed = removeWorktreeAndBranch(projectReal, expectedFolder(project, id, d), id, env, d);
   try {
-    const reg = readIntentRegistry(d);
-    if (reg.worktrees.some((w) => w && w.intent_id === id && w.status !== 'cleaned')) {
-      writeIntentRegistry({ ...reg, worktrees: reg.worktrees.filter((w) => !(w && w.intent_id === id && w.status !== 'cleaned')) }, d);
-    }
+    const isOpenEntry = (w) => w && w.intent_id === id && w.status !== 'cleaned';
+    intentRegistryTransaction(d, (reg) => (reg.worktrees.some(isOpenEntry) ? { registry: { ...reg, worktrees: reg.worktrees.filter((w) => !isOpenEntry(w)) } } : {}));
   } catch (_e) {
     failed.push('registry');
   }
@@ -299,21 +316,22 @@ function intentWorktreeInfo(id, deps = {}) {
 // -> the updated entry, or null when the intent has no open entry.
 function finishIntentWorktree(id, outcome, failureReason, deps = {}) {
   const d = { ...defaultDeps(), ...deps };
-  const reg = readIntentRegistry(d);
-  const entry = openEntryOf(reg, id);
-  if (entry === null) return null;
   const at = isoNow(d);
   const done = outcome === 'done';
-  const next = {
-    ...entry,
-    status: done ? 'handoff' : 'active',
-    intent_outcome: done ? 'done' : 'failed',
-    ...(done ? {} : { intent_failure_reason: failureReason }),
-    last_status_change: at,
-    phase_history: [...(Array.isArray(entry.phase_history) ? entry.phase_history : []), `phase=intent-${done ? 'done' : 'failed'} completed=${at}`],
-  };
-  writeIntentRegistry({ ...reg, worktrees: reg.worktrees.map((w) => (w === entry ? next : w)) }, d);
-  return Object.freeze(next);
+  const txn = intentRegistryTransaction(d, (reg) => {
+    const entry = openEntryOf(reg, id);
+    if (entry === null) return {};
+    const next = {
+      ...entry,
+      status: done ? 'handoff' : 'active',
+      intent_outcome: done ? 'done' : 'failed',
+      ...(done ? {} : { intent_failure_reason: failureReason }),
+      last_status_change: at,
+      phase_history: [...(Array.isArray(entry.phase_history) ? entry.phase_history : []), `phase=intent-${done ? 'done' : 'failed'} completed=${at}`],
+    };
+    return { next, registry: { ...reg, worktrees: reg.worktrees.map((w) => (w === entry ? next : w)) } };
+  });
+  return txn.next ? Object.freeze(txn.next) : null;
 }
 
 module.exports = {

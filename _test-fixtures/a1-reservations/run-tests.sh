@@ -166,5 +166,7 @@ else
   echo "FAIL  hostile-release-overlong: expected exit 0 or 1, got $RC (possible hang/crash)"; fail=$((fail + 1))
 fi
 
+. "$DIR/cases-lock.sh"
+
 echo "reservations fixtures: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]
