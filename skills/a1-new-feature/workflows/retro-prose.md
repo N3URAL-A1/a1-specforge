@@ -42,8 +42,8 @@ and a `code_scope` reservation of `<spec-id>` (still held; `feature close` relea
 
 ### Step 6b — Threshold check
 
-Count entries in the **learning store** (not the dev cache — plugin installs
-have no cache):
+Count entries in the **learning store** (the only write
+target):
 
 ```bash
 VAULT="${A1_VAULT_ROOT:-$(git rev-parse --show-toplevel)/.a1/learnings}"

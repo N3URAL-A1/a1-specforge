@@ -5,7 +5,7 @@ suggested agent(s) with the brief and tracks wave completion. Waves continue on 
 `wave next-check` prints `continue`; the owner can stop per wave with `--checkpoint-each-wave`, and a stop
 reason asks the owner (spec 027 FR-021).
 
-**Sub-agents:** Code agents per wave (Walter / Bernd / Aik / Felix / Alex / project-specific).
+**Sub-agents:** Code agents per wave (Walter / Aik / Alex / project-specific; Bernd and Felix if installed).
 The skill dispatches the agent suggested in the wave plan; the owner can name a different one in a stop block.
 
 **Status transition:** `planned` → `implementing` (on first wave start) → stays `implementing`
@@ -15,7 +15,7 @@ until Phase 6 closes it.
 
 Before suggesting agents per wave, read the target project's CLAUDE.md (or CLAUDE.md in the project root).
 Look for an "Agent Workflow" or agent table section. Project-specific agents take precedence over defaults.
-Default fallbacks (if no project CLAUDE.md found): Walter (web/backend), Bernd (Cloud Functions), Aik (AI/ML), Felix (Flutter), Alex (architecture).
+Default fallbacks (if no project CLAUDE.md found): Walter (web/backend), Aik (AI/ML), Alex (architecture); Bernd (Cloud Functions) and Felix (Flutter) if installed, else Walter.
 
 ## Precondition
 

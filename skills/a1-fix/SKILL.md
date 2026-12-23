@@ -29,7 +29,7 @@ allowed-tools:
 
 # a1-fix — Bug Pipeline (Pre-Flight → Postmortem)
 
-Language: English-first; German trigger aliases supported.
+Language: English-first; German trigger aliases supported. **Paths:** `<repo>` is the a1-specforge install: `${CLAUDE_PLUGIN_ROOT}`. If this shows a variable name instead of a path, use the output of `cd -P ~/.claude/skills/_shared/.. && pwd`. Put the absolute path in before you run a command or write a brief, also in files you read later. `_shared/...` means `<repo>/_shared/...`, `templates/...` means `<repo>/skills/<this skill>/templates/...`. `<project_root>` is the root of the project you work on. If `<repo>/_shared/a1-tools.cjs` does not exist, stop and report.
 
 This skill is a thin orchestrator. The phase logic lives in `workflows/`. The
 shared CLI helper (`<repo>/_shared/a1-tools.cjs`) handles deterministic
@@ -233,9 +233,9 @@ Robert manually promotes to `_active.md`.
 | Phase | Agent | Source |
 |---|---|---|
 | 0 Pre-Flight | Skill itself (no agent) | — |
-| 1 Report | Falk | `~/.claude/agents/a1-falk-fault-finder.md` |
+| 1 Report | Falk | `a1-specforge:a1-falk-fault-finder` |
 | 2 Diagnose | Falk | same |
-| 3 Fix | Project code agent (a1-walter-web-developer / backend-bernd / a1-aik-ai-engineer / felix-flutter-engineer / a1-alex-architekt) | Read target CLAUDE.md |
+| 3 Fix | Project code agent (a1-walter-web-developer / a1-aik-ai-engineer / a1-alex-architekt; backend-bernd and felix-flutter-engineer if installed, else a1-walter-web-developer) | Read target CLAUDE.md |
 | 4 Verify | Skill itself; optionally a1-tobi-tester (severity ≥ MAJOR) | — |
 
 Falk is spawned via the `Agent` tool. Falk never edits code.
@@ -266,4 +266,4 @@ Falk is spawned via the `Agent` tool. Falk never edits code.
 - New features: `a1-new-feature`.
 - PR code review: Reinhard.
 - QA regression suite design: a1-tobi-tester (Phase 4, severity ≥ MAJOR).
-- Cross-cutting incident response: Pablo + Dirk.
+- Cross-cutting incident response: Pablo, plus Dirk if installed, else a1-specforge:a1-dario-devops.

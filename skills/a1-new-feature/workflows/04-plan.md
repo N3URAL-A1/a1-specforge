@@ -37,7 +37,7 @@ unchanged, so Gate 4.5 and `wave next-check` read it like a Vincente plan.
 
 Size M/L only (S: the Step 1 fast path).
 
-Use the **Agent** tool with `subagent_type: "a1-vincente-vibe-optimizer"` and
+Use the **Agent** tool with `subagent_type: "a1-specforge:a1-vincente-vibe-optimizer"` and
 `model: "opus"` to spawn Vincente with this brief:
 
 > Scope note: Vincente owns FEATURE-level wave plans (vault
@@ -136,9 +136,9 @@ Use the **Agent** tool with `subagent_type: "a1-vincente-vibe-optimizer"` and
 >
 > **Code agent suggestions:**
 > - Frontend / Web: Walter
-> - Backend / API / Cloud Functions: Bernd or Walter (generic)
+> - Backend / API / Cloud Functions: Walter (generic), or Bernd if installed
 > - AI/ML/RAG/LLM: Aik
-> - Flutter Mobile: Felix (or project-specific flutter agent)
+> - Flutter Mobile: Felix if installed, else Walter (or project-specific flutter agent)
 > - System design / ADRs (needed before a wave?): Alex
 > - Security-sensitive wave/fix (auth, secrets, RLS, input validation): a1-samuel-security reviews the fix
 >

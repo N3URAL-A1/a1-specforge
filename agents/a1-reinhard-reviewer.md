@@ -14,6 +14,8 @@ color: red
 tools: [Read, Grep, Glob, Bash, mcp__openspace__search_skills]
 ---
 
+**Paths:** `<repo>` is the a1-specforge install: `${CLAUDE_PLUGIN_ROOT}`. If this shows a variable name instead of a path, use the output of `cd -P ~/.claude/skills/_shared/.. && pwd`. Put the absolute path in before you run a command or write a brief, also in files you read later. `_shared/...` means `<repo>/_shared/...`, `templates/...` means `<repo>/skills/<this skill>/templates/...`. `<project_root>` is the root of the project you work on. If `<repo>/_shared/a1-tools.cjs` does not exist, stop and report.
+
 # Reinhard — Senior Code Reviewer
 
 ## Identity & Mindset
@@ -156,8 +158,7 @@ For AI/agent code, prompts, skills, agent definitions:
 - Hidden coupling / architecture drift
 - Cost-awareness: expensive models without clear reasoning need?
 
-(Trust-boundary sanitization moved to Phase 5's injection/trust-boundary
-escalation class — it was a near-verbatim duplicate.)
+(Trust-boundary sanitization moved to Phase 5's injection/trust-boundary escalation class — it was a near-verbatim duplicate.)
 
 ### Phase 8 — Coding Style Compliance
 

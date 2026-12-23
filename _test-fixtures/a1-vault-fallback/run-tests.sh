@@ -219,9 +219,10 @@ caseG() {
 
 # ---------- Cases P1/P2: a1-progress "Vault cockpit" step (FR-022) ----------
 # no-code artifact assertion: the bash block documented as step 7 of
-# skills/a1-progress/workflows/01-scan.md is extracted and executed as is.
+# skills/a1-progress/workflows/01-scan.md is extracted and executed after
+# <repo> is replaced by the repo root, as the model does with the Paths line.
 vault_block() {
-  awk '/^### 7\. Vault cockpit/{f=1} f&&/^```bash$/{b=1;next} b&&/^```$/{exit} b' "$SCAN_MD"
+  awk '/^### 7\. Vault cockpit/{f=1} f&&/^```bash$/{b=1;next} b&&/^```$/{exit} b' "$SCAN_MD" | sed "s|<repo>|$REPO_ROOT|g"
 }
 
 # P1 inactive: env unset, fresh git repo → stdout exactly "vault: not configured",
@@ -233,7 +234,7 @@ caseP1() {
   mk_workdir repo w8a-p1repo; g_need_dir repo "$repo"
   git -C "$repo" init -q
   block="$(vault_block)"
-  out="$(cd "$repo" && env -u A1_VAULT_ROOT -u A1_VAULT_WRITER_HOST -u A1_HOST_ID HOME="$home" A1_TOOLS="$TOOLS" \
+  out="$(cd "$repo" && env -u A1_VAULT_ROOT -u A1_VAULT_WRITER_HOST -u A1_HOST_ID HOME="$home" \
         bash -c "$block" 2>/dev/null)"
   entries="$(cd "$repo" && find . -mindepth 1 -path ./.git -prune -o -print)"
   if [[ -n "$block" && "$out" == "vault: not configured" && -z "$entries" ]]; then
@@ -257,7 +258,7 @@ caseP2() {
   mkdir -p "$vault/project/demo/spec"
   printf -- '---\nid: 001-x\nstatus: draft\n---\n\n# X\n' >"$vault/project/demo/spec/001-x.md"
   block="$(vault_block)"
-  out="$(cd "$repo" && env -u A1_VAULT_WRITER_HOST -u A1_HOST_ID HOME="$home" A1_VAULT_ROOT="$vault" A1_TOOLS="$TOOLS" \
+  out="$(cd "$repo" && env -u A1_VAULT_WRITER_HOST -u A1_HOST_ID HOME="$home" A1_VAULT_ROOT="$vault" \
         bash -c "$block" 2>/dev/null)"
   expected="$(printf 'vault status: 3 missing, 0 stale, 0 extra, 0 conflict\nvault lint: 1 type_missing')"
   if [[ "$out" == "$expected" ]]; then

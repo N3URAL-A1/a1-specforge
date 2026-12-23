@@ -154,7 +154,7 @@ Start with M1-P1-<name>? [y/n]
 show only the `.a1/` block, unchanged from before this feature.)
 
 The "In-flight features" block is populated by
-`node _shared/a1-tools.cjs code-scope list --stale-days 7` — see "In-flight
+`node <repo>/_shared/a1-tools.cjs code-scope list --stale-days 7` — see "In-flight
 features (roadmap view)" in SKILL.md for the grouping-by-`roadmap_entry` rule.
 Omit the block entirely if there are zero `code_scope` reservations.
 
@@ -163,7 +163,7 @@ If user says yes: hand off to `a1-plan` with the phase goal from GOAL.md.
 ## Retro (mandatory, every run)
 
 Write one retro entry exactly as defined in `_shared/retro-template.md`
-(entry format + write targets: learning store first, dev cache best-effort),
+(entry format + write target: learning store only),
 with skill = `a1-roadmap`.
 
 - task wording: <short description: new project or new milestone>

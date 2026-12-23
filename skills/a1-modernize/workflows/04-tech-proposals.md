@@ -15,8 +15,8 @@ is present:
 | tech_stack contains | Spawn |
 |---|---|
 | react, next, vue, angular, svelte | a1-walter-web-developer |
-| flutter, swift, kotlin, react-native | felix-flutter-engineer |
-| docker, k8s, terraform, github-actions, ci/cd | dirk-devops-engineer |
+| flutter, swift, kotlin, react-native | felix-flutter-engineer if installed, else a1-specforge:a1-walter-web-developer |
+| docker, k8s, terraform, github-actions, ci/cd | dirk-devops-engineer if installed, else a1-specforge:a1-dario-devops |
 | openai, anthropic, langchain, embeddings, vector | a1-aik-ai-engineer |
 
 If none match, walter is the safe default.

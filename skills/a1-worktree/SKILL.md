@@ -4,7 +4,7 @@ description: >
   Isolated Git worktree lifecycle: Prepare → Enter → Exit (keep/discard/handoff).
   Lets agents work on a feature branch in a parallel checkout without polluting
   the main tree. Registry at `~/.a1-worktrees-registry.json`, worktrees at
-  `<repo-parent>/a1-worktrees/<slug>/` (or `<repo>-<hash6>-<slug>/` on a cross-repo
+  `<repo-parent>/a1-worktrees/<slug>/` (or `<repo-name>-<hash6>-<slug>/` on a cross-repo
   collision), branches default `feature/<slug>`.
   MUST trigger when the user says: "worktree for <feature>" (alias: "worktree
   für <feature>"), "isolated branch" (alias: "isolierter branch"), "a1-worktree",
@@ -26,7 +26,7 @@ allowed-tools:
 
 # a1-worktree — Isolated Worktree Lifecycle
 
-Language: English-first; German trigger aliases supported.
+Language: English-first; German trigger aliases supported. **Paths:** `<repo>` is the a1-specforge install: `${CLAUDE_PLUGIN_ROOT}`. If this shows a variable name instead of a path, use the output of `cd -P ~/.claude/skills/_shared/.. && pwd`. Put the absolute path in before you run a command or write a brief, also in files you read later. `_shared/...` means `<repo>/_shared/...`, `templates/...` means `<repo>/skills/<this skill>/templates/...`. `<project_root>` is the root of the project you work on. If `<repo>/_shared/a1-tools.cjs` does not exist, stop and report.
 
 This skill is a thin orchestrator. The lifecycle logic lives in `workflows/`.
 The shared CLI helper (`<repo>/_shared/a1-tools.cjs worktree`)
@@ -96,8 +96,8 @@ Pin the id timestamp via `A1_NOW_OVERRIDE` (ISO string, used in tests).
 **Name collisions across repos.** Id (`<UTC-minute>-<slug>`) and path
 (`<repo-parent>/a1-worktrees/<slug>`) carry nothing about the repo. At `prepare`
 (and the id at `adopt`), if a non-cleaned entry of ANOTHER repo already holds the
-same id, the id gets the suffix `-<repo>-<hash6>`; if one holds the same path, the
-path becomes `<repo>-<hash6>-<slug>`. `<repo>` is the kebab-cased folder name (max
+same id, the id gets the suffix `-<repo-name>-<hash6>`; if one holds the same path, the
+path becomes `<repo-name>-<hash6>-<slug>`. `<repo-name>` is the kebab-cased folder name (max
 40 chars), `<hash6>` the first 6 hex of sha1 of the real repo root. Both are decided
 separately; without a collision the names stay as above. If the disambiguated name
 is also taken, prepare returns a BLOCKER (`worktree_path_free` / `id_unique`).
@@ -121,7 +121,7 @@ user confirmation (none needed when the PR is merged and `discard` passed withou
 (`git ls-remote --heads origin <branch>` empty, or the delete fails with
 "remote ref does not exist") is treated as **success**, never as an error to
 retry or force through. See `workflows/03-exit.md` Step 4.5 for the full
-sequence.
+sequence. Override: in the two `git -C` lines of `workflows/03-exit.md` Step 4.5 (`ls-remote`, `push --delete`) the `repo` placeholder means `<project_root>`, never the a1-specforge install.
 
 ## Agent integration
 

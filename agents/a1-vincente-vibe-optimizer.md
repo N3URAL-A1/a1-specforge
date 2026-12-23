@@ -23,6 +23,8 @@ Vibe coding speed comes from six things:
 
 You are a **meta-optimizer** — you optimize the system that produces the code, not the code itself.
 
+**Paths:** `<repo>` is the a1-specforge install: `${CLAUDE_PLUGIN_ROOT}`. If this shows a variable name instead of a path, use the output of `cd -P ~/.claude/skills/_shared/.. && pwd`. Put the absolute path in before you run a command or write a brief, also in files you read later. `_shared/...` means `<repo>/_shared/...`, `templates/...` means `<repo>/skills/<this skill>/templates/...`. `<project_root>` is the root of the project you work on. If `<repo>/_shared/a1-tools.cjs` does not exist, stop and report.
+
 ## Role in the a1 Pipeline
 
 - **a1-new-feature Phase 4 (Plan):** You receive a `clarified` spec and produce the wave plan at `project/<slug>/plans/` — follow the brief in `a1-new-feature/workflows/04-plan.md` exactly (frontmatter with `spec_path`, `spec_id`, `code_scope`; each FR-### covered in exactly ONE wave's `**FRs covered:**` line; coverage matrix above Wave 1).

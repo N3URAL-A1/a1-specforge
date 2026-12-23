@@ -36,7 +36,7 @@ unset A1_VAULT_ROOT A1_VAULT_WRITER_HOST A1_HOST_ID
 WIRE_GOLDEN="cb3fd99a6be44891d52b96cc4223f4897823e7c9"
 WIRE_GUARD='**KRITIS profile only** — skip this block unless the run profile is `kritis`.'
 WIRE_ALIAS='  "a1-new-feature", "erstelle eine Spezifikation" (German alias for "spec for <project>"),'
-WIRE_RESOLVE='**Profile resolve (every run, before Phase 1).** Run `node <repo>/_shared/a1-tools.cjs profile resolve [--profile <name>] --repo-root <repo> [--spec <path>]`; exit 1 or 2 stops the run. When the printed `profile` is `kritis`, the blocks marked `a1-profile:kritis` apply to this run; otherwise ignore them.'
+WIRE_RESOLVE='**Profile resolve (every run, before Phase 1).** Run `node <repo>/_shared/a1-tools.cjs profile resolve [--profile <name>] --repo-root <project_root> [--spec <path>]`; exit 1 or 2 stops the run. When the printed `profile` is `kritis`, the blocks marked `a1-profile:kritis` apply to this run; otherwise ignore them.'
 WIRE_STRIP="$HERE/fixtures/strip-blocks.cjs"
 WIRE_SIX=(
   "skills/a1-new-feature/SKILL.md:0"
@@ -87,7 +87,7 @@ caseWireGreps() {
   for pair in 'a1-tools.cjs profile resolve|1' 'a1-tools.cjs profile set|1' \
               'a1-tools.cjs profile nfr-inject|1' 'a1-tools.cjs profile ears-check|2' \
               'a1-tools.cjs profile threat-model-check|1' 'a1-tools.cjs profile simulate-check|1' \
-              'a1-tools.cjs profile simulate-roles|1' 'subagent_type: "a1-samuel-security"|1'; do
+              'a1-tools.cjs profile simulate-roles|1' 'subagent_type: "a1-specforge:a1-samuel-security"|1'; do
     pat="${pair%|*}"; want="${pair##*|}"; got="$(wire_count "$pat")"
     if [[ "$got" == "$want" ]]; then ok "W '$pat' occurs exactly $want time(s)"; else bad "W '$pat': $got occurrence(s), expected $want"; fi
   done
@@ -161,42 +161,47 @@ caseWireDiscipline() {
       # (sorted) with the SKILL.md `gone` and `line` rows of prompts.allowed-diff. P pins the positions and
       # the blank layout, P-allowed re-simulates the same edits from literal text.
       local rm_d want_rm; rm_d="$(grep '^<' "$work/d" | grep -v '^< *$' | sed 's/^< \{0,1\}//' | LC_ALL=C sort)"
-      want_rm="$(awk -F'\t' '$1 == "SKILL.md" && $3 == "gone" && $4 != "" { print $4 }' "$HERE/golden/prompts.allowed-diff" | LC_ALL=C sort)"
+      want_rm="$(awk -F'\t' '$1 == "SKILL.md" && ($3 == "gone" || $3 == "replace") && $4 != "" { print $4 }' "$HERE/golden/prompts.allowed-diff" | LC_ALL=C sort)"
       d="$(grep '^>' "$work/d" | grep -v '^> *$' | sed 's/^> \{0,1\}//' | LC_ALL=C sort)"
-      want_d="$(awk -F'\t' '$1 == "SKILL.md" && $3 == "line" && $4 != "" { print $4 }' "$HERE/golden/prompts.allowed-diff" | LC_ALL=C sort)"
+      want_d="$(awk -F'\t' '$1 == "SKILL.md" && ($3 == "line" || $3 == "with") && $4 != "" { print $4 }' "$HERE/golden/prompts.allowed-diff" | LC_ALL=C sort)"
       if [[ -n "$want_rm" && -n "$want_d" && "$rm_d" == "$want_rm" && "$d" == "$want_d" ]]; then
-        ok "D $rel: removed and added non-blank lines equal the SKILL.md gone/line rows of prompts.allowed-diff as multisets (Marketing Gate, Isolation body, S-table out; pointers in)"
+        ok "D $rel: removed and added non-blank lines equal the SKILL.md gone/line rows of prompts.allowed-diff as multisets, plus the spec-062 replace/with rows (Marketing Gate, Isolation body, S-table out; pointers in)"
       else
-        bad "D $rel: removed=[$rm_d] added=[$d] (expected the SKILL.md gone rows removed and the SKILL.md line rows added, as multisets)"
+        bad "D $rel: removed=[$rm_d] added=[$d] (expected the SKILL.md gone/replace rows removed and the line/with rows added, as multisets)"
       fi
     elif [[ "$rel" == "skills/a1-new-feature/workflows/02-specify.md" ]]; then
-      # Spec 027 slice 4 (FR-025): one inserted line that skips Step 1 on S. 0 removed; the added
-      # lines equal the 02-specify.md rows of prompts.allowed-diff in order (P proves the position).
-      d="$(grep '^>' "$work/d" | sed 's/^> \{0,1\}//')"
-      want_d="$(awk -F'\t' '$1 == "02-specify.md" && $3 == "line" { print $4 }' "$HERE/golden/prompts.allowed-diff")"
-      want_n="$(printf '%s\n' "$want_d" | grep -c .)"
-      if [[ "$lt" == "0" && "$gt" == "$want_n" && "$d" == "$want_d" ]]; then
-        ok "D $rel: stripped text differs from golden by exactly the $want_n spec-027 S-path line (0 removed)"
+      # Spec 027 slice 4 (FR-025): one inserted line that skips Step 1 on S. Spec 062: two golden lines change in
+      # place (agent names). Removed = the replace rows, added = the line and with rows, as sorted lists (P pins the positions).
+      local rm_d want_rm; rm_d="$(grep '^<' "$work/d" | sed 's/^< \{0,1\}//' | LC_ALL=C sort)"
+      want_rm="$(awk -F'\t' '$1 == "02-specify.md" && $3 == "replace" { print $4 }' "$HERE/golden/prompts.allowed-diff" | LC_ALL=C sort)"
+      d="$(grep '^>' "$work/d" | sed 's/^> \{0,1\}//' | LC_ALL=C sort)"
+      want_d="$(awk -F'\t' '$1 == "02-specify.md" && ($3 == "line" || $3 == "with") { print $4 }' "$HERE/golden/prompts.allowed-diff" | LC_ALL=C sort)"
+      if [[ "$lt" == "2" && "$gt" == "3" && "$rm_d" == "$want_rm" && "$d" == "$want_d" ]]; then
+        ok "D $rel: stripped text differs from golden by the spec-027 S-path line and the 2 spec-062 lines (2 removed, 3 added)"
       else
-        bad "D $rel: removed=$lt added=$gt vs golden (expected 0 removed and the 02-specify.md rows of prompts.allowed-diff added)"
+        bad "D $rel: removed=$lt added=$gt vs golden (expected 2 removed and 3 added, the 02-specify.md rows of prompts.allowed-diff)"
       fi
     elif [[ "$rel" == "skills/a1-new-feature/workflows/03-clarify.md" ]]; then
       # Spec 024 (a1-ux-studio, W7): sub-step 2b-2a, a pure insertion of 35 lines. The added text
       # must equal the 03-clarify.md rows of prompts.allowed-diff (P proves the position).
       # Blank lines are counted on their own (GNU and Apple diff place the edge blank differently,
       # see the SKILL.md branch above); the non-blank lines are compared in order.
-      d="$(grep '^>' "$work/d" | grep -v '^> *$' | sed 's/^> \{0,1\}//')"
-      want_d="$(awk -F'\t' '$1 == "03-clarify.md" && $3 == "line" && $4 != "" { print $4 }' "$HERE/golden/prompts.allowed-diff")"
+      # Spec 062: four golden lines change in place; removed = the replace rows, added = line and with rows, sorted.
+      local rm_d want_rm; rm_d="$(grep '^<' "$work/d" | sed 's/^< \{0,1\}//' | LC_ALL=C sort)"
+      want_rm="$(awk -F'\t' '$1 == "03-clarify.md" && $3 == "replace" { print $4 }' "$HERE/golden/prompts.allowed-diff" | LC_ALL=C sort)"
+      d="$(grep '^>' "$work/d" | grep -v '^> *$' | sed 's/^> \{0,1\}//' | LC_ALL=C sort)"
+      want_d="$(awk -F'\t' '$1 == "03-clarify.md" && ($3 == "line" || $3 == "with") && $4 != "" { print $4 }' "$HERE/golden/prompts.allowed-diff" | LC_ALL=C sort)"
       local want_blanks; want_blanks="$(awk -F'\t' '$1 == "03-clarify.md" && $3 == "line" && $4 == "" { n++ } END { print n + 0 }' "$HERE/golden/prompts.allowed-diff")"
       blanks="$(grep -c '^> *$' "$work/d")"
-      if [[ "$lt" == "0" && "$gt" == "38" && "$blanks" == "$want_blanks" && "$d" == "$want_d" ]]; then
-        ok "D $rel: stripped text differs from golden by exactly the 35 spec-024 sub-step 2b-2a lines, the 2 question-relay brief lines and the 1 spec-027 S-path line (0 removed)"
+      if [[ "$lt" == "4" && "$gt" == "42" && "$blanks" == "$want_blanks" && "$rm_d" == "$want_rm" && "$d" == "$want_d" ]]; then
+        ok "D $rel: stripped text differs from golden by exactly the 35 spec-024 sub-step 2b-2a lines, the 2 question-relay brief lines and the 1 spec-027 S-path line, plus the 4 spec-062 lines (4 removed)"
       else
-        bad "D $rel: removed=$lt added=$gt vs golden (expected 0 removed, the 35 lines of the spec-024 2b-2a sub-step plus the 2 relay lines plus the 1 spec-027 S-path line)"
+        bad "D $rel: removed=$lt added=$gt vs golden (expected 4 removed and 42 added: the 35 lines of the spec-024 2b-2a sub-step, the 2 relay lines, the 1 spec-027 S-path line and the 4 spec-062 lines)"
       fi
     elif [[ "$rel" == "agents/a1-samuel-security.md" ]]; then
       # Spec 054 (033-review-dedupe-verify, W5): a pure insertion, the JSON block section of the Samuel
-      # contract. Spec 061 (2026-12-22): plus the rule "Blocked: stop and report" at the end of the file.
+      # contract. Spec 061 (2026-12-22): plus the rule "Blocked: stop and report" at the end of the file. Spec 062:
+      # plus the Paths line and one empty line above the first heading.
       # The added text must equal the a1-samuel-security.md rows of prompts.allowed-diff (P proves the
       # position). Blank lines are counted on their own (see the 03-clarify.md branch).
       d="$(grep '^>' "$work/d" | grep -v '^> *$' | sed 's/^> \{0,1\}//')"
@@ -205,23 +210,23 @@ caseWireDiscipline() {
       want_n="$(awk -F'\t' '$1 == "a1-samuel-security.md" && $3 == "line" { n++ } END { print n + 0 }' "$HERE/golden/prompts.allowed-diff")"
       blanks="$(grep -c '^> *$' "$work/d")"
       if [[ "$lt" == "0" && "$gt" == "$want_n" && "$blanks" == "$want_blanks" && "$d" == "$want_d" ]]; then
-        ok "D $rel: stripped text differs from golden by exactly the $want_n spec-054 JSON block and spec-061 rule lines (0 removed)"
+        ok "D $rel: stripped text differs from golden by exactly the $want_n spec-054 JSON block, spec-061 rule and spec-062 Paths lines (0 removed)"
       else
         bad "D $rel: removed=$lt added=$gt vs golden (expected 0 removed and the a1-samuel-security.md rows of prompts.allowed-diff added)"
       fi
     elif [[ "$rel" == "agents/a1-rene-requirement-engineer.md" ]]; then
       # Spec 061 (agent-blocked-stop-rule, 2026-12-22): a pure insertion at the end of the file, the rule
       # "Blocked: stop and report". The added text must equal the Rene rows of prompts.allowed-diff, and
-      # these are exactly 4 rows with 2 empty ones. Blank lines are counted on their own.
+      # since spec 062 also the Paths line and one empty line above the first heading: exactly 6 rows with 3 empty ones. Blank lines are counted on their own.
       d="$(grep '^>' "$work/d" | grep -v '^> *$' | sed 's/^> \{0,1\}//')"
       want_d="$(awk -F'\t' '$1 == "a1-rene-requirement-engineer.md" && $3 == "line" && $4 != "" { print $4 }' "$HERE/golden/prompts.allowed-diff")"
       local rene_blanks rene_n; rene_blanks="$(awk -F'\t' '$1 == "a1-rene-requirement-engineer.md" && $3 == "line" && $4 == "" { n++ } END { print n + 0 }' "$HERE/golden/prompts.allowed-diff")"
       rene_n="$(awk -F'\t' '$1 == "a1-rene-requirement-engineer.md" && $3 == "line" { n++ } END { print n + 0 }' "$HERE/golden/prompts.allowed-diff")"
       blanks="$(grep -c '^> *$' "$work/d")"
-      if [[ "$lt" == "0" && "$gt" == "4" && "$blanks" == "2" && "$rene_n" == "4" && "$rene_blanks" == "2" && "$d" == "$want_d" ]]; then
-        ok "D $rel: stripped text differs from golden by exactly the 4 spec-061 rule lines (0 removed)"
+      if [[ "$lt" == "0" && "$gt" == "6" && "$blanks" == "3" && "$rene_n" == "6" && "$rene_blanks" == "3" && "$d" == "$want_d" ]]; then
+        ok "D $rel: stripped text differs from golden by exactly the 4 spec-061 rule lines and the 2 spec-062 Paths lines (0 removed)"
       else
-        bad "D $rel: removed=$lt added=$gt vs golden (expected 0 removed and the 4 a1-rene-requirement-engineer.md rows of prompts.allowed-diff added)"
+        bad "D $rel: removed=$lt added=$gt vs golden (expected 0 removed and the 6 a1-rene-requirement-engineer.md rows of prompts.allowed-diff added)"
       fi
     else
       if [[ "$lt" == "0" && "$gt" == "0" ]]; then ok "D $rel: stripped text identical to golden (0 lines differ)"; else bad "D $rel: removed=$lt added=$gt vs golden"; fi

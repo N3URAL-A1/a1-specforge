@@ -37,7 +37,7 @@ allowed-tools:
 
 # a1-constitution — Per-Project Behavioral Rules (Discover → Write)
 
-Language: English-first; German trigger aliases supported.
+Language: English-first; German trigger aliases supported. **Paths:** `<repo>` is the a1-specforge install: `${CLAUDE_PLUGIN_ROOT}`. If this shows a variable name instead of a path, use the output of `cd -P ~/.claude/skills/_shared/.. && pwd`. Put the absolute path in before you run a command or write a brief, also in files you read later. `_shared/...` means `<repo>/_shared/...`, `templates/...` means `<repo>/skills/<this skill>/templates/...`. `<project_root>` is the root of the project you work on. If `<repo>/_shared/a1-tools.cjs` does not exist, stop and report.
 
 This skill is a thin orchestrator. The phase logic lives in `workflows/`. The
 shared CLI helper (`<repo>/_shared/a1-tools.cjs`) handles deterministic
@@ -132,7 +132,7 @@ Override via env var `A1_VAULT_ROOT` if testing.
 | Phase | Agent | Source |
 |---|---|---|
 | 1 Discover | — (skill itself + CLI) | `_shared/a1-tools.cjs constitution discover` |
-| 2 Draft | **Alex (a1-alex-architekt)** | `~/.claude/agents/a1-alex-architekt.md` (see `agents/alex-link.md`) |
+| 2 Draft | **Alex (a1-alex-architekt)** | `a1-specforge:a1-alex-architekt` |
 | 3 Review | — (skill itself + user) | — |
 | 4 Write | — (CLI only) | — |
 
@@ -160,7 +160,7 @@ set-body` and transitions to `drafted`.
 - One question per turn in Phase 1 interview. Max 3 user-facing questions.
 - User-facing output language: see `_shared/language-policy.md` (artifacts English,
   conversation in the user's language).
-- Alex is referenced via `agents/alex-link.md`, never redefined here.
+- Alex is spawned as `a1-specforge:a1-alex-architekt`, never redefined here.
 - The skill NEVER auto-spawns Reinhard, Tobi, or any other agent after Phase 4.
   Post-write recommendations are surface-level suggestions only.
 - A `cancelled` constitution keeps its file slot. The user must manually delete

@@ -173,7 +173,6 @@ If yes: proceed to `02-diagnose.md`. Falk should read `## Notes` plus the new
 
 Run this after every terminal status (`fixed`, `wont-fix`, `cant-reproduce`, `duplicate`).
 **Not optional.** Canonical source: `project/<project>/postmortems/<date>-<bug-slug>.md`.
-The `_learning.md` cache is updated as a fast-access mirror.
 
 ### Step 1 — Create the Postmortem file
 
@@ -228,25 +227,6 @@ Root cause tags: `missing_wiring` | `schema_flaw` | `regression` | `race_conditi
 `off_by_one`
 
 For `cant-reproduce` / `duplicate`: still write the postmortem — recurrence signal is valuable.
-
-### Step 2 — Update local cache
-
-```bash
-cat >> ~/.claude/skills/a1-fix/_learning.md <<EOF
----
-date: <YYYY-MM-DD>
-bug_id: <bug-slug>
-project: <project-slug>
-verdict: <fixed|wont-fix|cant-reproduce|duplicate>
-root_cause_class: [<tag>]
-fix_wave_count: <N>
-one_line_learning: <from postmortem>
-postmortem: project/<project>/postmortems/<date>-<bug-slug>.md
----
-EOF
-```
-
-The `_learning.md` is a fast-access cache. The Vault postmortem is canonical.
 
 ### Step 2b — Append the optimizer-visible retro (MANDATORY, every terminal verdict)
 
