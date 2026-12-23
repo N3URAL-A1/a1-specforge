@@ -64,11 +64,14 @@ function cmdProductStage(args) {
 
   // Lock file anchor: co-located with the reservations lock convention but
   // scoped to this product dir specifically (docs/product/.product-stage.lock)
-  // so a product-stage transaction never contends with unrelated
-  // .a1/reservations.json activity, while reusing the exact same
-  // acquire/release/exit/fail primitives (no new lock code needed).
+  // reusing the exact same acquire/release/exit/fail primitives. The command
+  // also rewrites .a1/reservations.json, so it takes the registry lock too
+  // (below), always after this one.
   const lockFile = path.join(dir, '.product-stage.lock.json');
   const lockPath = acquireReservationsLock(lockFile);
+  let registryLock = null;
+  // Every way out ends the process: release both there (a no-op once released; the owner check stays).
+  process.on('exit', () => [registryLock, lockPath].forEach((l) => releaseReservationsLock(l)));
 
   const roadmapFile = path.join(dir, 'ROADMAP.md');
   if (!fs.existsSync(roadmapFile)) {
@@ -139,7 +142,12 @@ function cmdProductStage(args) {
   // code_scope reservation exists for this feature id).
   const reservationsFilePath = path.join(process.cwd(), '.a1', 'reservations.json');
   let updatedReservationsData = null;
-  const resData = loadReservationsUnder(lockPath, reservationsFilePath);
+  // Locked from this read to the end of the write. No file: nothing to lock or create, and it is not read
+  // (one that appears now must not be rewritten unlocked). Other lstat errors: loadReservations refuses them.
+  let lstatError = null;
+  try { fs.lstatSync(reservationsFilePath); } catch (e) { lstatError = e.code; }
+  if (lstatError === null) registryLock = acquireReservationsLock(reservationsFilePath);
+  const resData = lstatError === 'ENOENT' ? { reservations: [] } : loadReservationsUnder(lockPath, reservationsFilePath);
   const resIdx = resData.reservations.findIndex((r) => r.type === 'code_scope' && r.by === id);
   if (resIdx !== -1) {
     const resExisting = resData.reservations[resIdx];
