@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-23T09:00:42.227Z",
+  "generated": "2026-12-23T09:01:57.211Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -1009,7 +1009,7 @@
     {
       "id": "079-merge-verdict-carry-over",
       "milestone": "continuous",
-      "title": "Carry a suite verdict over a docs-only base change",
+      "title": "Carry a suite verdict over a rebase that changes only generated product files",
       "status": "planned",
       "stage": null,
       "depends_on": [

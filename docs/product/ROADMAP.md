@@ -816,7 +816,7 @@ features:
     plan_path: null
   - id: 079-merge-verdict-carry-over
     milestone: continuous
-    title: "Carry a suite verdict over a docs-only base change"
+    title: "Carry a suite verdict over a rebase that changes only generated product files"
     status: planned
     stage: null
     depends_on:
@@ -912,7 +912,6 @@ None.
 
 ## Changelog
 
-- **2026-12-12** — 054-stale-dispositions -> done — stage transition via `product stage`
 - **2026-12-12** — feature '056-config-guard-unreadable-blob' added — new feature via `product add-feature`
 - **2026-12-12** — feature '057-store-putfile-link-window' added — new feature via `product add-feature`
 - **2026-12-14** — feature.md created for '046-production-rmtree-guard' — formal spec/plan attached via `product feature-init`
@@ -1012,6 +1011,7 @@ None.
 - **2026-12-23** — feature '077-registry-claim-follow-ups' added — Settle paths that differ only in case, dir/** scopes and several entries of one holder in code-scope claim; explain PATHS_DROPPED, --replace and exit 2 for an unreadable registry in a1-new-feature and a1-execute
 - **2026-12-23** — feature '078-registry-module-and-limits' added — Move the registry reader out of locks.cjs, refuse a duplicate top-level reservations key and a dangling .a1 link, pin that product stage frees the registry lock before the vault mirror
 - **2026-12-23** — feature '079-merge-verdict-carry-over' added — Former wave 7 of 066, moved out after the audit of 2026-12-23; entry conditions are its findings B2, B3, B4, M5 and M6
+- **2026-12-23** — feature '079-merge-verdict-carry-over' title set to "Carry a suite verdict over a rebase that changes only generated product files" — via product edit
 
 ## Appendix — migrated details
 
