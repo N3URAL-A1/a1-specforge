@@ -27,11 +27,11 @@ function reservationsFile(flags) {
  * carries file content. A1_INPUT: the dispatcher reports it and exits 2. The
  * caller cannot go on, so this file's own registry lock is released here (a
  * no-op when not held); a caller holding another lock releases that itself. */
-function unreadableReservations(file, reason) {
+function unreadableReservations(file, reason, fix = 'resolve the conflict or restore the file from git') {
   releaseReservationsLock(`${file}.lock`);
   const err = new Error(
     `cannot use the reservations registry ${file}: ${reason}. ` +
-      'To fix, resolve the conflict or restore the file from git, then repeat'
+      `To fix, ${fix}, then repeat`
   );
   err.code = 'A1_INPUT';
   err.reservationsUnreadable = true;
@@ -82,8 +82,11 @@ function loadReservations(file) {
   if (!parsed || !Array.isArray(parsed.reservations)) {
     throw unreadableReservations(file, 'it has no "reservations" array');
   }
-  const problem = parsed.reservations.map(entryProblem).find((p) => p !== null);
-  if (problem !== undefined) throw unreadableReservations(file, problem);
+  const bad = parsed.reservations.findIndex((entry, i) => entryProblem(entry, i) !== null);
+  // A restore from git does not help when the bad entry is committed, so the hint names the entry.
+  if (bad !== -1) {
+    throw unreadableReservations(file, entryProblem(parsed.reservations[bad], bad), `correct or remove the entry at index ${bad} in the file`);
+  }
   return parsed;
 }
 

@@ -7,6 +7,7 @@
 UR_SECRET="UR-CONTENT-MARKER"
 UR_HINT="resolve the conflict or restore the file from git, then repeat"
 UR_ID="001-fx"
+ur_entry_hint() { echo "correct or remove the entry at index $1 in the file, then repeat"; }
 mk_workdir UR unreadable
 
 ur_check() { # name, condition-rc, detail
@@ -105,7 +106,11 @@ for ur_kind in $UR_KINDS; do
     if [[ "$ur_cmd" == quick ]]; then ur_want=1; ur_text="$UR_OUT"; fi
     ur_ok=0
     [[ "$UR_RC" -eq $ur_want ]] || ur_ok=1
-    [[ "$ur_text" == *"$ur_dir/.a1/reservations.json"* && "$ur_text" == *"$UR_HINT"* ]] || ur_ok=1
+    ur_hint="$UR_HINT"
+    # a malformed entry may be committed, so a restore from git is no help: the hint names the entry instead
+    case "$ur_kind" in nullentry|badpaths) ur_hint="$(ur_entry_hint 1)" ;; esac
+    [[ "$ur_text" == *"$ur_dir/.a1/reservations.json"* && "$ur_text" == *"$ur_hint"* ]] || ur_ok=1
+    if [[ "$ur_hint" != "$UR_HINT" ]]; then [[ "$ur_text" != *"$UR_HINT"* ]] || ur_ok=1; fi
     [[ "$UR_OUT$UR_ERR" != *"$UR_SECRET"* ]] || ur_ok=1
     if [[ "$ur_cmd" == quick ]]; then [[ "$UR_OUT" == *NOT_ELIGIBLE* ]] || ur_ok=1; fi
     [[ "$ur_before" == "$ur_after" ]] || ur_ok=1
@@ -126,7 +131,8 @@ for ur_case in "nullentry:entry at index 1 is not an object" "badpaths:entry at 
   ur_scene "$ur_dir" "$ur_kind"
   ur_before="$(ur_snapshot "$ur_dir")"
   ur_run "$ur_dir" cs-check
-  [[ $UR_RC -eq 2 && "$UR_ERR" == *"${ur_case#*:}"* && "$UR_OUT$UR_ERR" != *"$UR_SECRET"* && "$ur_before" == "$(ur_snapshot "$ur_dir")" ]]
+  ur_index="${ur_case#*at index }"
+  [[ $UR_RC -eq 2 && "$UR_ERR" == *"${ur_case#*:}"* && "$UR_ERR" == *"$(ur_entry_hint "${ur_index%% *}")"* && "$UR_OUT$UR_ERR" != *"$UR_SECRET"* && "$ur_before" == "$(ur_snapshot "$ur_dir")" ]]
   ur_check "malformed-entry-$ur_kind refused with its position" $? "rc=$UR_RC $UR_OUT $UR_ERR"
 done
 
