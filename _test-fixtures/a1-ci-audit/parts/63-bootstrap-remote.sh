@@ -2,6 +2,7 @@
 # real against scratch git repos, a local bare repo as origin and a fake gh that logs its argv as JSON. No network,
 # no real gh: PATH is a directory of this part, every run starts with env -i and its own HOME.
 # Sourced by run-tests.sh after part 50 (uses its helper gx).
+# Wave 2 cases (T1..T6, B1..B3, at the end) check the remote step of workflows/01-bootstrap.md and the hard rule.
 # Test secrets and secret-shaped names are built at run time from parts, so no complete token stands in this file.
 #
 # MUTANT RESULTS (2026-12-23, each on a private copy inside the outer sandbox, part 50 helpers + part 63; unchanged
@@ -552,3 +553,74 @@ hook63 "$CD63/bin/git" 'for a; do case $a in --set-upstream-to=*) echo "upstream
 PATH63="$CD63/bin"; create63
 expect "63.A8 the upstream setting fails after a good push: exit 0 with a note, one push" "0|true|string|1" \
   "$RC|$(f63 ok)|$(jx "$OUT" 'typeof j.note')|$(npush63)"
+
+# --- Wave 2: the wiring of the remote step into Phase 1 (T1..T6 read the text, B1..B3 run its blocks) ---
+SKILL63="$REPO_ROOT/skills/a1-new-project/SKILL.md"
+# sect63 <file> <heading prefix> — that "## " section as one line, so a phrase may wrap in the markdown.
+sect63() {
+  node -e '
+const t = require("fs").readFileSync(process.argv[1], "utf8");
+const s = ("\n" + t).split("\n## ").slice(1).find((x) => ("## " + x).startsWith(process.argv[2]));
+process.stdout.write((s || "").replace(/\s+/g, " "));
+' "$1" "$2"
+}
+
+expect "63.T1 1i is the last step, after 1h, and there is no 1f" "1a.|1b.|1c.|1d.|1e.|1g.|1h.|1i.|Output" \
+  "$(grep '^## ' "$BOOT63" | awk '{ printf "%s%s", sep, $2; sep = "|" }')"
+STEP63="$(sect63 "$BOOT63" '## 1i.')"
+expect_has "63.T2 the question shows every field" \
+  'shows gh account, owner, name, visibility, commit name and email, number of files' "$STEP63"
+expect_has "63.T2b the question announces the red first CI run" \
+  'the first push starts a CI run that fails until the placeholder commands are replaced' "$STEP63"
+expect_has "63.T2c the four choices" \
+  'Choices: private under this account (first), private under another owner (see `organisations`), public, stay local.' "$STEP63"
+expect_has "63.T2d no answer means local" 'A declined, missing or unavailable answer means local.' "$STEP63"
+expect "63.T3 bash blocks were found and none holds gh repo create or git push" "true|0" "$(node -e '
+const t = require("fs").readFileSync(process.argv[1], "utf8");
+const b = [...t.matchAll(/^\x60{3}bash\n([\s\S]*?)^\x60{3}/gm)].map((m) => m[1]);
+process.stdout.write((b.length > 0) + "|" + b.filter((x) => /gh repo create|git push/.test(x)).length);
+' "$BOOT63")"
+expect_has "63.T4 another target is a new confirmation" \
+  'Another target (`repo_exists`, `lookup_failed`, owner not named yet; private or public) is a new confirmation of all fields.' "$STEP63"
+expect_has "63.T5 a refused check asks nothing and is reported" 'Exit not 0: ask nothing, report the reason, stay local.' "$STEP63"
+expect_has "63.T5b a refused or failed step does not stop Phase 1" \
+  'A refused or failed remote step does not stop Phase 1: report reason and text, delete nothing, go on.' "$STEP63"
+RULES63="$(sect63 "$SKILL63" '## Hard rules')"
+expect_has "63.T6 hard rule: never create a remote or push automatically" \
+  '**Never create a GitHub remote or push automatically.** `git init` is local only.' "$RULES63"
+expect_has "63.T6b hard rule: explicit confirmation, a separate choice for public" \
+  'Repo creation and first push happen ONLY after explicit user confirmation (outward-facing action); a public repo needs its own explicit choice.' "$RULES63"
+expect_has "63.T6c routing rule 1 is unchanged" \
+  '1. No git repo / no `CLAUDE.md` in the target dir → **Phase 1 (Bootstrap)**.' "$(sect63 "$SKILL63" '## Routing')"
+
+# run1b63 — the 1b block of the workflow against $PR.
+run1b63() { block63 "## 1b." "$CD63/block.sh" && env63 PROOT="$PR" "$BASH" "$CD63/block.sh" >"$CD63/block.out" 2>&1; }
+# master63 — the user's git would start a new repo on master.
+master63() { printf '[user]\n\tname = Test Person\n\temail = test@example.invalid\n[init]\n\tdefaultBranch = master\n' > "$HM63/.gitconfig"; }
+new63 b1; master63; run1b63; RC=$?
+expect "63.B1 1b with init.defaultBranch=master: the new repo is on main" "0|main" "$RC|$(gv63 symbolic-ref --short HEAD)"
+new63 b2; master63; gx "$PR" init -q; gx "$PR" symbolic-ref HEAD refs/heads/work
+printf 'x\n' > "$PR/a.txt"; gx "$PR" add -A; gx "$PR" commit -q -m one
+HEAD63="$(gv63 rev-parse HEAD)"; run1b63; RC=$?
+expect "63.B2 1b on an existing repo on work: branch and HEAD unchanged" "0|work|$HEAD63" \
+  "$RC|$(gv63 symbolic-ref --short HEAD)|$(gv63 rev-parse HEAD)"
+
+# step63 <n> <out> — the nth bash block of section 1i, placeholders filled; exit 3 when there is none.
+step63() {
+  node -e '
+const [file, n, repo] = process.argv.slice(1);
+const s = require("fs").readFileSync(file, "utf8").split("\n## ").find((x) => x.startsWith("1i."));
+const b = [...(s || "").matchAll(/^\x60{3}bash\n([\s\S]*?)^\x60{3}/gm)].map((m) => m[1])[Number(n) - 1];
+if (b === undefined) process.exit(3);
+const fill = { repo, account: "octo-test", owner: "octo-test", name: "demo", visibility: "private" };
+process.stdout.write(b.replace(/<([a-z]+)>/g, (all, k) => fill[k] ?? all));
+' "$BOOT63" "$1" "$REPO_ROOT" > "$2"
+}
+project63 b3
+for n in 1 2; do
+  : > "$CD63/step$n.out"
+  step63 "$n" "$CD63/step$n.sh" && env63 PROOT="$PR" "$BASH" "$CD63/step$n.sh" >"$CD63/step$n.out" 2>&1
+done
+expect "63.B3 the check command of 1i: exit 0" "exit=0" "$(tail -n 1 "$CD63/step1.out")"
+expect "63.B3b the create command of 1i: exit 0, one repo create, one push" "exit=0|1|1" \
+  "$(tail -n 1 "$CD63/step2.out")|$(ncreate63)|$(npush63)"
