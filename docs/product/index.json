@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-22T20:37:52.646Z",
+  "generated": "2026-12-23T00:31:34.167Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -930,14 +930,14 @@
       "id": "073-plugin-path-resolution",
       "milestone": "continuous",
       "title": "Skills and agents find the a1-specforge CLI and shared files in any project",
-      "status": "planned",
-      "stage": null,
+      "status": "done",
+      "stage": "done",
       "depends_on": [
         "067-agents-lock-refresh",
         "072-agent-blocked-stop-rule"
       ],
-      "started": null,
-      "finished": null,
+      "started": "2026-12-23",
+      "finished": "2026-12-23",
       "spec_path": "project/a1-specforge/spec/062-plugin-path-resolution.md",
       "plan_path": "project/a1-specforge/plans/062-plugin-path-resolution-wave-plan.md"
     },
@@ -962,6 +962,21 @@
       "status": "planned",
       "stage": null,
       "depends_on": [],
+      "started": null,
+      "finished": null,
+      "spec_path": null,
+      "plan_path": null
+    },
+    {
+      "id": "076-plugin-path-follow-ups",
+      "milestone": "continuous",
+      "title": "Follow-ups of the plugin path change after 065 and 066",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [
+        "065-destructive-test-sandbox-gate",
+        "066-merge-queue-relief"
+      ],
       "started": null,
       "finished": null,
       "spec_path": null,

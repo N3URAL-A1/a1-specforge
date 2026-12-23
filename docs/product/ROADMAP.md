@@ -4,7 +4,7 @@ type: roadmap
 project: a1-specforge
 title: "a1-specforge — Roadmap"
 status: active
-updated: 2026-12-22
+updated: 2026-12-23
 source: "migrated from docs/roadmap.md v3.0 (2026-07-10)"
 milestones:
   - id: m0-repo-extract
@@ -752,13 +752,13 @@ features:
   - id: 073-plugin-path-resolution
     milestone: continuous
     title: "Skills and agents find the a1-specforge CLI and shared files in any project"
-    status: planned
-    stage: null
+    status: done
+    stage: done
     depends_on:
       - 067-agents-lock-refresh
       - 072-agent-blocked-stop-rule
-    started: null
-    finished: null
+    started: 2026-12-23
+    finished: 2026-12-23
     spec_path: project/a1-specforge/spec/062-plugin-path-resolution.md
     plan_path: project/a1-specforge/plans/062-plugin-path-resolution-wave-plan.md
   - id: 074-integrity-check-remainders
@@ -778,6 +778,18 @@ features:
     status: planned
     stage: null
     depends_on: []
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
+  - id: 076-plugin-path-follow-ups
+    milestone: continuous
+    title: "Follow-ups of the plugin path change after 065 and 066"
+    status: planned
+    stage: null
+    depends_on:
+      - 065-destructive-test-sandbox-gate
+      - 066-merge-queue-relief
     started: null
     finished: null
     spec_path: null
@@ -868,10 +880,6 @@ None.
 
 ## Changelog
 
-- **2026-12-11** — 053-outer-sandbox-declaration -> merge — stage transition via `product stage`
-- **2026-12-11** — 053-outer-sandbox-declaration -> origin-cleanup — stage transition via `product stage`
-- **2026-12-11** — 053-outer-sandbox-declaration -> done — stage transition via `product stage`
-- **2026-12-11** — feature.md created for '054-stale-dispositions' — formal spec/plan attached via `product feature-init`
 - **2026-12-12** — feature '055-fidelity-unresolved-ci-match' added — new feature via `product add-feature`
 - **2026-12-12** — 054-stale-dispositions -> merge — stage transition via `product stage`
 - **2026-12-12** — 054-stale-dispositions -> origin-cleanup — stage transition via `product stage`
@@ -968,6 +976,10 @@ None.
 - **2026-12-22** — feature.md created for '067-agents-lock-refresh' — formal spec/plan attached via `product feature-init`
 - **2026-12-22** — feature.md created for '072-agent-blocked-stop-rule' — formal spec/plan attached via `product feature-init`
 - **2026-12-22** — feature.md created for '073-plugin-path-resolution' — formal spec/plan attached via `product feature-init`
+- **2026-12-23** — 073-plugin-path-resolution -> merge — stage transition via `product stage`
+- **2026-12-23** — 073-plugin-path-resolution -> origin-cleanup — stage transition via `product stage`
+- **2026-12-23** — 073-plugin-path-resolution -> done — stage transition via `product stage`
+- **2026-12-23** — feature '076-plugin-path-follow-ups' added — Correct the open lines in a1-worktree 03-exit.md and a1-verify, remove the Step 4.5 override and the exemptions, move the MISSING/EXTRA limit into the header for Alex in a1-reconcile 03-probe.md, name the override in a1-pr-review 05-merge.md 5.4
 
 ## Appendix — migrated details
 
