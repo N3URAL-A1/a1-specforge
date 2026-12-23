@@ -10,16 +10,16 @@
 #   one word of the Paths line changed in agents/a1-pablo-planner.md -> PP-R1, PP-S2
 #   (PP-C2 and PP-D* also fail then: their base is a copy of the real tree.)
 #
-# RED proof, measured 2026-12-22 (one edit of bin/check-plugin-paths.cjs each, suite run, file restored). Rows marked
-# (to be measured) were changed for spec 066 and have no measurement yet:
-#   lineRules(): repo_meaning off                -> PP-D1b, PP-D1c, PP-D2a, PP-O1a, PP-O1b (to be measured)
+# RED proof, measured 2026-12-22 (one edit of bin/check-plugin-paths.cjs each, suite run, file restored). Rows with a
+# date of their own were measured again for spec 066:
+#   lineRules(): repo_meaning off                -> PP-D1b, PP-D1c, PP-D2a, PP-O1a, PP-O1b, PP-R2a (2026-12-23)
 #   lineRules(): cli_path off                    -> PP-D3a, PP-D3b, PP-D3c, PP-D3d
 #   lineRules(): home_path off                   -> PP-D1b, PP-D1c, PP-D4a, PP-D4b, PP-D4c, PP-D4d
 #   lineRules(): agent_type off                  -> PP-D5a, PP-D5b, PP-D5c, PP-D5e
-#   pathsLineFindings(): returns []              -> PP-C1, PP-D1a..PP-D1f, PP-O1a, PP-O1b, PP-O1c (to be measured)
-#   (applyExemptions() "every equal line open" has no case: the one entry left is paths_line, at most one per file. To be measured.)
-#   applyExemptions(): no stale entry            -> PP-O1c, PP-O2, PP-O3 (to be measured)
-#   applyExemptions(): line text not compared    -> PP-O1c (to be measured)
+#   pathsLineFindings(): returns []              -> PP-C1, PP-D1a..PP-D1f, PP-O1a..PP-O1c, PP-R1 and all of PP-C2, PP-D2..D5, PP-R2 (2026-12-23)
+#   (applyExemptions() "every equal line open" has no case: the one entry left is paths_line, at most one per file. Measured 2026-12-23: suite green.)
+#   applyExemptions(): no stale entry            -> PP-O1c, PP-O2, PP-O3 (2026-12-23)
+#   applyExemptions(): line text not compared    -> PP-O1c (2026-12-23)
 #   parseRoot(): unknown-argument throw removed  -> PP-E1
 #   parseRoot(): --root value check removed      -> PP-E2
 #   onDisk(): catch returns ''                   -> PP-E3
