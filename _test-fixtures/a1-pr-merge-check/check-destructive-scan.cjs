@@ -20,7 +20,7 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const SHARED = process.env.A1_FX_TOOLS ? path.dirname(path.resolve(process.env.A1_FX_TOOLS)) : path.join(ROOT, '_shared');
 const CORPUS = path.join(ROOT, '_test-fixtures', 'a1-tmp-hygiene', 'lint-selftest-cases.txt');
 const ONLY = (process.env.A1_DG_CASES || '').split(',').filter((s) => s !== '');
-const HINT = 'start through the hull (A1_OUTER_SANDBOX=1, e.g. ai-harness testlib/hull-merge-check.sh)';
+const HINT = 'start through the hull (ai-harness testlib/hull-merge-check.sh); setting A1_OUTER_SANDBOX by hand is no sandbox';
 const MIB = 1024 * 1024;
 
 let pass = 0;
@@ -125,7 +125,9 @@ function corpusVerdicts() {
     const res = S().scanText(sec.name === 'cjs' ? 't/x.cjs' : 't/x.sh', sec.cases.map((c) => c.text).join('\n') + '\n');
     sec.cases.forEach((c, i) => {
       const got = rules(res.filter((f) => f.line === i + 1));
-      const want = c.kind === 'B' && FIVE.includes(c.rule) ? [c.rule] : [];
+      // the gate calls a recursive rm with the variable `dir` in a js call rm-rf-var, where the 039 lint says rm-rf-literal
+      const variableCall = sec.name === 'cjs' && c.kind === 'B' && c.rule === 'rm-rf-literal' && /\bdir\b/.test(c.text);
+      const want = variableCall ? ['rm-rf-var'] : (c.kind === 'B' && FIVE.includes(c.rule) ? [c.rule] : []);
       out.push({ sec: sec.name, n: i + 1, text: c.text, want, got, rule: want[0] || 'clean' });
     });
   }
@@ -270,7 +272,7 @@ check('DS-X scanning executes nothing, writes nothing, spawns only git, and the 
     live = S().scanLiveTree(r.dir, [], { env: {} });
   } finally { process.env.PATH = oldPath; }
   const after = [git(r.dir, ['status', '--porcelain']), listing(r.dir)];
-  const src = ['destructive-scan.cjs', 'verify-destructive.cjs'].map((f) => fs.readFileSync(path.join(SHARED, 'lib', f), 'utf8')).join('\n');
+  const src = ['destructive-scan.cjs', 'destructive-text.cjs', 'destructive-calls.cjs', 'verify-destructive.cjs'].map((f) => fs.readFileSync(path.join(SHARED, 'lib', f), 'utf8')).join('\n');
   const net = /require\(\s*['"](node:)?(https?|net|dgram|tls|dns)['"]\s*\)|\bfetch\s*\(|XMLHttpRequest/.test(src);
   return eq([fs.existsSync(marker), fs.existsSync(log), eq(before, after), res.findings.length, live.findings.length, net], [false, false, undefined, 4, 4, false]);
 });
@@ -405,6 +407,129 @@ check('DG-M2 control characters are sanitized and an entry is cut to 200 charact
   const ctl = /[\u0000-\u0008\u000b-\u001f\u007f]/.test(m.replace(/\n/g, ''));
   const longEntry = m.split(/, |; /).find((e) => e.includes('aaaa')) || '';
   return eq([m.includes('tests/a?b?c.sh:1:rm-rf-var'), ctl, m.includes('\n'), longEntry.length > 100 && longEntry.length <= 200], [true, false, false, true]);
+});
+
+// ---------- DS-U8..DS-U10: shapes of the fix round ----------
+const ruleList = (file, line) => rules(S().scanText(file, line + '\n'));
+const RMQ = "'" + RM + "'";
+const RMC = RM + ' -rf ';
+check('DS-U8 a recursive rm with a variable target in a js argument list or command string', () => {
+  const lines = [
+    'spawnSync(' + RMQ + ", ['-rf', dir]);",
+    'execFileSync(' + RMQ + ", ['-rf', path.join(dir, 'x')]);",
+    "execSync('" + RMC + "' + dir);",
+    'execSync(\'' + RMC + '"\' + dir + \'"\');',
+    'spawnSync(' + RMQ + ", ['-rf', ...dirs]);",
+    "execSync('" + RMC + "'.concat(d));",
+  ];
+  return eq(lines.map((l) => ruleList('tests/x.cjs', l)), lines.map(() => ['rm-rf-var']));
+});
+check('DS-U8b python argument lists and built command strings', () => {
+  const q = '"' + RM + '"';
+  const lines = ['subprocess.run([' + q + ', "-rf", d])', 'subprocess.check_call((' + q + ', "-rf", d))', 'os.system("' + RMC + '" + d)', "os.system(f'" + RMC + "{p}')", 'os.system("' + RMC + '%s" % d)', 'os.system("' + RMC + '{}".format(d))'];
+  return eq(lines.map((l) => ruleList('tests/x.py', l)), lines.map(() => ['rm-rf-var']));
+});
+check('DS-U8c a constant target, git rm and a removal without recursion stay clean', () => {
+  const js = ['spawnSync(' + RMQ + ", ['-rf', '/tmp/x'], { stdio: 'inherit' });", "execSync('" + RMC + "' + '/tmp/x');", "execSync('git " + RM + " -r ' + f);", "spawnSync('git', [" + RMQ + ", '-r', f]);", 'spawnSync(' + RMQ + ", ['-f', file]);"];
+  const py = ['subprocess.run(["' + RM + '", "-rf", "/tmp/x"])', 'os.system("' + RMC + '/tmp/x")'];
+  return eq([js.map((l) => ruleList('tests/x.cjs', l).length), py.map((l) => ruleList('tests/x.py', l).length)], [js.map(() => 0), py.map(() => 0)]);
+});
+check('DS-U9 the one exempt python line: one rmtree call whose whole first argument is tmpguard.inside(...)', () => {
+  const call = 'shutil.' + RT + '(';
+  const ok = [call + 'tmpguard.inside(p))', '    ' + call + 'tmpguard.inside(os.path.join(a, b)), ignore_errors=True)'];
+  const bad = [call + 'tmpguard.inside(a)); ' + call + 'b)', call + 'p) if tmpguard.inside(p) else 0', call + 'str(tmpguard.inside(p)))', call + 'tmpguard.inside(p).parent)', call + 'p)  # ' + call + 'tmpguard.inside(p))'];
+  return eq([ok.map((l) => ruleList('tests/x.py', l)), bad.map((l) => ruleList('tests/x.py', l))], [ok.map(() => []), bad.map(() => [RT])]);
+});
+check('DS-U10 js: code behind a block comment, a computed fs member and a multi-line fs import are seen', () => {
+  const t = 'tests/x.cjs';
+  const imported = ['import {', '  ' + RM + ',', "} from 'fs/promises';", 'await ' + RM + '(d);'].join('\n');
+  const member = "fs['" + RS + "'](d);";
+  return eq([ruleList(t, '/* cleanup */ ' + payload('rmsync')), ruleList(t, member), ruleList(t, 'const s = "' + member + '";'), S().scanText(t, imported + '\n').map((f) => f.line), ruleList(t, '/* a */ /* b */'), ruleList(t, ' * ' + payload('rmsync'))],
+    [['rmsync'], ['rmsync'], [], [3, 4], [], []]);
+});
+
+// ---------- DS-F7..DS-F11: symlinks, encodings, run time ----------
+/** A repo with symlink entries in the index only (no real link on disk). */
+function linkRepo(links, files) {
+  const r = repo({ 'src/a.js': 'module.exports = 1;\n', ...(files || {}) });
+  for (const [rel, target] of Object.entries(links)) {
+    const blob = git(r.dir, ['hash-object', '-w', '--stdin'], target).trim();
+    git(r.dir, ['update-index', '--add', '--cacheinfo', `120000,${blob},${rel}`]);
+  }
+  git(r.dir, ['commit', '-q', '-m', 'links']);
+  return { dir: r.dir, sha: git(r.dir, ['rev-parse', 'HEAD']).trim() };
+}
+const unscannedPaths = (res) => res.unscannable.map((u) => u.path).sort();
+check('DS-F7 git tree: a link as test folder, below one or before an executed path is unscannable, a link elsewhere is nothing', () => {
+  const r = linkRepo({ tests: 't', 'pkg/test/lib': '../../t', tools: 'x', 'docs/link': 'y' });
+  const res = S().scanGitTree(r.dir, r.sha, [], { env: {}, execPaths: new Set(['tools/run.sh']) });
+  return eq(unscannedPaths(res), ['pkg/test/lib', 'tests', 'tools']);
+});
+check('DS-F7b live tree: the same for a directory link that stands for a test folder', () => {
+  const r = repo({ 't/run.sh': BAD_SH });
+  fs.symlinkSync('t', path.join(r.dir, 'tests'));
+  fs.symlinkSync('t', path.join(r.dir, 'docs'));
+  return eq(unscannedPaths(S().scanLiveTree(r.dir, [], { env: {} })), ['tests']);
+});
+check('DS-F8 a NUL byte and a CR without LF are unscannable, CRLF is read', () => {
+  const res = scanRepo({ 'tests/nul.sh': 'a\0b\n', 'tests/cr.js': '// x\rfoo();\n', 'tests/crlf.sh': 'true\r\n' });
+  return eq([unscannedPaths(res), res.scanned], [['tests/cr.js', 'tests/nul.sh'], 1]);
+});
+check('DS-F9 a logical line over the bound is unscannable, also when it is built from continuation lines', () => {
+  const res = scanRepo({ 'tests/long.js': 'x'.repeat(300 * 1024) + '\n', 'tests/cont.sh': ('a'.repeat(1023) + '\\\n').repeat(300) });
+  return eq([unscannedPaths(res), res.unscannable.every((u) => /line longer than/.test(u.cause))], [['tests/cont.sh', 'tests/long.js'], true]);
+});
+check('DS-F10 200 KB in the shapes with quadratic or worse run time are scanned within 20 s', () => {
+  // in a child with a time limit, so a slow matcher is a FAIL here and never a hanging suite
+  const child = "const s = require(process.argv[1]); const r = 'r' + 'm'; const q = \"'\";"
+    + "s.scanText('tests/a.js', '{ '.repeat(50000) + (' ' + r + ' ').repeat(25000) + '\\n');"
+    + "s.scanText('tests/a.sh', (r + ' ').repeat(65000) + '\\n');"
+    + "s.scanText('tests/a.sh', ' '.repeat(200000) + 'x\\n');"
+    + "s.scanText('tests/a.js', (q + r + q + ',').repeat(40000) + '\\n');";
+  const res = cp.spawnSync(process.execPath, ['-e', child, path.join(SHARED, 'lib', 'destructive-scan.cjs')], { timeout: 20000, encoding: 'utf8' });
+  return eq([res.status, res.signal], [0, null]);
+});
+check('DS-F11 a passed deadline is unscannable, never a pass', () => {
+  const r = repo({ 'tests/a.sh': GOOD_SH, 'tests/b.sh': GOOD_SH });
+  let t = 0;
+  const res = S().scanGitTree(r.dir, r.sha, [], { env: {}, now: () => { t += 40000; return t; } });
+  return eq([res.unscannable.length > 0, res.unscannable.every((u) => /deadline/.test(u.cause)), res.scanned < 2], [true, true, true]);
+});
+
+// ---------- DG-U13..DG-U15: the gate in the fix round ----------
+check('DG-U13 bootstrap: a wrapper from the head is no sandbox; the flag or a per-command hull still is', () => {
+  const r = repo({ 'tests/a.sh': BAD_SH });
+  const plan = (cmd) => ({ project: r.dir, baseSha: r.sha, head: r.sha, live: false, baseCommands: [cmd], headCommands: [cmd] });
+  const boot = { compareBase: false, bootstrap: true };
+  const wrapped = gate(plan(wrappedCmd()), boot, {});
+  return eq([wrapped.active, wrapped.refuse, wrapped.head.findings.length, gate(plan(wrappedCmd()), boot, { A1_OUTER_SANDBOX: '1' }).active, gate(plan(hulledCmd()), boot, {}).active],
+    [true, true, 1, false, false]);
+});
+const noHeadPlan = (dir) => ({ project: dir, baseSha: null, head: null, live: true, baseCommands: [], headCommands: [bareCmd()] });
+const LIVE_SEL = { compareBase: false, bootstrap: false };
+const gitRefusal = (res) => [res.refuse, res.head.unscannable.map((u) => u.path)];
+check('DG-U14 no HEAD because git cannot start: refused as unscannable', () => {
+  const r = repo({ 'tests/a.sh': GOOD_SH });
+  const oldPath = process.env.PATH;
+  try {
+    process.env.PATH = mkWork('empty-path');
+    return eq(gitRefusal(gate(noHeadPlan(r.dir), LIVE_SEL, {})), [true, ['(git)']]);
+  } finally { process.env.PATH = oldPath; }
+});
+check('DG-U15 no HEAD because the branch ref is broken: refused; an unborn branch is scanned', () => {
+  const r = repo({ 'tests/a.sh': GOOD_SH });
+  fs.writeFileSync(path.join(r.dir, '.git', 'refs', 'heads', 'main'), 'garbage\n');
+  const broken = gitRefusal(gate(noHeadPlan(r.dir), LIVE_SEL, {}));
+  const unborn = mkWork('unborn');
+  git(unborn, ['init', '-q', '-b', 'main']);
+  put(unborn, { 'tests/b.sh': BAD_SH });
+  const res = gate(noHeadPlan(unborn), LIVE_SEL, {});
+  return eq([broken, res.refuse, res.head.findings.map((f) => f.path)], [[true, ['(git)']], true, ['tests/b.sh']]);
+});
+check('DG-M3 C1, bidi and line separator characters are replaced', () => {
+  const odd = [0x9b, 0x202e, 0x2028, 0x2066].map((n) => String.fromCharCode(n)).join('');
+  const s = spies({ scanned: 1, filtered: 1, findings: [{ path: 'tests/a' + odd + '.sh', line: 1, rule: 'rm-rf-var' }], unscannable: [] });
+  return eq(gate(planOf([bareCmd()], [wrappedCmd()]), SEL, {}, s.deps).message.includes('tests/a????.sh:1:'), true);
 });
 
 console.log(`a1-destructive-scan: ${pass} passed, ${fail} failed`);

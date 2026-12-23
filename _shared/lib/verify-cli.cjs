@@ -112,18 +112,39 @@ function ciFor(opts, d) {
   return { checked: true, used: ci.used === true, why: ci.why };
 }
 
+const PRELUDE_KEPT = Object.freeze(['base_unresolved', 'usage']); // the real merge-check fails on these before it looks at CI evidence
+
+/**
+ * A prelude assert (env_missing, wrapper_required, ...) stopped the scan. With --pr the real merge-check asks ciDecision first and then
+ * runs nothing, so the preflight exits 0 when the CI shortcut is used and names the prelude reason as info; else the error stands.
+ */
+function ciInsteadOfPrelude(opts, e) {
+  if (opts === undefined || opts.pr === undefined || !(e instanceof VerifyError) || PRELUDE_KEPT.includes(e.reason)) return null;
+  const ci = ciFor(opts, { refuse: true });
+  if (!ci.used) return null;
+  const report = { ok: true, would_refuse: false, active: null, reason: null, findings: 0, unscannable: 0, message: null, sides: null, ci_evidence: ci, prelude: { reason: e.reason, message: e.message } };
+  emitExit(0, `${JSON.stringify(report)}\n`, '');
+  return true;
+}
+
 /** `verify destructive-check`: the preflight of the gate destructive-test-sandbox-gate (spec 058). Starts nothing; exit 0 / 1 findings / 2 usage or unscannable. */
 function cmdVerifyDestructive(args) {
   let d;
   let ci;
+  let opts;
   try {
-    const opts = parseDestructiveArgs(args);
+    opts = parseDestructiveArgs(args);
     let isDir = false;
     try { isDir = fs.statSync(opts.project).isDirectory(); } catch (_e) { return fail('usage', `--project not found: ${opts.project}`); }
     if (!isDir) return fail('usage', `--project is not a directory: ${opts.project}`);
     d = runVerify({ project: opts.project, base: opts.base, destructiveOnly: true }).destructive;
     ci = ciFor(opts, d);
   } catch (e) {
+    try {
+      if (ciInsteadOfPrelude(opts, e) !== null) return undefined;
+    } catch (ciError) {
+      return fail(ciError.reason || 'internal', `${ciError.message} (after ${e.reason || 'internal'}: ${e.message})`);
+    }
     if (e && typeof e.reason === 'string') return fail(e.reason, e.message);
     return fail('internal', e && e.message ? e.message : String(e));
   }

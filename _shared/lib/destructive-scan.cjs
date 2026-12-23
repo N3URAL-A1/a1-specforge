@@ -1,299 +1,39 @@
 'use strict';
-// destructive-scan: the pre-spawn scanner of the registered gate `destructive-test-sandbox-gate` (spec 058, feature 065).
+// destructive-scan: the readers of the pre-spawn scanner of the registered gate `destructive-test-sandbox-gate` (spec 058, feature 065),
+// and the public face of the scanner (the matcher is in destructive-text.cjs).
 //
 // It reads the TEST files of one snapshot (a git tree, or the live work tree) and reports `file:line:rule` for five classes of the spec 039
 // lint (_test-fixtures/lib/lint-tests.sh): rm-rf-var, find-delete, rmtree, rmsync, mktemp-d. It is plugin code: it never takes a rule, a
 // helper list or a guard file from the scanned tree, it reads no config, it spawns only `git` and it executes nothing it reads.
 //
-// Precision rule (PD-2): the scanner is never more eager than the 039 lint for these five classes. The matcher below is a port of the
-// 039 awk matcher restricted to them (logical lines, comments cut at an unquoted `#` / `//`, quotes carried across lines, the command word
-// must be rm with a recursive flag, `rm` after git or a *_git wrapper is no deletion, strings blanked for the JS call rules). Where the two
-// could differ the scanner reports less: `rmtree` counts only as a call, and in JS `rmSync` / `fs.rm(` never count inside a string.
-// The 039 corpus (_test-fixtures/a1-tmp-hygiene/lint-selftest-cases.txt) is the oracle (check-destructive-scan.cjs, label DS-C).
-//
-// Opt-outs (Q3, option A): no marker clears one of the five classes on a code line. `a1-fx-lint: allow <reason>` only matters for
-// rm-rf-literal, a class this gate does not report. `a1-fx-lint: allow-data <text>` is honoured exactly as in 039: only for quoted data
-// text (a standalone comment line before a single-quoted mktemp text in sh; before a statement whose findings vanish with the string
-// contents blanked in JS). The guard implementation files are exempt at their real paths relative to the project dir, never by basename.
-//
-// Fail closed (FR-008, PD-4): a symlink entry, a file over 1 MiB, an unreadable blob, invalid UTF-8, a git read failure or an exception
-// inside the scanner gives an `unscannable` entry {path, cause}; nothing is skipped silently. Test seam (refusal-only, like
-// A1_VERIFY_LOCK_DIR): A1_DESTRUCTIVE_SCAN_FAULT=<relative path> makes the reader fail on exactly that path; it can only make a run
-// refuse, never pass. The seam opts.scanText (tests only) replaces the text scanner so a crash inside it can be driven.
+// Fail closed (FR-008, PD-4): a symlink that can hide test code, a file over 1 MiB, an unreadable blob, invalid UTF-8, a NUL byte or a bare
+// CR, an overlong line, a passed deadline, a git read failure or an exception inside the scanner gives an `unscannable` entry
+// {path, cause}; nothing is skipped silently. Test seam (refusal-only, like A1_VERIFY_LOCK_DIR): A1_DESTRUCTIVE_SCAN_FAULT=<relative path>
+// makes the reader fail on exactly that path; it can only make a run refuse, never pass. The seams opts.scanText, opts.now and
+// opts.deadline (tests only) replace the text matcher and the clock.
 //
 // Reading: `git ls-tree -r -l -z` + one `git cat-file --batch` per chunk on the pinned git env (git objects: no checkout, no extraction),
-// or `git ls-files -z -c -o --exclude-standard` + lstat/read for the live tree. Paths are relative to the project dir.
+// or `git ls-files -z -c -o --exclude-standard` + lstat/read for the live tree, or a directory walk without a repository. Paths are
+// relative to the project dir.
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const vb = require('./verify-base.cjs');
+const { scanText, GUARD_FILES, RULES, MAX_LINE_CHARS, DEADLINE_CAUSE } = require('./destructive-text.cjs');
 
 const FAULT_ENV = 'A1_DESTRUCTIVE_SCAN_FAULT';
 const MAX_FILE_BYTES = 1024 * 1024;
+const SCAN_DEADLINE_MS = 60 * 1000;
 const SYMLINK_MODE = '120000';
 const GITLINK_TYPE = 'commit';
 const EXT_RE = /\.(sh|bash|cjs|js|mjs|py)$/;
 const TEST_DIRS = Object.freeze(['_test-fixtures', 'tests', 'test', 'testlib', '__tests__']);
 const NEVER_ENTER = Object.freeze(['node_modules', '.git']);
-const GUARD_FILES = Object.freeze(new Set(['_test-fixtures/lib/tmp.sh', '_test-fixtures/lib/safe-tmp.cjs', 'testlib/safe-tmp.sh']));
-const GUARD_HELPERS = Object.freeze(['a1_fx_rm_tree', 't_mkdtemp', 't_rm_tree', 'mk_workdir']);
-const PATH_RULES = Object.freeze({ extensions: ['.sh', '.bash', '.cjs', '.js', '.mjs', '.py'], dirs: TEST_DIRS, testName: '*.test.*', binDir: 'bin/' });
-const RULES = Object.freeze(['rm-rf-var', 'find-delete', 'rmtree', 'rmsync', 'mktemp-d']);
 const BATCH_BYTES = 64 * 1024 * 1024;
 const BATCH_COUNT = 2000;
 const GIT_MAX_BUFFER = 256 * 1024 * 1024;
 const GIT_TIMEOUT_MS = 5 * 60 * 1000;
 const TREE_ENTRY_RE = /^(\d+) (\w+) ([0-9a-f]+) +(\d+|-)\t([^]*)$/;
-const SQ = "'";
-const DQ = '"';
-const BT = '`';
-const NCH = '\\' + SQ + DQ + BT + ',[]';
-const R_M = 'r' + 'm';
-const RE_RMS1 = new RegExp('(^|[^A-Za-z0-9_])' + R_M + 'Sync([^A-Za-z0-9_]|$)');
-const RE_RMS2 = /(^|[^A-Za-z0-9_])(fs|fsp|promises)[.]rm[ \t]*[(]/;
-const RE_RMDOT = /[.]rm[ \t]*[(]/;
-const RE_RMBARE = /(^|[^A-Za-z0-9_.])rm[ \t]*[(]/;
-const RE_RMDIR = new RegExp('(' + R_M + 'dirSync|[.]' + R_M + 'dir[ \\t]*[(])');
-const RE_DESTR = /[{]([^}]*[^A-Za-z0-9_])?rm(Sync)?([^A-Za-z0-9_][^}]*)?[}]/;
-const RE_RMTREE_CALL = /(^|[^A-Za-z0-9_])rmtree[ \t]*[(]/;
-const RE_DATA_WORD = /(exec|spawn|fork|eval|system|popen|Function)/;
-const DATA_MARK = 'a1-fx-lint: allow-data ';
-
-const trim = (s) => s.replace(/^[ \t]+/, '').replace(/[ \t]+$/, '');
-
-function langOf(rel) {
-  if (/\.(sh|bash)$/.test(rel)) return 'sh';
-  if (/\.(cjs|js|mjs)$/.test(rel)) return 'js';
-  if (/\.py$/.test(rel)) return 'py';
-  return null;
-}
-
-/** Removes quote, escape, comma, bracket and backtick characters, so a split command word is rejoined (039 `norm`). */
-function norm(t) {
-  let r = '';
-  for (const c of t) if (!NCH.includes(c)) r += c;
-  return r;
-}
-
-/** Cuts a trailing comment (`#` in sh and py, `//` in js, outside quotes, at a word start) and keeps the quote state st.q across lines. */
-function cutComment(st, s, js) {
-  let prev = ' ';
-  for (let i = 0; i < s.length; i += 1) {
-    const c = s[i];
-    if (st.q === SQ && !js) { if (c === SQ) st.q = ''; prev = c; continue; }
-    if (c === '\\') { i += 1; prev = 'x'; continue; }
-    if (st.q !== '') { if (c === st.q) st.q = ''; prev = c; continue; }
-    if (c === SQ || c === DQ || c === BT) { st.q = c; prev = c; continue; }
-    const wordStart = prev === ' ' || prev === '\t' || i === 0;
-    if (!js && c === '#' && wordStart) return s.slice(0, i);
-    if (js && c === '/' && s[i + 1] === '/' && wordStart) return s.slice(0, i);
-    prev = c;
-  }
-  if (js) { if (st.q === SQ || st.q === DQ) st.q = ''; } else if (st.q === BT) st.q = '';
-  return s;
-}
-
-/** Words; `; | & ( )` are separators (token ";"); tq[k] is 1 when word k starts inside or with a single/double quote, tqs[k] that quote. */
-function tokenize(s, q0) {
-  const tk = [];
-  const tq = [];
-  const tqs = [];
-  let cur = '';
-  let qs = q0 === BT ? '' : q0;
-  for (let i = 0; i < s.length; i += 1) {
-    const c = s[i];
-    if (c === ' ' || c === '\t') { if (cur !== '') { tk.push(cur); cur = ''; } continue; }
-    if (c === ';' || c === '|' || c === '&' || c === '(' || c === ')' || (c === BT && qs !== SQ)) {
-      if (cur !== '') { tk.push(cur); cur = ''; }
-      tq[tk.length] = 0; tqs[tk.length] = ''; tk.push(';');
-      continue;
-    }
-    if (cur === '') {
-      tq[tk.length] = ((qs === SQ || qs === DQ) || c === SQ || c === DQ) ? 1 : 0;
-      tqs[tk.length] = qs !== '' ? qs : ((c === SQ || c === DQ) ? c : '');
-    }
-    if (c === '\\') { cur += c + (s[i + 1] || ''); i += 1; continue; }
-    if (qs === '') { if (c === SQ || c === DQ) qs = c; } else if (c === qs) qs = '';
-    cur += c;
-  }
-  if (cur !== '') tk.push(cur);
-  return { tk, tq, tqs };
-}
-
-/** The line with the CONTENT of every string literal (single, double or backtick quote; q0 carried in) replaced by spaces; the quotes stay. */
-function blankStrings(s, q0) {
-  let r = '';
-  let qq = q0;
-  let depth = 0;
-  for (let i = 0; i < s.length; i += 1) {
-    const c = s[i];
-    if (depth > 0) {
-      r += c;
-      if (c === '{') depth += 1;
-      else if (c === '}') { depth -= 1; if (depth === 0) qq = BT; }
-      continue;
-    }
-    if (c === '\\') { r += qq !== '' ? '  ' : c + (s[i + 1] || ''); i += 1; continue; }
-    if (qq !== '') {
-      if (qq === BT && c === '$' && s[i + 1] === '{') { r += '${'; i += 1; depth = 1; qq = ''; continue; }
-      if (c === qq) { qq = ''; r += c; } else r += ' ';
-      continue;
-    }
-    if (c === SQ || c === DQ || c === BT) { qq = c; r += c; continue; }
-    r += c;
-  }
-  return r;
-}
-
-/** A call in js code (name( or ]( or )( ), keywords excluded: the data marker is for data, not for calls. */
-function jsHasCall(s) {
-  const t = s.replace(/(^|[^A-Za-z0-9_$.])(if|for|while|switch|catch|function|return|typeof|await)[ \t]*[(]/g, ' (');
-  return /[\]A-Za-z0-9_$)][ \t]*[(]/.test(t);
-}
-const basenameOf = (t) => (t.includes('/') ? t.split('/').pop() : t);
-function isRecFlag(f) {
-  if (f === '--recursive') return true;
-  if (f[0] !== '-' || f[1] === '-') return false;
-  const rest = f.slice(1);
-  return /^[A-Za-z]+$/.test(rest) && (rest.includes('r') || rest.includes('R'));
-}
-function isRecForceFlag(f) {
-  if (f === '--recursive') return true;
-  if (f[0] !== '-' || f[1] === '-') return false;
-  const rest = f.slice(1);
-  return /^[A-Za-z]+$/.test(rest) && (rest.includes('r') || rest.includes('R')) && rest.includes('f');
-}
-const isAssign = (w) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(w);
-/** The command word of the command that holds token i is git or a *_git wrapper (git -C d rm -r, mg_git d rm -r). */
-function afterVcsWord(tk, i) {
-  let k = i - 1;
-  while (k >= 0 && tk[k] !== ';') k -= 1;
-  let st = k + 1;
-  while (st < i && isAssign(norm(tk[st]))) st += 1;
-  if (st >= i) return false;
-  const cw = basenameOf(norm(tk[st]));
-  return cw === 'git' || /_git$/.test(cw);
-}
-/** Only assignments (X=1) stand between the last separator and token i. */
-function cmdPosition(tk, i) {
-  for (let k = i - 1; k >= 0 && tk[k] !== ';'; k -= 1) if (!isAssign(norm(tk[k]))) return false;
-  return true;
-}
-/** Text inside a quoted string that is not run (no -c, eval, trap, shell word before it) is payload data. */
-function inData(tk, tq, i) {
-  if (!tq[i]) return false;
-  for (let k = 0; k < i; k += 1) { const w = norm(tk[k]); if (['-c', 'eval', 'trap', 'bash', 'sh', 'zsh', 'ssh'].includes(w)) return false; }
-  return true;
-}
-
-/** The detection for one logical line (code without its trailing comment); emit(rule, ln) once per hit. */
-function analyze(st, code, q0, ln, emit) {
-  if (st.lang === 'py') { if (RE_RMTREE_CALL.test(code)) emit('rmtree', ln); return; }
-  const { tk, tq, tqs } = tokenize(code, q0);
-  for (let i = 0; i < tk.length; i += 1) {
-    const nm = basenameOf(norm(tk[i]));
-    if (nm === R_M && !afterVcsWord(tk, i)) {
-      let dd = false; let rec = false; let ntg = 0; let dyn = false;
-      for (let j = i + 1; j < tk.length && tk[j] !== ';'; j += 1) {
-        const f = norm(tk[j]);
-        if (!dd && f === '--') { dd = true; continue; }
-        if (!dd && f.length > 1 && f[0] === '-') { if (isRecFlag(f)) rec = true; continue; }
-        if (tk[j] === '+' || tk[j] === '\\' || tk[j] === '\\;') continue;
-        ntg += 1;
-        if (tk[j].includes('$') || tk[j].includes('{}')) dyn = true;
-      }
-      if (rec && ntg === 0) dyn = true;
-      if (rec) {
-        if (dyn) emit('rm-rf-var', ln);
-      }
-    } else if (nm === 'mktemp') {
-      for (let j = i + 1; j < tk.length && tk[j] !== ';'; j += 1) {
-        const f = norm(tk[j]);
-        if (f === '--directory' || (f[0] === '-' && f[1] !== '-' && /^-[A-Za-z]+$/.test(f) && f.includes('d'))) {
-          const quotedData = st.datablk !== '' && !st.js && tq[i] && tqs[i] === SQ && inData(tk, tq, i);
-          if (!quotedData) emit('mktemp-d', ln);
-          break;
-        }
-      }
-    } else if (nm === 'find') {
-      for (let j = i + 1; j < tk.length && tk[j] !== ';'; j += 1) if (norm(tk[j]) === '-delete') { emit('find-delete', ln); break; }
-    } else if (nm[0] === '$' && cmdPosition(tk, i)) {
-      for (let j = i + 1; j < tk.length && tk[j] !== ';'; j += 1) if (isRecForceFlag(norm(tk[j]))) { emit('rm-rf-var', ln); break; }
-    }
-  }
-  const rcode = st.js ? blankStrings(code, q0) : code;
-  let hit = RE_RMS1.test(rcode) || RE_RMS2.test(rcode) || RE_RMDOT.test(rcode) || RE_RMDIR.test(rcode);
-  if (st.js && RE_DESTR.test(rcode) && code.includes('fs') && (code.includes('require') || code.includes('from'))) { st.rmImported = true; hit = true; }
-  if (!hit && st.js && st.rmImported && RE_RMBARE.test(rcode)) hit = true;
-  if (hit) emit('rmsync', ln);
-  if (RE_RMTREE_CALL.test(rcode)) emit('rmtree', ln);
-}
-
-/** One logical line. */
-function handle(st, raw, ln, emit) {
-  const txt = trim(raw);
-  if (txt === '') return;
-  if (st.q === '') {
-    if (txt[0] === '#') {
-      const p = txt.indexOf(DATA_MARK);
-      if (p >= 0 && !st.js && trim(txt.slice(p + DATA_MARK.length)) !== '') st.dataPending = trim(txt.slice(p + DATA_MARK.length));
-      return;
-    }
-    if (st.js && txt.startsWith('//')) {
-      const p = txt.indexOf(DATA_MARK);
-      if (p >= 0 && trim(txt.slice(p + DATA_MARK.length)) !== '') st.dataPending = trim(txt.slice(p + DATA_MARK.length));
-      return;
-    }
-    if (st.js && (txt[0] === '*' || txt.startsWith('/*'))) return;
-  }
-  if (st.q === '') { st.datablk = st.dataPending; st.dataPending = ''; }
-  const q0 = st.q;
-  const need = st.q !== '' || raw.includes(SQ) || raw.includes(DQ) || raw.includes(BT) || raw.includes(st.js ? '//' : '#');
-  const code = need ? cutComment(st, raw, st.js) : raw;
-  const nc = norm(code);
-  if (!nc.includes('rm') && !nc.includes('mktemp') && !nc.includes('find') && !nc.includes('-r') && !nc.includes('-R') && !nc.includes('--recursive')) return;
-  if (st.js && st.datablk !== '') {
-    const first = [];
-    analyze(st, code, q0, ln, (r) => first.push(r));
-    if (first.length > 0) {
-      const keep = st.rmImported;
-      const blanked = blankStrings(code, q0);
-      const second = [];
-      analyze(st, blanked, q0, ln, (r) => second.push(r));
-      st.rmImported = keep;
-      if (second.length === 0 && !RE_DATA_WORD.test(blanked) && !jsHasCall(blanked)) return;
-    }
-  }
-  analyze(st, code, q0, ln, emit);
-}
-
-/**
- * The findings of one file text: [{line, rule}], one entry per line and rule. relPath is relative to the project dir; it decides the language
- * by extension (other extensions give none) and the guard-file exemption (the real paths of the guard implementations only).
- */
-function scanText(relPath, text) {
-  const lang = langOf(relPath);
-  if (lang === null || GUARD_FILES.has(relPath)) return [];
-  const st = { lang, js: lang === 'js', q: '', datablk: '', dataPending: '', rmImported: false };
-  const out = [];
-  const seen = new Set();
-  const emit = (rule, ln) => { const k = `${ln}:${rule}`; if (!seen.has(k)) { seen.add(k); out.push({ line: ln, rule }); } };
-  const lines = text.split('\n');
-  if (lines[lines.length - 1] === '') lines.pop();
-  let cont = false;
-  let acc = '';
-  let accLn = 0;
-  lines.forEach((l, idx) => {
-    let line = l.replace(/\r$/, '');
-    let lnum = idx + 1;
-    if (cont) { line = `${acc} ${trim(line)}`; lnum = accLn; }
-    if (!st.js && line.endsWith('\\') && !(!cont && st.q === '' && /^#/.test(trim(line)))) { acc = line.slice(0, -1); accLn = lnum; cont = true; return; }
-    cont = false;
-    handle(st, line, lnum, emit);
-  });
-  if (cont) handle(st, acc, accLn, emit);
-  return out;
-}
 
 /** True when a path (relative to the project dir) belongs to the test-file set (PD-3). bins: the `bin/<file>` paths the BASE command set names. */
 function isTestPath(rel, bins) {
@@ -318,9 +58,62 @@ function binPathsOf(commands) {
   return out;
 }
 
+/** The argv elements of the commands that name a file or folder, relative to the project dir: what a run executes. */
+function execPathsOf(commands, project) {
+  const out = new Set();
+  for (const c of commands || []) {
+    for (const a of (c && Array.isArray(c.argv) ? c.argv : [])) {
+      if (typeof a !== 'string' || a === '' || a.startsWith('-') || !/[/.]/.test(a)) continue;
+      const rel = path.isAbsolute(a) ? path.relative(project, a) : path.posix.normalize(a);
+      if (rel !== '.' && rel !== '' && !rel.startsWith('..')) out.add(rel.replace(/\/$/, ''));
+    }
+  }
+  return out;
+}
+const execOf = (opts) => Array.from((opts && opts.execPaths) || []);
+
+/** A link hides code from the scan when it stands for a test file or test folder, lies below one, or leads to an executed path. */
+function linkHides(rel, bins, exec) {
+  const segs = rel.split('/');
+  if (segs.some((s) => NEVER_ENTER.includes(s.toLowerCase()))) return false;
+  return isTestPath(rel, bins) || segs.some((s) => TEST_DIRS.includes(s)) || exec.some((p) => p === rel || p.startsWith(`${rel}/`));
+}
+
+/** True when the directory or a parent of it holds a .git entry. A stat fault counts as an entry: git then has to explain it. */
+function hasGitEntry(project) {
+  for (let dir = path.resolve(project); ; dir = path.dirname(dir)) {
+    try { fs.lstatSync(path.join(dir, '.git')); return true; } catch (e) { if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') return true; }
+    if (path.dirname(dir) === dir) return false;
+  }
+}
+
+/**
+ * Why HEAD has no commit: {kind: 'none'} no repository, {kind: 'unborn'} a branch without a commit, {cause} anything else (git cannot
+ * start, dubious ownership, a broken HEAD or ref). Never inferred from a failed git call alone.
+ */
+function repoState(project) {
+  if (!hasGitEntry(project)) return { kind: 'none' };
+  const run = (args) => spawnSync('git', ['-C', project, ...args], { shell: false, encoding: 'utf8', env: vb.verifyGitEnv(project), timeout: GIT_TIMEOUT_MS });
+  const why = (r, what) => ({ cause: `git failed: ${r.error ? r.error.code || r.error.message : String(r.stderr || what).trim().split('\n')[0].slice(0, 160)}` });
+  const inside = run(['rev-parse', '--is-inside-work-tree']);
+  if (inside.error || inside.status !== 0) return why(inside, 'rev-parse');
+  const head = run(['symbolic-ref', '-q', 'HEAD']);
+  if (head.error || head.status !== 0) return why(head, 'HEAD is no branch and names no commit');
+  const branch = head.stdout.trim();
+  const refs = run(['for-each-ref', '--format=%(refname)', branch]);
+  if (refs.error || refs.status !== 0 || refs.stderr !== '' || refs.stdout.split('\n').includes(branch)) return why(refs, `${branch} does not resolve to a commit`);
+  return { kind: 'unborn' };
+}
+
 const asSet = (b) => (b instanceof Set ? b : new Set(b || []));
 const faultOf = (opts) => String(((opts && opts.env) || process.env)[FAULT_ENV] || '');
 const scannerOf = (opts) => (opts && typeof opts.scanText === 'function' ? opts.scanText : scanText);
+/** One clock and deadline per scan; the gate passes its own so that both sides share it, the tests inject the clock. */
+function clockOf(opts) {
+  const now = (opts && opts.now) || Date.now;
+  return { now, deadline: opts && opts.deadline !== undefined ? opts.deadline : now() + SCAN_DEADLINE_MS };
+}
+const timedOut = (res) => { res.filtered += 1; res.unscannable.push({ path: '(scan)', cause: DEADLINE_CAUSE }); };
 const causeOf = (e) => `scanner error: ${String(e && e.message ? e.message : e).slice(0, 160)}`;
 const decode = (buf) => new TextDecoder('utf-8', { fatal: true }).decode(buf);
 const byPathLine = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line);
@@ -328,13 +121,14 @@ const byPathLine = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.lin
 function newResult() { return { scanned: 0, filtered: 0, findings: [], unscannable: [] }; }
 
 /** Scans one decoded file; a crash is an unscannable entry, never a skip. */
-function scanOne(res, rel, buf, opts) {
+function scanOne(res, rel, buf, opts, clock) {
   try {
     const text = decode(buf);
-    for (const f of scannerOf(opts)(rel, text)) res.findings.push({ path: rel, line: f.line, rule: f.rule });
+    for (const f of scannerOf(opts)(rel, text, clock)) res.findings.push({ path: rel, line: f.line, rule: f.rule });
     res.scanned += 1;
   } catch (e) {
-    res.unscannable.push({ path: rel, cause: e instanceof TypeError && /decode|encoded|UTF-8/i.test(e.message) ? 'not valid UTF-8' : causeOf(e) });
+    const notUtf8 = e instanceof TypeError && /decode|encoded|UTF-8/i.test(e.message);
+    res.unscannable.push({ path: rel, cause: (e && e.scanCause) || (notUtf8 ? 'not valid UTF-8' : causeOf(e)) });
   }
 }
 function finish(res) {
@@ -395,19 +189,26 @@ function scanGitTree(project, sha, binPaths, opts) {
     if (typeof sha !== 'string' || sha === '' || sha.startsWith('-') || /[\0\s]/.test(sha)) return finish(treeFailure(res, 'unsafe tree id'));
     const bins = asSet(binPaths);
     const fault = faultOf(opts);
+    const exec = execOf(opts);
+    const clock = clockOf(opts);
     let entries;
     try { entries = lsTree(project, sha); } catch (e) { return finish(treeFailure(res, `git read failure: ${e.message}`)); }
-    const cands = entries.filter((e) => e.type !== GITLINK_TYPE && isTestPath(e.rel, bins));
-    res.filtered = cands.length;
     const readable = [];
-    for (const ent of cands) {
+    for (const ent of entries) {
+      if (ent.type === GITLINK_TYPE) continue;
+      if (ent.mode === SYMLINK_MODE) {
+        if (linkHides(ent.rel, bins, exec)) { res.filtered += 1; res.unscannable.push({ path: ent.rel, cause: ent.badName ? 'path is not valid UTF-8' : 'symlink entry' }); }
+        continue;
+      }
+      if (!isTestPath(ent.rel, bins)) continue;
+      res.filtered += 1;
       if (ent.badName) { res.unscannable.push({ path: ent.rel, cause: 'path is not valid UTF-8' }); continue; }
-      if (ent.mode === SYMLINK_MODE) { res.unscannable.push({ path: ent.rel, cause: 'symlink entry' }); continue; }
       if (fault !== '' && ent.rel === fault) { res.unscannable.push({ path: ent.rel, cause: `fault injected (${FAULT_ENV})` }); continue; }
       if (ent.size > MAX_FILE_BYTES) { res.unscannable.push({ path: ent.rel, cause: 'larger than 1 MiB' }); continue; }
       readable.push(ent);
     }
     for (let i = 0; i < readable.length;) {
+      if (clock.now() > clock.deadline) { timedOut(res); break; }
       let j = i;
       let bytes = 0;
       while (j < readable.length && (j === i || (bytes + readable[j].size <= BATCH_BYTES && j - i < BATCH_COUNT))) { bytes += readable[j].size; j += 1; }
@@ -418,7 +219,7 @@ function scanGitTree(project, sha, binPaths, opts) {
         for (const ent of part) res.unscannable.push({ path: ent.rel, cause: `git read failure: ${e.message}` });
         continue;
       }
-      part.forEach((ent, k) => scanOne(res, ent.rel, blobs[k], opts));
+      part.forEach((ent, k) => scanOne(res, ent.rel, blobs[k], opts, clock));
     }
     return finish(res);
   } catch (e) {
@@ -433,6 +234,24 @@ function lsLive(project) {
   for (const part of r.stdout.toString('latin1').split('\0')) if (part !== '') names.add(Buffer.from(part, 'latin1').toString('utf8'));
   return Array.from(names).sort();
 }
+
+/** The files and links below a directory that is no git repository; node_modules and .git are never entered, links never followed. */
+function walkPlain(project, clock) {
+  const names = [];
+  const todo = [''];
+  while (todo.length > 0) {
+    if (clock.now() > clock.deadline) throw new Error(DEADLINE_CAUSE);
+    const dir = todo.pop();
+    for (const e of fs.readdirSync(path.join(project, dir), { withFileTypes: true })) {
+      if (NEVER_ENTER.includes(e.name.toLowerCase())) continue;
+      const rel = dir === '' ? e.name : `${dir}/${e.name}`;
+      if (e.isDirectory()) todo.push(rel); else names.push(rel);
+    }
+  }
+  return names.sort();
+}
+
+const isLink = (full) => { try { return fs.lstatSync(full).isSymbolicLink(); } catch (_e) { return false; } }; // a stat fault is reported by readLive
 
 /** Reads one live file without following a link; returns {buf} or {cause} or null (not in the work tree: a deleted tracked file, a directory). */
 function readLive(full) {
@@ -455,21 +274,29 @@ function readLive(full) {
   }
 }
 
-/** Scans the live work tree of `project` (tracked and untracked, not ignored). Never throws. */
+/** Scans the live work tree of `project` (tracked and untracked, not ignored; opts.noRepo: every file of the directory). Never throws. */
 function scanLiveTree(project, binPaths, opts) {
   const res = newResult();
   try {
     const bins = asSet(binPaths);
     const fault = faultOf(opts);
+    const exec = execOf(opts);
+    const clock = clockOf(opts);
     let names;
-    try { names = lsLive(project); } catch (e) { return finish(treeFailure(res, `git read failure: ${e.message}`)); }
-    for (const rel of names.filter((n) => isTestPath(n, bins))) {
+    try { names = opts && opts.noRepo === true ? walkPlain(project, clock) : lsLive(project); } catch (e) { return finish(treeFailure(res, `git read failure: ${e.message}`)); }
+    for (const rel of names) {
+      if (clock.now() > clock.deadline) { timedOut(res); break; }
+      if (isLink(path.join(project, rel))) {
+        if (linkHides(rel, bins, exec)) { res.filtered += 1; res.unscannable.push({ path: rel, cause: 'symlink entry' }); }
+        continue;
+      }
+      if (!isTestPath(rel, bins)) continue;
       if (fault !== '' && rel === fault) { res.filtered += 1; res.unscannable.push({ path: rel, cause: `fault injected (${FAULT_ENV})` }); continue; }
       const got = readLive(path.join(project, rel));
       if (got === null) continue;
       res.filtered += 1;
       if (got.cause) { res.unscannable.push({ path: rel, cause: got.cause }); continue; }
-      scanOne(res, rel, got.buf, opts);
+      scanOne(res, rel, got.buf, opts, clock);
     }
     return finish(res);
   } catch (e) {
@@ -477,4 +304,4 @@ function scanLiveTree(project, binPaths, opts) {
   }
 }
 
-module.exports = { scanText, isTestPath, binPathsOf, scanGitTree, scanLiveTree, FAULT_ENV, MAX_FILE_BYTES, GUARD_FILES, GUARD_HELPERS, PATH_RULES, RULES };
+module.exports = { scanText, isTestPath, binPathsOf, execPathsOf, repoState, scanGitTree, scanLiveTree, FAULT_ENV, MAX_FILE_BYTES, MAX_LINE_CHARS, SCAN_DEADLINE_MS, GUARD_FILES, RULES };

@@ -7,10 +7,11 @@
 //   plan = { project, baseSha, head, live, baseCommands, headCommands }   (the commands are the bound arrays, after `bind`)
 //   sel  = { compareBase, bootstrap }                                       (the base selection of runVerify)
 //   env  = the checker env snapshot (A1_OUTER_SANDBOX is read from it, like isBareRun)
-//   deps = optional seams of the tests: { scanGitTree, scanLiveTree, isBareRun } (the reader spies of the unit cases; Wave 2 passes the
-//          isBareRun of verify-run.cjs, so the bare-ness decision stays that one function)
+//   deps = optional seams of the tests: { scanGitTree, scanLiveTree, repoState, now, isBareRun } (the reader spies of the unit cases;
+//          Wave 2 passes the isBareRun of verify-run.cjs, so the bare-ness decision stays that one function)
 //
-// Active only when at least one base or head command is bare (no wrapper, no per-command hull, A1_OUTER_SANDBOX not 1; spec 047). Then the
+// Active only when at least one base or head command is bare (no wrapper, no per-command hull, A1_OUTER_SANDBOX not 1; spec 047). In the
+// bootstrap case the wrapper comes from the HEAD under review and proves no sandbox, so it does not count. When active, the
 // test files of every side that will run are scanned from git objects (base: the tree of baseSha when sel.compareBase; bootstrap skips the
 // base; head: the tree of `head`, or the live work tree when plan.live). The scan reads text only: nothing is checked out, written,
 // executed or fetched. Any finding or unscannable entry on a bare run is a refusal with reason destructive_tests_bare (exit 2 in the callers);
@@ -22,7 +23,7 @@ const REASON = 'destructive_tests_bare';
 const OUTER_SANDBOX_ENV = 'A1_OUTER_SANDBOX';
 const MAX_ENTRIES = 20;
 const MAX_ENTRY_CHARS = 200;
-const HINT = 'start through the hull (A1_OUTER_SANDBOX=1, e.g. ai-harness testlib/hull-merge-check.sh)';
+const HINT = 'start through the hull (ai-harness testlib/hull-merge-check.sh); setting A1_OUTER_SANDBOX by hand is no sandbox';
 
 /** The same rule as isBareRun in verify-run.cjs (spec 047); runVerify passes its own through deps.isBareRun. */
 function localIsBareRun(cmd, env) {
@@ -30,7 +31,9 @@ function localIsBareRun(cmd, env) {
   return !cmd.hull && !cmd.wrapper && source[OUTER_SANDBOX_ENV] !== '1';
 }
 
-const clean = (s) => String(s).replace(/[\u0000-\u001f\u007f]/g, '?').slice(0, MAX_ENTRY_CHARS);
+// C0, DEL, C1, the bidi controls and the line separators: a PR file name must not change what the terminal shows
+const UNPRINTABLE = /[\x00-\x1f\x7f-\x9f\u{61c}\u{200e}\u{200f}\u{2028}-\u{202e}\u{2066}-\u{2069}]/gu;
+const clean = (s) => String(s).replace(UNPRINTABLE, '?').slice(0, MAX_ENTRY_CHARS);
 
 function sideEntries(side) {
   const found = side.findings.map((f) => clean(`${f.path}:${f.line}:${f.rule}`));
@@ -66,21 +69,30 @@ function runReader(fn) {
 }
 
 function destructiveGate(plan, sel, env, deps) {
-  const d = { scanGitTree: scan.scanGitTree, scanLiveTree: scan.scanLiveTree, isBareRun: localIsBareRun, ...(deps || {}) };
-  const bare = d.isBareRun;
+  const d = { scanGitTree: scan.scanGitTree, scanLiveTree: scan.scanLiveTree, repoState: scan.repoState, now: Date.now, isBareRun: localIsBareRun, ...(deps || {}) };
+  const bare = sel.bootstrap === true ? (c, e) => d.isBareRun({ ...c, wrapper: undefined }, e) : d.isBareRun;
   const cmds = [...(plan.baseCommands || []), ...(plan.headCommands || [])];
   const active = cmds.some((c) => bare(c, env));
   if (!active) return { active: false, refuse: false, reason: null, message: null, base: emptySide('inactive'), head: emptySide('inactive'), findings: 0, unscannable: 0 };
-  // No git commit (not a repository, or no commit yet): there is no tree to read, and `verify run` runs such a project as before (spec 017); the sides say `no_git`.
-  if (plan.head === null || plan.head === undefined) return { active: true, refuse: false, reason: null, message: null, base: emptySide('no_git'), head: emptySide('no_git'), findings: 0, unscannable: 0 };
   const source = env && typeof env === 'object' ? env : process.env;
   const bins = Array.from(scan.binPathsOf(sel.compareBase ? plan.baseCommands : plan.headCommands));
+  const opts = { env: source, now: d.now, deadline: d.now() + scan.SCAN_DEADLINE_MS, execPaths: scan.execPathsOf(cmds, plan.project) };
+  // No commit (no repository, or an unborn branch): the live files are what would run. Any other reason for no HEAD refuses.
+  const uncommitted = () => {
+    const state = d.repoState(plan.project);
+    if (state.cause) return { scanned: 0, filtered: 1, findings: [], unscannable: [{ path: '(git)', cause: state.cause }] };
+    return d.scanLiveTree(plan.project, bins, { ...opts, noRepo: state.kind === 'none' });
+  };
   let base;
   if (sel.compareBase !== true) base = emptySide('no_base');
   else if (sel.bootstrap === true) {
     base = emptySide('bootstrap');
-  } else base = runReader(() => d.scanGitTree(plan.project, plan.baseSha, bins, { env: source }));
-  const head = runReader(() => (plan.live ? d.scanLiveTree(plan.project, bins, { env: source }) : d.scanGitTree(plan.project, plan.head, bins, { env: source })));
+  } else base = runReader(() => d.scanGitTree(plan.project, plan.baseSha, bins, opts));
+  const noCommit = plan.head === null || plan.head === undefined;
+  const head = runReader(() => {
+    if (noCommit) return uncommitted();
+    return plan.live ? d.scanLiveTree(plan.project, bins, opts) : d.scanGitTree(plan.project, plan.head, bins, opts);
+  });
   const findings = base.findings.length + head.findings.length;
   const unscannable = base.unscannable.length + head.unscannable.length;
   const refuse = findings + unscannable > 0;
