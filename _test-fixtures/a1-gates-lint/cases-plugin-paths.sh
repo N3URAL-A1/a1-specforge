@@ -10,15 +10,16 @@
 #   one word of the Paths line changed in agents/a1-pablo-planner.md -> PP-R1, PP-S2
 #   (PP-C2 and PP-D* also fail then: their base is a copy of the real tree.)
 #
-# RED proof, measured 2026-12-22 (one edit of bin/check-plugin-paths.cjs each, suite run, file restored):
-#   lineRules(): repo_meaning off                -> PP-C1, PP-D1b, PP-D1c, PP-D2a, PP-O1a, PP-O1b, PP-O2, PP-O3
+# RED proof, measured 2026-12-22 (one edit of bin/check-plugin-paths.cjs each, suite run, file restored). Rows with a
+# date of their own were measured again for spec 066:
+#   lineRules(): repo_meaning off                -> PP-D1b, PP-D1c, PP-D2a, PP-O1a, PP-O1b, PP-R2a (2026-12-23)
 #   lineRules(): cli_path off                    -> PP-D3a, PP-D3b, PP-D3c, PP-D3d
 #   lineRules(): home_path off                   -> PP-D1b, PP-D1c, PP-D4a, PP-D4b, PP-D4c, PP-D4d
 #   lineRules(): agent_type off                  -> PP-D5a, PP-D5b, PP-D5c, PP-D5e
-#   pathsLineFindings(): returns []              -> PP-C1, PP-D1a..PP-D1f, PP-O1a, PP-O1b, PP-O2
-#   applyExemptions(): every equal line open     -> PP-O1b
-#   applyExemptions(): no stale entry            -> PP-O2, PP-O3
-#   applyExemptions(): line text not compared    -> PP-O1c
+#   pathsLineFindings(): returns []              -> PP-C1, PP-D1a..PP-D1f, PP-O1a..PP-O1c, PP-R1 and all of PP-C2, PP-D2..D5, PP-R2 (2026-12-23)
+#   (applyExemptions() "every equal line open" has no case: the one entry left is paths_line, at most one per file. Measured 2026-12-23: suite green.)
+#   applyExemptions(): no stale entry            -> PP-O1c, PP-O2, PP-O3 (2026-12-23)
+#   applyExemptions(): line text not compared    -> PP-O1c (2026-12-23)
 #   parseRoot(): unknown-argument throw removed  -> PP-E1
 #   parseRoot(): --root value check removed      -> PP-E2
 #   onDisk(): catch returns ''                   -> PP-E3
@@ -83,16 +84,12 @@ pp_sum="$(node -e 'process.stdout.write(require(process.argv[1]).PATHS_LINE + "\
 # ---------- PP-C: a clean tree ----------
 pp_mini pp-c1
 pp_open_v="$PP_VERIFY:$(pp_lineno "$PP_T/$PP_VERIFY" 'Language:'): open paths_line (065)"
-pp_open_1="$PP_EXIT:$(pp_lineno "$PP_T/$PP_EXIT" 'ls-remote --heads origin'): open repo_meaning (066)"
-pp_open_2="$PP_EXIT:$(pp_lineno "$PP_T/$PP_EXIT" 'push origin --delete'): open repo_meaning (066)"
-PP_OPEN="$pp_open_v
-$pp_open_1
-$pp_open_2"
+PP_OPEN="$pp_open_v"
 PP_COUNT="$(find "$PP_T" -type f -name '*.md' | wc -l | tr -d ' ')"
 pp_run --root "$PP_T"
 [[ $PP_RC -eq 0 && "$PP_OUT" == "$PP_OPEN
 $PP_COUNT files, 0 findings" && -z "$PP_ERR" ]] \
-  && ok "PP-C1 clean tree: exit 0, the three open lines, the file count of the shell" \
+  && ok "PP-C1 clean tree: exit 0, the one open line, the file count of the shell" \
   || bad "PP-C1 (rc=$PP_RC out=$PP_OUT err=$PP_ERR)"
 
 # ---------- PP-D: one planted line per rule, as a difference to the unplanted copy ----------
@@ -228,28 +225,22 @@ pp_exact() {
 }
 
 pp_mini pp-o1a; pp_append "$PP_EXIT" '   git -C <repo> fetch origin'
-pp_exact "PP-O1a a third <repo> git line in 03-exit.md: that line only" "$PP_OPEN
+pp_exact "PP-O1a a <repo> git line in 03-exit.md: repo_meaning" "$PP_OPEN
 $PP_EXIT:$PP_N: repo_meaning
 $PP_COUNT files, 1 findings"
 pp_mini pp-o1b; pp_append "$PP_EXIT" '   git -C <repo> ls-remote --heads origin <branch>'
-pp_exact "PP-O1b a second copy of a listed line: one entry tolerates one line" "$PP_OPEN
+pp_exact "PP-O1b the old ls-remote line back in 03-exit.md: no entry tolerates it" "$PP_OPEN
 $PP_EXIT:$PP_N: repo_meaning
 $PP_COUNT files, 1 findings"
-pp_mini pp-o1c; plant "$PP_T/$PP_EXIT" "$PP_T/$PP_EXIT" 's = s.replace("worktree list --status=active", () => "worktree list --status=active; git -C <repo> fetch");'
-pp_exact "PP-O1c another <repo> line above the listed ones: only that line, the listed ones stay open" "$pp_open_v
-$PP_EXIT:$(pp_lineno "$PP_T/$PP_EXIT" 'worktree list --status=active'): repo_meaning
-$pp_open_1
-$pp_open_2
-$PP_COUNT files, 1 findings"
-pp_mini pp-o2; plant "$PP_T/$PP_EXIT" "$PP_T/$PP_EXIT" 's = s.replace("git -C <repo> ls-remote", "git -C <project_root> ls-remote");'
-pp_exact "PP-O2 one listed line corrected: stale_exemption" "$pp_open_v
-$PP_EXIT:0: stale_exemption
-$pp_open_2
-$PP_COUNT files, 1 findings"
+pp_mini pp-o1c; plant "$PP_T/$PP_VERIFY" "$PP_T/$PP_VERIFY" 's = s.replace("German trigger aliases supported.", "German trigger aliases work.");'
+pp_exact "PP-O1c the listed line with another text: paths_line and stale_exemption" "$PP_VERIFY:0: stale_exemption
+$PP_VERIFY:$(pp_lineno "$PP_T/$PP_VERIFY" 'Language:'): paths_line
+$PP_COUNT files, 2 findings"
+pp_mini pp-o2; a1_fx_rm_tree "$PP_T/$(dirname "$PP_VERIFY")"
+pp_exact "PP-O2 the listed file is gone: stale_exemption" "$PP_VERIFY:0: stale_exemption
+$((PP_COUNT - 1)) files, 1 findings"
 pp_mini pp-o3; pp_with_line "$PP_T/$PP_VERIFY"
 pp_exact "PP-O3 the listed skill gets the Paths line: stale_exemption" "$PP_VERIFY:0: stale_exemption
-$pp_open_1
-$pp_open_2
 $PP_COUNT files, 1 findings"
 
 # ---------- PP-T: the real tree after the change of the text ----------
@@ -306,7 +297,7 @@ pp_count="$(cd "$REPO_ROOT" && find skills agents _shared packs -type f -name '*
 pp_run
 pp_extra="$(printf '%s\n' "$PP_OUT" | sed '$d' | grep -vxF -e "$PP_OPEN")"
 [[ $PP_RC -eq 0 && -z "$pp_extra" && "${PP_OUT##*$'\n'}" == "$pp_count files, 0 findings" && -z "$PP_ERR" ]] \
-  && ok "PP-R1 real tree: exit 0, 0 findings, at most the three open lines of the spec table" \
+  && ok "PP-R1 real tree: exit 0, 0 findings, at most the one open line (065)" \
   || bad "PP-R1 (rc=$PP_RC extra=$pp_extra summary=${PP_OUT##*$'\n'} err=$PP_ERR)"
 
 # PP-R2: one old line per rule in a copy of the real tree: exactly one finding
@@ -325,22 +316,36 @@ pp_new "PP-R2e Paths line removed from a1-plan: one paths_line finding" \
 pp_tree pp-r2f; pp_append skills/a1-worktree/SKILL.md 'node <repo-name>/_shared/a1-tools.cjs worktree enter <id>'
 pp_new "PP-R2f the worktree CLI call below <repo-name>: one cli_path finding" "skills/a1-worktree/SKILL.md:$PP_N: cli_path"
 
-# PP-W: 03-exit.md is held by feature 066 and still says <repo> for the target project in two git lines. The override
-# in a1-worktree/SKILL.md stands exactly as long as those lines do, so it cannot go stale.
-pp_override() { # pp_override <tree> -> 0 when override and open lines match
-  pp_open_lines="$(grep -cF -- 'git -C <repo> ' "$1/$PP_EXIT")"
-  pp_over="$(awk '/^## /{f=/^## Origin cleanup \(Step 4\.5 of Exit\)$/} f' "$1/skills/a1-worktree/SKILL.md" \
-    | grep -cF -- 'in the two `git -C` lines of `workflows/03-exit.md` Step 4.5 (`ls-remote`, `push --delete`) the `repo` placeholder means `<project_root>`, never the a1-specforge install')"
-  if [[ "$pp_open_lines" -gt 0 ]]; then [[ "$pp_over" -eq 1 ]]; else [[ "$(grep -cF 'the `repo` placeholder means' "$1/skills/a1-worktree/SKILL.md")" -eq 0 ]]; fi
+# PP-W: the end state of 03-exit.md: no git -C <repo> line, no override in a1-worktree/SKILL.md, the retro goes to
+# the learning store only. The text of the remote delete lines is not pinned (they may move to a helper).
+pp_end_state() { # pp_end_state <tree> -> 0 when the tree is in the end state
+  pp_old="$(grep -cF -- 'git -C <repo> ' "$1/$PP_EXIT")"
+  pp_over="$(grep -cF -- 'the `repo` placeholder means' "$1/skills/a1-worktree/SKILL.md")"
+  pp_cache="$(grep -cF -- 'dev cache' "$1/$PP_EXIT")"
+  [[ "$pp_old" == 0 && "$pp_over" == 0 && "$pp_cache" == 0 ]]
 }
-pp_override "$REPO_ROOT" && ok "PP-W1 the Step 4.5 override stands exactly while 03-exit.md holds the open git lines" \
-  || bad "PP-W1 (open lines=$pp_open_lines override=$pp_over)"
-pp_tree pp-w2; plant "$PP_T/$PP_EXIT" "$PP_T/$PP_EXIT" 's = s.split("git -C <repo> ").join("git -C <project_root> ");'
-pp_override "$PP_T" && bad "PP-W2 (open lines corrected, override still accepted: open=$pp_open_lines override=$pp_over)" \
-  || ok "PP-W2 open lines corrected while the override stays: the pin fails"
-pp_tree pp-w3; plant "$PP_T/skills/a1-worktree/SKILL.md" "$PP_T/skills/a1-worktree/SKILL.md" 's = s.replace("the `repo` placeholder means", "the placeholder means");'
-pp_override "$PP_T" && bad "PP-W3 (override removed, still accepted: open=$pp_open_lines override=$pp_over)" \
-  || ok "PP-W3 the override removed while the open lines stay: the pin fails"
+pp_state() { printf 'old=%s override=%s cache=%s' "$pp_old" "$pp_over" "$pp_cache"; }
+pp_end_state "$REPO_ROOT" && ok "PP-W1 03-exit.md has no git -C <repo> line and names the learning store, SKILL.md holds no override" \
+  || bad "PP-W1 ($(pp_state))"
+pp_tree pp-w2; pp_append "$PP_EXIT" '   git -C <repo> push origin --delete <branch>'
+pp_end_state "$PP_T" && bad "PP-W2 (a git -C <repo> line came back, still accepted: $(pp_state))" \
+  || ok "PP-W2 a git -C <repo> line back in 03-exit.md: the pin fails"
+pp_tree pp-w3
+pp_append skills/a1-worktree/SKILL.md 'Override: in the two `git -C` lines the `repo` placeholder means `<project_root>`.'
+pp_end_state "$PP_T" && bad "PP-W3 (the override came back, still accepted: $(pp_state))" \
+  || ok "PP-W3 the override back in SKILL.md: the pin fails"
+
+# PP-W4: Step 4.5 binds <project_root> to the registry entry, above its first command block
+pp_bound() { # pp_bound <tree> -> 0 when the binding sentence stands there
+  pp_head="$(awk '/^## /{f=/^## Step 4\.5 /} f && /^ *```bash$/{exit} f' "$1/$PP_EXIT")"
+  [[ "$pp_head" == *'`<project_root>` here is the `repo_root` of this registry entry, as `worktree status <id>` prints it'* \
+    && "$pp_head" == *'never the current directory and never the a1-specforge install'* ]]
+}
+pp_bound "$REPO_ROOT" && ok "PP-W4 Step 4.5 binds <project_root> to the repo_root of the registry entry" \
+  || bad "PP-W4 (binding sentence missing above the first command block of Step 4.5)"
+pp_tree pp-w5; plant "$PP_T/$PP_EXIT" "$PP_T/$PP_EXIT" 's = s.replace("here is the `repo_root` of this registry entry", "is the project");'
+pp_bound "$PP_T" && bad "PP-W5 (binding sentence removed, still accepted)" \
+  || ok "PP-W5 the binding sentence removed from Step 4.5: the pin fails"
 
 # PP-S2: independent of the Check: the line stands once in the 18 skills and 12 agents of the spec, nowhere else
 pp_line="$(node -e 'process.stdout.write(require(process.argv[1]).PATHS_LINE)' "$PP_CHK" 2>/dev/null)"

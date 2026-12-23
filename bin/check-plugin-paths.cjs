@@ -3,7 +3,7 @@
 
 // check-plugin-paths — spec 062: instruction files resolve the CLI, the templates and the agents from the
 // installed plugin. Scanned: skills/**/*.md, agents/*.md, _shared/**/*.md, packs/**/*.md, without _learning.md.
-// Rules: paths_line, repo_meaning, cli_path, home_path, agent_type. Open lines of features 065 and 066 are listed in
+// Rules: paths_line, repo_meaning, cli_path, home_path, agent_type. Open lines of feature 065 are listed in
 // EXEMPTIONS (by file, rule and full line text) and printed as "open"; an entry that matches nothing is the finding
 // stale_exemption. Read-only, no fix mode.
 // Usage: check-plugin-paths.cjs [--root <dir>]   (default: the repo this script lies in)
@@ -19,8 +19,6 @@ const PATHS_LINE = '**Paths:** `<repo>` is the a1-specforge install: `${CLAUDE_P
 
 const EXEMPTIONS = [
   { holder: '065', file: 'skills/a1-verify/SKILL.md', rule: 'paths_line', text: 'Language: English-first; German trigger aliases supported.' },
-  { holder: '066', file: 'skills/a1-worktree/workflows/03-exit.md', rule: 'repo_meaning', text: '   git -C <repo> ls-remote --heads origin <branch>' },
-  { holder: '066', file: 'skills/a1-worktree/workflows/03-exit.md', rule: 'repo_meaning', text: '   git -C <repo> push origin --delete <branch>' },
 ];
 
 const SCAN_DIRS = [
