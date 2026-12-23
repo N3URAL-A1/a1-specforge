@@ -1,6 +1,6 @@
 'use strict';
 
-// `pr lane --pr <n> --repo <owner/name> --repo-dir <main clone dir> [--no-ci-evidence]` (spec 059 FR-001..FR-004 and FR-009, threats T1 to T3, roadmap 066, redesign A).
+// `pr lane --pr <n> --repo <owner/name> --repo-dir <main clone dir> [--no-ci-evidence]` (spec 059 FR-001..FR-004, FR-008 and FR-009, threats T1 to T3, roadmap 066, redesign A).
 // Decides from git objects only whether a PR may take the docs lane (a lane that starts no suites of the host's plan). The PR work tree is
 // NOT opened or read: the trusted caller names the main clone, and every read is a plumbing call against that clone's object store.
 //   - the repository must be in PR_LANE_REPOS (`repo_not_allowed`) and the clone must be plain (`repo_state_suspect`, pr-lane-repo-check.cjs);
@@ -42,6 +42,7 @@ const NO_CI_EVIDENCE_FLAG = 'no-ci-evidence';
 const CI_CONFIG_FILE = '.a1/verify.json';
 const CI_CONFIGURED = 'configured';
 const CI_NOT_CONFIGURED = 'not_configured';
+const NO_HINT_REASONS = Object.freeze(['ref_unresolved', 'diff_unreadable']); // the diff step could not read what it judges
 const MAX_ARG_LENGTH = 4096;
 const GH_MAX_BYTES = 1024 * 1024;
 const GH_CWD = '/';
@@ -101,7 +102,7 @@ function readLiveTip(repo, base, deadline) {
   return isSha(sha) ? sha : null;
 }
 
-const EMPTY_FACTS = Object.freeze({ head_sha: '', base_sha: '', base: '', base_oid: '' });
+const EMPTY_FACTS = Object.freeze({ head_sha: '', base_sha: '', base: '', base_oid: '', ci_evidence: CI_NOT_CONFIGURED });
 
 /** The compare of GitHub for a local `docs` verdict: the same verdict, or `full` with compare_unreadable / compare_mismatch. */
 function confirmWithGithub(run, entries, local) {
@@ -149,8 +150,9 @@ function ciEvidenceState(ctx, opts, tip, head) {
   return base !== null && readCiEvidence(ctx, head) === base ? CI_CONFIGURED : CI_NOT_CONFIGURED;
 }
 
-/** The whole decision: { lane, reason, files, head_sha, base_sha, base, base_oid, ci_evidence? } (absent means `not_configured`). */
+/** The whole decision: { lane, reason, files, head_sha, base_sha, base, base_oid, ci_evidence }, lane `full` / `disabled` when the switch is off. */
 function decide(opts) {
+  if (!PR_LANE_ENABLED) return { ...full('disabled'), ...EMPTY_FACTS };
   const deadline = diff.createDeadline(diff.LANE_DEADLINE_MS);
   if (!PR_LANE_REPOS.includes(opts.repo)) return { ...full('repo_not_allowed'), ...EMPTY_FACTS };
   let ctx = null;
@@ -176,7 +178,7 @@ function decideIn(ctx, opts, deadline) {
   if (problem !== '') return { ...full(problem), ...known };
   const verdict = decideDiff(Object.freeze({ ctx, opts, tip, head: pr.headOid, deadline }));
   // after the lane verdict, so that this hint never takes time from it
-  const ciEvidence = ciEvidenceState(ctx, opts, tip, pr.headOid);
+  const ciEvidence = NO_HINT_REASONS.includes(verdict.reason) ? CI_NOT_CONFIGURED : ciEvidenceState(ctx, opts, tip, pr.headOid);
   return { ...verdict, ...known, ci_evidence: ciEvidence };
 }
 
@@ -211,7 +213,7 @@ function parseArgs(args) {
 function render(v) {
   return {
     lane: v.lane, reason: v.reason, files: v.files, head_sha: v.head_sha, base_sha: v.base_sha, base: v.base, base_oid: v.base_oid,
-    ci_evidence: v.ci_evidence || CI_NOT_CONFIGURED, carry: 'none',
+    ci_evidence: v.ci_evidence, carry: 'none',
   };
 }
 
@@ -220,7 +222,7 @@ function cmdPrLane(rest) {
   try {
     if (process.env.A1_GH_BIN) process.stderr.write(`pr lane: gh from A1_GH_BIN=${process.env.A1_GH_BIN.replace(/[\u0000-\u001f\u007f]/g, '?')}\n`);
     const opts = parseArgs(rest);
-    const out = render(PR_LANE_ENABLED ? decide(opts) : { ...full('disabled'), ...EMPTY_FACTS });
+    const out = render(decide(opts));
     return emitExit(EXIT_OK, `${JSON.stringify(out)}\n`, `pr lane: ${out.lane} (${out.reason})\n`);
   } catch (e) {
     const reason = e && e.laneUsage ? e.message : 'internal';
@@ -228,4 +230,6 @@ function cmdPrLane(rest) {
   }
 }
 
+// decide(opts) is the entry of a direct caller: opts = { pr, repo, repoDir, noCiEvidence }. The caller validates them as parseArgs does (decide
+// does not) and passes noCiEvidence; the kill switch is applied inside.
 module.exports = { cmdPrLane, decide, classify, isInvalidPath, inAllowlist, ghRead, baseNameOk, PR_LANE_ENABLED, PR_LANE_BASES, PR_LANE_REPOS };
