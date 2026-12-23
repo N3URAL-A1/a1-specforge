@@ -113,7 +113,7 @@ if [ "$RC" -ne 0 ]; then echo "STOP: workflow budget exit=$RC (1 = a skill over 
 node <repo>/_shared/a1-tools.cjs test-fidelity --diff-base "$(git merge-base origin/<base> HEAD)" --phase pr-<n>; RC=$?
 if [ "$RC" -ne 0 ]; then echo "STOP: test-fidelity exit=$RC, no merge. Read status: findings -> findings[] (rule, file, line); no_scan -> hint and test_like."; exit "$RC"; fi
 node <repo>/_shared/a1-tools.cjs verify destructive-check --base origin/<base> --pr <n> --phase pr-<n>; RC=$?
-if [ "$RC" -ne 0 ]; then echo "STOP: verify destructive-check exit=$RC, no merge. Unguarded destructive test code in base or head: start 'pr merge-check' through the hull (refusal reason destructive_tests_bare)."; exit "$RC"; fi
+if [ "$RC" -ne 0 ]; then echo "STOP: verify destructive-check exit=$RC, no merge. 1 = unguarded code found, start 'pr merge-check' through the hull; 2 = read the reason in the output."; exit "$RC"; fi
 node <repo>/_shared/a1-tools.cjs pr merge-check --pr <n> --phase pr-<n>; RC=$?
 if [ "$RC" -ne 0 ]; then echo "STOP: pr merge-check exit=$RC, no merge. Read reasons[] on stdout."; exit "$RC"; fi
 ```

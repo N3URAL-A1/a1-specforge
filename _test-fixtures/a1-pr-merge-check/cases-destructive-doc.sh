@@ -1,6 +1,6 @@
 # Sourced by cases-destructive-gate.sh (its last line), spec 058-destructive-test-sandbox-gate, feature 065.
 # Not named run*.sh on purpose: .a1/verify.json expands `each: _test-fixtures/*/run*.sh`.
-# Header only after Wave 1: Wave 3 owns the body (registry row, 05-merge.md call site and paragraph, a1-verify one-liner: DG-DOC1 to DG-DOC5).
+# Doc checks of the gate: registry row, 05-merge.md call site and paragraph, a1-verify one-liner (DG-DOC1 to DG-DOC5).
 
 # ---------- DG-DOC1..DG-DOC6 (Wave 3, FR-001 and FR-011): registry row, 05-merge.md call site and paragraph, a1-verify line ----------
 # Strings only: the checks read the doc files and never run the subcommand. dd_checks <root> prints one result line per case, "label=value".
