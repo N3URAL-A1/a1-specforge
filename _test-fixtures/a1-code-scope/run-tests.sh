@@ -614,5 +614,90 @@ node "$TOOLS" code-scope claim --by 004-x --scope "src/idu" --file "$WORK/idu/.a
 assert_rc "id-warning-unreadable-roadmap-exit-0" 0 $? ""
 expect_eq "id-warning-unreadable-silent" "no" "$(grep -q 'not a product-CLI feature id' "$WORK/idu.err" && echo yes || echo no)"
 
+# fix code-scope-reclaim-drops-paths: a re-claim must not silently lose a stored path
+pd_setup() { # name stored-paths stage -> RF
+  RF="$WORK/drop-$1.json"
+  node "$TOOLS" code-scope claim --by fa --scope "$2" --file "$RF" >/dev/null 2>&1
+  [[ "$3" == started ]] || node "$TOOLS" code-scope stage --by fa --set "$3" --file "$RF" >/dev/null 2>&1
+  cp "$RF" "$RF.before"
+}
+pd_claim() { # new-paths [--replace] -> RC, OUT (stdout), ERR
+  OUT="$(node "$TOOLS" code-scope claim --by fa --scope "$1" --file "$RF" ${2:-} 2>"$RF.err")"; RC=$?
+  ERR="$(cat "$RF.err")"
+}
+pd_unchanged() { expect_eq "$1-file-byte-identical" "yes" "$(cmp -s "$RF" "$RF.before" && echo yes || echo no)"; }
+pd_refused() { # name expected-dropped-csv
+  assert_rc "$1-exit-1" 1 "$RC" "$OUT $ERR"
+  expect_eq "$1-status-and-dropped" "PATHS_DROPPED|$2" "$(rc_json "$OUT" 'j.status+"|"+j.dropped.join(",")')"
+  pd_unchanged "$1"
+}
+pd_stored() { rc_json "$(cat "$RF")" 'j.reservations[0].stage+"|"+j.reservations[0].paths.join(",")'; }
+pd_passed() { # name expected-"stage|paths"
+  assert_rc "$1-exit-0" 0 "$RC" "$OUT $ERR"
+  expect_eq "$1-stored" "$2" "$(pd_stored)"
+  expect_eq "$1-no-dropped-key" "undefined" "$(rc_json "$OUT" 'j.dropped')"
+}
+
+# the 066 case: many stored paths, claim with only new ones
+MANY="src/a.js,src/b.js,src/c.js,docs/d.md,docs/e.md,lib/f/"
+pd_setup many "$MANY" verify
+pd_claim "new/x.js,new/y.js,new/z.js"
+pd_refused "drop-all" "$MANY"
+expect_eq "drop-all-file-and-claim" "$RF|fa|new/x.js,new/y.js,new/z.js" "$(rc_json "$OUT" 'j.file+"|"+j.claim.by+"|"+j.claim.paths.join(",")')"
+for P in ${MANY//,/ } "full list" "--replace"; do
+  expect_eq "drop-all-stderr-names-$P" "yes" "$(grep -qF -e "$P" <<<"$ERR" && echo yes || echo no)"
+done
+expect_eq "drop-all-no-lock-left" "no" "$([[ -e "$RF.lock" ]] && echo yes || echo no)"
+
+pd_setup partial "src/a.js,src/b.js" review
+pd_claim "src/a.js,src/c.js"
+pd_refused "drop-partial" "src/b.js"
+
+pd_setup narrow "src/a/" review
+pd_claim "src/a/b.js"
+pd_refused "drop-dir-narrowed-to-file" "src/a/"
+
+pd_setup covered "src/a/b.js" review
+pd_claim "src/a/"
+pd_passed "covered-by-new-dir" "review|src/a/"
+
+pd_setup add "src/a.js" review
+pd_claim "src/a.js,src/b.js"
+pd_passed "addition" "review|src/a.js,src/b.js"
+
+pd_setup replace "src/a.js,src/b.js" verify
+pd_claim "src/c.js" --replace
+assert_rc "replace-exit-0" 0 "$RC" "$OUT $ERR"
+expect_eq "replace-dropped-listed" "OK|src/a.js,src/b.js" "$(rc_json "$OUT" 'j.status+"|"+j.dropped.join(",")')"
+expect_eq "replace-stored-stage-kept" "verify|src/c.js" "$(pd_stored)"
+
+pd_setup foreign "src/a.js" review
+node "$TOOLS" code-scope claim --by fb --scope "src/held.js" --file "$RF" >/dev/null 2>&1; cp "$RF" "$RF.before"
+for FLAG in --replace ""; do
+  pd_claim "src/held.js" "$FLAG"
+  assert_rc "conflict-wins${FLAG}-exit-1" 1 "$RC" "$OUT $ERR"
+  expect_eq "conflict-wins${FLAG}-status" "CONFLICT" "$(rc_json "$OUT" 'j.status')"
+  pd_unchanged "conflict-wins${FLAG}"
+done
+
+for ENDED in origin-cleanup done; do
+  pd_setup "ended-$ENDED" "src/a.js,src/b.js" "$ENDED"
+  pd_claim "src/c.js"
+  pd_passed "reclaim-after-$ENDED-fewer-paths" "started|src/c.js"
+done
+
+# glob: the new concrete file overlaps the stored glob but does not cover it
+pd_setup glob-stored "src/a/*.ts" review
+pd_claim "src/a/x.ts"
+pd_refused "drop-glob-narrowed-to-file" "src/a/*.ts"
+# glob on the new side: coverage unclear, so the stored path counts as lost
+pd_setup glob-new "src/a/b.js" review
+pd_claim "src/*/"
+pd_refused "drop-glob-directory-unclear" "src/a/b.js"
+# a stored glob entirely below a literal new directory is covered
+pd_setup glob-covered "src/a/*.ts" review
+pd_claim "src/a/"
+pd_passed "glob-covered-by-literal-dir" "review|src/a/"
+
 echo "code-scope fixtures: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]
