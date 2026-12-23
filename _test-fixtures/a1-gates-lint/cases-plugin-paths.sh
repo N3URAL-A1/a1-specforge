@@ -10,15 +10,16 @@
 #   one word of the Paths line changed in agents/a1-pablo-planner.md -> PP-R1, PP-S2
 #   (PP-C2 and PP-D* also fail then: their base is a copy of the real tree.)
 #
-# RED proof, measured 2026-12-22 (one edit of bin/check-plugin-paths.cjs each, suite run, file restored):
-#   lineRules(): repo_meaning off                -> PP-D1b, PP-D1c, PP-D2a, PP-O1a, PP-O1b
+# RED proof, measured 2026-12-22 (one edit of bin/check-plugin-paths.cjs each, suite run, file restored). Rows marked
+# (to be measured) were changed for spec 066 and have no measurement yet:
+#   lineRules(): repo_meaning off                -> PP-D1b, PP-D1c, PP-D2a, PP-O1a, PP-O1b (to be measured)
 #   lineRules(): cli_path off                    -> PP-D3a, PP-D3b, PP-D3c, PP-D3d
 #   lineRules(): home_path off                   -> PP-D1b, PP-D1c, PP-D4a, PP-D4b, PP-D4c, PP-D4d
 #   lineRules(): agent_type off                  -> PP-D5a, PP-D5b, PP-D5c, PP-D5e
-#   pathsLineFindings(): returns []              -> PP-C1, PP-D1a..PP-D1f, PP-O1a, PP-O1b, PP-O1c
-#   (applyExemptions() "every equal line open" has no case: the one entry left is paths_line, at most one per file.)
-#   applyExemptions(): no stale entry            -> PP-O2, PP-O3
-#   applyExemptions(): line text not compared    -> PP-O1c
+#   pathsLineFindings(): returns []              -> PP-C1, PP-D1a..PP-D1f, PP-O1a, PP-O1b, PP-O1c (to be measured)
+#   (applyExemptions() "every equal line open" has no case: the one entry left is paths_line, at most one per file. To be measured.)
+#   applyExemptions(): no stale entry            -> PP-O1c, PP-O2, PP-O3 (to be measured)
+#   applyExemptions(): line text not compared    -> PP-O1c (to be measured)
 #   parseRoot(): unknown-argument throw removed  -> PP-E1
 #   parseRoot(): --root value check removed      -> PP-E2
 #   onDisk(): catch returns ''                   -> PP-E3
@@ -333,6 +334,18 @@ pp_tree pp-w3
 pp_append skills/a1-worktree/SKILL.md 'Override: in the two `git -C` lines the `repo` placeholder means `<project_root>`.'
 pp_end_state "$PP_T" && bad "PP-W3 (the override came back, still accepted: $(pp_state))" \
   || ok "PP-W3 the override back in SKILL.md: the pin fails"
+
+# PP-W4: Step 4.5 binds <project_root> to the registry entry, above its first command block
+pp_bound() { # pp_bound <tree> -> 0 when the binding sentence stands there
+  pp_head="$(awk '/^## /{f=/^## Step 4\.5 /} f && /^ *```bash$/{exit} f' "$1/$PP_EXIT")"
+  [[ "$pp_head" == *'`<project_root>` here is the `repo_root` of this registry entry, as `worktree status <id>` prints it'* \
+    && "$pp_head" == *'never the current directory and never the a1-specforge install'* ]]
+}
+pp_bound "$REPO_ROOT" && ok "PP-W4 Step 4.5 binds <project_root> to the repo_root of the registry entry" \
+  || bad "PP-W4 (binding sentence missing above the first command block of Step 4.5)"
+pp_tree pp-w5; plant "$PP_T/$PP_EXIT" "$PP_T/$PP_EXIT" 's = s.replace("here is the `repo_root` of this registry entry", "is the project");'
+pp_bound "$PP_T" && bad "PP-W5 (binding sentence removed, still accepted)" \
+  || ok "PP-W5 the binding sentence removed from Step 4.5: the pin fails"
 
 # PP-S2: independent of the Check: the line stands once in the 18 skills and 12 agents of the spec, nowhere else
 pp_line="$(node -e 'process.stdout.write(require(process.argv[1]).PATHS_LINE)' "$PP_CHK" 2>/dev/null)"
