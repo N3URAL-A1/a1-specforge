@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { parseNestedFrontmatter, serializeNestedFrontmatter, parseFlags, fail, nowIso } = require('./io.cjs');
 const { emitExit } = require('./emit-exit.cjs');
-const { acquireReservationsLock, exitWithLock, failWithLock, writeAllOrNothing, loadReservations, reservationsFile, emitExitWithLock } = require('./locks.cjs');
+const { acquireReservationsLock, exitWithLock, failWithLock, releaseReservationsLock, writeAllOrNothing, loadReservations, reservationsFile, emitExitWithLock } = require('./locks.cjs');
 const { usage } = require('./help.cjs');
 const { productMirrorHook } = require('./vault-product-hook.cjs');
 const { CODE_SCOPE_STAGES } = require('./code-scope.cjs');
@@ -38,6 +38,16 @@ function cmdProductStatus(args) {
   const modulesSummary = mods.modulesSummary(fm, features);
   const outWithModules = modulesSummary === null ? out : { ...out, modules: modulesSummary };
   emitExit(0, JSON.stringify(outWithModules, null, 2) + '\n', '');
+}
+
+/** loadReservations inside a product transaction: an unreadable registry releases the product lock before the error leaves. */
+function loadReservationsUnder(lockPath, file) {
+  try {
+    return loadReservations(file);
+  } catch (e) {
+    releaseReservationsLock(lockPath);
+    throw e;
+  }
 }
 
 function cmdProductStage(args) {
@@ -129,23 +139,21 @@ function cmdProductStage(args) {
   // code_scope reservation exists for this feature id).
   const reservationsFilePath = path.join(process.cwd(), '.a1', 'reservations.json');
   let updatedReservationsData = null;
-  if (fs.existsSync(reservationsFilePath)) {
-    const resData = loadReservations(reservationsFilePath);
-    const resIdx = resData.reservations.findIndex((r) => r.type === 'code_scope' && r.by === id);
-    if (resIdx !== -1) {
-      const resExisting = resData.reservations[resIdx];
-      const resCurrentIdx = CODE_SCOPE_STAGES.indexOf(resExisting.stage);
-      const resNextIdx = CODE_SCOPE_STAGES.indexOf(targetStage);
-      // Mirror the SAME stage value ROADMAP just decided — do not re-derive
-      // a divergent forward-only decision here, just skip mirroring if this
-      // reservation is somehow already ahead (defensive; should not happen
-      // in practice since ROADMAP is the source of truth for this command).
-      if (resCurrentIdx === -1 || resNextIdx >= resCurrentIdx) {
-        const updatedRes = { ...resExisting, stage: targetStage };
-        updatedReservationsData = {
-          reservations: resData.reservations.map((r, i3) => (i3 === resIdx ? updatedRes : r)),
-        };
-      }
+  const resData = loadReservationsUnder(lockPath, reservationsFilePath);
+  const resIdx = resData.reservations.findIndex((r) => r.type === 'code_scope' && r.by === id);
+  if (resIdx !== -1) {
+    const resExisting = resData.reservations[resIdx];
+    const resCurrentIdx = CODE_SCOPE_STAGES.indexOf(resExisting.stage);
+    const resNextIdx = CODE_SCOPE_STAGES.indexOf(targetStage);
+    // Mirror the SAME stage value ROADMAP just decided — do not re-derive
+    // a divergent forward-only decision here, just skip mirroring if this
+    // reservation is somehow already ahead (defensive; should not happen
+    // in practice since ROADMAP is the source of truth for this command).
+    if (resCurrentIdx === -1 || resNextIdx >= resCurrentIdx) {
+      const updatedRes = { ...resExisting, stage: targetStage };
+      updatedReservationsData = {
+        reservations: resData.reservations.map((r, i3) => (i3 === resIdx ? updatedRes : r)),
+      };
     }
   }
 
@@ -270,7 +278,7 @@ function cmdProductCancel(args) {
   if (featureMd !== null) writes.push(featureMd);
   const dependents = updatedFeatures.filter((f) => f.id !== id && f.status !== 'done' && f.status !== 'cancelled' && (f.depends_on || []).includes(id)).map((f) => f.id);
   // a code_scope reservation held by the cancelled feature is listed with the release command, never released here
-  const held = loadReservations(reservationsFile({})).reservations.filter((r) => r && r.type === 'code_scope' && r.by === id)
+  const held = loadReservationsUnder(lockPath, reservationsFile({})).reservations.filter((r) => r && r.type === 'code_scope' && r.by === id)
     .map((r) => ({ type: r.type, by: r.by, paths: Array.isArray(r.paths) ? r.paths : [], stage: r.stage === undefined ? null : r.stage, hint: `code-scope release --by ${id}` }));
   const hints = [...dependents.map((d) => `product edit --by ${d} --depends-on <ids>`), ...held.map((r) => r.hint)];
   const vaultMirror = writeAllOrNothing(lockPath, writes, 'product cancel', productMirrorHook(dir));
@@ -323,13 +331,9 @@ function cmdProductMarkers(args) {
   }
 
   const reservationsFilePath = path.join(process.cwd(), '.a1', 'reservations.json');
-  let reservationsById = new Map();
-  if (fs.existsSync(reservationsFilePath)) {
-    const resData = loadReservations(reservationsFilePath);
-    reservationsById = new Map(
-      resData.reservations.filter((r) => r.type === 'code_scope').map((r) => [r.by, r])
-    );
-  }
+  const reservationsById = new Map(
+    loadReservations(reservationsFilePath).reservations.filter((r) => r.type === 'code_scope').map((r) => [r.by, r])
+  );
 
   for (const f of features) {
     if (f.status === 'in-flight' && !reservationsById.has(f.id)) {

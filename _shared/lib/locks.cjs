@@ -23,15 +23,53 @@ function reservationsFile(flags) {
   return flags.file ? path.resolve(flags.file) : path.join(process.cwd(), '.a1', 'reservations.json');
 }
 
-function loadReservations(file) {
-  if (!fs.existsSync(file)) return { reservations: [] };
+/** The typed error for a registry that exists but cannot be used. It never
+ * carries file content. A1_INPUT: the dispatcher reports it and exits 2. The
+ * caller cannot go on, so this file's own registry lock is released here (a
+ * no-op when not held); a caller holding another lock releases that itself. */
+function unreadableReservations(file, reason) {
+  releaseReservationsLock(`${file}.lock`);
+  const err = new Error(
+    `cannot use the reservations registry ${file}: ${reason}. ` +
+      'To fix, resolve the conflict or restore the file from git, then repeat'
+  );
+  err.code = 'A1_INPUT';
+  err.reservationsUnreadable = true;
+  return err;
+}
+
+function isSymbolicLink(file) {
   try {
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (!parsed || !Array.isArray(parsed.reservations)) return { reservations: [] };
-    return parsed;
+    return fs.lstatSync(file).isSymbolicLink();
   } catch (_e) {
-    return { reservations: [] };
+    return false;
   }
+}
+
+/** The registry in `file`. Only a missing file is an empty registry; anything
+ * else that cannot be read as one throws (unreadableReservations), so no
+ * command overwrites it or answers "no conflict" from it. */
+function loadReservations(file) {
+  let text;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch (e) {
+    // A dangling symlink reads as ENOENT too, but the name is taken.
+    if (e.code === 'ENOENT' && !isSymbolicLink(file)) return { reservations: [] };
+    const reason = e.code === 'ENOENT' ? 'it is a symbolic link to a missing target' : `read failed (${e.code})`;
+    throw unreadableReservations(file, reason);
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch (_e) {
+    // The parser's message quotes the content, so it is not passed on.
+    throw unreadableReservations(file, text.trim() === '' ? 'the file is empty' : 'it is not valid JSON');
+  }
+  if (!parsed || !Array.isArray(parsed.reservations)) {
+    throw unreadableReservations(file, 'it has no "reservations" array');
+  }
+  return parsed;
 }
 
 function writeJsonAtomic(file, data) {
