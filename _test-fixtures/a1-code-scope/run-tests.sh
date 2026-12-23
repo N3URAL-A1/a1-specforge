@@ -614,5 +614,155 @@ node "$TOOLS" code-scope claim --by 004-x --scope "src/idu" --file "$WORK/idu/.a
 assert_rc "id-warning-unreadable-roadmap-exit-0" 0 $? ""
 expect_eq "id-warning-unreadable-silent" "no" "$(grep -q 'not a product-CLI feature id' "$WORK/idu.err" && echo yes || echo no)"
 
+# fix code-scope-reclaim-drops-paths: a re-claim must not silently lose a stored path
+pd_setup() { # name stored-paths stage -> RF
+  RF="$WORK/drop-$1.json"
+  node "$TOOLS" code-scope claim --by fa --scope "$2" --file "$RF" >/dev/null 2>&1
+  [[ "$3" == started ]] || node "$TOOLS" code-scope stage --by fa --set "$3" --file "$RF" >/dev/null 2>&1
+  cp "$RF" "$RF.before"
+}
+pd_claim() { # new-paths [--replace] -> RC, OUT (stdout), ERR
+  OUT="$(node "$TOOLS" code-scope claim --by fa --scope "$1" --file "$RF" ${2:-} 2>"$RF.err")"; RC=$?
+  ERR="$(cat "$RF.err")"
+}
+pd_unchanged() { expect_eq "$1-file-byte-identical" "yes" "$(cmp -s "$RF" "$RF.before" && echo yes || echo no)"; }
+pd_refused() { # name expected-dropped-csv
+  assert_rc "$1-exit-1" 1 "$RC" "$OUT $ERR"
+  expect_eq "$1-status-and-dropped" "PATHS_DROPPED|$2" "$(rc_json "$OUT" 'j.status+"|"+j.dropped.join(",")')"
+  pd_unchanged "$1"
+}
+pd_stored() { rc_json "$(cat "$RF")" 'j.reservations[0].stage+"|"+j.reservations[0].paths.join(",")'; }
+pd_passed() { # name expected-"stage|paths"
+  assert_rc "$1-exit-0" 0 "$RC" "$OUT $ERR"
+  expect_eq "$1-stored" "$2" "$(pd_stored)"
+  expect_eq "$1-no-dropped-key" "undefined" "$(rc_json "$OUT" 'j.dropped')"
+}
+
+# the 066 case: many stored paths, claim with only new ones
+MANY="src/a.js,src/b.js,src/c.js,docs/d.md,docs/e.md,lib/f/"
+pd_setup many "$MANY" verify
+pd_claim "new/x.js,new/y.js,new/z.js"
+pd_refused "drop-all" "$MANY"
+expect_eq "drop-all-file-and-claim" "$RF|fa|new/x.js,new/y.js,new/z.js" "$(rc_json "$OUT" 'j.file+"|"+j.claim.by+"|"+j.claim.paths.join(",")')"
+for P in ${MANY//,/ } "full list" "--replace"; do
+  expect_eq "drop-all-stderr-names-$P" "yes" "$(grep -qF -e "$P" <<<"$ERR" && echo yes || echo no)"
+done
+expect_eq "drop-all-no-lock-left" "no" "$([[ -e "$RF.lock" ]] && echo yes || echo no)"
+
+pd_setup partial "src/a.js,src/b.js" review
+pd_claim "src/a.js,src/c.js"
+pd_refused "drop-partial" "src/b.js"
+
+pd_setup narrow "src/a/" review
+pd_claim "src/a/b.js"
+pd_refused "drop-dir-narrowed-to-file" "src/a/"
+
+pd_setup covered "src/a/b.js" review
+pd_claim "src/a/"
+pd_passed "covered-by-new-dir" "review|src/a/"
+
+pd_setup add "src/a.js" review
+pd_claim "src/a.js,src/b.js"
+pd_passed "addition" "review|src/a.js,src/b.js"
+
+pd_setup replace "src/a.js,src/b.js" verify
+pd_claim "src/c.js" --replace
+assert_rc "replace-exit-0" 0 "$RC" "$OUT $ERR"
+expect_eq "replace-dropped-listed" "OK|src/a.js,src/b.js" "$(rc_json "$OUT" 'j.status+"|"+j.dropped.join(",")')"
+expect_eq "replace-stored-stage-kept" "verify|src/c.js" "$(pd_stored)"
+
+pd_setup foreign "src/a.js" review
+node "$TOOLS" code-scope claim --by fb --scope "src/held.js" --file "$RF" >/dev/null 2>&1; cp "$RF" "$RF.before"
+for FLAG in --replace ""; do
+  pd_claim "src/held.js" "$FLAG"
+  assert_rc "conflict-wins${FLAG}-exit-1" 1 "$RC" "$OUT $ERR"
+  expect_eq "conflict-wins${FLAG}-status" "CONFLICT" "$(rc_json "$OUT" 'j.status')"
+  pd_unchanged "conflict-wins${FLAG}"
+done
+
+for ENDED in origin-cleanup done; do
+  pd_setup "ended-$ENDED" "src/a.js,src/b.js" "$ENDED"
+  pd_claim "src/c.js"
+  pd_passed "reclaim-after-$ENDED-fewer-paths" "started|src/c.js"
+done
+
+# glob: the new concrete file overlaps the stored glob but does not cover it
+pd_setup glob-stored "src/a/*.ts" review
+pd_claim "src/a/x.ts"
+pd_refused "drop-glob-narrowed-to-file" "src/a/*.ts"
+# glob on the new side: coverage unclear, so the stored path counts as lost
+pd_setup glob-new "src/a/b.js" review
+pd_claim "src/*/"
+pd_refused "drop-glob-directory-unclear" "src/a/b.js"
+# a stored glob entirely below a literal new directory is covered
+pd_setup glob-covered "src/a/*.ts" review
+pd_claim "src/a/"
+pd_passed "glob-covered-by-literal-dir" "review|src/a/"
+
+# a re-claim without the trailing "/" keeps the stored directory signal
+pd_setup dirsig "docs/v1.2/" review
+pd_claim "docs/v1.2,src/new.js"
+pd_passed "dir-signal-kept" "review|docs/v1.2/,src/new.js"
+OUT="$(node "$TOOLS" code-scope claim --by fb --scope '**/a.md' --file "$RF" 2>&1)"
+assert_rc "dir-signal-kept-foreign-glob-exit-1" 1 $? "$OUT"
+expect_eq "dir-signal-kept-foreign-glob-conflicts" "yes" "$(grep -q '"status": "CONFLICT"' <<<"$OUT" && echo yes || echo no)"
+
+pd_setup dirsig-replace "docs/v1.2/" review
+pd_claim "docs/v1.2,src/new.js" --replace
+assert_rc "dir-signal-replace-exit-0" 0 "$RC" "$OUT $ERR"
+expect_eq "dir-signal-replace-dropped-listed" "docs/v1.2/" "$(rc_json "$OUT" 'j.dropped.join(",")')"
+expect_eq "dir-signal-replace-caller-spelling" "review|docs/v1.2,src/new.js" "$(pd_stored)"
+
+pd_setup dirsig-ended "docs/v1.2/" done
+pd_claim "docs/v1.2,src/new.js"
+pd_passed "dir-signal-not-carried-after-done" "started|docs/v1.2,src/new.js"
+
+# --replace on a key-identical list still drops a stored directory signal
+pd_setup same-replace "docs/v1.2/" review
+pd_claim "docs/v1.2" --replace
+assert_rc "identical-replace-exit-0" 0 "$RC" "$OUT $ERR"
+expect_eq "identical-replace-dropped-listed" "docs/v1.2/" "$(rc_json "$OUT" 'j.dropped.join(",")')"
+expect_eq "identical-replace-narrowed" "review|docs/v1.2" "$(pd_stored)"
+
+pd_setup same-replace-plain "docs/v1.2/,src/a.js" review
+pd_claim "docs/v1.2/,src/a.js" --replace
+pd_passed "identical-replace-plain-list" "review|docs/v1.2/,src/a.js"
+expect_eq "identical-replace-plain-idempotent" "true" "$(rc_json "$OUT" 'j.idempotent')"
+pd_unchanged "identical-replace-plain"
+
+# an ended claim takes neither the identical nor the widening shortcut
+for ENDED in origin-cleanup done; do
+  pd_setup "ended-same-$ENDED" "src/a.js,docs/v1.2" "$ENDED"
+  pd_claim "src/a.js,docs/v1.2"
+  pd_passed "identical-after-$ENDED" "started|src/a.js,docs/v1.2"
+  OUT="$(node "$TOOLS" code-scope stage --by fa --set complete --file "$RF" 2>&1)"
+  assert_rc "identical-after-$ENDED-stage-complete" 0 $? "$OUT"
+
+  pd_setup "ended-widen-$ENDED" "docs/v1.2" "$ENDED"
+  pd_claim "docs/v1.2/"
+  pd_passed "widening-after-$ENDED" "started|docs/v1.2/"
+
+  pd_setup "ended-conflict-$ENDED" "docs/v1.2" "$ENDED"
+  node "$TOOLS" code-scope claim --by fb --scope '**/x' --file "$RF" >/dev/null 2>&1; cp "$RF" "$RF.before"
+  pd_claim "docs/v1.2/"
+  assert_rc "conflict-after-$ENDED-exit-1" 1 "$RC" "$OUT $ERR"
+  expect_eq "conflict-after-$ENDED-status" "CONFLICT" "$(rc_json "$OUT" 'j.status')"
+  pd_unchanged "conflict-after-$ENDED"
+
+  # the CLI refuses such a pair, so the foreign entry is written into the registry directly
+  pd_setup "ended-same-conflict-$ENDED" "src/a.js" "$ENDED"
+  node -e '
+    const fs = require("fs"); const file = process.argv[1];
+    const data = JSON.parse(fs.readFileSync(file, "utf8"));
+    const foreign = { type: "code_scope", by: "fb", paths: ["src/a.js"], at: "2026-10-15T00:00:00Z", stage: "started" };
+    fs.writeFileSync(file, JSON.stringify({ reservations: [...data.reservations, foreign] }));
+  ' "$RF"
+  cp "$RF" "$RF.before"
+  pd_claim "src/a.js"
+  assert_rc "identical-conflict-after-$ENDED-exit-1" 1 "$RC" "$OUT $ERR"
+  expect_eq "identical-conflict-after-$ENDED-status" "CONFLICT" "$(rc_json "$OUT" 'j.status')"
+  pd_unchanged "identical-conflict-after-$ENDED"
+done
+
 echo "code-scope fixtures: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]

@@ -47,13 +47,15 @@ assert_eq "X1 the fixture origin is restored" "$(git -C "$REPO58" config --get r
 # --- X3: byte pins (FR-017). sha256 of the base commit's files (git show of the merge base 7e33164); a change to one of them is a plan violation. ---
 # Updated by spec 042 (wave 0, FR-002): _shared/lib/owner-ask.cjs calls the shared session id helper of owner-text.cjs; its pin is the bytes after that change. Every other line is the base.
 # Updated by backlog 2 (2026-12-16): _shared/lib/owner-audit.cjs gains the event `clear_gate` (the audit line of `owner clear-gate`); the pin is the bytes after that one-word change in EVENTS.
+# Updated by spec 061-agent-blocked-stop-rule (2026-12-22): agents/a1-rene-requirement-engineer.md ends with the rule "Blocked: stop and report"; its pin is the base file plus that section.
+# Updated by spec 062-plugin-path-resolution (2026-12-22): 03-clarify.md names the agents with the plugin prefix and uses <project_root>; Rene carries the Paths line.
 xp_pin58() { # <file> <sha256> — true when the file exists and has this sha256 (read only)
   local got; got="$(sha256sum "$1" 2>/dev/null | cut -c1-64)"
   [[ -n "$got" && "$got" == "$2" ]]
 }
 PINS58="3487a06f4b20eac83a5e4e779e1a9f40a0ac2ee011a4a7a73f9d8c84b562150f hooks/hooks.json
-056fdfe87ad7b1dd5196f2fe99f3844b3d7e410befa5373161ea4f1c30f7d3ac skills/a1-new-feature/workflows/03-clarify.md
-495d02c491727dc18547cb7d3cfaba7ce4b484cff033c189cd74de02965ad6e9 agents/a1-rene-requirement-engineer.md
+552d0e93a293aaf8d45f77e342f044c764236be4c219b2faa94ff21c0b8c0b58 skills/a1-new-feature/workflows/03-clarify.md
+d5534746e9756eb67793137e12b6e804304cac9c9cc01d65aaee00c1aec0c861 agents/a1-rene-requirement-engineer.md
 7518c7f71b3fb3996dbebeba2b7e0871273defab801eb84320fc7dcaae4a77d3 _shared/lib/xprov-hook-rules.cjs
 a281424c0e28472e8d756b85c073cc169f25deb71c291e216225985a3ef3c4c3 _shared/lib/xprov-consent-marker.cjs
 632eb3be62e31cf089cd7b59359481df373bfd30de012dce6630d7ca09fa9430 _shared/lib/owner-ask.cjs
@@ -145,6 +147,9 @@ mut58 "vodafone check removed at the claim" T14b $CCL 'if (vf !== null) return f
 mut58 "buildFor refusal unchecked at the ask" T14c $ASK 'if (!b.ok) return refuseAudited(b.reason, b.detail);' ''
 mut58 "foreign-owned transcript accepted" T15c $OV "if (strict && !ownRegularFile(file)) return refusal('peer_mismatch', ctx);" ''
 mut58 "symlinked transcript followed (owner-verify lstat and O_NOFOLLOW both removed)" T15b $OV "if (strict && !ownRegularFile(file)) return refusal('peer_mismatch', ctx);" '' _shared/lib/owner-transcript.cjs 'F.O_RDONLY | F.O_NOFOLLOW | F.O_NONBLOCK' 'F.O_RDONLY | F.O_NONBLOCK'
+mut58 "unterminated tail handed to the line check" T15d _shared/lib/owner-transcript.cjs 'return { ok: true };   // an unterminated tail' 'if (pending.length > 0) { const r = onLine(Buffer.concat(pending)); if (r) return r; }
+  return { ok: true };   // an unterminated tail'
+mut58 "terminated non-object line accepted" T15e _shared/lib/owner-transcript.cjs "if (!isObject(entry)) return fail('malformed');" ''
 mut58 "gate does not compare the Oskar fields" T16a _shared/lib/xprov-request-gate.cjs 'if (oskarDiffers.length > 0) return unverified(' 'if (false) return unverified('
 mut58 "gate does not require the chain line" T16b,T16c _shared/lib/xprov-request-gate.cjs "if (v.state !== AU.STATE.OK || line === null) return unverified(v.why || 'the audit line of the request is not in the chain');" ''
 mut58 "answer record bound to another qid accepted (store and verify compare removed)" R1 _shared/lib/owner-store.cjs "return r.ok && r.record.qid !== qid ? fail('bad_record') : r;" 'return r;' $OV "if (rec.qid !== qid) return refusal('qid_mismatch', q.ctx);" ''

@@ -41,7 +41,7 @@ allowed-tools:
 
 # a1-analyze — Project Analysis Pipeline (Scope → Report)
 
-Language: English-first; German trigger aliases supported.
+Language: English-first; German trigger aliases supported. **Paths:** `<repo>` is the a1-specforge install: `${CLAUDE_PLUGIN_ROOT}`. If this shows a variable name instead of a path, use the output of `cd -P ~/.claude/skills/_shared/.. && pwd`. Put the absolute path in before you run a command or write a brief, also in files you read later. `_shared/...` means `<repo>/_shared/...`, `templates/...` means `<repo>/skills/<this skill>/templates/...`. `<project_root>` is the root of the project you work on. If `<repo>/_shared/a1-tools.cjs` does not exist, stop and report.
 
 This skill is a thin orchestrator. The phase logic lives in `workflows/`. The
 shared CLI helper (`<repo>/_shared/a1-tools.cjs`) handles deterministic
@@ -146,12 +146,12 @@ Override via env var `A1_VAULT_ROOT` if testing.
 |---|---|---|
 | 1 Scope | — (the skill itself) | — |
 | 2 Discover | — (CLI helper only) | `_shared/a1-tools.cjs analyze discover` |
-| 3 Analyze | a1-reinhard-reviewer, a1-alex-architekt, a1-ludwig-legal, a1-walter-web-developer, a1-aik-ai-engineer, a1-marco-mapper + **always-on lanes:** `code-simplifier` (read-only), security lane owned by `a1-samuel-security` | `~/.claude/agents/*.md` (see `agents/*-link.md`); `code-simplifier` plugin; `a1-samuel-security` (fallback: built-in `security-review` skill) |
+| 3 Analyze | a1-reinhard-reviewer, a1-alex-architekt, a1-ludwig-legal, a1-walter-web-developer, a1-aik-ai-engineer, a1-marco-mapper + **always-on lanes:** `code-simplifier` (read-only), security lane owned by `a1-samuel-security` | `a1-specforge:a1-<agent>`; `code-simplifier` plugin; `a1-samuel-security` (fallback: built-in `security-review` skill) |
 | 4 Synthesize | — (the skill itself) | — |
 | 5 Report | — (the skill itself) | — |
 
 Sub-agents are spawned via the Agent tool with the `subagent_type` matching the
-agent name (e.g. `subagent_type: "a1-reinhard-reviewer"`). The brief is
+agent name (e.g. `subagent_type: "a1-specforge:a1-reinhard-reviewer"`). The brief is
 constructed from `templates/agent-brief-template.md` and provides Project
 Context (Discover output), Focus, Output-Contract, and Out-of-Scope. They MUST
 return findings in the contract schema; the skill rejects anything else and
@@ -192,8 +192,8 @@ into code.
   diffs it after. Any on-disk change is a hard breach → revert, discard findings,
   BLOCKER Notes entry. (If the tree is not a git repo, the tripwire can't run —
   Notes must say the lane was prompt-only guarded.)
-- The Retro in Phase 5 (Report) is MANDATORY on every run, writes to the local
-  cache + canonical Vault, and offers `a1-evolve` at every 5th entry. See the
+- The Retro in Phase 5 (Report) is MANDATORY on every run, writes to the
+  learning store, and offers `a1-evolve` at every 5th entry. See the
   Self-learning loop section for the canonical statement — do not skip it.
 - Auto-dispatch in Phase 3 is allowed because sub-agents are read-only. No user
   approval needed before each dispatch.
@@ -203,7 +203,7 @@ into code.
 - User-facing output language: see `_shared/language-policy.md` (artifacts English,
   conversation in the user's language).
 - One question per turn in Phase 1 (Scope). Max 2 clarifying questions.
-- Sub-agents are referenced via `agents/<name>-link.md`, never redefined here.
+- Sub-agents are spawned as `a1-specforge:a1-<agent>`, never redefined here.
 - Analyses in `cancelled` status keep their date+focus+suffix slot; it is not
   recycled.
 
@@ -226,7 +226,7 @@ self-learning system so that what an analysis surfaces gets carried into future
 implementations:
 
 1. **Retro (Phase 5, mandatory)** — every run appends a structured entry to
-   `_learning.md` (cache) and the learning store's `pattern/a1-learnings/a1-analyze.md`
+   the learning store's `pattern/a1-learnings/a1-analyze.md`
    (canonical; defaults to repo-local `.a1/learnings/`, set `A1_VAULT_ROOT` for an
    external vault), tagged with `issue_classes` including `simplification_opportunity`
    and `security_vuln` from the two always-on lanes.

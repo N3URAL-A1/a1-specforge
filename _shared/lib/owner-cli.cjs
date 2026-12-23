@@ -16,7 +16,7 @@
 //               bad_source, bad_choice, store_unsafe, and for a consent-request question bad_reason, secret_refused, delegation_missing, delegation_mismatch) · 2 usage
 //   verify      0  ONLY on accept (`verified` + `decision=...` on stdout, question consumed); 1 with exactly one reason from the fixed
 //               list (no_question, no_answer_record, qid_mismatch, question_tampered, expired, withdrawn,
-//               already_used, not_oskar, pin_mismatch, peer_mismatch, bad_source, store_unsafe, consent_class (a consent-request question: only the claim takes it), busy [retryable]); 2 usage
+//               already_used, not_oskar, pin_mismatch, peer_mismatch, transcript_too_large and transcript_malformed [both terminal for that transcript], bad_source, store_unsafe, consent_class (a consent-request question: only the claim takes it), busy [retryable]); 2 usage
 //   pin <id>    0 pinned · 5 not_oskar (F1 does not hold; stdout `not_oskar`) · 1 refused (bad_id, store_unsafe, write_failed) · 2 usage
 //   pin --check 0 `pinned id=<id> pane_pid=<pid> live` · 5 not_oskar · 1 not_pinned, pin_stale, store_unsafe · 2 usage (--check with an id, --self or an extra argument)   [spec 042]
 //   pin --self  0 pinned · 5 not_oskar · 1 self_unavailable, self_invalid, self_mismatch, store_unsafe, write_failed · 2 usage (--self with an id, --check or an extra argument)   [spec 042]

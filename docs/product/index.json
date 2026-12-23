@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-20T04:51:07.989Z",
+  "generated": "2026-12-23T18:37:27.563Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -335,13 +335,13 @@
       "id": "024-new-project-github-remote",
       "milestone": "continuous",
       "title": "GitHub remote in a1-new-project bootstrap",
-      "status": "planned",
-      "stage": null,
+      "status": "in-flight",
+      "stage": "started",
       "depends_on": [],
-      "started": null,
+      "started": "2026-12-23",
       "finished": null,
-      "spec_path": null,
-      "plan_path": null
+      "spec_path": "project/a1-specforge/spec/064-new-project-github-remote.md",
+      "plan_path": "project/a1-specforge/plans/064-new-project-github-remote-wave-plan.md"
     },
     {
       "id": "024-ux-studio",
@@ -828,10 +828,10 @@
       "id": "065-destructive-test-sandbox-gate",
       "milestone": "continuous",
       "title": "Destructive-test sandbox gate: bare runs of unguarded destructive test code are refused before anything is spawned (Part C of the test-isolation split)",
-      "status": "in-flight",
-      "stage": "complete",
+      "status": "planned",
+      "stage": null,
       "depends_on": [],
-      "started": "2026-12-20",
+      "started": null,
       "finished": null,
       "spec_path": "project/a1-specforge/spec/058-destructive-test-sandbox-gate.md",
       "plan_path": "project/a1-specforge/plans/058-destructive-test-sandbox-gate-wave-plan.md"
@@ -847,6 +847,179 @@
       "finished": null,
       "spec_path": "project/a1-specforge/spec/059-merge-queue-relief.md",
       "plan_path": "project/a1-specforge/plans/059-merge-queue-relief-wave-plan.md"
+    },
+    {
+      "id": "067-agents-lock-refresh",
+      "milestone": "continuous",
+      "title": "fix integrity-check can refresh one entry of pattern/a1-learnings/_canonical/agents.lock.json on request (today it only creates the file when it is missing)",
+      "status": "done",
+      "stage": "done",
+      "depends_on": [],
+      "started": "2026-12-22",
+      "finished": "2026-12-22",
+      "spec_path": "project/a1-specforge/spec/060-agents-lock-refresh.md",
+      "plan_path": "project/a1-specforge/plans/060-agents-lock-refresh-wave-plan.md"
+    },
+    {
+      "id": "068-dialog-answer-proof",
+      "milestone": "continuous",
+      "title": "Proof for owner answers given in a dialog and for reviewer verdicts",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [],
+      "started": null,
+      "finished": null,
+      "spec_path": null,
+      "plan_path": null
+    },
+    {
+      "id": "069-product-unknown-args",
+      "milestone": "continuous",
+      "title": "Every product subcommand refuses unknown arguments, with a lint",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [
+        "066-merge-queue-relief"
+      ],
+      "started": null,
+      "finished": null,
+      "spec_path": null,
+      "plan_path": null
+    },
+    {
+      "id": "070-ci-suite-rebalance",
+      "milestone": "continuous",
+      "title": "Rebalance the CI fixture jobs and re-measure the suite timings",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [
+        "066-merge-queue-relief"
+      ],
+      "started": null,
+      "finished": null,
+      "spec_path": null,
+      "plan_path": null
+    },
+    {
+      "id": "071-plugin-definitions-baseline",
+      "milestone": "continuous",
+      "title": "Integrity baseline for the agents and skills of the plugin itself",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [
+        "067-agents-lock-refresh"
+      ],
+      "started": null,
+      "finished": null,
+      "spec_path": null,
+      "plan_path": null
+    },
+    {
+      "id": "072-agent-blocked-stop-rule",
+      "milestone": "continuous",
+      "title": "Every a1 agent file carries the rule \"blocked: stop and report\", checked by a lint",
+      "status": "done",
+      "stage": "done",
+      "depends_on": [],
+      "started": "2026-12-22",
+      "finished": "2026-12-22",
+      "spec_path": "project/a1-specforge/spec/061-agent-blocked-stop-rule.md",
+      "plan_path": "project/a1-specforge/plans/061-agent-blocked-stop-rule-wave-plan.md"
+    },
+    {
+      "id": "073-plugin-path-resolution",
+      "milestone": "continuous",
+      "title": "Skills and agents find the a1-specforge CLI and shared files in any project",
+      "status": "done",
+      "stage": "done",
+      "depends_on": [
+        "067-agents-lock-refresh",
+        "072-agent-blocked-stop-rule"
+      ],
+      "started": "2026-12-23",
+      "finished": "2026-12-23",
+      "spec_path": "project/a1-specforge/spec/062-plugin-path-resolution.md",
+      "plan_path": "project/a1-specforge/plans/062-plugin-path-resolution-wave-plan.md"
+    },
+    {
+      "id": "074-integrity-check-remainders",
+      "milestone": "continuous",
+      "title": "Close the small remainders of the integrity check",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [
+        "067-agents-lock-refresh"
+      ],
+      "started": null,
+      "finished": null,
+      "spec_path": null,
+      "plan_path": null
+    },
+    {
+      "id": "075-review-tooling-remainders",
+      "milestone": "continuous",
+      "title": "Small remainders of the review and product tooling",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [],
+      "started": null,
+      "finished": null,
+      "spec_path": null,
+      "plan_path": null
+    },
+    {
+      "id": "076-plugin-path-follow-ups",
+      "milestone": "continuous",
+      "title": "Follow-ups of the plugin path change after 065 and 066",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [
+        "065-destructive-test-sandbox-gate",
+        "066-merge-queue-relief"
+      ],
+      "started": null,
+      "finished": null,
+      "spec_path": null,
+      "plan_path": null
+    },
+    {
+      "id": "077-registry-claim-follow-ups",
+      "milestone": "continuous",
+      "title": "Follow-ups of the code-scope claim fix",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [],
+      "started": null,
+      "finished": null,
+      "spec_path": null,
+      "plan_path": null
+    },
+    {
+      "id": "078-registry-module-and-limits",
+      "milestone": "continuous",
+      "title": "Reservations registry: own module and remaining limits",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [],
+      "started": null,
+      "finished": null,
+      "spec_path": null,
+      "plan_path": null
+    },
+    {
+      "id": "079-merge-verdict-carry-over",
+      "milestone": "continuous",
+      "title": "Carry a suite verdict over a rebase that changes only generated product files",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [
+        "065-destructive-test-sandbox-gate",
+        "066-merge-queue-relief"
+      ],
+      "started": null,
+      "finished": null,
+      "spec_path": null,
+      "plan_path": null
     }
   ],
   "next": "006-specforge-kritis-profile",

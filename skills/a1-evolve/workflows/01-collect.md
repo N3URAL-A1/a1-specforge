@@ -53,7 +53,7 @@ run would have collected nothing while reporting success. Third collect-scope
 defect in six runs (2026-07-17 single-repo read, 2026-08-02 write-side omission,
 this one), hence the CLI owner instead of a fourth hardcode.
 
-The SKILLS-REPO store (`<repo>/.a1/learnings`) is the primary one —
+The SKILLS-REPO store (`<skills_repo>/.a1/learnings`; `<skills_repo>` is the a1-specforge clone found below `$ROOTS`, not the plugin cache) is the primary one —
 its `index.md`/`patterns.md` hold the cross-project synthesis state. Read in
 this order:
 1. Skills-repo `pattern/a1-learnings/index.md` — overview, entry counts, last synthesis date
@@ -65,12 +65,6 @@ Extract from each entry:
 - Outcome (PASS/PARTIAL/FAIL)
 - Observations with pattern tags
 - Retro bullets and 💡 suggestions
-
-### 1b. Read local _learning.md files (cache — cross-check)
-```bash
-find ~/.claude/skills -name "_learning.md" | sort
-```
-Use to cross-check against Vault. If local has entries not in Vault, those are missing — note but don't block.
 
 ### 1c. Read raw observations from projects
 ```bash
@@ -101,7 +95,7 @@ absent (legacy postmortem) or `postmortem`/`bugfix`, and note excluded
 feature-notes rather than silently dropping them.
 
 ### 1c-ter. Retro-integrity cross-check (FMEA-3)
-For every retro entry collected in 1a/1b whose `result:` (or Outcome) claims a
+For every retro entry collected in 1a whose `result:` (or Outcome) claims a
 pass AND which names a referenced verification artifact (a VERIFICATION.md path,
 or an `evidence:` field), cross-check the claim against that artifact's actual
 verdict:
@@ -186,7 +180,7 @@ weighted_quick_count = (number of quick-run entries collected above) * 0.2
 ```
 
 `quick stats`' JSON report already exposes this as `weighted_learning_count`
-— add it to the count of full learning entries from 1a/1b/1c when computing
+— add it to the count of full learning entries from 1a/1c when computing
 "new since last synthesis" in step 1e below, rather than counting quick-run
 entries 1-for-1. Example: 5 completed quick runs + 0 other new entries =
 weighted count 1.0, not 5 — the "offer at 5" trigger does not fire on quick

@@ -61,9 +61,9 @@ invisible to a1-evolve. `skill`, `phase`, `wave` (`null` at Plan), `type`
 
 ---
 
-## _learning.md (per skill, accumulated across all runs)
+## Per-skill store file (accumulated across all runs)
 
-Lives at `~/.claude/skills/<skill-name>/_learning.md`.
+Lives at `pattern/a1-learnings/<skill-name>.md` in the learning store.
 
 Append-only. One entry per execution run.
 
@@ -133,26 +133,3 @@ hashes, and/or an a1-fix postmortem path. a1-evolve's collect phase cross-checks
 the claimed outcome against the referenced verdict; a retro claiming `pass` whose
 referenced VERIFICATION says FAIL/PARTIAL (or is missing) is flagged as a
 `retro_integrity` finding. No evidence ⇒ the entry is treated as `unverified`.
-
----
-
-## learnings-index.md (global, cross-skill summary)
-
-Lives at `~/.claude/skills/_shared/learnings-index.md`.
-
-Updated by a1-evolve after each synthesis run.
-
-```markdown
-# Learning Index
-
-Last synthesis: 2026-05-17
-Total observations: 47
-Patterns with 3+ occurrences:
-
-| Pattern | Count | Affected Skills | Status |
-|---|---|---|---|
-| missing_wiring | 8 | a1-plan, a1-execute | → proposed fix in a1-pablo-planner.md |
-| wave_ordering | 5 | a1-plan | → applied 2026-05-17 |
-| vague_action | 4 | a1-plan | → pending review |
-| missing_import | 3 | a1-execute | → monitoring |
-```

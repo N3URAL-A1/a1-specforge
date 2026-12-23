@@ -85,7 +85,7 @@ phantom report is the deliverable.
 ## Retro (mandatory, every run)
 
 Write one retro entry exactly as defined in `_shared/retro-template.md`
-(entry format + write targets: learning store first, dev cache best-effort),
+(entry format + write target: learning store only),
 with skill = `a1-phantom`.
 
 - task wording: <short description, e.g. "phantom check on M3-P1 PLAN">

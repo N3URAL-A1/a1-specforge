@@ -42,7 +42,7 @@ allowed-tools:
 
 # a1-new-project — Zero-to-Backlog Bootstrap
 
-Language: English-first; German trigger aliases supported.
+Language: English-first; German trigger aliases supported. **Paths:** `<repo>` is the a1-specforge install: `${CLAUDE_PLUGIN_ROOT}`. If this shows a variable name instead of a path, use the output of `cd -P ~/.claude/skills/_shared/.. && pwd`. Put the absolute path in before you run a command or write a brief, also in files you read later. `_shared/...` means `<repo>/_shared/...`, `templates/...` means `<repo>/skills/<this skill>/templates/...`. `<project_root>` is the root of the project you work on. If `<repo>/_shared/a1-tools.cjs` does not exist, stop and report.
 
 Thin orchestrator. Phase logic lives in `workflows/`. This skill stitches
 together existing skills — `a1-roadmap`, `a1-new-feature`, `a1-constitution`,
@@ -113,7 +113,7 @@ This file-based routing is what makes the skill safe to re-enter after a
 
 Phase 3 (Roadmap) delegates to `a1-roadmap`, which scaffolds the full
 `docs/product/` structure at this point (FR-017) — all milestones and
-features named upfront via `node _shared/a1-tools.cjs product init` (see
+features named upfront via `node <repo>/_shared/a1-tools.cjs product init` (see
 `a1-roadmap` workflows/04-scaffold.md). This skill never hand-writes
 `docs/product/` files itself; it only calls `a1-roadmap`.
 
@@ -166,4 +166,4 @@ Learning store defaults to repo-local `.a1/learnings/`; set `A1_VAULT_ROOT` to u
 - Per-feature implementation detail: owned by `a1-new-feature`.
 - Adding a milestone to an already-bootstrapped project: `a1-roadmap` directly.
 - Bug fixes: `a1-fix`. Status: `a1-progress`. Analysis: `a1-analyze`.
-- Production deployment: Dirk / Dennis after features are verified.
+- Production deployment: a1-specforge:a1-dario-devops (or Dirk / Dennis if installed) after features are verified.

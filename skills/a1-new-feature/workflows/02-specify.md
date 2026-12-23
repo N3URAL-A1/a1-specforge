@@ -18,7 +18,7 @@ ACs, compressed sections) — see SKILL.md "Size triage & fast path". FR/SC/AC
 formality is never dropped.
 On S, Step 1 below is skipped: the one Rene spawn of `01-discover.md` Step 3b already wrote the mini-spec; run the `spec set-size` block above and Steps 2-3 (spec 027 FR-025).
 
-**Sub-agent:** Rene (`~/.claude/agents/a1-rene-requirement-engineer.md`).
+**Sub-agent:** Rene (`a1-specforge:a1-rene-requirement-engineer`).
 
 **Status transition:** `discovering` → `draft`.
 
@@ -29,7 +29,7 @@ return to Phase 1.
 
 ## Step 1 — Spawn Rene with the Specify brief
 
-Use the **Agent** tool with `subagent_type: "a1-rene-requirement-engineer"` and this brief:
+Use the **Agent** tool with `subagent_type: "a1-specforge:a1-rene-requirement-engineer"` and this brief:
 
 > You are Rene. Phase 1 (Discovery) is complete; the answers are in
 > `<spec-path>` under the `## Discovery —` headers. Your task: write a complete

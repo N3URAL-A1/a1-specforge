@@ -36,6 +36,8 @@
 //                    fix.cjs) run with no learning-store root: for the call
 //                    only, A1_VAULT_ROOT is removed and cwd is outside any
 //                    repository (HOME has no N3URAL-Vault) (Samuel MINOR-3)
+//   integrity-real   the REAL integrity check (intent-steps' default) on the
+//                    sandbox vault and HOME, its status recorded
 //   integrity-exit   deps.integrityCheck ends the process through io.cjs fail()
 //   postmortem-exit  deps.writePostmortem ends the process through io.cjs fail()
 
@@ -115,6 +117,14 @@ if (mode === 'integrity-real-novault') {
       process.env.A1_VAULT_ROOT = vault;
       process.chdir(cwd);
     }
+  };
+}
+if (mode === 'integrity-real') {
+  const real = require(path.join(lib, 'intent-steps.cjs')).integrityCheck;
+  deps.integrityCheck = () => {
+    const r = real();
+    note({ event: 'integrity', pid: process.pid, status: r && r.status });
+    return r;
   };
 }
 if (mode === 'integrity-exit') deps.integrityCheck = () => { note({ event: 'integrity', pid: process.pid }); require(path.join(lib, 'io.cjs')).fail('fixture: no learning-store root'); };

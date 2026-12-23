@@ -46,7 +46,13 @@ function primaryRoot(root) {
 function holdsScope(root, spec) {
   const primary = primaryRoot(root);
   if (primary === null) return false;
-  const list = loadReservations(reservationsFile({ file: path.join(primary, '.a1', 'reservations.json') })).reservations;
+  let list;
+  try {
+    list = loadReservations(reservationsFile({ file: path.join(primary, '.a1', 'reservations.json') })).reservations;
+  } catch (e) {
+    if (!e.reservationsUnreadable) throw e;
+    return false;
+  }
   return list.some((x) => x && x.type === 'code_scope' && x.by === spec);
 }
 

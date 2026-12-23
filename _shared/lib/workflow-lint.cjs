@@ -413,6 +413,7 @@ function cmdWorkflowLint(argv) {
   const par = parLint.checkParallelGroups(root, isSkillsTree), bg = parLint.checkBackgroundMarkers(root, isSkillsTree);
   findings = findings.concat(par.findings, bg.findings);
   const rp = require('./workflow-lint-read.cjs').checkReadingPath(root, { extractBashFenceLines, VAULT_SYNC_CALL_RE }); findings = findings.concat(rp.findings);
+  const bd = require('./workflow-lint-branch.cjs').checkBranchDeleteChained(root, { joinContinuations, listWorkflowFiles }); findings = findings.concat(bd.findings);
 
   const out = {
     root,
@@ -425,6 +426,7 @@ function cmdWorkflowLint(argv) {
     parallel_checked: par.checked,
     background_checked: bg.checked,
     reading_path: rp.checked,
+    branch_delete_checked: bd.checked,
     findings,
   };
   const err = findings.map((f) => formatFinding(f) + '\n').join('');

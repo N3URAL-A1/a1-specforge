@@ -123,7 +123,7 @@ Summary:
 ## Retro (Step 5, mandatory, every run)
 
 After the final summary, write one retro entry per `_shared/retro-template.md`
-(entry format + write targets: learning store first, dev cache best-effort),
+(entry format + write target: learning store only),
 with skill = `a1-modernize` and these **additional fields** beyond the base
 schema:
 
@@ -140,8 +140,8 @@ clustering. A run with zero issues still gets an entry (`issue_classes: []`).
 
 ### Threshold check
 
-Count entries in the **learning store** (not the dev cache — plugin installs
-have no cache):
+Count entries in the **learning store** (the only write
+target):
 
 ```bash
 VAULT="${A1_VAULT_ROOT:-$(git rev-parse --show-toplevel)/.a1/learnings}"

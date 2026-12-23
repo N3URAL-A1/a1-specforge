@@ -38,6 +38,7 @@ exists. The route is decided per question by `owner ask`, never assumed from an 
    working, and run `owner remind <qid>` when `owner status` shows `reminder_due`. Do not open a dialog and do not withdraw.
    `busy` is retried at most 3 times, about 5 s apart; if it is still `busy` after the third retry it is terminal (step 6).
 6. Any terminal reason ends the Oskar route: `expired`, `withdrawn`, `pin_mismatch`, `peer_mismatch`, `bad_source`,
+   `transcript_too_large` and `transcript_malformed` (both terminal for that transcript: the same file is refused again),
    `question_tampered`, `not_oskar`, `store_unsafe`, a `busy` that outlasted its retries (also `qid_mismatch`, `no_question`, `already_used`).
    Rule: fail closed.
    Run `owner withdraw <qid>` first (a refusal `expired`, `withdrawn`, `already_used` or `busy` is fine: the dialog follows anyway), then ask in the dialog.

@@ -119,10 +119,10 @@ is being torn down). Never run it for plain `keep` or an unmerged `handoff` —
 those modes intentionally preserve the branch.
 
 1. **Check the remote branch actually exists** before attempting deletion —
-   this makes the "already gone" case a no-op instead of an error:
+   this makes the "already gone" case a no-op instead of an error. `<project_root>` here is the `repo_root` of this registry entry, as `worktree status <id>` prints it (Step 3; it still prints after exit), never the current directory and never the a1-specforge install:
 
    ```bash
-   git -C <repo> ls-remote --heads origin <branch>
+   git -C <project_root> ls-remote --heads origin <branch>
    ```
 
    Empty output → remote branch is already gone. Treat this as **success**,
@@ -138,7 +138,7 @@ those modes intentionally preserve the branch.
 3. On yes, delete it:
 
    ```bash
-   git -C <repo> push origin --delete <branch>
+   git -C <project_root> push origin --delete <branch>
    ```
 
    - Exit 0 → remote branch removed. Report success.
@@ -184,7 +184,7 @@ those modes intentionally preserve the branch.
 ## Retro (mandatory, every run)
 
 Write one retro entry exactly as defined in `_shared/retro-template.md`
-(entry format + write targets: learning store first, dev cache best-effort),
+(entry format + write target: learning store only),
 with skill = `a1-worktree`.
 
 - task wording: <short description, e.g. "worktree for auth-rework, exit handoff">

@@ -7,7 +7,7 @@ const {
   reservationsFile,
   loadReservations,
   acquireReservationsLock,
-  exitWithLock,
+  releaseReservationsLock,
   writeJsonAtomic, emitExitWithLock } = require('./locks.cjs');
 
 function cmdCheckReservations(args) {
@@ -85,14 +85,21 @@ function cmdCheckReservations(args) {
   const type = flags.claim.slice(0, idx);
   const value = flags.claim.slice(idx + 1);
   const by = flags.by;
+  if (type === 'code_scope') {
+    usage('check reservations cannot claim the type code_scope (it needs paths); use code-scope claim');
+  }
 
+  // Read-check-write under the lock, the load AFTER the acquire (same pattern
+  // as code-scope claim): two parallel claims never both see "free". Every
+  // exit below releases the lock first.
+  const lockPath = acquireReservationsLock(file);
   const data = loadReservations(file);
   const existing = data.reservations.find((r) => r.type === type && r.value === value);
 
   if (existing) {
     if (existing.by === by) {
       const out = { status: 'OK', idempotent: true, file, reservation: existing };
-      return emitExit(0, JSON.stringify(out, null, 2) + '\n', '');
+      return emitExitWithLock(lockPath, 0, JSON.stringify(out, null, 2) + '\n', '');
     }
     const out = {
       status: 'CONFLICT',
@@ -101,14 +108,19 @@ function cmdCheckReservations(args) {
       held_by: existing.by,
       holder: existing,
     };
-    return emitExit(1, JSON.stringify(out, null, 2) + '\n', `conflict: ${type}:${value} already reserved by ${existing.by} (at ${existing.at})\n`);
+    return emitExitWithLock(lockPath, 1, JSON.stringify(out, null, 2) + '\n', `conflict: ${type}:${value} already reserved by ${existing.by} (at ${existing.at})\n`);
   }
 
   const reservation = { type, value, by, at: nowIso() };
   const next = { reservations: [...data.reservations, reservation] };
-  writeJsonAtomic(file, next);
+  try {
+    writeJsonAtomic(file, next);
+  } catch (e) {
+    releaseReservationsLock(lockPath); // the dispatcher reports the error; the lock must not outlive it
+    throw e;
+  }
   const out = { status: 'OK', idempotent: false, file, reservation };
-  return emitExit(0, JSON.stringify(out, null, 2) + '\n', '');
+  return emitExitWithLock(lockPath, 0, JSON.stringify(out, null, 2) + '\n', '');
 }
 
 module.exports = { cmdCheckReservations };

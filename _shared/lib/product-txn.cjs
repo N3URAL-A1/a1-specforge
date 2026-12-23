@@ -171,6 +171,7 @@ function parseRoadmapFile(dir) {
 }
 
 module.exports = {
+  CHANGELOG_ROTATION_LIMIT, // read by product-merge-core.cjs: one constant for the CLI rotation and the regeneration
   featureMdWrite,
   parseRoadmapFile,
   assertSlug,

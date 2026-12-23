@@ -199,6 +199,12 @@ corpus('T15b', 'the transcript path is a symlink to a good transcript: peer_mism
 corpus('T15c', 'the transcript is a regular file that another uid owns (the stat of that one path shows uid + 1): peer_mismatch', () => {
   const f = flow(); refused(f, 'peer_mismatch', undefined, { NODE_OPTIONS: `--require ${path.join(__dirname, 'foreign-uid-shim.cjs')}`, XP_FOREIGN_FILE: f.tr });
 });
+corpus('T15d', 'the envelope stands only in the unterminated final line: peer_mismatch', () => {
+  const f = flow(); fs.writeFileSync(f.tr, fs.readFileSync(f.tr, 'utf8').trimEnd()); refused(f, 'peer_mismatch'); assert.strictEqual(qState(f.qid), 'open');
+});
+corpus('T15e', 'a terminated line that is JSON but not an object: transcript_malformed', () => {
+  const f = flow(); fs.appendFileSync(f.tr, '[1]\n'); refused(f, 'transcript_malformed'); assert.strictEqual(qState(f.qid), 'open');
+});
 // FR-019 on the answer record itself
 corpus('R1', 'replay: an answer record moved to another qid of the same target is refused (qid_mismatch) and writes nothing', () => {
   const f = flow(); const phase = f.phase; const qid2 = ask(phase);

@@ -2,7 +2,7 @@
 
 Single source of truth for the Depth Pass: the prompt, the required plan section, and the rules.
 Every other file references this document by path and never restates it. The deterministic gate
-`node _shared/a1-tools.cjs plan depth-check --plan <path/to/PLAN.md>` enforces the section; the
+`node <repo>/_shared/a1-tools.cjs plan depth-check --plan <path/to/PLAN.md>` enforces the section; the
 plan auditor (`a1-adam-auditor`) judges its content.
 
 ## Prompt

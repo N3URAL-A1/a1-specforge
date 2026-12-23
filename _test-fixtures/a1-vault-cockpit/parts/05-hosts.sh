@@ -78,7 +78,8 @@ h_plant() {
 # h_stale <lockfile> — prints isLockStale(<lockfile>) (path via env, not argv).
 h_stale() { LOCKS="$H_LOCKS" LOCK_FILE="$1" node -e 'process.stdout.write(String(require(process.env.LOCKS).isLockStale(process.env.LOCK_FILE)))' 2>&1; }
 
-# LK1 — FR-032: acquireReservationsLock writes {pid, createdAt, hostname}.
+# LK1 — FR-032: acquireReservationsLock writes {pid, createdAt, hostname} plus the owner token of the acquisition
+# (bug 2026-10-21-locks-empty-lockfile-stolen: release compares it; the key list was widened with that fix).
 # Red-making change: dropping `hostname` from the lock payload.
 caseLK1() {
   local f="$H_WORK/l1/reservations.json" payload
@@ -86,7 +87,7 @@ caseLK1() {
   LOCKS="$H_LOCKS" RES_FILE="$f" node -e 'require(process.env.LOCKS).acquireReservationsLock(process.env.RES_FILE)' 2>&1
   payload="$(cat "$f.lock" 2>/dev/null)"
   assert_json "LK1 lock hostname equals the lowercased os.hostname()" "$payload" "j.hostname" "$H_HOST"
-  assert_json "LK1 lock keys" "$payload" "Object.keys(j).sort().join(',')" "createdAt,hostname,pid"
+  assert_json "LK1 lock keys" "$payload" "Object.keys(j).sort().join(',')" "createdAt,hostname,pid,token"
   # the reclaim path writes the same payload: plant a dead same-host lock first
   h_plant "$f.lock" 999999 "$(h_iso_ago 0)"
   LOCKS="$H_LOCKS" RES_FILE="$f" node -e 'require(process.env.LOCKS).acquireReservationsLock(process.env.RES_FILE)' 2>&1

@@ -172,7 +172,7 @@ else fail_case "pr merge-check missing in 05-merge or a merge-check step survive
 if ! grep -q '^### 2.2c' "$REV" && ! grep -q '^### 2.7' "$REV" && ! grep -q 'Cross-provider' "$REV"; then pass_case "steps 2.2c and 2.7 and the Cross-provider step are gone from 02-review"
 else fail_case "02-review.md still holds step 2.2c, 2.7 or a Cross-provider step"; fi
 S22="$(sec "$REV" '### 2.2 ')"
-if printf '%s' "$S22" | grep -q 'subagent_type: "a1-reinhard-reviewer"' && ! printf '%s' "$S22" | grep -q -i -E '^\s*(if|when|only)\b|security_surface|xprov'; then
+if printf '%s' "$S22" | grep -q 'subagent_type: "a1-specforge:a1-reinhard-reviewer"' && ! printf '%s' "$S22" | grep -q -i -E '^\s*(if|when|only)\b|security_surface|xprov'; then
   pass_case "step 2.2 spawns a1-reinhard-reviewer unconditionally (no if/when/surface condition in the step)"
 else fail_case "step 2.2 spawn of Reinhard is missing or sits behind a condition"; fi
 S22B="$(sec "$REV" '### 2.2b')"

@@ -4,7 +4,7 @@ type: roadmap
 project: a1-specforge
 title: "a1-specforge — Roadmap"
 status: active
-updated: 2026-12-20
+updated: 2026-12-23
 source: "migrated from docs/roadmap.md v3.0 (2026-07-10)"
 milestones:
   - id: m0-repo-extract
@@ -266,13 +266,13 @@ features:
   - id: 024-new-project-github-remote
     milestone: continuous
     title: "GitHub remote in a1-new-project bootstrap"
-    status: planned
-    stage: null
+    status: in-flight
+    stage: started
     depends_on: []
-    started: null
+    started: 2026-12-23
     finished: null
-    spec_path: null
-    plan_path: null
+    spec_path: project/a1-specforge/spec/064-new-project-github-remote.md
+    plan_path: project/a1-specforge/plans/064-new-project-github-remote-wave-plan.md
   - id: 024-ux-studio
     milestone: continuous
     title: "a1-ux-studio: taste-driven UX/UI skill (diverge/converge, Impeccable gate)"
@@ -669,10 +669,10 @@ features:
   - id: 065-destructive-test-sandbox-gate
     milestone: continuous
     title: "Destructive-test sandbox gate: bare runs of unguarded destructive test code are refused before anything is spawned (Part C of the test-isolation split)"
-    status: in-flight
-    stage: complete
+    status: planned
+    stage: null
     depends_on: []
-    started: 2026-12-20
+    started: null
     finished: null
     spec_path: project/a1-specforge/spec/058-destructive-test-sandbox-gate.md
     plan_path: project/a1-specforge/plans/058-destructive-test-sandbox-gate-wave-plan.md
@@ -686,6 +686,146 @@ features:
     finished: null
     spec_path: project/a1-specforge/spec/059-merge-queue-relief.md
     plan_path: project/a1-specforge/plans/059-merge-queue-relief-wave-plan.md
+  - id: 067-agents-lock-refresh
+    milestone: continuous
+    title: "fix integrity-check can refresh one entry of pattern/a1-learnings/_canonical/agents.lock.json on request (today it only creates the file when it is missing)"
+    status: done
+    stage: done
+    depends_on: []
+    started: 2026-12-22
+    finished: 2026-12-22
+    spec_path: project/a1-specforge/spec/060-agents-lock-refresh.md
+    plan_path: project/a1-specforge/plans/060-agents-lock-refresh-wave-plan.md
+  - id: 068-dialog-answer-proof
+    milestone: continuous
+    title: "Proof for owner answers given in a dialog and for reviewer verdicts"
+    status: planned
+    stage: null
+    depends_on: []
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
+  - id: 069-product-unknown-args
+    milestone: continuous
+    title: "Every product subcommand refuses unknown arguments, with a lint"
+    status: planned
+    stage: null
+    depends_on:
+      - 066-merge-queue-relief
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
+  - id: 070-ci-suite-rebalance
+    milestone: continuous
+    title: "Rebalance the CI fixture jobs and re-measure the suite timings"
+    status: planned
+    stage: null
+    depends_on:
+      - 066-merge-queue-relief
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
+  - id: 071-plugin-definitions-baseline
+    milestone: continuous
+    title: "Integrity baseline for the agents and skills of the plugin itself"
+    status: planned
+    stage: null
+    depends_on:
+      - 067-agents-lock-refresh
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
+  - id: 072-agent-blocked-stop-rule
+    milestone: continuous
+    title: "Every a1 agent file carries the rule \"blocked: stop and report\", checked by a lint"
+    status: done
+    stage: done
+    depends_on: []
+    started: 2026-12-22
+    finished: 2026-12-22
+    spec_path: project/a1-specforge/spec/061-agent-blocked-stop-rule.md
+    plan_path: project/a1-specforge/plans/061-agent-blocked-stop-rule-wave-plan.md
+  - id: 073-plugin-path-resolution
+    milestone: continuous
+    title: "Skills and agents find the a1-specforge CLI and shared files in any project"
+    status: done
+    stage: done
+    depends_on:
+      - 067-agents-lock-refresh
+      - 072-agent-blocked-stop-rule
+    started: 2026-12-23
+    finished: 2026-12-23
+    spec_path: project/a1-specforge/spec/062-plugin-path-resolution.md
+    plan_path: project/a1-specforge/plans/062-plugin-path-resolution-wave-plan.md
+  - id: 074-integrity-check-remainders
+    milestone: continuous
+    title: "Close the small remainders of the integrity check"
+    status: planned
+    stage: null
+    depends_on:
+      - 067-agents-lock-refresh
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
+  - id: 075-review-tooling-remainders
+    milestone: continuous
+    title: "Small remainders of the review and product tooling"
+    status: planned
+    stage: null
+    depends_on: []
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
+  - id: 076-plugin-path-follow-ups
+    milestone: continuous
+    title: "Follow-ups of the plugin path change after 065 and 066"
+    status: planned
+    stage: null
+    depends_on:
+      - 065-destructive-test-sandbox-gate
+      - 066-merge-queue-relief
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
+  - id: 077-registry-claim-follow-ups
+    milestone: continuous
+    title: "Follow-ups of the code-scope claim fix"
+    status: planned
+    stage: null
+    depends_on: []
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
+  - id: 078-registry-module-and-limits
+    milestone: continuous
+    title: "Reservations registry: own module and remaining limits"
+    status: planned
+    stage: null
+    depends_on: []
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
+  - id: 079-merge-verdict-carry-over
+    milestone: continuous
+    title: "Carry a suite verdict over a rebase that changes only generated product files"
+    status: planned
+    stage: null
+    depends_on:
+      - 065-destructive-test-sandbox-gate
+      - 066-merge-queue-relief
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
 next: 006-specforge-kritis-profile
 ---
 
@@ -772,33 +912,6 @@ None.
 
 ## Changelog
 
-- **2026-12-09** — 051-codex-consent-via-oskar -> origin-cleanup — stage transition via `product stage`
-- **2026-12-09** — 051-codex-consent-via-oskar -> done — stage transition via `product stage`
-- **2026-12-09** — feature.md created for '051-codex-consent-via-oskar' — formal spec/plan attached via `product feature-init`
-- **2026-12-09** — feature '052-owner-cli-followups' added — Spec 042: owner CLI changes requested by the Oskar side (ai-harness spec 027)
-- **2026-12-09** — feature.md created for '052-owner-cli-followups' — formal spec/plan attached via `product feature-init`
-- **2026-12-10** — 052-owner-cli-followups -> started — stage transition via `product stage`
-- **2026-12-10** — 052-owner-cli-followups -> merge — stage transition via `product stage`
-- **2026-12-10** — 052-owner-cli-followups -> origin-cleanup — stage transition via `product stage`
-- **2026-12-10** — 052-owner-cli-followups -> done — stage transition via `product stage`
-- **2026-12-10** — feature.md created for '047-outer-sandbox-hull' — formal spec/plan attached via `product feature-init`
-- **2026-12-10** — 047-outer-sandbox-hull -> started — stage transition via `product stage`
-- **2026-12-10** — 047-outer-sandbox-hull -> merge — stage transition via `product stage`
-- **2026-12-10** — 047-outer-sandbox-hull -> origin-cleanup — stage transition via `product stage`
-- **2026-12-10** — 047-outer-sandbox-hull -> done — stage transition via `product stage`
-- **2026-12-11** — feature '053-outer-sandbox-declaration' added — new feature via `product add-feature`
-- **2026-12-11** — feature '054-stale-dispositions' added — new feature via `product add-feature`
-- **2026-12-11** — feature.md created for '053-outer-sandbox-declaration' — formal spec/plan attached via `product feature-init`
-- **2026-12-11** — 053-outer-sandbox-declaration -> merge — stage transition via `product stage`
-- **2026-12-11** — 053-outer-sandbox-declaration -> origin-cleanup — stage transition via `product stage`
-- **2026-12-11** — 053-outer-sandbox-declaration -> done — stage transition via `product stage`
-- **2026-12-11** — feature.md created for '054-stale-dispositions' — formal spec/plan attached via `product feature-init`
-- **2026-12-12** — feature '055-fidelity-unresolved-ci-match' added — new feature via `product add-feature`
-- **2026-12-12** — 054-stale-dispositions -> merge — stage transition via `product stage`
-- **2026-12-12** — 054-stale-dispositions -> origin-cleanup — stage transition via `product stage`
-- **2026-12-12** — 054-stale-dispositions -> done — stage transition via `product stage`
-- **2026-12-12** — feature '056-config-guard-unreadable-blob' added — new feature via `product add-feature`
-- **2026-12-12** — feature '057-store-putfile-link-window' added — new feature via `product add-feature`
 - **2026-12-14** — feature.md created for '046-production-rmtree-guard' — formal spec/plan attached via `product feature-init`
 - **2026-12-14** — 046-production-rmtree-guard -> complete — stage transition via `product stage`
 - **2026-12-15** — feature '058-merge-check-needs-hull-reason' added — Measured 2026-12-14 (ai-harness): merge-check started without the outer-sandbox hull runs the suites without A1_OUTER_SANDBOX; their sandbox guards refuse with exit 98 on purpose, so aiserver-oom-guard-tests is red on base AND head and the check reports base_red_unreported for main. Same check in the hull: ok:true. Treat exit 98 as its own reason (needs_hull, hint: start through the hull), never as pre_existing_red. Evidence: ai-harness bug report project/ai-harness/fixes/2026-12-14-merge-check-bare-suites.md.
@@ -871,7 +984,34 @@ None.
 - **2026-12-19** — feature.md created for '065-destructive-test-sandbox-gate' — formal spec/plan attached via `product feature-init`
 - **2026-12-20** — feature '066-merge-queue-relief' added — new feature via `product add-feature`
 - **2026-12-20** — feature.md created for '066-merge-queue-relief' — formal spec/plan attached via `product feature-init`
-- **2026-12-20** — 065-destructive-test-sandbox-gate -> complete — stage transition via `product stage`
+- **2026-12-20** — feature '067-agents-lock-refresh' added — new feature via `product add-feature`
+- **2026-12-22** — feature '068-dialog-answer-proof' added — Owner decision C of 2026-12-22 (PR 304): a dialog answer at the review round limit is only marked dialog-unverified. Give it a real proof, bind an owner answer to the stop it was asked at, and bind disposition review and pr review-record verdicts to the reviewer output.
+- **2026-12-22** — feature '069-product-unknown-args' added — PR 303 fixed feature-init, add-milestone and add-feature. 13 further sites are recorded as class-sweep dispositions; five of them are in files claimed by 066. Includes repeated flags (last value wins today).
+- **2026-12-22** — feature '070-ci-suite-rebalance' added — fixtures-rest needs 22 to 34 minutes (limit raised to 40 in PR 305). Redistribute the suites across jobs, refresh the timings table in suite-groups.json, pass a per-suite timeout in CI and check the limit of fixtures-snapshot-locale-rest.
+- **2026-12-22** — feature '071-plugin-definitions-baseline' added — Owner decision F3 = A of 2026-12-22 for 067: the plugin cache is not hashed in 067. Design a baseline keyed by plugin version.
+- **2026-12-22** — feature '072-agent-blocked-stop-rule' added — Backlog 074 of ai-harness (Oskar, 2026-12-22): a command blocked by the permission system or a hook is never repeated another way; the agent stops that step and reports it. One central text in _shared/spawn-policy.md, one line in all 21 agent files, a deterministic check that no agent file lacks it.
+- **2026-12-22** — 072-agent-blocked-stop-rule -> merge — stage transition via `product stage`
+- **2026-12-22** — 072-agent-blocked-stop-rule -> origin-cleanup — stage transition via `product stage`
+- **2026-12-22** — 072-agent-blocked-stop-rule -> done — stage transition via `product stage`
+- **2026-12-22** — 067-agents-lock-refresh -> merge — stage transition via `product stage`
+- **2026-12-22** — 067-agents-lock-refresh -> origin-cleanup — stage transition via `product stage`
+- **2026-12-22** — 067-agents-lock-refresh -> done — stage transition via `product stage`
+- **2026-12-22** — feature '073-plugin-path-resolution' added — Spec 062: one Paths line per skill and agent, no home-directory paths to the source clone, checked by a lint.
+- **2026-12-22** — feature '074-integrity-check-remainders' added — From the reviews of PR 308: notice one removed audit line, one character allowlist for all printed output, resolve a linked parent directory in the first owner listing, a hint for unreadable paths that does not suggest a refresh, correct the test header of IC-RV2.
+- **2026-12-22** — feature '075-review-tooling-remainders' added — From the reviews of December 2026: reviewer JSON contracts name where a refused command is reported, spec_path gate fails closed, a lock file is removed after a parse error, update-status keeps class_query on invalid YAML, the time limit of the outer sandbox for local merge checks is documented.
+- **2026-12-22** — feature.md created for '067-agents-lock-refresh' — formal spec/plan attached via `product feature-init`
+- **2026-12-22** — feature.md created for '072-agent-blocked-stop-rule' — formal spec/plan attached via `product feature-init`
+- **2026-12-22** — feature.md created for '073-plugin-path-resolution' — formal spec/plan attached via `product feature-init`
+- **2026-12-23** — 073-plugin-path-resolution -> merge — stage transition via `product stage`
+- **2026-12-23** — 073-plugin-path-resolution -> origin-cleanup — stage transition via `product stage`
+- **2026-12-23** — 073-plugin-path-resolution -> done — stage transition via `product stage`
+- **2026-12-23** — feature '076-plugin-path-follow-ups' added — Correct the open lines in a1-worktree 03-exit.md and a1-verify, remove the Step 4.5 override and the exemptions, move the MISSING/EXTRA limit into the header for Alex in a1-reconcile 03-probe.md, name the override in a1-pr-review 05-merge.md 5.4
+- **2026-12-23** — feature '077-registry-claim-follow-ups' added — Settle paths that differ only in case, dir/** scopes and several entries of one holder in code-scope claim; explain PATHS_DROPPED, --replace and exit 2 for an unreadable registry in a1-new-feature and a1-execute
+- **2026-12-23** — feature '078-registry-module-and-limits' added — Move the registry reader out of locks.cjs, refuse a duplicate top-level reservations key and a dangling .a1 link, pin that product stage frees the registry lock before the vault mirror
+- **2026-12-23** — feature '079-merge-verdict-carry-over' added — Former wave 7 of 066, moved out after the audit of 2026-12-23; entry conditions are its findings B2, B3, B4, M5 and M6
+- **2026-12-23** — feature '079-merge-verdict-carry-over' title set to "Carry a suite verdict over a rebase that changes only generated product files" — via product edit
+- **2026-12-23** — feature.md created for '024-new-project-github-remote' — formal spec/plan attached via `product feature-init`
+- **2026-12-23** — 024-new-project-github-remote -> started — stage transition via `product stage`
 
 ## Appendix — migrated details
 

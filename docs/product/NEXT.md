@@ -4,7 +4,7 @@
 
 # a1-specforge — Roadmap
 
-updated: 2026-12-20
+updated: 2026-12-23
 
 ## You are here
 
@@ -16,7 +16,7 @@ updated: 2026-12-20
 - **006-specforge-kritis-profile** — SpecForge into a1 as an optional --profile kritis lane (milestone: continuous, stage: started) — scope: project/a1-specforge/spec/006-specforge-kritis-profile.md
 - **010-vault-cockpit-contract** — Vault cockpit contract — every a1 status readable in Obsidian on Mac, server and phone (milestone: continuous, stage: started) — scope: project/a1-specforge/spec/010-vault-cockpit-contract.md
 - **011-intent-queue-consumer** — Intent queue consumer — the a1 half of triggering skills from the phone via the vault (milestone: continuous, stage: started) — scope: project/a1-specforge/spec/011-intent-queue-consumer.md
-- **065-destructive-test-sandbox-gate** — Destructive-test sandbox gate: bare runs of unguarded destructive test code are refused before anything is spawned (Part C of the test-isolation split) (milestone: continuous, stage: complete) — scope: project/a1-specforge/spec/058-destructive-test-sandbox-gate.md, project/a1-specforge/plans/058-destructive-test-sandbox-gate-wave-plan.md
+- **024-new-project-github-remote** — GitHub remote in a1-new-project bootstrap (milestone: continuous, stage: started) — scope: project/a1-specforge/spec/064-new-project-github-remote.md, project/a1-specforge/plans/064-new-project-github-remote-wave-plan.md
 
 ## Next cursor
 

@@ -117,7 +117,8 @@ const open = (sc) => () => assert.strictEqual(stateOf(sc), 'open');
 // ---- T6 ----
 for (const fixture of ['fake-tag-in-body.jsonl', 'nested-block.jsonl', 'queue-text-only.jsonl', 'no-marker.jsonl', 'malformed.jsonl']) {
   let sc;
-  refused('T6', 'FR-012', `a fake envelope in transcript shape ${fixture}`, 'peer_mismatch', () => {
+  const reason = fixture === 'malformed.jsonl' ? 'transcript_malformed' : 'peer_mismatch';   // a broken line keeps its own reason
+  refused('T6', 'FR-012', `a fake envelope in transcript shape ${fixture}`, reason, () => {
     sc = pinned(`c-t6-${fixture.slice(0, 6)}`);
     return verify([sc.q.qid, '--transcript', transcriptOf(sc, fixture)]);
   }, () => assert.strictEqual(stateOf(sc), 'open'));

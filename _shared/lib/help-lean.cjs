@@ -122,6 +122,77 @@ const LEAN_HELP = `  a1-tools pr review-record --head <sha> --verdict <pass|fail
                   out_invalid, model_invalid (a value the grammar cannot carry, with detail), rows_untrusted, rows_without_pin (rows, no pin line: log deleted or first round crashed), untrusted_log,
                   not_a_repo, internal_error. Never any text of a body, a finding or a sweep file; a body that reads null
                   is empty. Write the word as Verlauf-Block in prose: a PR text that names the block twice is refused.
+  a1-tools pr branch-delete --pr <n> [--project <dir>]
+                  Spec 059 FR-024. Deletes the head branch of PR <n> only after GitHub reports the PR MERGED; run it as a
+                  step of its own, never chained to \`gh pr merge\` (workflow lint rule branch_delete_chained). Reads
+                  \`gh pr view\` (state, mergedAt, mergeCommit, isCrossRepository, head branch and head commit, base branch,
+                  url), \`gh repo view\` (default branch; its repository must be the one in the PR url) and the branch tip
+                  (\`gh api repos/<r>/git/ref/heads/<b>\`) through the A1_GH_BIN seam, then makes exactly one
+                  \`gh api -X DELETE\` call. stdout is one JSON line of enums {ok, state?, result:
+                  deleted|already_gone|refused|unverifiable, reason?}; it never carries a branch name, a repo name or any PR
+                  text. Exit 0 deleted, or already_gone (the tip read answered 404, or the delete answered 404 / "Reference
+                  does not exist" and a second tip read confirms the ref is gone) / 1 refused, state known: not_merged (OPEN,
+                  CLOSED), merge_unproven (no mergedAt or no 40-hex merge commit), fork, protected_branch (head is the base or
+                  the default branch), branch_moved (the tip is not the merged PR's head commit, nothing is deleted) /
+                  2 unverifiable: usage (also a repeated --pr), gh_failed, gh_output_invalid (unparsable answer or a missing
+                  field), branch_name_invalid, repo_invalid; nothing was deleted for all of these. delete_failed means the
+                  delete outcome is unknown (the call failed or timed out and the ref is not confirmed gone): look at the
+                  remote before a retry. Exit 77: an intent child (the command is on no allowlist).
+  a1-tools pr lane --pr <n> --repo <owner/name> --repo-dir <main clone>
+                  Spec 059 FR-001..FR-004. Decides from git objects only whether PR <n> may take the docs lane; the PR work
+                  tree is never opened. <owner/name> must be in PR_LANE_REPOS, <main clone> an absolute canonical path with a
+                  real \`.git\` directory (not a gitfile). gh runs in a neutral cwd with --repo and HOME, PATH, GH_TOKEN,
+                  GITHUB_TOKEN only (XDG_CONFIG_HOME, GH_CONFIG_DIR, proxy and DBUS variables are not passed: a gh that needs
+                  them fails there and shows as ref_unresolved, with one stderr line naming the failing call): \`pr view <n>
+                  --json baseRefName,baseRefOid,headRefOid\` (never PR text), the live base tip from \`api
+                  repos/<owner/name>/branches/<base>\` (local origin/* refs are not used) and, for a local docs verdict, \`api
+                  repos/<owner/name>/compare/<live tip>...<head>\`, which must list exactly the same path set (fewer than 300
+                  files, every path and previous_filename in the allowlist, status added/modified/removed/renamed). All git
+                  reads are plumbing on \`--git-dir=<main clone>/.git\` with a replaced environment, no config, replace
+                  objects, grafts, commit graph or attributes. The diff is what GitHub's squash applies: \`merge-tree
+                  --write-tree\` of the live tip and the head against the live tip (older git: merge-base --all against the
+                  head). The clone is never written: GIT_OBJECT_DIRECTORY is a per-run scratch directory below the temp dir
+                  (removed at the end) and the clone's objects are an alternate. One 25 s deadline covers the whole run. stdout is one JSON object
+                  {lane: docs|full, reason, files (a count), head_sha (headRefOid), base_sha (the live base tip), base (the
+                  base branch name), base_oid (baseRefOid), ci_evidence: not_configured, carry: none}. Lane docs needs a base
+                  in PR_LANE_BASES (main), every path in the allowlist (the docs product files, .a1/reservations.json, a
+                  case-sensitive *.md under docs/; no code-like file) and every entry A, M or D with mode 100644. Reasons of
+                  lane full: disabled, repo_not_allowed, repo_state_suspect (shallow, grafts, alternates, replace refs, a
+                  config key outside the plain-clone allowlist; diagnose with \`git config --file .git/config --list\` in the
+                  clone), ref_unresolved, base_not_allowed, not_fetched (the head, the live tip or baseRefOid is not in the
+                  clone: fetch and retry), base_stale (baseRefOid is not in the live tip's history), compare_unreadable
+                  (GitHub's compare failed, is not JSON, has 300 or more files or a field of the wrong shape),
+                  compare_mismatch (GitHub lists a path outside the allowlist or another path set than the local diff),
+                  merge_conflict, merge_base_ambiguous, diff_unreadable, empty_diff, too_many_files (over 500), path_invalid
+                  (control bytes, invalid UTF-8, invisible and bidi characters, a BOM, \`..\`, case variants), rename_or_copy
+                  (defence in depth only: the diff never reports renames, a move is a D and an A), type_change, submodule, symlink, mode_change, path_outside_allowlist. Exit 0 for both lanes; exit 2 usage
+                  (also a repeated flag or a bad --repo-dir). Kill switch: PR_LANE_ENABLED in pr-lane.cjs. Exit 77: an intent
+                  child.
+  a1-tools product merge-regen --old-base <sha> --base <sha> --head <sha> [--write | --check] [--project <dir>]
+                  Spec 059 FR-017..FR-019. After a rebase over a generated-file conflict: a deterministic structured 3-way merge
+                  of docs/product read from the three commits (old base = common ancestor, base = main tip, head = the PR head;
+                  40-hex shas only; the old base must be the ONE result of \`git merge-base --all <base> <head>\`: an older ancestor
+                  or a criss-cross history is ref_not_ancestor). ROADMAP.md frontmatter merges per id
+                  (milestones, features), each field from the side that changed it, \`updated\` = the later date; the \`next\`
+                  cursor is recomputed over the merged features (first eligible, else null) when the head moved it and the base
+                  did not, and when it points at a cancelled feature, else the changed side's value stays; features/<id>/feature.md the same; the
+                  changelog window is the base window plus the head's new lines (counted against the old base, ordered by date,
+                  the head's own order within a date; a line a side removed or rewrote is a conflict), overflow beyond 100 lines
+                  rotates into CHANGELOG-archive.md by the CLI rule; index.json and NEXT.md come from regenerateDerived over the
+                  merged files plus VISION.md and audits/ of the head commit, stamped with the later \`generated\` of the two
+                  index.json files. Same inputs give the same bytes. Without a flag it prints the file list
+                  with sha256 and writes nothing; --write writes the files that differ (one all-or-nothing transaction, only
+                  the generated set); --check writes nothing: exit 0 when the worktree equals the merge, exit 1 \`differs\`
+                  with \`differing\`. stdout is one JSON line {ok, mode, files[{path,sha256}], written? | differing?} or {ok:false,
+                  result, ...}. Exit 1: conflict (\`conflicts\`: [{id, field}], the same field of the same id changed
+                  differently, never resolved by taking a side), schema (a source fails the product schema; \`reason\`),
+                  modules_in_use, unsupported_removal (a generated file would have to be deleted), differs. Exit 2: usage
+                  (also a repeated flag or --write with --check), ref_unreadable, ref_not_ancestor, project_not_toplevel
+                  (--project must be the top level of the work tree), path_outside_set (an entry outside the generated set, an
+                  audits/ file the CLI would not read, a link or a non-100644 mode), write_failed (a target is a link or the write
+                  could not finish; everything rolled back), write_failed_partial (the rollback itself failed: check the files),
+                  internal_error. \`detail\` is only a field name. A refusal writes nothing. Exit 77: an intent
+                  child (the command is on no allowlist).
 
   Input-hash reuse (spec 027 FR-020): \`checklist run <slug>/<feature> --only 9,10,11\`, \`lane-split check\` and
                   \`fix class-sweep --verify\` reuse the last pass when the input hash is unchanged. The key covers the

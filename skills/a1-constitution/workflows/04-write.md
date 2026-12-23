@@ -116,7 +116,7 @@ What you can do next (optional):
 ## Retro (mandatory, every run)
 
 Write one retro entry exactly as defined in `_shared/retro-template.md`
-(entry format + write targets: learning store first, dev cache best-effort),
+(entry format + write target: learning store only),
 with skill = `a1-constitution`.
 
 - task wording: <new constitution | update constitution>

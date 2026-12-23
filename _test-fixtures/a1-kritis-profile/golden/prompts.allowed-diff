@@ -34,7 +34,7 @@ SKILL.md	md	insert-after	  <projekt>"), "spec for <project>" (alias: "spec für 
 SKILL.md	md	line	  "a1-new-feature", "erstelle eine Spezifikation" (German alias for "spec for <project>"),
 SKILL.md	md	insert-after	`a1-roadmap`'s SKILL.md.
 SKILL.md	md	line	
-SKILL.md	md	line	**Profile resolve (every run, before Phase 1).** Run `node <repo>/_shared/a1-tools.cjs profile resolve [--profile <name>] --repo-root <repo> [--spec <path>]`; exit 1 or 2 stops the run. When the printed `profile` is `kritis`, the blocks marked `a1-profile:kritis` apply to this run; otherwise ignore them.
+SKILL.md	md	line	**Profile resolve (every run, before Phase 1).** Run `node <repo>/_shared/a1-tools.cjs profile resolve [--profile <name>] --repo-root <project_root> [--spec <path>]`; exit 1 or 2 stops the run. When the printed `profile` is `kritis`, the blocks marked `a1-profile:kritis` apply to this run; otherwise ignore them.
 SKILL.md	md	line	When it prints `kritis`, read `workflows/kritis.md` before Phase 1 and apply it to this run.
 #
 # Spec 024-ux-studio (a1-ux-studio, Wave 7) — pure insertions, no golden line touched:
@@ -211,6 +211,14 @@ SKILL.md	md	line	Push, PR, squash merge and teardown run in `a1-pr-review` (`ski
 SKILL.md	md	line	Full convention, scope-claim order and push cadence: `_shared/parallel-spec-isolation.md`.
 SKILL.md	md	insert-after	  are GREEN. Never cherry-pick as a merge workaround. Never push a build-red `main`.
 SKILL.md	md	line	- If `origin/main` is red for reasons unrelated to this feature: STOP, do not layer on top, report to Robert.
+# Spec 062-plugin-path-resolution: the Paths line and one empty line above the first heading of the two agent files.
+a1-samuel-security.md	md	insert-before	# Samuel — Security Specialist
+a1-samuel-security.md	md	line	**Paths:** `<repo>` is the a1-specforge install: `${CLAUDE_PLUGIN_ROOT}`. If this shows a variable name instead of a path, use the output of `cd -P ~/.claude/skills/_shared/.. && pwd`. Put the absolute path in before you run a command or write a brief, also in files you read later. `_shared/...` means `<repo>/_shared/...`, `templates/...` means `<repo>/skills/<this skill>/templates/...`. `<project_root>` is the root of the project you work on. If `<repo>/_shared/a1-tools.cjs` does not exist, stop and report.
+a1-samuel-security.md	md	line	
+a1-rene-requirement-engineer.md	md	insert-before	# Role
+a1-rene-requirement-engineer.md	md	line	**Paths:** `<repo>` is the a1-specforge install: `${CLAUDE_PLUGIN_ROOT}`. If this shows a variable name instead of a path, use the output of `cd -P ~/.claude/skills/_shared/.. && pwd`. Put the absolute path in before you run a command or write a brief, also in files you read later. `_shared/...` means `<repo>/_shared/...`, `templates/...` means `<repo>/skills/<this skill>/templates/...`. `<project_root>` is the root of the project you work on. If `<repo>/_shared/a1-tools.cjs` does not exist, stop and report.
+a1-rene-requirement-engineer.md	md	line	
+#
 # Review fix 033-review-dedupe-verify (2026-12-15): Samuel gets a documented JSON block section (evidence/class contract,
 # spec 054 FR-001, FR-012). The 15 lines are inserted after the MINOR severity line, outside every kritis block.
 a1-samuel-security.md	md	insert-after	- **MINOR** — hardening gap / defense-in-depth
@@ -229,3 +237,41 @@ a1-samuel-security.md	md	line	}
 a1-samuel-security.md	md	line	```
 a1-samuel-security.md	md	line	
 a1-samuel-security.md	md	line	`evidence` and `class` are optional on every entry. `evidence`: the cited lines copied verbatim from the file at head, 1-20 lines, starting within 3 lines of `line`; for a vulnerable dependency `file` is the lockfile or manifest, `evidence` the pinned-version line, and the CVE id stays in `detail`. `class`: at most 80 characters. Every BLOCKER needs `evidence`. A `[THEORETICAL]` finding is never a BLOCKER. When the caller resumes you with an evidence-check message, answer with one full replacement block: per listed BLOCKER corrected, kept, withdrawn or moved to a lower severity.
+#
+# Spec 061-agent-blocked-stop-rule (2026-12-22): every agent file ends with the rule "Blocked: stop and report".
+# Pure insertions after the last golden line of the two agent files: one empty line, the heading, one empty line,
+# the paragraph. No golden line touched. The Samuel rows follow the spec 054 rows above.
+a1-rene-requirement-engineer.md	md	insert-after	| UX mockups during Clarify | `a1-uwe-ux-expert` (orchestrator spawns him in Step 2b) |
+a1-rene-requirement-engineer.md	md	line	
+a1-rene-requirement-engineer.md	md	line	## Blocked: stop and report
+a1-rene-requirement-engineer.md	md	line	
+a1-rene-requirement-engineer.md	md	line	If the permission system, a hook, a safety classifier or the sandbox refuses a tool call, stop that step. Do not repeat the call, and do not get the same result another way: no other tool, script, wrapper, path or subagent. Go on only with work that does not depend on it. In your report, give the exact command or call (mask secrets), the refusal text and what stays undone. A normal failure, such as a red test, a missing file or a usage error, is not a block. If you are not sure, treat it as blocked. This rule wins over every other retry or fallback rule.
+a1-samuel-security.md	md	insert-after	When spawned by a skill with a phase directory: append deviations, blockers, and recurring vulnerability patterns as structured observations to the caller's `.a1/phases/<phase>/observations.jsonl`. Durable lessons (e.g. a vulnerability class this codebase keeps reintroducing) go to the repo-local learning store: `.a1/learnings/` by default, or the vault under `$A1_VAULT_ROOT` when set.
+a1-samuel-security.md	md	line	
+a1-samuel-security.md	md	line	## Blocked: stop and report
+a1-samuel-security.md	md	line	
+a1-samuel-security.md	md	line	If the permission system, a hook, a safety classifier or the sandbox refuses a tool call, stop that step. Do not repeat the call, and do not get the same result another way: no other tool, script, wrapper, path or subagent. Go on only with work that does not depend on it. In your report, give the exact command or call (mask secrets), the refusal text and what stays undone. A normal failure, such as a red test, a missing file or a usage error, is not a block. If you are not sure, treat it as blocked. This rule wins over every other retry or fallback rule.
+#
+# Spec 062-plugin-path-resolution (2026-12-22): a golden line changes in place (`replace` + `with`): agents are named
+# with the plugin prefix, the target project is <project_root>, and agents the plugin does not ship are marked
+# "if installed". The "Profile resolve" row above was edited in place. Listed last, so no anchor above is affected.
+SKILL.md	md	replace	git -C <repo> ls-remote --heads origin <feature-branch>
+SKILL.md	md	with	git -C <project_root> ls-remote --heads origin <feature-branch>
+SKILL.md	md	replace	| 1–3 | Rene | `~/.claude/agents/a1-rene-requirement-engineer.md` (see `agents/rene-link.md`) |
+SKILL.md	md	with	| 1–3 | Rene | `a1-specforge:a1-rene-requirement-engineer` |
+SKILL.md	md	replace	| 5 | Code agents | Agent pool: read from target project's CLAUDE.md → Agent Workflow table. Fallbacks: a1-walter-web-developer, backend-bernd, a1-aik-ai-engineer, felix-flutter-engineer, a1-alex-architekt. **User confirms** per wave brief. |
+SKILL.md	md	with	| 5 | Code agents | Agent pool: read from target project's CLAUDE.md → Agent Workflow table. Fallbacks: a1-walter-web-developer, a1-aik-ai-engineer, a1-alex-architekt; backend-bernd and felix-flutter-engineer if installed, else a1-walter-web-developer. **User confirms** per wave brief. |
+02-specify.md	md	replace	**Sub-agent:** Rene (`~/.claude/agents/a1-rene-requirement-engineer.md`).
+02-specify.md	md	with	**Sub-agent:** Rene (`a1-specforge:a1-rene-requirement-engineer`).
+02-specify.md	md	replace	Use the **Agent** tool with `subagent_type: "a1-rene-requirement-engineer"` and this brief:
+02-specify.md	md	with	Use the **Agent** tool with `subagent_type: "a1-specforge:a1-rene-requirement-engineer"` and this brief:
+03-clarify.md	md	replace	**Sub-agent:** Rene (`~/.claude/agents/a1-rene-requirement-engineer.md`).
+03-clarify.md	md	with	**Sub-agent:** Rene (`a1-specforge:a1-rene-requirement-engineer`).
+03-clarify.md	md	replace	Use the **Agent** tool with `subagent_type: "a1-rene-requirement-engineer"` and
+03-clarify.md	md	with	Use the **Agent** tool with `subagent_type: "a1-specforge:a1-rene-requirement-engineer"` and
+03-clarify.md	md	replace	Use the **Agent** tool with `subagent_type: "a1-uwe-ux-expert"` and this brief:
+03-clarify.md	md	with	Use the **Agent** tool with `subagent_type: "a1-specforge:a1-uwe-ux-expert"` and this brief:
+03-clarify.md	md	replace	One cheap agent dispatch — either Rene (`subagent_type: "a1-rene-requirement-engineer"`)
+03-clarify.md	md	with	One cheap agent dispatch — either Rene (`subagent_type: "a1-specforge:a1-rene-requirement-engineer"`)
+SKILL.md	md	replace	Language: English-first; German trigger aliases supported.
+SKILL.md	md	with	Language: English-first; German trigger aliases supported. **Paths:** `<repo>` is the a1-specforge install: `${CLAUDE_PLUGIN_ROOT}`. If this shows a variable name instead of a path, use the output of `cd -P ~/.claude/skills/_shared/.. && pwd`. Put the absolute path in before you run a command or write a brief, also in files you read later. `_shared/...` means `<repo>/_shared/...`, `templates/...` means `<repo>/skills/<this skill>/templates/...`. `<project_root>` is the root of the project you work on. If `<repo>/_shared/a1-tools.cjs` does not exist, stop and report.

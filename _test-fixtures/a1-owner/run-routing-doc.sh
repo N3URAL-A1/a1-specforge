@@ -17,12 +17,16 @@ POINTER="owner-question-routing.md"
 # routable files (pointer + relay/ask text kept)
 ROUTABLE="skills/a1-new-feature/workflows/01-discover.md skills/a1-new-feature/workflows/04-plan.md skills/a1-plan/workflows/04c-round-limit.md skills/a1-pr-review/workflows/02c-round-limit.md"
 # 03-clarify.md and the Rene agent are golden-pinned (a1-kritis-profile allows insertions only), so they carry NO pointer
-# of their own: both refer to the question relay in 01-discover.md Step 3, which carries it. They must stay byte-identical to base.
+# of their own: both refer to the question relay in 01-discover.md Step 3, which carries it. 03-clarify.md must stay byte-identical
+# to base; the Rene agent is pinned at base plus the spec 061 rule.
 PINNED="skills/a1-new-feature/workflows/03-clarify.md agents/a1-rene-requirement-engineer.md"
-# Pinned sha256 of both files at base d683f76 (computed once from `git show d683f76:<path> | sha256sum`). No git at test time:
+# Pinned sha256 of 03-clarify.md at base d683f76 (computed once from `git show d683f76:<path> | sha256sum`). No git at test time:
 # shallow CI clones and `git archive` shards have no history.
-PINNED_SHA="skills/a1-new-feature/workflows/03-clarify.md|056fdfe87ad7b1dd5196f2fe99f3844b3d7e410befa5373161ea4f1c30f7d3ac
-agents/a1-rene-requirement-engineer.md|495d02c491727dc18547cb7d3cfaba7ce4b484cff033c189cd74de02965ad6e9"
+# Spec 061-agent-blocked-stop-rule (2026-12-22): the Rene pin is the base file plus the rule "Blocked: stop and report" at its end.
+# Spec 062-plugin-path-resolution (2026-12-22): the 03-clarify.md pin holds the prefixed agent names and <project_root>,
+# and the Rene pin holds the Paths line above its first heading.
+PINNED_SHA="skills/a1-new-feature/workflows/03-clarify.md|552d0e93a293aaf8d45f77e342f044c764236be4c219b2faa94ff21c0b8c0b58
+agents/a1-rene-requirement-engineer.md|d5534746e9756eb67793137e12b6e804304cac9c9cc01d65aaee00c1aec0c861"
 # portable sha256 of a file (sha256sum, else shasum -a 256); prints nothing when neither exists or the file is missing
 sha256_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" 2>/dev/null; else shasum -a 256 "$1" 2>/dev/null; fi | cut -d' ' -f1; }
 # files whose queue relay text must stay: file|fixed string
