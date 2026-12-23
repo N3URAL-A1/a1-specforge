@@ -46,6 +46,19 @@ function isSymbolicLink(file) {
   }
 }
 
+const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/** Why the entry at `index` cannot be used, or null. A code_scope entry needs
+ * string paths (an empty array is valid and overlaps nothing); the fields of
+ * other types are not checked. Never quotes the entry. */
+function entryProblem(entry, index) {
+  if (!isPlainObject(entry)) return `the entry at index ${index} is not an object`;
+  if (entry.type !== 'code_scope') return null;
+  if (!Array.isArray(entry.paths)) return `the entry at index ${index} (code_scope) has no "paths" array`;
+  if (entry.paths.some((p) => typeof p !== 'string')) return `the entry at index ${index} (code_scope) has a path that is not a string`;
+  return null;
+}
+
 /** The registry in `file`. Only a missing file is an empty registry; anything
  * else that cannot be read as one throws (unreadableReservations), so no
  * command overwrites it or answers "no conflict" from it. */
@@ -69,6 +82,8 @@ function loadReservations(file) {
   if (!parsed || !Array.isArray(parsed.reservations)) {
     throw unreadableReservations(file, 'it has no "reservations" array');
   }
+  const problem = parsed.reservations.map(entryProblem).find((p) => p !== null);
+  if (problem !== undefined) throw unreadableReservations(file, problem);
   return parsed;
 }
 
