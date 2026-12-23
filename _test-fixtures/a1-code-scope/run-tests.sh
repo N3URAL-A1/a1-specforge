@@ -746,7 +746,22 @@ for ENDED in origin-cleanup done; do
   node "$TOOLS" code-scope claim --by fb --scope '**/x' --file "$RF" >/dev/null 2>&1; cp "$RF" "$RF.before"
   pd_claim "docs/v1.2/"
   assert_rc "conflict-after-$ENDED-exit-1" 1 "$RC" "$OUT $ERR"
+  expect_eq "conflict-after-$ENDED-status" "CONFLICT" "$(rc_json "$OUT" 'j.status')"
   pd_unchanged "conflict-after-$ENDED"
+
+  # the CLI refuses such a pair, so the foreign entry is written into the registry directly
+  pd_setup "ended-same-conflict-$ENDED" "src/a.js" "$ENDED"
+  node -e '
+    const fs = require("fs"); const file = process.argv[1];
+    const data = JSON.parse(fs.readFileSync(file, "utf8"));
+    const foreign = { type: "code_scope", by: "fb", paths: ["src/a.js"], at: "2026-10-15T00:00:00Z", stage: "started" };
+    fs.writeFileSync(file, JSON.stringify({ reservations: [...data.reservations, foreign] }));
+  ' "$RF"
+  cp "$RF" "$RF.before"
+  pd_claim "src/a.js"
+  assert_rc "identical-conflict-after-$ENDED-exit-1" 1 "$RC" "$OUT $ERR"
+  expect_eq "identical-conflict-after-$ENDED-status" "CONFLICT" "$(rc_json "$OUT" 'j.status')"
+  pd_unchanged "identical-conflict-after-$ENDED"
 done
 
 echo "code-scope fixtures: $pass passed, $fail failed"
