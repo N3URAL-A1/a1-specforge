@@ -128,12 +128,25 @@ function coversStoredPath(candidate, stored) {
 // A claim at one of these stages has ended: a re-claim starts fresh.
 const ENDED_STAGES = ['origin-cleanup', 'done'];
 
-/** Stored paths of the holder's still-active claims that `paths` would release. */
-function findLostPaths(reservations, paths, by) {
+/** Stored paths of the holder's still-active claims, without duplicates. */
+function findActivePaths(reservations, by) {
   const stored = reservations
     .filter((r) => r.type === 'code_scope' && r.by === by && !ENDED_STAGES.includes(r.stage))
     .flatMap((r) => (Array.isArray(r.paths) ? r.paths : []));
-  return [...new Set(stored)].filter((sp) => !paths.some((p) => coversStoredPath(p, sp)));
+  return [...new Set(stored)];
+}
+
+/** Compare a new list with the stored active paths. A stored directory form
+ * that is repeated without its signal keeps the stored spelling; with
+ * --replace the caller's spelling wins and the stored form counts as dropped. */
+function reconcilePaths(stored, paths, replace) {
+  const isDir = (p) => hasDirSignal(normalizeScopePath(p));
+  const sameKey = (a, b) => scopeKey(a) === scopeKey(b);
+  const weakened = stored.filter((sp) => isDir(sp) && paths.some((p) => sameKey(p, sp)) &&
+    !paths.some((p) => isDir(p) && coversStoredPath(p, sp)));
+  const lost = stored.filter((sp) => !paths.some((p) => coversStoredPath(p, sp)));
+  if (replace) return { paths, dropped: [...lost, ...weakened] };
+  return { paths: paths.map((p) => weakened.find((sp) => sameKey(p, sp)) || p), dropped: lost };
 }
 
 function emitConflict(lockPath, file, claim, overlaps, subject) {
@@ -196,11 +209,12 @@ function cmdCodeScopeClaim(args) {
     }
   }
 
-  const overlaps = findScopeOverlaps(data.reservations, paths, by);
-  if (overlaps.length > 0) return emitConflict(lockPath, file, { by, paths }, overlaps, 'scope');
-  const dropped = findLostPaths(data.reservations, paths, by);
-  if (dropped.length > 0 && !flags.replace) return emitPathsDropped(lockPath, file, { by, paths }, dropped);
-  return storeClaim(lockPath, file, data, existingSame, { by, paths, dropped });
+  const next = reconcilePaths(findActivePaths(data.reservations, by), paths, flags.replace);
+  const claim = { by, paths: next.paths };
+  const overlaps = findScopeOverlaps(data.reservations, claim.paths, by);
+  if (overlaps.length > 0) return emitConflict(lockPath, file, claim, overlaps, 'scope');
+  if (next.dropped.length > 0 && !flags.replace) return emitPathsDropped(lockPath, file, claim, next.dropped);
+  return storeClaim(lockPath, file, data, existingSame, { ...claim, dropped: next.dropped });
 }
 
 /** The candidate adds a directory signal the stored form lacks: check the
