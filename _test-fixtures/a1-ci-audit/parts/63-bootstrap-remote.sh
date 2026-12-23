@@ -4,8 +4,48 @@
 # Sourced by run-tests.sh after part 50 (uses its helper gx).
 # Test secrets and secret-shaped names are built at run time from parts, so no complete token stands in this file.
 #
-# Mutants (one change each, run on a copy of the tree, never on the worktree): see MUTANT RESULTS below.
-# MUTANT RESULTS: not run yet.
+# MUTANT RESULTS (2026-12-23, each on a private copy inside the outer sandbox, part 50 helpers + part 63; unchanged
+# copy green; rows name the case groups that turned red):
+#   scan B of the files left out ........................ S6 S9
+#   parent test left out ................................ S7 R1(shallow)
+#   scan of the commit object left out .................. S8
+#   signature markers not removed ....................... G2
+#   GIT_NO_REPLACE_OBJECTS removed / set too early ...... S9 / S9
+#   maxBuffer of cat-file removed ....................... S10
+#   path cut = longest directory without a hit / dirname  S3 / S3
+#   key family removed, each of the eight ............... G1 (pushInsteadOf also G4)
+#   scope worktree not judged ........................... G1
+#   scope test removed .................................. G2 A3
+#   core.fsmonitor=false removed ........................ G3
+#   push.pushOption= removed / push.gpgSign=false ....... G3 A6 / G3 A6
+#   config and origin test after the commit removed ..... G4
+#   timeout removed ..................................... A2
+#   error text not filtered / cut before the filter ..... A7 / A7
+#   failed upstream setting ends the run ................ A8
+#   read error swallowed / directory warning ignored .... S5 / S3 S5
+#   directory test in scan A left out ................... P3
+#   size limit / .env rule / byte swap removed .......... S4 / S1 / S4
+#   scan_cap_reached treated as clean ................... S4
+#   --untracked-files=all removed ....................... R1
+#   amend text removed .................................. S6
+#   older tests removed, one each: config G1; origin, branch, commit count, subject, clean tree, gh_missing,
+#     gh_not_ready R1; identity A1 R1; history R1 S6 S8 A3; repo_exists R3
+#     (commit count: green in the first run, red since the R1 row "plus a commit on another branch")
+#   scan A left out ..................................... A1 S1 S2 S3 S4 S5 P1 P2 P3
+#   pathNameHit(p) instead of pathNameHit([p]) .......... S3
+#   line split instead of -z (ls-files) ................. P1
+#   lstat becomes stat .................................. P2
+#   window overlap 0 .................................... S4
+#   repo create before the commit ....................... C1 C2 A2 A3 and others
+#   lookup: any non-zero exit is free ................... R4
+#   account comparison / get-url test for origin removed  R2 / R1(.git/remotes file)
+#   --private fixed ..................................... C2
+#   envWithoutGitRedirects becomes process.env .......... A4
+#   GIT_OPTIONAL_LOCKS removed .......................... R1(changed file)
+#   scaffold commit no longer allowed as history ........ S6 S8 A3
+#   push of main instead of <sha> ....................... A6 only, by its argv text; the race itself has no case
+#   user.useConfigOnly removed .......................... GREEN: host-dependent, needs a host with a full domain
+#                                                         name (measured on a host without one)
 
 SCRIPT63="$REPO_ROOT/skills/a1-new-project/scripts/github-remote.cjs"
 BOOT63="$REPO_ROOT/skills/a1-new-project/workflows/01-bootstrap.md"
@@ -228,6 +268,9 @@ project63 r1-new; commit63; printf 'new\n' > "$PR/new.txt"; printf '[status]\n\t
 both63 "63.R1 scaffold commit plus a new file, status.showUntrackedFiles=no" existing_history 0
 project63 r1-other; gx "$PR" symbolic-ref HEAD refs/heads/side; commit63; gx "$PR" symbolic-ref HEAD refs/heads/main
 both63 "63.R1 a commit on another branch only" existing_history 0
+project63 r1-second; commit63; C63="$(gv63 commit-tree 'HEAD^{tree}' -m other)"; gx "$PR" update-ref refs/heads/side "$C63"
+expect "63.R1 second-commit scene: HEAD has one clean scaffold commit, the refs hold two" "2|" "$(ncommits63)|$(gv63 status --porcelain)"
+both63 "63.R1 a clean scaffold commit plus a commit on another branch" existing_history 0
 project63 r1-ident; printf '[init]\n\tdefaultBranch = main\n' > "$HM63/.gitconfig"; both63 "63.R1 no identity" git_identity_missing 0
 project63 r1-mail; printf '[user]\n\tname = Test Person\n' > "$HM63/.gitconfig"; both63 "63.R1 no email" git_identity_missing 0
 
