@@ -699,5 +699,23 @@ pd_setup glob-covered "src/a/*.ts" review
 pd_claim "src/a/"
 pd_passed "glob-covered-by-literal-dir" "review|src/a/"
 
+# a re-claim without the trailing "/" keeps the stored directory signal
+pd_setup dirsig "docs/v1.2/" review
+pd_claim "docs/v1.2,src/new.js"
+pd_passed "dir-signal-kept" "review|docs/v1.2/,src/new.js"
+OUT="$(node "$TOOLS" code-scope claim --by fb --scope '**/a.md' --file "$RF" 2>&1)"
+assert_rc "dir-signal-kept-foreign-glob-exit-1" 1 $? "$OUT"
+expect_eq "dir-signal-kept-foreign-glob-conflicts" "yes" "$(grep -q '"status": "CONFLICT"' <<<"$OUT" && echo yes || echo no)"
+
+pd_setup dirsig-replace "docs/v1.2/" review
+pd_claim "docs/v1.2,src/new.js" --replace
+assert_rc "dir-signal-replace-exit-0" 0 "$RC" "$OUT $ERR"
+expect_eq "dir-signal-replace-dropped-listed" "docs/v1.2/" "$(rc_json "$OUT" 'j.dropped.join(",")')"
+expect_eq "dir-signal-replace-caller-spelling" "review|docs/v1.2,src/new.js" "$(pd_stored)"
+
+pd_setup dirsig-ended "docs/v1.2/" done
+pd_claim "docs/v1.2,src/new.js"
+pd_passed "dir-signal-not-carried-after-done" "started|docs/v1.2,src/new.js"
+
 echo "code-scope fixtures: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]
