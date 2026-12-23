@@ -34,6 +34,13 @@ ur_scene() { # dir, kind: a fresh project whose registry is of that kind
     null)     printf 'null\n' >"$reg" ;;
     array)    printf '["%s"]\n' "$UR_SECRET" >"$reg" ;;
     noarray)  printf '{"reservations":{"note":"%s"}}\n' "$UR_SECRET" >"$reg" ;;
+    nullentry) printf '{"reservations":[{"type":"migration","value":"%s","by":"a"},null]}\n' "$UR_SECRET" >"$reg" ;;
+    badpaths) printf '{"reservations":[{"type":"migration","value":"1","by":"a"},{"type":"code_scope","by":"b","paths":["%s",5]}]}\n' "$UR_SECRET" >"$reg" ;;
+    stringentry) printf '{"reservations":["%s"]}\n' "$UR_SECRET" >"$reg" ;;
+    arrayentry) printf '{"reservations":[["%s"]]}\n' "$UR_SECRET" >"$reg" ;;
+    nopaths)  printf '{"reservations":[{"type":"code_scope","by":"%s"}]}\n' "$UR_SECRET" >"$reg" ;;
+    strpaths) printf '{"reservations":[{"type":"code_scope","by":"b","paths":"%s"}]}\n' "$UR_SECRET" >"$reg" ;;
+    emptypaths) printf '{"reservations":[{"type":"code_scope","by":"b","paths":[]}]}\n' >"$reg" ;;
     directory) mkdir "$reg" ;;
     dangling) ln -s "$1/.a1/nowhere.json" "$reg" ;;
     noperm)   printf '{"reservations":[]}\n' >"$reg"; chmod 000 "$reg" ;;
@@ -83,7 +90,7 @@ ur_run() { # dir, command -> UR_OUT (stdout), UR_ERR, UR_RC
   UR_ERR="$(cat "$UR/stderr")"
 }
 
-UR_KINDS="conflict badjson empty null array noarray directory dangling"
+UR_KINDS="conflict badjson empty null array noarray nullentry badpaths directory dangling"
 if [[ "$(id -u)" -ne 0 ]]; then UR_KINDS="$UR_KINDS noperm"; else echo "SKIP  unreadable-noperm (root reads every file)"; fi
 
 for ur_kind in $UR_KINDS; do
@@ -110,6 +117,34 @@ after: $ur_after"
   done
 done
 
+# The other malformed entries, and the reason: it names the entry's position (index from 0), never its content.
+for ur_case in "nullentry:entry at index 1 is not an object" "badpaths:entry at index 1 (code_scope) has a path that is not a string" \
+  "stringentry:entry at index 0 is not an object" "arrayentry:entry at index 0 is not an object" \
+  'nopaths:entry at index 0 (code_scope) has no "paths" array' 'strpaths:entry at index 0 (code_scope) has no "paths" array'; do
+  ur_kind="${ur_case%%:*}"
+  ur_dir="$UR/reason-$ur_kind"
+  ur_scene "$ur_dir" "$ur_kind"
+  ur_before="$(ur_snapshot "$ur_dir")"
+  ur_run "$ur_dir" cs-check
+  [[ $UR_RC -eq 2 && "$UR_ERR" == *"${ur_case#*:}"* && "$UR_OUT$UR_ERR" != *"$UR_SECRET"* && "$ur_before" == "$(ur_snapshot "$ur_dir")" ]]
+  ur_check "malformed-entry-$ur_kind refused with its position" $? "rc=$UR_RC $UR_OUT $UR_ERR"
+done
+
+# Kept as before: an empty paths array is a valid entry that overlaps nothing.
+ur_dir="$UR/emptypaths"
+ur_scene "$ur_dir" emptypaths
+ur_run "$ur_dir" cs-check
+[[ $UR_RC -eq 0 ]]; ur_check "empty-paths-entry is accepted and overlaps nothing" $? "rc=$UR_RC $UR_OUT $UR_ERR"
+
+# The CLI never writes an entry it would refuse to read: `check reservations` cannot claim the code_scope type (no paths).
+ur_dir="$UR/claim-code-scope"
+ur_scene "$ur_dir" valid
+ur_before="$(ur_snapshot "$ur_dir")"
+UR_OUT="$(node "$TOOLS" check reservations --claim code_scope:x --by zz --file "$ur_dir/.a1/reservations.json" 2>&1)"
+UR_RC=$?
+[[ $UR_RC -ne 0 && "$UR_OUT" == *"code-scope claim"* && "$ur_before" == "$(ur_snapshot "$ur_dir")" ]]
+ur_check "check-reservations refuses a code_scope claim" $? "rc=$UR_RC $UR_OUT"
+
 # Control: a missing file is still an empty registry, for readers and writers.
 for ur_cmd in cs-claim cs-check cs-release cs-list cr-claim cr-release cr-release-by cr-list product-stage product-cancel product-markers; do
   ur_dir="$UR/missing-$ur_cmd"
@@ -133,6 +168,8 @@ node -e '
 ur_check "valid-registry-claim keeps the other entries" $? "rc=$UR_RC $UR_OUT $UR_ERR"
 
 # retro-bind: an unreadable registry holds no scope, so the binding stays refused and nothing throws.
+# These cases are also green without the fix (an empty list refuses too). Red-making change: loadReservations throws
+# (the fix) while the catch in holdsScope() of retro-bind.cjs is removed: the call then throws instead of answering.
 ur_bind() { # dir -> the refusal text of the real bindingProblem()
   GIT_CEILING_DIRECTORIES="$UR" node -e '
     const { bindingProblem } = require(process.argv[1]);
