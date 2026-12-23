@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-23T00:31:34.167Z",
+  "generated": "2026-12-23T09:00:42.227Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -971,6 +971,45 @@
       "id": "076-plugin-path-follow-ups",
       "milestone": "continuous",
       "title": "Follow-ups of the plugin path change after 065 and 066",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [
+        "065-destructive-test-sandbox-gate",
+        "066-merge-queue-relief"
+      ],
+      "started": null,
+      "finished": null,
+      "spec_path": null,
+      "plan_path": null
+    },
+    {
+      "id": "077-registry-claim-follow-ups",
+      "milestone": "continuous",
+      "title": "Follow-ups of the code-scope claim fix",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [],
+      "started": null,
+      "finished": null,
+      "spec_path": null,
+      "plan_path": null
+    },
+    {
+      "id": "078-registry-module-and-limits",
+      "milestone": "continuous",
+      "title": "Reservations registry: own module and remaining limits",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [],
+      "started": null,
+      "finished": null,
+      "spec_path": null,
+      "plan_path": null
+    },
+    {
+      "id": "079-merge-verdict-carry-over",
+      "milestone": "continuous",
+      "title": "Carry a suite verdict over a docs-only base change",
       "status": "planned",
       "stage": null,
       "depends_on": [

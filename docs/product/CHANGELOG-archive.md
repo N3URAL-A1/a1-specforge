@@ -240,3 +240,6 @@ Rotated entries beyond the 100-entry ROADMAP.md Changelog window (append-only, o
 - **2026-12-11** — 053-outer-sandbox-declaration -> origin-cleanup — stage transition via `product stage`
 - **2026-12-11** — 053-outer-sandbox-declaration -> done — stage transition via `product stage`
 - **2026-12-11** — feature.md created for '054-stale-dispositions' — formal spec/plan attached via `product feature-init`
+- **2026-12-12** — feature '055-fidelity-unresolved-ci-match' added — new feature via `product add-feature`
+- **2026-12-12** — 054-stale-dispositions -> merge — stage transition via `product stage`
+- **2026-12-12** — 054-stale-dispositions -> origin-cleanup — stage transition via `product stage`
