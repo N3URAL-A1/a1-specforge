@@ -73,7 +73,7 @@ ${SPEC_INIT_HELP}
                   spec) exits 1; same-spec re-claim is idempotent (exit 0).
   a1-tools check reservations --release --by <spec-id> [--claim <type>:<value>] [--file <path>]
                   release own claims; foreign claim -> exit 1; missing claim -> idempotent exit 0
-  a1-tools code-scope claim --by <feature-id> --scope <path>[,<path>...] [--file <path>]
+  a1-tools code-scope claim --by <feature-id> --scope <path>[,<path>...] [--replace] [--file <path>]
                   Path-list scope claim (same .a1/reservations.json registry).
                   Warns on stderr (exit unchanged) when --by is not a ROADMAP.md
                   features[].id; silent without a roadmap.
@@ -86,8 +86,16 @@ ${SPEC_INIT_HELP}
                   form (docs/v1.2 -> docs/v1.2/) widens the stored scope (keeps at,
                   stage); it is checked against other features first and may exit 1
                   CONFLICT, leaving the stored scope unchanged.
+                  A re-claim that would drop a stored path (not repeated and not
+                  below a new directory path) -> exit 1, nothing written, JSON
+                  {status:"PATHS_DROPPED", dropped:[...]}; pass the full list, or
+                  --replace to narrow on purpose (output lists dropped). CONFLICT
+                  wins. After origin-cleanup/done the re-claim starts fresh.
+                  Without --replace, a stored directory form repeated without its
+                  slash keeps the stored spelling.
   a1-tools code-scope check --by <feature-id> --scope <path>[,<path>...] [--file <path>]
                   Dry-run variant of claim: same overlap comparison, never writes.
+                  It does not report PATHS_DROPPED.
   a1-tools code-scope stage --by <feature-id> --set <stage> [--file <path>]
                   Advances the lifecycle stage on a feature's code_scope entry.
                   <stage> one of: started|complete|review|verify|merge|
