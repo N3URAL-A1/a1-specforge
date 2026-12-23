@@ -121,8 +121,7 @@ user confirmation (none needed when the PR is merged and `discard` passed withou
 (`git ls-remote --heads origin <branch>` empty, or the delete fails with
 "remote ref does not exist") is treated as **success**, never as an error to
 retry or force through. See `workflows/03-exit.md` Step 4.5 for the full
-sequence. Override: in the two `git -C` lines of `workflows/03-exit.md` Step 4.5 (`ls-remote`, `push --delete`) the `repo` placeholder means `<project_root>`, never the a1-specforge install.
-
+sequence.
 ## Agent integration
 
 None. This skill is pure lifecycle management. Other skills (notably

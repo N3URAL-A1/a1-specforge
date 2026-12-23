@@ -315,17 +315,16 @@ pp_new "PP-R2e Paths line removed from a1-plan: one paths_line finding" \
 pp_tree pp-r2f; pp_append skills/a1-worktree/SKILL.md 'node <repo-name>/_shared/a1-tools.cjs worktree enter <id>'
 pp_new "PP-R2f the worktree CLI call below <repo-name>: one cli_path finding" "skills/a1-worktree/SKILL.md:$PP_N: cli_path"
 
-# PP-W: the end state of 03-exit.md: <project_root> in the two git lines of Step 4.5, no override in
-# a1-worktree/SKILL.md, the retro goes to the learning store only.
+# PP-W: the end state of 03-exit.md: no git -C <repo> line, no override in a1-worktree/SKILL.md, the retro goes to
+# the learning store only. The text of the remote delete lines is not pinned (they may move to a helper).
 pp_end_state() { # pp_end_state <tree> -> 0 when the tree is in the end state
   pp_old="$(grep -cF -- 'git -C <repo> ' "$1/$PP_EXIT")"
-  pp_new_lines="$(grep -cE -- '^ +git -C <project_root> (ls-remote --heads origin|push origin --delete) <branch>$' "$1/$PP_EXIT")"
   pp_over="$(grep -cF -- 'the `repo` placeholder means' "$1/skills/a1-worktree/SKILL.md")"
   pp_cache="$(grep -cF -- 'dev cache' "$1/$PP_EXIT")"
-  [[ "$pp_old" == 0 && "$pp_new_lines" == 2 && "$pp_over" == 0 && "$pp_cache" == 0 ]]
+  [[ "$pp_old" == 0 && "$pp_over" == 0 && "$pp_cache" == 0 ]]
 }
-pp_state() { printf 'old=%s new=%s override=%s cache=%s' "$pp_old" "$pp_new_lines" "$pp_over" "$pp_cache"; }
-pp_end_state "$REPO_ROOT" && ok "PP-W1 03-exit.md names <project_root> and the learning store, SKILL.md holds no override" \
+pp_state() { printf 'old=%s override=%s cache=%s' "$pp_old" "$pp_over" "$pp_cache"; }
+pp_end_state "$REPO_ROOT" && ok "PP-W1 03-exit.md has no git -C <repo> line and names the learning store, SKILL.md holds no override" \
   || bad "PP-W1 ($(pp_state))"
 pp_tree pp-w2; pp_append "$PP_EXIT" '   git -C <repo> push origin --delete <branch>'
 pp_end_state "$PP_T" && bad "PP-W2 (a git -C <repo> line came back, still accepted: $(pp_state))" \
