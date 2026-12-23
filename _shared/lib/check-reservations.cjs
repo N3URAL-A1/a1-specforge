@@ -85,6 +85,9 @@ function cmdCheckReservations(args) {
   const type = flags.claim.slice(0, idx);
   const value = flags.claim.slice(idx + 1);
   const by = flags.by;
+  if (type === 'code_scope') {
+    usage('check reservations cannot claim the type code_scope (it needs paths); use code-scope claim');
+  }
 
   // Read-check-write under the lock, the load AFTER the acquire (same pattern
   // as code-scope claim): two parallel claims never both see "free". Every

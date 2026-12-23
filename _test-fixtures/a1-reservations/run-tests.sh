@@ -167,6 +167,7 @@ else
 fi
 
 . "$DIR/cases-lock.sh"
+. "$DIR/cases-unreadable.sh"
 
 echo "reservations fixtures: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]
