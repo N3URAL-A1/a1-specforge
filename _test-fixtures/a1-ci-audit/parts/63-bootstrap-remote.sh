@@ -47,6 +47,21 @@
 #   push of main instead of <sha> ....................... A6 only, by its argv text; the race itself has no case
 #   user.useConfigOnly removed .......................... GREEN: host-dependent, needs a host with a full domain
 #                                                         name (measured on a host without one)
+#
+# MUTANT RESULTS, WAVE 2 (2026-12-24, each on a private copy inside the outer sandbox, the whole part; unchanged copy
+# 435 passed, 0 failed). Change in the text or script -> cases that turned red:
+#   1i moved before 1h .................................. T1
+#   one word removed: visibility / "that fails" / stay local / missing
+#                                                         T2 / T2b / T2c / T2d
+#   old 1f block back ................................... T1 T3
+#   "private or public" removed / "new confirmation" sentence changed
+#                                                         T4 / T4
+#   refused check sentence removed / "does not stop Phase 1" removed
+#                                                         T5 / T5b
+#   public clause of the hard rule removed .............. T6b
+#   "-b main" removed ................................... B1
+#   .git check removed, symbolic-ref used ............... B2
+#   a flag renamed in the text / in the script .......... B3b / B3b and the create cases of C, R, S, G, P, A
 
 SCRIPT63="$REPO_ROOT/skills/a1-new-project/scripts/github-remote.cjs"
 BOOT63="$REPO_ROOT/skills/a1-new-project/workflows/01-bootstrap.md"
