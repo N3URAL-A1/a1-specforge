@@ -50,14 +50,14 @@ dg_mutant "W1-m2 symlink check removed" destructive-scan.cjs "if (ent.mode === S
 dg_mutant "W1-m3 bootstrap skip removed" verify-destructive.cjs "if (sel.bootstrap === true) {" "if (false) {" "DG-U7" "DG-U7"
 dg_mutant "W1-m4 active forced false" verify-destructive.cjs "const active = cmds.some((c) => bare(c, env));" "const active = false;" "DG-U4" "DG-U4"
 dg_mutant "W1-m5 size check removed" destructive-scan.cjs "if (ent.size > MAX_FILE_BYTES) {" "if (false) {" "DS-F2" "DS-F2"
-dg_mutant "W1-m6 js variable-target rule off" destructive-text.cjs "if (st.js && calls.rmTargetVariable(code, q0, rcode, 'js')) emit('rm-rf-var', ln);" "" "DS-C rm-rf-var,DS-U8 " "DS-C rm-rf-var" "DS-U8"
+dg_mutant "W1-m6 js variable-target rule off" destructive-text.cjs "if (st.js && calls.rmTargetVariable(code, q0, rcode, 'js', st.gitAbove)) emit('rm-rf-var', ln);" "" "DS-C rm-rf-var,DS-U8 " "DS-C rm-rf-var" "DS-U8"
 
 # ============================================================================================================================
 # Wave 2: wiring in runVerify, the refusal reason, the preflight `verify destructive-check`, integration and parity cases (FR-002, FR-006,
 # FR-007, FR-010, FR-012). Uses the helpers of run-tests.sh, cases-needs-hull.sh (nh_env, nh_verify_raw), cases-wrapper.sh (mw_base_ok, mw_logs),
 # cases-bootstrap.sh (mb_base, mb_add_wrapper, mb_logs), cases-hull.sh (mh_tools, mh_pr, mh_hook) and the ci_evidence scene (cihook, ce, ran).
 # Every call sets the checker env explicitly (bare: A1_OUTER_SANDBOX unset, hull: =1) through dg_call; a bare `mc` is not allowed here.
-# Labels: DG1..DG14, DG-BARE, DG-HELP, DG-USAGE, P1..P9; mutant arms W2-m0..m7 at the end. Each fixture holds inert payload built by dg_payload
+# Labels: DG1..DG15, DG-BARE, DG-HELP, DG-USAGE, P1..P9; mutant arms W2-m0..m7 at the end. Each fixture holds inert payload built by dg_payload
 # from fragments (PD-9), in a file under tests/ of a fixture repo that nothing sources or executes; the suite there is a one-line `exit 0`.
 # RED-PROOF (Wave 2): see .a1/phases/065-destructive-test-sandbox-gate/evidence/wave-2.md (run against `git archive origin/main`, A1_FX_TOOLS seam).
 # ============================================================================================================================
@@ -251,7 +251,11 @@ dg_case_13() { # no repository: the live files are what runs, so they are scanne
   expect "DG13b no git repository, guarded test lib: exit 0, verdict pass" "false|0|pass" "$(dg_refused)|$RC|$(js 'j.verdict')"
   dg_put_bad "$P"; git -C "$P" init -q -b main; dg_vr bare --no-cache
   expect "DG13c a repository with an unborn branch, unguarded test lib: exit 2, destructive_tests_bare" "2|destructive_tests_bare" "$RC|$(js 'j.error')"
-  a1_fx_rm_tree "${P:?}/.git"; printf 'gitdir: %s/dg13-no-such-gitdir\n' "$WORK" > "$P/.git"; dg_put_good "$P"; dg_vr bare --no-cache
+  a1_fx_rm_tree "${P:?}/.git"; printf 'gitdir: %s/dg13-no-such-gitdir\n' "$WORK" > "$P/.git"; dg_vr bare --no-cache
+  expect "DG13e a .git file whose gitdir does not exist is no repository: the unguarded lib is found, exit 2" "2|destructive_tests_bare|yes" "$RC|$(js 'j.error')|$(dg_msg | grep -qF 'side head: tests/lib.sh:2:rm-rf-var' && echo yes || echo no)"
+  dg_put_good "$P"; dg_vr bare --no-cache
+  expect "DG13f the same dangling .git file with a guarded lib: exit 0, verdict pass" "false|0|pass" "$(dg_refused)|$RC|$(js 'j.verdict')"
+  printf 'garbage\n' > "$P/.git"; dg_vr bare --no-cache
   expect "DG13d a .git entry that git cannot read: exit 2, destructive_tests_bare, unscannable (git), never 'no repository'" "2|destructive_tests_bare|yes" "$RC|$(js 'j.error')|$(dg_msg | grep -qF '(git):unscannable(' && echo yes || echo no)"
 }
 dg_case_13
@@ -264,6 +268,33 @@ dg_case_14() { # bootstrap: the wrapper comes from the head under review, so it 
   expect "DG14 the preflight agrees: exit 1, would_refuse true" "1|true" "$RC|$(js 'j.would_refuse')"
 }
 dg_case_14
+# The suite argv is a script of the project that the -bash32 probe starts. It only notes the probe; the unguarded lib beside it is never run.
+dg_put_probe() {
+  mkdir -p "$1/tests"
+  printf '#!/usr/bin/env bash\nif [ "${1:-}" = -c ]; then echo probe >> "${A1_FX_DG_PROBE:?}"; echo 3; fi\nexit 0\n' > "$1/tests/run.sh"; chmod +x "$1/tests/run.sh"
+  printf '{"commands":[{"id":"unit-bash32","argv":["./tests/run.sh"]}]}\n' > "$1/.a1/verify.json"
+}
+dg_h_probe_bad() { dg_put_probe "$1"; dg_put_bad "$1"; }
+dg_h_probe_good() { dg_put_probe "$1"; dg_put_good "$1"; }
+dg_probes() { wc -l < "$A1_FX_DG_PROBE" | tr -d ' '; }
+dg_case_15() { # the gate runs before the -bash32 probe of a project file
+  export A1_FX_DG_PROBE="$WORK/dg-probe"; : > "$A1_FX_DG_PROBE"
+  BASE_HOOK=dg_h_probe_bad new_pr dg15 0 0
+  dg_vr bare --no-cache
+  expect "DG15 bare verify run without --base, probe of a project script, unguarded lib: exit 2, not probed, spawn log empty" "2|destructive_tests_bare|0|0" "$RC|$(js 'j.error')|$(dg_probes)|$(dg_state | cut -d'|' -f1)"
+  dg_vr bare --base main --no-cache
+  expect "DG15 the same with --base: exit 2, not probed, spawn log empty" "2|destructive_tests_bare|0|0" "$RC|$(js 'j.error')|$(dg_probes)|$(dg_state | cut -d'|' -f1)"
+  dg_pre bare
+  expect "DG15 the preflight without --base: exit 1, nothing probed" "1|0" "$RC|$(dg_probes)"
+  dg_pre bare --base main
+  expect "DG15 the preflight with --base: exit 1, nothing probed" "1|0" "$RC|$(dg_probes)"
+  dg_vr hull --no-cache
+  expect "DG15b under A1_OUTER_SANDBOX=1 the script is probed as before" "0|1" "$RC|$(dg_probes)"
+  : > "$A1_FX_DG_PROBE"; BASE_HOOK=dg_h_probe_good new_pr dg15c 0 0; dg_vr bare --no-cache
+  expect "DG15c guarded lib, bare: probed once as before and the run passes" "0|1" "$RC|$(dg_probes)"
+  unset A1_FX_DG_PROBE
+}
+dg_case_15
 
 # DG-BARE: the gate has ONE bare-ness decision; the fallback copy in verify-destructive.cjs equals the real isBareRun on every arm
 dg_case_bare() {
@@ -395,6 +426,7 @@ dg_arm_m2() { dg_case_1; }
 dg_arm_m3() { dg_case_3b; dg_case_p2; }
 dg_arm_m5() { dg_case_p4; }
 dg_arm_m7() { dg_case_13; }
+dg_arm_m8() { dg_case_15; }
 DG_REFUSE_LINE="if (destructive.refuse) throw new VerifyError(destructive.reason, destructive.message.slice(destructive.reason.length + 2));"
 # m0: the gate call removed (the byte-identical reference): the refusal cases must go red
 dg_mutant2 "W2-m0 gate call removed from runVerify" verify-run.cjs dg_arm_12 "$DG_GATE_CALL" 'const destructive = { active: false, refuse: false };' -- DG1 DG2
@@ -405,6 +437,7 @@ dg_mutant2 "W2-m3 bare decision ignores the env flag and the hull (active always
 dg_mutant2 "W2-m4 reason string changed" verify-destructive.cjs dg_arm_m2 "const REASON = 'destructive_tests_bare';" "const REASON = 'destructive_tests_barred';" -- DG1
 dg_mutant2 "W2-m5 preflight never asks ciDecision (--pr ignored)" verify-cli.cjs dg_arm_m5 "    ci = ciFor(opts, d);" "    ci = { checked: false, used: false, why: 'mutant' };" -- P4
 dg_mutant2 "W2-m7 a git failure is not told apart from no repository" verify-destructive.cjs dg_arm_m7 "if (state.cause) return {" "if (false) return {" -- DG13d
+dg_mutant2 "W2-m8 the gate is not asked before the -bash32 probe" verify-host.cjs dg_arm_m8 "host.beforeProbe();" "" -- DG15
 dg_mutant "W2-m6 scanner spawns a shell" destructive-scan.cjs "const r = spawnSync('git', ['-C', project, 'ls-files'" "spawnSync('sh', ['-c', 'true']); const r = spawnSync('git', ['-C', project, 'ls-files'" "DS-X" "DS-X"
 
 . "$(dirname "${BASH_SOURCE[0]}")/cases-destructive-doc.sh"

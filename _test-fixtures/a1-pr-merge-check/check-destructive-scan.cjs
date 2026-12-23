@@ -434,7 +434,7 @@ check('DS-U8c a constant target, git rm and a removal without recursion stay cle
   const py = ['subprocess.run(["' + RM + '", "-rf", "/tmp/x"])', 'os.system("' + RMC + '/tmp/x")'];
   return eq([js.map((l) => ruleList('tests/x.cjs', l).length), py.map((l) => ruleList('tests/x.py', l).length)], [js.map(() => 0), py.map(() => 0)]);
 });
-check('DS-U9 the one exempt python line: one rmtree call whose whole first argument is tmpguard.inside(...)', () => {
+check('DS-U9 the one exempt python line: one tree-removal call whose whole first argument is tmpguard.inside(...)', () => {
   const call = 'shutil.' + RT + '(';
   const ok = [call + 'tmpguard.inside(p))', '    ' + call + 'tmpguard.inside(os.path.join(a, b)), ignore_errors=True)'];
   const bad = [call + 'tmpguard.inside(a)); ' + call + 'b)', call + 'p) if tmpguard.inside(p) else 0', call + 'str(tmpguard.inside(p)))', call + 'tmpguard.inside(p).parent)', call + 'p)  # ' + call + 'tmpguard.inside(p))'];
@@ -446,6 +446,31 @@ check('DS-U10 js: code behind a block comment, a computed fs member and a multi-
   const member = "fs['" + RS + "'](d);";
   return eq([ruleList(t, '/* cleanup */ ' + payload('rmsync')), ruleList(t, member), ruleList(t, 'const s = "' + member + '";'), S().scanText(t, imported + '\n').map((f) => f.line), ruleList(t, '/* a */ /* b */'), ruleList(t, ' * ' + payload('rmsync'))],
     [['rmsync'], ['rmsync'], [], [3, 4], [], []]);
+});
+
+// ---------- DS-U11, DS-U12: argument lists over several lines ----------
+const spread = (file, lines) => S().scanText(file, lines.join('\n') + '\n').map((f) => [f.line, f.rule]);
+check('DS-U11 js argument list over several lines: a variable target is found at the line of the command name', () => {
+  const cases = [
+    ['execFileSync(' + RMQ + ', [', "  '-rf',", '  dir,', ']);'],
+    ['spawnSync(', '  ' + RMQ + ',', "  ['-rf', // force", '    path.join(dir, name)],', ');'],
+    ['const argv = [', '  ' + RMQ + ',', "  '-r', /* recursive */", '  ...dirs,', '];'],
+  ];
+  return eq(cases.map((c) => spread('tests/x.cjs', c)), [[[1, 'rm-rf-var']], [[2, 'rm-rf-var']], [[2, 'rm-rf-var']]]);
+});
+check('DS-U11b js over several lines with a constant target, git rm and a bound of 16 lines stay clean', () => {
+  const cases = [
+    ['execFileSync(' + RMQ + ', [', "  '-rf',", "  '/tmp/x', // constant", '], { cwd: dir });'],
+    ["spawnSync('git', [", '  ' + RMQ + ", '-r', file,", ']);'],
+    ['execFileSync(' + RMQ + ', [', "  '-rf',", "  '/tmp/x',", ']);', 'use(dir);'],
+    ['execFileSync(' + RMQ + ', [', "  '-rf',", ...Array.from({ length: 30 }, () => "  '/tmp/x',"), '  dir,', ']);'],
+  ];
+  return eq(cases.map((c) => spread('tests/x.cjs', c)), cases.map(() => []));
+});
+check('DS-U12 python argument list over several lines, variable and constant target', () => {
+  const q = '"' + RM + '"';
+  const list = (target) => ['subprocess.run([', '    ' + q + ',', '    "-rf",  # force', '    ' + target + ',', '], check=True)'];
+  return eq([spread('tests/x.py', list('d')), spread('tests/x.py', list('"/tmp/x"'))], [[[2, 'rm-rf-var']], []]);
 });
 
 // ---------- DS-F7..DS-F11: symlinks, encodings, run time ----------

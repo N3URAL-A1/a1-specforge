@@ -34,6 +34,10 @@ const RE_RMBARE = /(^|[^A-Za-z0-9_.])rm[ \t]*[(]/;
 const RE_RMDIR = new RegExp('(' + R_M + 'dirSync|[.]' + R_M + 'dir[ \\t]*[(])');
 const RE_RM_WORD = /(^|[^A-Za-z0-9_])rm(Sync)?([^A-Za-z0-9_]|$)/;
 const RE_IMPORT_OPEN = /^(import|export|const|let|var)\b[^{}=]*\{[^}]*$/;
+const RE_RM_LITERAL = /['"`]([^'"`\s]*\/)?rm['"`][ \t]*(,|$)/; // the command name as an argument, its list may go on
+const RE_GIT_BEFORE = /['"`]([^'"`\s]*\/)?git['"`][ \t]*,[ \t]*[[(]?[ \t]*$/; // the line above hands 'rm' to git
+const LOOKAHEAD_LINES = 16; // an argument list is followed this far
+const LOOKAHEAD_CHARS = 4096;
 const RE_FS_SOURCE = /(from|require[ \t]*\()[ \t]*['"](node:)?fs(\/promises)?['"]/;
 const RE_RMTREE_CALL = /(^|[^A-Za-z0-9_])rmtree[ \t]*[(]/;
 const RE_DATA_WORD = /(exec|spawn|fork|eval|system|popen|Function)/;
@@ -230,13 +234,13 @@ function bracesImportRm(s) {
 function analyze(st, code, q0, ln, emit) {
   if (st.lang === 'py') {
     const blanked = blankStrings(code, q0);
-    if (calls.rmTargetVariable(code, q0, blanked, 'py')) emit('rm-rf-var', ln);
+    if (calls.rmTargetVariable(code, q0, blanked, 'py', st.gitAbove)) emit('rm-rf-var', ln);
     if (RE_RMTREE_CALL.test(code) && !(q0 === '' && calls.guardedRmtree(code, blanked))) emit('rmtree', ln);
     return;
   }
   analyzeTokens(st, code, q0, ln, emit);
   const rcode = st.js ? blankStrings(code, q0) : code;
-  if (st.js && calls.rmTargetVariable(code, q0, rcode, 'js')) emit('rm-rf-var', ln);
+  if (st.js && calls.rmTargetVariable(code, q0, rcode, 'js', st.gitAbove)) emit('rm-rf-var', ln);
   let hit = RE_RMS1.test(rcode) || RE_RMS2.test(rcode) || RE_RMDOT.test(rcode) || RE_RMDIR.test(rcode) || (st.js && calls.computedRemoval(code, rcode));
   if (st.js && bracesImportRm(rcode) && code.includes('fs') && (code.includes('require') || code.includes('from'))) { st.rmImported = true; hit = true; }
   if (!hit && st.js && st.rmImported && RE_RMBARE.test(rcode)) hit = true;
@@ -280,6 +284,8 @@ function handle(st, line, ln, emit) {
   let raw = line;
   let txt = trim(raw);
   if (txt === '') return;
+  st.gitAbove = st.gitNext; // `'git', [` ends the line above: an 'rm' on this line is git's own
+  st.gitNext = st.lang !== 'sh' && RE_GIT_BEFORE.test(txt);
   if (st.q === '') {
     if (txt[0] === '#') {
       const p = txt.indexOf(DATA_MARK);
@@ -319,6 +325,59 @@ function handle(st, line, ln, emit) {
   analyze(st, code, q0, ln, emit);
 }
 
+/** One js or py line without its comments (a trailing one and, in js, the block comments on the line). */
+function codeOnly(line, lang) {
+  if (lang === 'js' && trim(line).startsWith('*')) return '';
+  const code = cutComment({ q: '' }, line, lang === 'js');
+  if (lang !== 'js' || !code.includes('/*')) return code;
+  const blanked = blankStrings(code, '');
+  const kept = [];
+  let at = 0;
+  for (let open = blanked.indexOf('/*'); open >= 0; open = blanked.indexOf('/*', at)) {
+    kept.push(code.slice(at, open));
+    const end = blanked.indexOf('*/', open + 2);
+    at = end < 0 ? code.length : end + 2;
+  }
+  return [...kept, code.slice(at)].join(' ');
+}
+
+/** The bracket depth behind `blanked`, starting at `depth`; -1 as soon as the call around the start closes. */
+function depthAfter(blanked, depth) {
+  let d = depth;
+  for (const c of blanked) {
+    if (c === '(' || c === '[' || c === '{') d += 1;
+    else if (c === ')' || c === ']' || c === '}') d -= 1;
+    if (d < 0) return -1;
+  }
+  return d;
+}
+
+/**
+ * js and py argument lists over several lines: from a line with the literal `'rm'` the following lines are joined until the call closes,
+ * at most LOOKAHEAD_LINES lines and LOOKAHEAD_CHARS characters, so the cost stays linear. Emits on the line of the literal.
+ */
+function scanSpreadCalls(lines, lang, emit, overdue) {
+  for (let i = 0; i < lines.length; i += 1) {
+    if (!RE_RM_LITERAL.test(lines[i])) continue;
+    if (overdue()) throw new ScanRefused(DEADLINE_CAUSE);
+    const head = codeOnly(lines[i], lang);
+    const m = RE_RM_LITERAL.exec(head);
+    if (m === null || (i > 0 && RE_GIT_BEFORE.test(codeOnly(lines[i - 1], lang)))) continue;
+    let depth = depthAfter(blankStrings(head, '').slice(m.index + m[0].length), 0);
+    const parts = [head];
+    let size = 0;
+    for (let j = i + 1; depth >= 0 && j < lines.length && j <= i + LOOKAHEAD_LINES && size <= LOOKAHEAD_CHARS; j += 1) {
+      const next = codeOnly(lines[j].slice(0, LOOKAHEAD_CHARS), lang);
+      parts.push(next);
+      size += next.length;
+      depth = depthAfter(blankStrings(next, ''), depth);
+    }
+    if (parts.length < 2) continue;
+    const joined = parts.join(' ');
+    if (calls.rmTargetVariable(joined, '', blankStrings(joined, ''), lang)) emit('rm-rf-var', i + 1);
+  }
+}
+
 const tooLong = () => new ScanRefused(`line longer than ${MAX_LINE_CHARS} characters`);
 
 /**
@@ -334,7 +393,7 @@ function scanText(relPath, text, ctx) {
   if (/\r(?!\n)/.test(text)) throw new ScanRefused('carriage return without line feed');
   const now = (ctx && ctx.now) || Date.now;
   const deadline = ctx && ctx.deadline !== undefined ? ctx.deadline : Infinity;
-  const st = { lang, js: lang === 'js', q: '', datablk: '', dataPending: '', rmImported: false, importOpen: null };
+  const st = { lang, js: lang === 'js', q: '', datablk: '', dataPending: '', rmImported: false, importOpen: null, gitAbove: false, gitNext: false };
   const out = [];
   const seen = new Set();
   const emit = (rule, ln) => { const k = `${ln}:${rule}`; if (!seen.has(k)) { seen.add(k); out.push({ line: ln, rule }); } };
@@ -366,6 +425,7 @@ function scanText(relPath, text, ctx) {
     flush(piece, lnum);
   });
   if (parts.length > 0) flush(parts.pop(), accLn);
+  if (lang !== 'sh') scanSpreadCalls(lines.map((l) => l.replace(/\r$/, '')), lang, emit, () => now() > deadline);
   return out;
 }
 

@@ -130,9 +130,9 @@ const RE_GIT_WORD = /(^|[/_])git$/;
  * Tells for each literal, in order, whether a `git` literal stands before it in the same call or array, so `'rm'` is git's own
  * subcommand. One pointer over the line: the flag drops at a `;` or at a bracket that closes past the git literal.
  */
-function gitTracker(blanked) {
+function gitTracker(blanked, gitAbove) {
   let at = 0;
-  let depth = null;
+  let depth = gitAbove ? 0 : null;
   return (lit) => {
     for (; at < lit.start; at += 1) {
       const c = blanked[at];
@@ -148,13 +148,13 @@ function gitTracker(blanked) {
   };
 }
 
-/** A recursive rm whose target is an identifier, a member, a call or any other expression. */
-function rmTargetVariable(code, q0, blanked, lang) {
+/** A recursive rm whose target is an identifier, a member, a call or any other expression. gitAbove: the line above handed over to git. */
+function rmTargetVariable(code, q0, blanked, lang, gitAbove) {
   if (!code.includes(R_M)) return false;
   const lits = literalsOf(code, q0, lang);
   const byStart = new Map(lits.map((l) => [l.start, l]));
   const appended = appendedVariable(blanked, lits, lang);
-  const afterGit = gitTracker(blanked);
+  const afterGit = gitTracker(blanked, gitAbove);
   let consumed = 0;
   for (let k = 0; k < lits.length; k += 1) {
     const lit = lits[k];

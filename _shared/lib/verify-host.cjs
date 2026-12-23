@@ -7,11 +7,14 @@
 // memo is owned by the caller, one Map per run). Cost: in-memory filtering; the probe is one
 // spawnSync per distinct argv[0] and only when a `-bash32` id exists (bounded by PROBE_TIMEOUT_MS).
 
+const fs = require('fs');
 const os = require('os');
+const path = require('path');
 const { spawnSync } = require('child_process');
 const { VerifyError } = require('./verify-base.cjs');
 
 const BASH32_SUFFIX = '-bash32';
+const GATED = Symbol('beforeProbe called'); // memo key, never an argv[0]
 const PROBE_TIMEOUT_MS = 5000;
 const PROBE_ARGS = Object.freeze(['-c', 'echo "${BASH_VERSINFO[0]}"']);
 const EXPECTED_BASH_MAJOR = 3;
@@ -54,10 +57,21 @@ function isBash32Candidate(c) {
   return c.requiresHost === null && !c.file && !c.wrapper && typeof c.id === 'string' && c.id.endsWith(BASH32_SUFFIX);
 }
 
+const realOrSelf = (p) => { try { return fs.realpathSync(p); } catch (_e) { return p; } }; // a missing file cannot be started
+
+/** True when the probe would start a file of the project: argv[0] has a slash and lies in it, by name or through a link. */
+function probesProjectFile(argv0, cwd) {
+  if (!cwd || !argv0.includes('/')) return false;
+  const root = realOrSelf(cwd);
+  const named = path.resolve(root, argv0);
+  return [named, realOrSelf(named)].some((p) => p.startsWith(root + path.sep));
+}
+
 /**
- * Split commands into the ones to run and the ones this host skips. Order is kept.
+ * Split commands into the ones to run and the ones this host skips. Order is kept. host.noProbe: nothing is started, a -bash32 command
+ * stays in the run list. host.beforeProbe: called once per run, before the first probe that would start a file of the project.
  * @param {object[]} commands resolved commands (`requiresHost`: string[]|null)
- * @param {{platform?: string, probeTimeoutMs?: number, spawn?: Function, cwd?: string}} host injected host facts
+ * @param {{platform?: string, probeTimeoutMs?: number, spawn?: Function, cwd?: string, noProbe?: boolean, beforeProbe?: Function}} host injected host facts
  * @param {Map<string, object>} memo probe results per argv[0] for this run (the caller owns it)
  * @returns {{run: object[], skipped: object[]}}
  */
@@ -68,8 +82,12 @@ function hostFilter(commands, host, memo) {
   for (const c of commands) {
     if (c.requiresHost && !c.requiresHost.includes(platform)) {
       skipped.push({ id: c.id, requires_host: c.requiresHost, host_platform: platform });
-    } else if (isBash32Candidate(c)) {
+    } else if (host.noProbe !== true && isBash32Candidate(c)) {
       const key = c.argv[0];
+      if (host.beforeProbe && !memo.has(GATED) && probesProjectFile(key, host.cwd)) {
+        host.beforeProbe();
+        memo.set(GATED, true);
+      }
       if (!memo.has(key)) memo.set(key, probeBashMajor(key, { spawn: host.spawn, timeoutMs: host.probeTimeoutMs, cwd: host.cwd }));
       const p = memo.get(key);
       const detail = p.error || (p.major === EXPECTED_BASH_MAJOR ? null : `${key} reports bash major ${p.major}, expected ${EXPECTED_BASH_MAJOR}`);

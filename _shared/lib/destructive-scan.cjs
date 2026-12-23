@@ -24,6 +24,7 @@ const { scanText, GUARD_FILES, RULES, MAX_LINE_CHARS, DEADLINE_CAUSE } = require
 const FAULT_ENV = 'A1_DESTRUCTIVE_SCAN_FAULT';
 const MAX_FILE_BYTES = 1024 * 1024;
 const SCAN_DEADLINE_MS = 60 * 1000;
+const GIT_FILE_MAX_BYTES = 4096;
 const SYMLINK_MODE = '120000';
 const GITLINK_TYPE = 'commit';
 const EXT_RE = /\.(sh|bash|cjs|js|mjs|py)$/;
@@ -79,20 +80,36 @@ function linkHides(rel, bins, exec) {
   return isTestPath(rel, bins) || segs.some((s) => TEST_DIRS.includes(s)) || exec.some((p) => p === rel || p.startsWith(`${rel}/`));
 }
 
-/** True when the directory or a parent of it holds a .git entry. A stat fault counts as an entry: git then has to explain it. */
-function hasGitEntry(project) {
+/** The nearest .git entry of the directory or a parent, or null. A stat fault counts as an entry: git then has to explain it. */
+function gitEntry(project) {
   for (let dir = path.resolve(project); ; dir = path.dirname(dir)) {
-    try { fs.lstatSync(path.join(dir, '.git')); return true; } catch (e) { if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') return true; }
-    if (path.dirname(dir) === dir) return false;
+    const entry = path.join(dir, '.git');
+    try { fs.lstatSync(entry); return entry; } catch (e) { if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') return entry; }
+    if (path.dirname(dir) === dir) return null;
+  }
+}
+
+/** A `.git` file whose gitdir does not exist names no repository. Every doubt (unreadable, other content, other error) is false. */
+function isDanglingGitFile(entry) {
+  try {
+    const st = fs.lstatSync(entry);
+    if (!st.isFile() || st.size > GIT_FILE_MAX_BYTES) return false;
+    const m = /^gitdir: ([^\n]+?)\r?\n?$/.exec(fs.readFileSync(entry, 'utf8'));
+    if (m === null) return false;
+    fs.statSync(path.resolve(path.dirname(entry), m[1]));
+    return false;
+  } catch (e) {
+    return e.code === 'ENOENT' || e.code === 'ENOTDIR';
   }
 }
 
 /**
- * Why HEAD has no commit: {kind: 'none'} no repository, {kind: 'unborn'} a branch without a commit, {cause} anything else (git cannot
+ * Why HEAD has no commit: {kind: 'none'} no repository (also a dangling .git file), {kind: 'unborn'} a branch without a commit, {cause} anything else (git cannot
  * start, dubious ownership, a broken HEAD or ref). Never inferred from a failed git call alone.
  */
 function repoState(project) {
-  if (!hasGitEntry(project)) return { kind: 'none' };
+  const entry = gitEntry(project);
+  if (entry === null || isDanglingGitFile(entry)) return { kind: 'none' };
   const run = (args) => spawnSync('git', ['-C', project, ...args], { shell: false, encoding: 'utf8', env: vb.verifyGitEnv(project), timeout: GIT_TIMEOUT_MS });
   const why = (r, what) => ({ cause: `git failed: ${r.error ? r.error.code || r.error.message : String(r.stderr || what).trim().split('\n')[0].slice(0, 160)}` });
   const inside = run(['rev-parse', '--is-inside-work-tree']);

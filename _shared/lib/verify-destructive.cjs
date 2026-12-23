@@ -18,6 +18,7 @@
 // no --bug or disposition clears it, and there is no PR-authored opt-out. The A1_OUTER_SANDBOX flag stays a declaration (spec 047), and a
 // gitlink (submodule) is not scanned: both are documented limits.
 const scan = require('./destructive-scan.cjs');
+const { VerifyError } = require('./verify-base.cjs');
 
 const REASON = 'destructive_tests_bare';
 const OUTER_SANDBOX_ENV = 'A1_OUTER_SANDBOX';
@@ -68,6 +69,18 @@ function runReader(fn) {
   }
 }
 
+/**
+ * The host facts of a run (spec 028) with the gate in front of the -bash32 probe: a probe of a project file starts code of the tree under
+ * review, so the same prelude answers first, with destructiveOnly, which starts nothing and therefore cannot come back here.
+ */
+function probeHost(opts, project, runVerify) {
+  const beforeProbe = () => {
+    const d = runVerify({ ...opts, destructiveOnly: true }).destructive;
+    if (d.refuse) throw new VerifyError(d.reason, d.message.slice(d.reason.length + 2));
+  };
+  return { ...(opts.host || {}), cwd: project, memo: new Map(), noProbe: opts.destructiveOnly === true, beforeProbe };
+}
+
 function destructiveGate(plan, sel, env, deps) {
   const d = { scanGitTree: scan.scanGitTree, scanLiveTree: scan.scanLiveTree, repoState: scan.repoState, now: Date.now, isBareRun: localIsBareRun, ...(deps || {}) };
   const bare = sel.bootstrap === true ? (c, e) => d.isBareRun({ ...c, wrapper: undefined }, e) : d.isBareRun;
@@ -99,4 +112,4 @@ function destructiveGate(plan, sel, env, deps) {
   return { active: true, refuse, reason: refuse ? REASON : null, message: refuse ? refusalMessage(base, head, findings, unscannable) : null, base, head, findings, unscannable };
 }
 
-module.exports = { destructiveGate, localIsBareRun, refusalMessage, REASON, HINT, MAX_ENTRIES };
+module.exports = { destructiveGate, probeHost, localIsBareRun, refusalMessage, REASON, HINT, MAX_ENTRIES };
