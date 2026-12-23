@@ -59,10 +59,13 @@
         "_shared/lib/pr-lane-repo-check.cjs",
         "_shared/lib/product-merge-snapshot.cjs",
         "_shared/lib/product-txn.cjs",
-        "_test-fixtures/product-modules/run-files.sh"
+        "_test-fixtures/product-modules/run-files.sh",
+        "skills/a1-worktree/SKILL.md",
+        "bin/check-plugin-paths.cjs",
+        "_test-fixtures/a1-gates-lint/cases-plugin-paths.sh"
       ],
       "by": "066-merge-queue-relief",
-      "at": "2026-12-20T06:43:30.513Z",
+      "at": "2026-12-23T00:33:26.367Z",
       "stage": "started"
     }
   ]
