@@ -4,8 +4,8 @@
 
 ## Live measurement
 
-- Date: 2026-12-23, Claude Code 2.1.356, model sonnet, one run.
-- Measured commit: 746367f640b08ffeae26a1981963e0fc5287694a. A later commit that touches `skills/` or `agents/` makes this result invalid.
+- Date: 2026-12-23, Claude Code 2.1.356, model sonnet. Two runs with the same result: at 746367f and, after the fixes of review round 1, at ae2989e.
+- Valid measured commit: ae2989e9a94baa82a336b71ae4c02af8e346ff1c. A later commit that touches `skills/` or `agents/` makes this result invalid.
 - Set-up: `claude -p` with `--plugin-dir <worktree>`, started in an empty git project outside the clone, the three `CLAUDE_*` path variables unset. Only the CLI of the worktree was allowed, so a guessed path would have been denied.
 - Read from the event stream, not from the summary of the model:
 
@@ -19,7 +19,7 @@ filled=true literal=false LIVE PASS
 
 ## Suites
 
-All 34 suites of the plan exit 0 in the outer sandbox at 55e53d0; a1-gates-lint, a1-pr-review, both lints and a1-xprov a to c again at 746367f. The Check: 166 files, 0 findings, 3 open lines (065, 066).
+All 34 suites of the plan exit 0 in the outer sandbox at 55e53d0; a1-gates-lint, a1-pr-review, both lints and a1-xprov a to c again at 746367f. After review round 1, at ae2989e, the suites that pin a changed file ran again, all exit 0. The Check: 166 files, 0 findings, 3 open lines (065, 066).
 
 ## Not measured
 
