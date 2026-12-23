@@ -91,8 +91,11 @@ ${SPEC_INIT_HELP}
                   {status:"PATHS_DROPPED", dropped:[...]}; pass the full list, or
                   --replace to narrow on purpose (output lists dropped). CONFLICT
                   wins. After origin-cleanup/done the re-claim starts fresh.
+                  A stored directory form repeated without its slash keeps the
+                  stored spelling.
   a1-tools code-scope check --by <feature-id> --scope <path>[,<path>...] [--file <path>]
                   Dry-run variant of claim: same overlap comparison, never writes.
+                  It does not report PATHS_DROPPED.
   a1-tools code-scope stage --by <feature-id> --set <stage> [--file <path>]
                   Advances the lifecycle stage on a feature's code_scope entry.
                   <stage> one of: started|complete|review|verify|merge|

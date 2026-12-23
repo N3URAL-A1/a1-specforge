@@ -149,6 +149,12 @@ function reconcilePaths(stored, paths, replace) {
   return { paths: paths.map((p) => weakened.find((sp) => sameKey(p, sp)) || p), dropped: lost };
 }
 
+/** True if --replace with this list would release something the claim holds
+ * (a key-identical list can still lose a directory signal). */
+function dropsStoredPath(existing, paths) {
+  return reconcilePaths(existing.paths || [], paths, true).dropped.length > 0;
+}
+
 function emitConflict(lockPath, file, claim, overlaps, subject) {
   const out = { status: 'CONFLICT', file, claim, overlaps };
   const featureIds = [...new Set(overlaps.map((o) => o.feature))];
@@ -193,13 +199,13 @@ function cmdCodeScopeClaim(args) {
   const data = loadReservations(file);
   const existingSame = data.reservations.find((r) => r.type === 'code_scope' && r.by === by);
 
-  if (existingSame) {
+  if (existingSame && !ENDED_STAGES.includes(existingSame.stage)) {
     const existingNorm = (existingSame.paths || []).map(scopeKey).sort();
     const candidateNorm = paths.map(scopeKey).sort();
     const identical =
       existingNorm.length === candidateNorm.length &&
       existingNorm.every((p, i) => p === candidateNorm[i]);
-    if (identical) {
+    if (identical && !(flags.replace && dropsStoredPath(existingSame, paths))) {
       const merged = widenStoredPaths(existingSame.paths || [], paths);
       if (merged === null) {
         const out = { status: 'OK', idempotent: true, file, reservation: existingSame };
