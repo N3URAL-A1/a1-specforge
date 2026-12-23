@@ -717,5 +717,37 @@ pd_setup dirsig-ended "docs/v1.2/" done
 pd_claim "docs/v1.2,src/new.js"
 pd_passed "dir-signal-not-carried-after-done" "started|docs/v1.2,src/new.js"
 
+# --replace on a key-identical list still drops a stored directory signal
+pd_setup same-replace "docs/v1.2/" review
+pd_claim "docs/v1.2" --replace
+assert_rc "identical-replace-exit-0" 0 "$RC" "$OUT $ERR"
+expect_eq "identical-replace-dropped-listed" "docs/v1.2/" "$(rc_json "$OUT" 'j.dropped.join(",")')"
+expect_eq "identical-replace-narrowed" "review|docs/v1.2" "$(pd_stored)"
+
+pd_setup same-replace-plain "docs/v1.2/,src/a.js" review
+pd_claim "docs/v1.2/,src/a.js" --replace
+pd_passed "identical-replace-plain-list" "review|docs/v1.2/,src/a.js"
+expect_eq "identical-replace-plain-idempotent" "true" "$(rc_json "$OUT" 'j.idempotent')"
+pd_unchanged "identical-replace-plain"
+
+# an ended claim takes neither the identical nor the widening shortcut
+for ENDED in origin-cleanup done; do
+  pd_setup "ended-same-$ENDED" "src/a.js,docs/v1.2" "$ENDED"
+  pd_claim "src/a.js,docs/v1.2"
+  pd_passed "identical-after-$ENDED" "started|src/a.js,docs/v1.2"
+  OUT="$(node "$TOOLS" code-scope stage --by fa --set complete --file "$RF" 2>&1)"
+  assert_rc "identical-after-$ENDED-stage-complete" 0 $? "$OUT"
+
+  pd_setup "ended-widen-$ENDED" "docs/v1.2" "$ENDED"
+  pd_claim "docs/v1.2/"
+  pd_passed "widening-after-$ENDED" "started|docs/v1.2/"
+
+  pd_setup "ended-conflict-$ENDED" "docs/v1.2" "$ENDED"
+  node "$TOOLS" code-scope claim --by fb --scope '**/x' --file "$RF" >/dev/null 2>&1; cp "$RF" "$RF.before"
+  pd_claim "docs/v1.2/"
+  assert_rc "conflict-after-$ENDED-exit-1" 1 "$RC" "$OUT $ERR"
+  pd_unchanged "conflict-after-$ENDED"
+done
+
 echo "code-scope fixtures: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]
