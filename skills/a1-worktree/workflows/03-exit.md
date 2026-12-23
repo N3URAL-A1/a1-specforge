@@ -119,7 +119,7 @@ is being torn down). Never run it for plain `keep` or an unmerged `handoff` —
 those modes intentionally preserve the branch.
 
 1. **Check the remote branch actually exists** before attempting deletion —
-   this makes the "already gone" case a no-op instead of an error:
+   this makes the "already gone" case a no-op instead of an error. `<project_root>` here is the `repo_root` of this registry entry, as `worktree status <id>` prints it (Step 3; it still prints after exit), never the current directory and never the a1-specforge install:
 
    ```bash
    git -C <project_root> ls-remote --heads origin <branch>

@@ -122,6 +122,7 @@ user confirmation (none needed when the PR is merged and `discard` passed withou
 "remote ref does not exist") is treated as **success**, never as an error to
 retry or force through. See `workflows/03-exit.md` Step 4.5 for the full
 sequence.
+
 ## Agent integration
 
 None. This skill is pure lifecycle management. Other skills (notably
