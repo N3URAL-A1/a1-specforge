@@ -794,6 +794,38 @@ features:
     finished: null
     spec_path: null
     plan_path: null
+  - id: 077-registry-claim-follow-ups
+    milestone: continuous
+    title: "Follow-ups of the code-scope claim fix"
+    status: planned
+    stage: null
+    depends_on: []
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
+  - id: 078-registry-module-and-limits
+    milestone: continuous
+    title: "Reservations registry: own module and remaining limits"
+    status: planned
+    stage: null
+    depends_on: []
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
+  - id: 079-merge-verdict-carry-over
+    milestone: continuous
+    title: "Carry a suite verdict over a rebase that changes only generated product files"
+    status: planned
+    stage: null
+    depends_on:
+      - 065-destructive-test-sandbox-gate
+      - 066-merge-queue-relief
+    started: null
+    finished: null
+    spec_path: null
+    plan_path: null
 next: 006-specforge-kritis-profile
 ---
 
@@ -880,10 +912,6 @@ None.
 
 ## Changelog
 
-- **2026-12-12** — feature '055-fidelity-unresolved-ci-match' added — new feature via `product add-feature`
-- **2026-12-12** — 054-stale-dispositions -> merge — stage transition via `product stage`
-- **2026-12-12** — 054-stale-dispositions -> origin-cleanup — stage transition via `product stage`
-- **2026-12-12** — 054-stale-dispositions -> done — stage transition via `product stage`
 - **2026-12-12** — feature '056-config-guard-unreadable-blob' added — new feature via `product add-feature`
 - **2026-12-12** — feature '057-store-putfile-link-window' added — new feature via `product add-feature`
 - **2026-12-14** — feature.md created for '046-production-rmtree-guard' — formal spec/plan attached via `product feature-init`
@@ -980,6 +1008,10 @@ None.
 - **2026-12-23** — 073-plugin-path-resolution -> origin-cleanup — stage transition via `product stage`
 - **2026-12-23** — 073-plugin-path-resolution -> done — stage transition via `product stage`
 - **2026-12-23** — feature '076-plugin-path-follow-ups' added — Correct the open lines in a1-worktree 03-exit.md and a1-verify, remove the Step 4.5 override and the exemptions, move the MISSING/EXTRA limit into the header for Alex in a1-reconcile 03-probe.md, name the override in a1-pr-review 05-merge.md 5.4
+- **2026-12-23** — feature '077-registry-claim-follow-ups' added — Settle paths that differ only in case, dir/** scopes and several entries of one holder in code-scope claim; explain PATHS_DROPPED, --replace and exit 2 for an unreadable registry in a1-new-feature and a1-execute
+- **2026-12-23** — feature '078-registry-module-and-limits' added — Move the registry reader out of locks.cjs, refuse a duplicate top-level reservations key and a dangling .a1 link, pin that product stage frees the registry lock before the vault mirror
+- **2026-12-23** — feature '079-merge-verdict-carry-over' added — Former wave 7 of 066, moved out after the audit of 2026-12-23; entry conditions are its findings B2, B3, B4, M5 and M6
+- **2026-12-23** — feature '079-merge-verdict-carry-over' title set to "Carry a suite verdict over a rebase that changes only generated product files" — via product edit
 
 ## Appendix — migrated details
 
