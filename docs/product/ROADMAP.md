@@ -266,13 +266,13 @@ features:
   - id: 024-new-project-github-remote
     milestone: continuous
     title: "GitHub remote in a1-new-project bootstrap"
-    status: planned
-    stage: null
+    status: in-flight
+    stage: started
     depends_on: []
-    started: null
+    started: 2026-12-23
     finished: null
-    spec_path: null
-    plan_path: null
+    spec_path: project/a1-specforge/spec/064-new-project-github-remote.md
+    plan_path: project/a1-specforge/plans/064-new-project-github-remote-wave-plan.md
   - id: 024-ux-studio
     milestone: continuous
     title: "a1-ux-studio: taste-driven UX/UI skill (diverge/converge, Impeccable gate)"
@@ -912,8 +912,6 @@ None.
 
 ## Changelog
 
-- **2026-12-12** — feature '056-config-guard-unreadable-blob' added — new feature via `product add-feature`
-- **2026-12-12** — feature '057-store-putfile-link-window' added — new feature via `product add-feature`
 - **2026-12-14** — feature.md created for '046-production-rmtree-guard' — formal spec/plan attached via `product feature-init`
 - **2026-12-14** — 046-production-rmtree-guard -> complete — stage transition via `product stage`
 - **2026-12-15** — feature '058-merge-check-needs-hull-reason' added — Measured 2026-12-14 (ai-harness): merge-check started without the outer-sandbox hull runs the suites without A1_OUTER_SANDBOX; their sandbox guards refuse with exit 98 on purpose, so aiserver-oom-guard-tests is red on base AND head and the check reports base_red_unreported for main. Same check in the hull: ok:true. Treat exit 98 as its own reason (needs_hull, hint: start through the hull), never as pre_existing_red. Evidence: ai-harness bug report project/ai-harness/fixes/2026-12-14-merge-check-bare-suites.md.
@@ -1012,6 +1010,8 @@ None.
 - **2026-12-23** — feature '078-registry-module-and-limits' added — Move the registry reader out of locks.cjs, refuse a duplicate top-level reservations key and a dangling .a1 link, pin that product stage frees the registry lock before the vault mirror
 - **2026-12-23** — feature '079-merge-verdict-carry-over' added — Former wave 7 of 066, moved out after the audit of 2026-12-23; entry conditions are its findings B2, B3, B4, M5 and M6
 - **2026-12-23** — feature '079-merge-verdict-carry-over' title set to "Carry a suite verdict over a rebase that changes only generated product files" — via product edit
+- **2026-12-23** — feature.md created for '024-new-project-github-remote' — formal spec/plan attached via `product feature-init`
+- **2026-12-23** — 024-new-project-github-remote -> started — stage transition via `product stage`
 
 ## Appendix — migrated details
 
