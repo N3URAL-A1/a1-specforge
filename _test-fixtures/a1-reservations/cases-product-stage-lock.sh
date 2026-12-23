@@ -11,6 +11,7 @@
 #   exits            without the exit release the registry lock stays behind after a failed write and after the
 #                    changelog refusal (success and unreadable registry: controls for the same release)
 #   no registry      taking the registry lock without looking for the file first creates .a1/
+#   late registry    reading the registry although lstat found no file: it is then rewritten without the lock
 # No sleep proves anything here: the stage process goes on only once the claim was refused the lock or has ended.
 
 SL_ID="001-a"
@@ -172,3 +173,32 @@ sl_p="$SL/noreg"; mkdir -p "$sl_p"; cp -R "$SL_TEMPLATE/docs" "$sl_p/docs"
 OUT="$(sl_cli "$sl_p" product stage --by "$SL_ID" --set review 2>&1)"
 assert_rc "stage-without-registry" 0 $? "$OUT"
 [[ ! -e "$sl_p/.a1" && "$(sl_locks "$sl_p")" == 0 ]]; sl_check "no registry: no .a1 and no lock file created" $? "$(find "$sl_p")"
+
+# --- a registry that appears right after the check for the file: it is left alone, byte for byte ---
+cat >"$SL/late-hook.cjs" <<'JS'
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const real = fs.lstatSync;
+let fired = false;
+fs.lstatSync = function (file, ...rest) {
+  try {
+    return real.call(fs, file, ...rest);
+  } catch (e) {
+    if (!fired && e.code === 'ENOENT' && String(file).endsWith(path.join('.a1', 'reservations.json'))) {
+      fired = true;
+      fs.mkdirSync(path.dirname(String(file)), { recursive: true });
+      fs.copyFileSync(process.env.SL_LATE_FILE, String(file));
+    }
+    throw e;
+  }
+};
+JS
+sl_p="$SL/late"; mkdir -p "$sl_p"; cp -R "$SL_TEMPLATE/docs" "$sl_p/docs"
+OUT="$(SL_LATE_FILE="$SL_TEMPLATE/.a1/reservations.json" NODE_OPTIONS="--require \"$SL/late-hook.cjs\"" \
+  sl_cli "$sl_p" product stage --by "$SL_ID" --set review 2>&1)"
+assert_rc "stage-with-late-registry" 0 $? "$OUT"
+cmp -s "$SL_TEMPLATE/.a1/reservations.json" "$sl_p/.a1/reservations.json"
+sl_check "late registry: the file that appeared is unchanged" $? "$OUT
+$(cat "$sl_p/.a1/reservations.json" 2>/dev/null)"
+[[ "$(sl_locks "$sl_p")" == 0 ]]; sl_check "late registry: no lock left" $? "$(find "$sl_p" -name '*.lock*')"

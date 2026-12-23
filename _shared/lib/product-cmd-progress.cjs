@@ -200,7 +200,11 @@ function cmdProductStage(args) {
     });
   }
 
-  const vaultMirror = writeAllOrNothing(lockPath, writes, 'product stage', productMirrorHook(dir));
+  const mirror = productMirrorHook(dir);
+  const vaultMirror = writeAllOrNothing(lockPath, writes, 'product stage', {
+    // The registry is written: a waiting claim must not wait for the vault mirror and the output too.
+    afterCommit: () => { releaseReservationsLock(registryLock); return mirror.afterCommit(); },
+  });
   void updatedRoadmapContent;
 
   const out = {
