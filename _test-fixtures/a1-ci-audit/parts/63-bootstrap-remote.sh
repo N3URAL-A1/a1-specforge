@@ -72,6 +72,7 @@ new63() {
   mkdir -p "$PR"
   gx "$CD63" init -q --bare "$BARE63"
   gx "$BARE63" config receive.advertisePushOptions true
+  gx "$BARE63" config core.hooksPath "$BARE63/hooks"   # a global hooksPath of a case must not silence the push log
   hook63 "$BARE63/hooks/post-receive" "echo \"push \${GIT_PUSH_OPTION_COUNT:-0}\" >> '$PUSHLOG63'"
 }
 # project63 <name> — new63 plus a three-file scaffold in a git repo on main, nothing committed.
