@@ -7,6 +7,8 @@
 #                        (VP-MAX, VP-ORDER-START, VP-ALONE-AFTER, VP-PAIR, VP-SAMECMD, VP-ONCE, VP-POOLDEAD, VP-GATES-FIRST, VP-PATHS-SERIAL)
 #   settle-checks.cjs    the report equals the serial report, base and retry alone, red stays red, kill switches (VP-EQUAL-*, VP-FLAKY-RED, VP-BASERED,
 #                        VP-BASE-ALONE, VP-RETRY-ALONE, VP-REAL-RED-10, VP-KILL-*, VP-ROLLBACK-1LINE, VP-LINES)
+#   harden-checks.cjs    hardening of the pool, backlog of wave 19 (VP-HARD-STALL, VP-HARD-EXIT-STATUS, VP-HARD-EXIT-SIGNAL, VP-HARD-ORPHAN, VP-HARD-SPAWNERR-FIRST):
+#                        a stopped pool, the pool exit status, an orphaned pool, a spawnError entry of a living pool; they signal only processes they started
 # scene.cjs holds the shared helpers: a git scene with stub commands that write start and end times (no real suite is started), the child that calls
 # runVerify, the timeline maths. The three programs run side by side; the cases use long stub times and compare relative durations (lower bounds only) so a loaded host does not turn them red.
 #
@@ -42,7 +44,7 @@ pass=0; fail=0
 ok()  { echo "PASS  $1"; pass=$((pass + 1)); }
 bad() { echo "FAIL  $1"; fail=$((fail + 1)); }
 
-PARTS="settings-checks pool-checks settle-checks"
+PARTS="settings-checks pool-checks settle-checks harden-checks"
 pids=""
 for part in $PARTS; do
   node "$HERE/$part.cjs" > "$WORK/$part.out" 2>&1 &

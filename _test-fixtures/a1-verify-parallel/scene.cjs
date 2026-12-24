@@ -8,7 +8,8 @@
 //
 // Stub modes (argv: id ms mode): ok | red (always exit 1) | redOnBroken (exit 1 when src/app.js says "broken", the head commit does)
 // | hangOnBroken (never ends when broken) | killOnBroken (SIGKILLs itself when broken) | flaky (first start of the id fails, later ones pass)
-// | hang (sleeps ms, used as a long runner) | killpool (after ms it SIGKILLs the pool process, to play a crashed pool).
+// | hang (sleeps ms, used as a long runner) | killpool (after ms it SIGKILLs the pool process, to play a crashed pool)
+// | stallpool (after ms it SIGSTOPs the pool and its group runner, only when both name $A1_VP_OWN, then sleeps).
 
 const fs = require('fs');
 const path = require('path');
@@ -61,6 +62,21 @@ else if (mode === 'killpool') {
     const pool = ps('ppid=', process.ppid);
     if (ps('args=', pool).includes('verify-parallel-pool.cjs')) process.kill(Number(pool), 'SIGKILL');
     end(0);
+  }, ms);
+} else if (mode === 'stallpool') {
+  // plays a head suite of the same uid that freezes the pool and its group runner (SIGSTOP). Only processes of THIS case: both args must name A1_VP_OWN (the private lib copy).
+  setTimeout(() => {
+    const ps = (flag, pid) => cp.spawnSync('ps', ['-o', flag, '-p', String(pid)], { encoding: 'utf8' }).stdout.trim();
+    const own = process.env.A1_VP_OWN || '';
+    const runner = process.ppid;
+    const pool = Number(ps('ppid=', runner));
+    const mine = (pid, what) => { const a = ps('args=', pid); return own !== '' && a.includes(what) && a.includes(own); };
+    if (mine(runner, '--group-runner') && mine(pool, 'verify-parallel-pool.cjs')) {
+      fs.appendFileSync(path.join(log, 'stalled.log'), 'runner ' + runner + '\\npool ' + pool + '\\n');
+      process.kill(pool, 'SIGSTOP');
+      process.kill(runner, 'SIGSTOP');
+    }
+    setTimeout(() => end(0), 600000);
   }, ms);
 } else {
   const code = mode === 'red' ? 1 : (mode === 'redOnBroken' && broken) ? 1 : (mode === 'flaky' && n === 0) ? 1 : 0;
