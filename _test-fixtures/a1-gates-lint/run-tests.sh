@@ -433,7 +433,9 @@ mkdir "$LKR/.git/a1-gate-log.lock.d"; printf 'held:1' > "$LKR/.git/a1-gate-log.l
   g.appendGateLine({root:c.root, commonDir:c.commonDir, scope:"s16", gateId:"x", verdict:"pass", exitCode:0});' "$REPO_ROOT/_shared/lib/gate-log.cjs" >/dev/null 2>&1) & BG=$!
 sleep 1
 HELD_EXCL="$(grep -c 'gate-log' "$LKR/.git/info/exclude" || true)"
-a1_fx_rm_tree "$LKR/.git/a1-gate-log.lock.d"
+# release with one rename: the waiting writer recreates the lock path at once, so a removal in place loses the race
+mv "$LKR/.git/a1-gate-log.lock.d" "$WORK/f16-released-lock"
+a1_fx_rm_tree "$WORK/f16-released-lock"
 wait "$BG"
 [[ "${HELD_EXCL:-0}" == "0" && "$(grep -c 'gate-log' "$LKR/.git/info/exclude" || true)" == "1" && -s "$LKR/.a1/phases/s16/gate-log.jsonl" ]] && ok "F16 while another writer holds the lock info/exclude stays untouched; after release the line and the exclude entry appear" || bad "F16 (held excl=$HELD_EXCL, after=$(cat "$LKR/.git/info/exclude"))"
 
