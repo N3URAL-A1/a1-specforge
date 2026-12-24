@@ -28,7 +28,7 @@ const LONG_MS = 120000;
 const OK_RESULT = { status: 0, signal: null, timedOut: false, hardKilled: false, durationMs: 5 };
 
 function sleep(ms) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
-const argsOf = (pid) => cp.spawnSync('ps', ['-o', 'args=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim();
+const argsOf = (pid) => cp.spawnSync('ps', ['-ww', '-o', 'args=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim();
 /** A pid that is running (a zombie does not count: it is dead, only not collected yet). */
 function alive(pid) {
   const r = cp.spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' });
@@ -106,7 +106,7 @@ const tokenOf = (own) => path.basename(own.root).replace(/[^A-Za-z0-9]/g, '');
 const frozenEntries = (frozen, own) => ['runner', 'pool', 'freezer'].filter((k) => frozen[k]).map((k) => ({ pid: frozen[k], needles: k === 'freezer' ? [own.root, 'SIGSTOP'] : [own.root] }));
 
 /** Finding 1: the pool and a group runner are frozen; `mode` is the stub mode of the first command (stallpool: frozen once, refreeze: frozen again and again). */
-function stallCase(label, mode, boundMs) {
+function stallCase(label, mode, boundMs, env = {}) {
   T.test(label, () => {
     const own = libCopy('vp-hard-stall');
     const tok = tokenOf(own);
@@ -115,7 +115,7 @@ function stallCase(label, mode, boundMs) {
     let r; let elapsed; let left = []; let frozen = {};
     try {
       const t0 = Date.now();
-      r = T.run(scene, { lib: own.lib, env: { A1_VP_OWN: own.root } });
+      r = T.run(scene, { lib: own.lib, env: { A1_VP_OWN: own.root, ...env } });
       elapsed = Date.now() - t0;
       frozen = stalled(r.log);
       const fz = frozenEntries(frozen, own);
@@ -133,6 +133,7 @@ function stallCase(label, mode, boundMs) {
 }
 stallCase('VP-HARD-STALL: pool and a group runner stopped by SIGSTOP: spawn_failed within a tight bound, no process of the case left', 'stallpool', STALL_BOUND_MS);
 stallCase('VP-HARD-REFREEZE: a helper stops the runner again after every SIGCONT: runner, suite and helper end all the same (SIGKILL of runner and suite group)', 'refreeze', REFREEZE_BOUND_MS);
+stallCase('VP-HARD-STALL-COLUMNS: as VP-HARD-STALL with COLUMNS=40 in the environment: ps output is not cut, the identity check still finds the runner', 'stallpool', STALL_BOUND_MS, { COLUMNS: '40' });
 
 /** Finding 2: a stub pool prints a valid result line and then ends badly. The run must be spawn_failed and the reaper must have stopped the lingering runner and suite. */
 function exitCase(label, tail) {

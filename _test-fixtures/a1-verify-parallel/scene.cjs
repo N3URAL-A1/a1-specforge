@@ -59,7 +59,7 @@ if (mode === 'killOnBroken' && broken) setTimeout(() => process.kill(process.pid
 else if (mode === 'hangOnBroken' && broken) setTimeout(() => end(0), 600000);
 else if (mode === 'killpool') {
   setTimeout(() => {
-    const ps = (flag, pid) => cp.spawnSync('ps', ['-o', flag, '-p', String(pid)], { encoding: 'utf8' }).stdout.trim();
+    const ps = (flag, pid) => cp.spawnSync('ps', ['-ww', '-o', flag, '-p', String(pid)], { encoding: 'utf8' }).stdout.trim();
     const pool = ps('ppid=', process.ppid);
     if (ps('args=', pool).includes('verify-parallel-pool.cjs')) process.kill(Number(pool), 'SIGKILL');
     end(0);
@@ -67,7 +67,7 @@ else if (mode === 'killpool') {
 } else if (mode === 'stallpool' || mode === 'refreeze') {
   // plays a head suite of the same uid that freezes the pool and its group runner (SIGSTOP). Only processes of THIS case: both args must name A1_VP_OWN (the private lib copy).
   setTimeout(() => {
-    const ps = (flag, pid) => cp.spawnSync('ps', ['-o', flag, '-p', String(pid)], { encoding: 'utf8' }).stdout.trim();
+    const ps = (flag, pid) => cp.spawnSync('ps', ['-ww', '-o', flag, '-p', String(pid)], { encoding: 'utf8' }).stdout.trim();
     const own = process.env.A1_VP_OWN || '';
     const runner = process.ppid;
     const pool = Number(ps('ppid=', runner));

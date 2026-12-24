@@ -106,6 +106,9 @@ function buildJobs(entries, label, ctx) {
   });
 }
 
+/** No control character of a suite's output or command line reaches the terminal. */
+const printable = (text) => String(text).replace(/[\u0000-\u001f\u007f-\u009f]/g, '?');
+
 function parseDone(text) {
   try {
     const j = JSON.parse(text);
@@ -114,7 +117,7 @@ function parseDone(text) {
 }
 
 function isGroupRunner(pid) {
-  const r = spawnSync('ps', ['-o', 'args=', '-p', String(pid)], { encoding: 'utf8', shell: false, timeout: PS_TIMEOUT_MS });
+  const r = spawnSync('ps', ['-ww', '-o', 'args=', '-p', String(pid)], { encoding: 'utf8', shell: false, timeout: PS_TIMEOUT_MS });
   return r.status === 0 && r.stdout.includes(GROUP_RUNNER_FLAG) && r.stdout.includes(RUNNER_FILE);
 }
 
@@ -123,7 +126,7 @@ const signalPid = (pid, sig) => { try { process.kill(pid, sig); } catch (_e) { /
 
 /** The direct children of `runnerPid` that lead their own process group (pgid == pid): the suite the group runner started detached. */
 function suiteGroupsOf(runnerPid) {
-  const r = spawnSync('ps', ['-A', '-o', 'pid=,ppid=,pgid='], { encoding: 'utf8', shell: false, timeout: PS_TIMEOUT_MS });
+  const r = spawnSync('ps', ['-ww', '-A', '-o', 'pid=,ppid=,pgid='], { encoding: 'utf8', shell: false, timeout: PS_TIMEOUT_MS });
   if (r.status !== 0) return [];
   return r.stdout.split('\n').map((l) => l.trim().split(/\s+/).map(Number)).filter(([pid, ppid, pgid]) => pid > 1 && ppid === runnerPid && pgid === pid).map(([pid]) => pid);
 }
@@ -144,12 +147,18 @@ function killRunnerTree(pid) {
 
 /** The pids of the pool's pid file: a regular file (no link, FIFO or device) of at most MAX_PID_FILE_BYTES, unique, at most `max` of them; [] otherwise. */
 function readRunnerPids(pidFile, max) {
+  let fd = null;
   try {
-    const st = fs.lstatSync(pidFile);
+    // opened once, without following a link and without blocking on a FIFO; the checks and the read use this one descriptor
+    fd = fs.openSync(pidFile, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    const st = fs.fstatSync(fd);
     if (!st.isFile() || st.size > MAX_PID_FILE_BYTES) return [];
-    const pids = fs.readFileSync(pidFile, 'utf8').split('\n').map(Number).filter((n) => Number.isInteger(n) && n > 1);
+    const buf = Buffer.alloc(st.size);
+    const n = fs.readSync(fd, buf, 0, st.size, 0);
+    const pids = buf.toString('utf8', 0, n).split('\n').map(Number).filter((v) => Number.isInteger(v) && v > 1);
     return [...new Set(pids)].slice(0, max);
   } catch (_e) { return []; } // no file: the pool died before its first start
+  finally { if (fd !== null) fs.closeSync(fd); }
 }
 
 /**
@@ -162,7 +171,8 @@ function reapGroupRunners(pidFile, maxPids) {
   const runners = readRunnerPids(pidFile, maxPids).filter(isGroupRunner);
   if (runners.length === 0) return;
   for (const pid of runners) { signalPid(pid, 'SIGTERM'); signalPid(pid, 'SIGCONT'); }
-  for (let waited = 0; waited < REAP_WAIT_MS && runners.some(isGroupRunner); waited += REAP_POLL_MS) sleepMs(REAP_POLL_MS);
+  const deadline = Date.now() + REAP_WAIT_MS;
+  while (Date.now() < deadline && runners.some(isGroupRunner)) sleepMs(REAP_POLL_MS);
   for (const pid of runners) killRunnerTree(pid);
 }
 
@@ -196,7 +206,7 @@ function runPool(jobs, d, ctx) {
   if (done === null) reapGroupRunners(pidFile, jobs.length);
   const raws = [];
   (done || []).forEach((x) => { raws[x.key] = x.result; });
-  const tail = String(r.stderr || '').trim().slice(-STDERR_TAIL_CHARS).replace(/[\u0000-\u001f\u007f-\u009f]/g, '?'); // no control character of a suite's stderr reaches the terminal
+  const tail = printable(String(r.stderr || '').trim().slice(-STDERR_TAIL_CHARS));
   const died = done !== null ? null : `pool process died (signal ${r.signal || 'none'}, status ${r.status === null ? 'none' : r.status}${r.error ? `, ${r.error.code || r.error.message}` : ''}${tail ? `, stderr tail: ${tail}` : ''})`;
   return { raws: jobs.reduce((acc, j) => { acc[j.key] = acc[j.key] || MISSING; return acc; }, raws), died };
 }
@@ -208,8 +218,7 @@ function baseSettings(project, baseSha) {
   try { return JSON.parse(text); } catch (_e) { return null; }
 }
 
-const printable = (text) => String(text).replace(/[\u0000-\u001f\u007f-\u009f]/g, '?');
-const lostMessage = (cmd) => `pool command ${cmd.id} (${printable(cmd.argv.join(' ')).slice(0, ARGV_CHARS)}) gave no result: unknown runner or not executable, or its group runner was killed`;
+const lostMessage = (cmd) => `pool command ${printable(cmd.id)} (${printable(cmd.argv.join(' ')).slice(0, ARGV_CHARS)}) gave no result: unknown runner or not executable, or its group runner was killed`;
 
 /**
  * The hook of verify-run.cjs lazyHeadSide: runs the first runs of the pool commands side by side and returns them as raw results

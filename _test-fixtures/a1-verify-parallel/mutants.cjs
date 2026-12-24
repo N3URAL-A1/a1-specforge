@@ -44,7 +44,7 @@ const MUTANTS = [
   { id: 'M21', name: 'a spawnError entry of a living pool does not stop the run', part: 'harden-checks', file: PJ, needle: 'if (lost !== undefined) throw', repl: 'if (pool.died !== null && lost !== undefined) throw', kills: ['VP-HARD-SPAWNERR-FIRST:'] },
   { id: 'M22', name: 'no SIGKILL of the suite group (only the runner)', part: 'harden-checks', file: PJ, needle: "for (const g of groups) signalPid(-g, 'SIGKILL');", repl: '', kills: ['VP-HARD-REFREEZE:'] },
   { id: 'M23', name: 'the pool limit is the plain sum of all limits', part: 'harden-checks', file: PJ, needle: 'const serializes = relevantNever.length > 0 || ids.size !== jobs.length;', repl: 'const serializes = true;', kills: ['VP-HARD-STALL:'] },
-  { id: 'M24', name: 'the pid file is read without the file check', part: 'harden-checks', file: PJ, needle: 'if (!st.isFile() || st.size > MAX_PID_FILE_BYTES) return [];', repl: '', kills: ['VP-HARD-FIFO:'] },
+  { id: 'M24', name: 'the pid file is opened blocking (a FIFO hangs the reaper)', part: 'harden-checks', file: PJ, needle: 'fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK', repl: 'fs.constants.O_RDONLY', kills: ['VP-HARD-FIFO:'] },
 ];
 
 function apply(m, copy) {
