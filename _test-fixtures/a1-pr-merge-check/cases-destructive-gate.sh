@@ -92,18 +92,20 @@ dg_head_symlink() { local b; b="$(printf 'x' | g "$P" hash-object -w --stdin)"; 
 dg_head_big() { mkdir -p "$P/tests"; { echo '#!/usr/bin/env bash'; head -c 1048600 /dev/zero | tr '\0' '#'; echo; } > "$P/tests/big.sh"; g "$P" add -A; g "$P" commit -q -m "head adds a big file"; }
 dg_hook_head_bad() { dg_put_bad "$P"; }
 
-# dg_call <bare|hull> <fn> [args]: the call with a private spawn log, lock dir and TMPDIR (below $WORK, so below the TMPDIR the outer hull's
-# rm-guard takes as its root); OUT, RC, ERR as set by the fn. In the shared TMPDIR a suite that runs beside this one adds and removes a1-verify-* dirs.
+# dg_call <bare|hull> <fn> [args]: the call with a private spawn log and lock dir; OUT, RC, ERR as set by the fn. TMPDIR is NOT changed (the
+# outer hull's rm-guard derives its roots from it); the a1-verify-* names in TMPDIR are listed before the call instead and only names that are new afterwards count (dg_state), because a suite that
+# runs beside this one removes its own there.
 DG_N=0
-dg_vdirs() { ls -A "$DG_TMP" 2>/dev/null | grep -c '^a1-verify-' | tr -d ' '; }
+dg_vdirs() { ls -A "${TMPDIR:-/tmp}" 2>/dev/null | grep '^a1-verify-' | LC_ALL=C sort; }
+dg_vnew() { LC_ALL=C comm -13 <(printf '%s\n' "$DG_VDIRS0") <(dg_vdirs) | grep -c . | tr -d ' '; }
 dg_call() {
   local mode="$1" had_l=0 had_s=0 old_l="" old_s=""; shift
-  DG_N=$((DG_N + 1)); DG_SPAWN="$WORK/dg-spawn-$DG_N"; DG_LOCK="$WORK/dg-lock-$DG_N"; DG_TMP="$WORK/dg-tmp-$DG_N"; mkdir -p "$DG_TMP" || exit 2; DG_VDIRS0="$(dg_vdirs)"
+  DG_N=$((DG_N + 1)); DG_SPAWN="$WORK/dg-spawn-$DG_N"; DG_LOCK="$WORK/dg-lock-$DG_N"; DG_VDIRS0="$(dg_vdirs)"
   : > "$DG_SPAWN"
   if [[ -v A1_VERIFY_LOCK_DIR ]]; then had_l=1; old_l="$A1_VERIFY_LOCK_DIR"; fi
   if [[ -v A1_VERIFY_SPAWN_LOG ]]; then had_s=1; old_s="$A1_VERIFY_SPAWN_LOG"; fi
   export A1_VERIFY_SPAWN_LOG="$DG_SPAWN" A1_VERIFY_LOCK_DIR="${DG_LOCK_OVERRIDE:-$DG_LOCK}"   # DG_LOCK_OVERRIDE: a case that needs a lock dir of its own (DG1b)
-  TMPDIR="$DG_TMP" nh_env "$mode" "$@"; local rc=$?
+  nh_env "$mode" "$@"; local rc=$?
   if (( had_l )); then export A1_VERIFY_LOCK_DIR="$old_l"; else unset A1_VERIFY_LOCK_DIR; fi
   if (( had_s )); then export A1_VERIFY_SPAWN_LOG="$old_s"; else unset A1_VERIFY_SPAWN_LOG; fi
   return "$rc"
@@ -113,10 +115,10 @@ dg_vr() { local m="$1"; shift; dg_call "$m" nh_verify_raw "$@"; }
 dg_pre_raw() { OUT="$(cd "$P" && node "$TOOLS" verify destructive-check --project "$P" "$@" 2>"$WORK/err")"; RC=$?; ERR="$(cat "$WORK/err")"; }
 dg_pre_ci_raw() { OUT="$(cd "$P" && env -u A1_GH_BIN PATH="$WORK/bin:$PATH" A1_FX_CHECKS="$WORK/ci-green.json" node "$TOOLS" verify destructive-check --project "$P" "$@" 2>"$WORK/err")"; RC=$?; ERR="$(cat "$WORK/err")"; }
 dg_pre() { local m="$1"; shift; dg_call "$m" dg_pre_raw "$@"; }
-# nothing started: spawn log lines | lock dir entries | a1-verify-* dirs left in the private TMPDIR | verify-cache entries of the project
+# nothing started: spawn log lines | lock dir entries | new a1-verify-* dirs in TMPDIR | verify-cache entries of the project
 dg_state() {
   local c=0; [[ -d "$P/.a1/verify-cache" ]] && c="$(ls -A "$P/.a1/verify-cache" | wc -l | tr -d ' ')"
-  printf '%s|%s|%s|%s' "$(wc -l < "$DG_SPAWN" | tr -d ' ')" "$(ls -A "$DG_LOCK" 2>/dev/null | wc -l | tr -d ' ')" "$(( $(dg_vdirs) - DG_VDIRS0 ))" "$c"
+  printf '%s|%s|%s|%s' "$(wc -l < "$DG_SPAWN" | tr -d ' ')" "$(ls -A "$DG_LOCK" 2>/dev/null | wc -l | tr -d ' ')" "$(dg_vnew)" "$c"
 }
 dg_refused() { js "j.error==='destructive_tests_bare'"; }
 dg_msg() { js 'j.message' 2>/dev/null || true; }
