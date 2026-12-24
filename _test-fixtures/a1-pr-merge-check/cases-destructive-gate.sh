@@ -93,19 +93,16 @@ dg_head_big() { mkdir -p "$P/tests"; { echo '#!/usr/bin/env bash'; head -c 10486
 dg_hook_head_bad() { dg_put_bad "$P"; }
 
 # dg_call <bare|hull> <fn> [args]: the call with a private spawn log and lock dir; OUT, RC, ERR as set by the fn. TMPDIR is NOT changed (the
-# outer hull's rm-guard derives its roots from it); the a1-verify-* names in TMPDIR are listed before the call instead and only names that are new afterwards count (dg_state), because a suite that
-# runs beside this one removes its own there.
+# outer hull's rm-guard derives its roots from it); the preload mkdtemp-log.cjs logs the a1-verify-* dirs the call itself creates (dg_state).
 DG_N=0
-dg_vdirs() { ls -A "${TMPDIR:-/tmp}" 2>/dev/null | grep '^a1-verify-' | LC_ALL=C sort; }
-dg_vnew() { LC_ALL=C comm -13 <(printf '%s\n' "$DG_VDIRS0") <(dg_vdirs) | grep -c . | tr -d ' '; }
 dg_call() {
   local mode="$1" had_l=0 had_s=0 old_l="" old_s=""; shift
-  DG_N=$((DG_N + 1)); DG_SPAWN="$WORK/dg-spawn-$DG_N"; DG_LOCK="$WORK/dg-lock-$DG_N"; DG_VDIRS0="$(dg_vdirs)"
-  : > "$DG_SPAWN"
+  DG_N=$((DG_N + 1)); DG_SPAWN="$WORK/dg-spawn-$DG_N"; DG_LOCK="$WORK/dg-lock-$DG_N"; DG_MKDTEMP="$WORK/dg-mkdtemp-$DG_N"
+  : > "$DG_SPAWN"; : > "$DG_MKDTEMP"
   if [[ -v A1_VERIFY_LOCK_DIR ]]; then had_l=1; old_l="$A1_VERIFY_LOCK_DIR"; fi
   if [[ -v A1_VERIFY_SPAWN_LOG ]]; then had_s=1; old_s="$A1_VERIFY_SPAWN_LOG"; fi
   export A1_VERIFY_SPAWN_LOG="$DG_SPAWN" A1_VERIFY_LOCK_DIR="${DG_LOCK_OVERRIDE:-$DG_LOCK}"   # DG_LOCK_OVERRIDE: a case that needs a lock dir of its own (DG1b)
-  nh_env "$mode" "$@"; local rc=$?
+  NODE_OPTIONS="${NODE_OPTIONS:-} --require=$REPO_ROOT/_test-fixtures/a1-pr-merge-check/mkdtemp-log.cjs" A1_FX_MKDTEMP_LOG="$DG_MKDTEMP" nh_env "$mode" "$@"; local rc=$?
   if (( had_l )); then export A1_VERIFY_LOCK_DIR="$old_l"; else unset A1_VERIFY_LOCK_DIR; fi
   if (( had_s )); then export A1_VERIFY_SPAWN_LOG="$old_s"; else unset A1_VERIFY_SPAWN_LOG; fi
   return "$rc"
@@ -115,10 +112,10 @@ dg_vr() { local m="$1"; shift; dg_call "$m" nh_verify_raw "$@"; }
 dg_pre_raw() { OUT="$(cd "$P" && node "$TOOLS" verify destructive-check --project "$P" "$@" 2>"$WORK/err")"; RC=$?; ERR="$(cat "$WORK/err")"; }
 dg_pre_ci_raw() { OUT="$(cd "$P" && env -u A1_GH_BIN PATH="$WORK/bin:$PATH" A1_FX_CHECKS="$WORK/ci-green.json" node "$TOOLS" verify destructive-check --project "$P" "$@" 2>"$WORK/err")"; RC=$?; ERR="$(cat "$WORK/err")"; }
 dg_pre() { local m="$1"; shift; dg_call "$m" dg_pre_raw "$@"; }
-# nothing started: spawn log lines | lock dir entries | new a1-verify-* dirs in TMPDIR | verify-cache entries of the project
+# nothing started: spawn log lines | lock dir entries | a1-verify-* dirs the call created | verify-cache entries of the project
 dg_state() {
   local c=0; [[ -d "$P/.a1/verify-cache" ]] && c="$(ls -A "$P/.a1/verify-cache" | wc -l | tr -d ' ')"
-  printf '%s|%s|%s|%s' "$(wc -l < "$DG_SPAWN" | tr -d ' ')" "$(ls -A "$DG_LOCK" 2>/dev/null | wc -l | tr -d ' ')" "$(dg_vnew)" "$c"
+  printf '%s|%s|%s|%s' "$(wc -l < "$DG_SPAWN" | tr -d ' ')" "$(ls -A "$DG_LOCK" 2>/dev/null | wc -l | tr -d ' ')" "$(wc -l < "$DG_MKDTEMP" | tr -d ' ')" "$c"
 }
 dg_refused() { js "j.error==='destructive_tests_bare'"; }
 dg_msg() { js 'j.message' 2>/dev/null || true; }
@@ -224,6 +221,7 @@ dg_case_9() {
   expect "DG9c forced scanner fault on one path: exit 2, destructive_tests_bare, names the path" "2|destructive_tests_bare|true" "$RC|$(js 'j.error')|$(dg_msg | grep -qF 'tests/lib.sh:unscannable(' && echo true || echo false)"
   dg_vr bare --base main --no-cache
   expect "DG9c control: the same fixture without the fault passes (exit 0)" "false|0" "$(dg_refused)|$RC"
+  expect "DG9c control: a run that starts is counted (one a1-verify dir)" "1" "$(dg_state | cut -d'|' -f3)"
 }
 dg_case_9
 dg_case_10() { # the ci_evidence path spawns nothing and scans nothing: the fault seam would refuse if the reader ran
