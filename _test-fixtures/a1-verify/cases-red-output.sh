@@ -2,6 +2,8 @@
 #
 # RED-proof (scratch copy): verify-run.cjs runCommand(): drop `...redOutput(...)` -> RO1, RO2, RO3 red; verify-red-output.cjs: drop the `red` test -> RO4; skip filterOutput -> RO5; drop envSecrets -> RO6; cut before mask -> RO7; verify-cli.cjs writeOut: keep output_tail -> RO9.
 # verify-base.cjs settle(): drop first_run_output_tail -> RO15, RO17, RO18; add the key on every record -> RO16; verify-cli.cjs writeOut: keep first_run_output_tail -> RO18.
+# settle(): drop the `retried` condition -> RO19. verify-red-output.cjs: spellings() without the LF form -> RO20; without the stripped form -> RO21; no stripAnsi in redTail() -> RO22; in failLines() -> RO22;
+# stripAnsi() always '' -> RO23; no second redact() of the joined fail lines -> RO24.
 
 # RO1: a red command (exit 1) keeps the end of stdout and stderr, bounded to 60 lines
 newproj ro1; stub bad 'i=0; while [ $i -lt 200 ]; do echo "out-line-$i"; i=$((i+1)); done; echo "boom on stderr" >&2; exit 1'
@@ -125,3 +127,42 @@ cfg '{"commands":[{"id":"flips18","argv":["./bin/flips18"]}]}'; seal
 vrun "$P" --no-cache --out "$P/.a1/phases/ro18/VERIFICATION.md"
 check "RO18 --out file has no first_run_output_tail and no first-run text, stdout JSON has" 1 \
   'const f=require("fs").readFileSync(j.out,"utf8"); [f.includes("output_tail"),f.includes("only-on-the-first-run"),j.commands[0].first_run_output_tail.fail_lines].join("/")' "false/false/FAIL only-on-the-first-run"
+
+# RO19: red on base and head is not retried: no first-run key
+newproj ro19; stub always 'echo "FAIL always"; exit 1'
+cfg '{"commands":[{"id":"always","argv":["./bin/always"]}]}'; seal
+vrun "$P" --no-cache --base main
+check "RO19 red on base and head: not retried, no first_run_output_tail" 0 \
+  'const c=j.commands[0]; [c.retried,"first_run_output_tail" in c,"output_tail" in c].join("/")' "false/false/true"
+
+# RO20: an env secret with CRLF line ends is masked in the LF text
+newproj ro20; stub crlf 'printf "%s\n" "$MY_API_KEY"; exit 1'
+cfg '{"commands":[{"id":"crlf","argv":["./bin/crlf"]}]}'; seal
+MY_API_KEY=$'first-half-0123\r\nsecond-half-4567' vrun "$P" --no-cache
+check "RO20 CRLF env secret: masked" 1 'const s=j.commands[0].output_tail.stdout; /first-half|second-half/.test(s)+"/"+s.includes("[REDACTED")' "false/true"
+
+# RO21: an env secret that itself holds ANSI sequences is masked after they are removed
+newproj ro21; stub ansienv 'printf "%s\n" "$MY_API_KEY"; exit 1'
+cfg '{"commands":[{"id":"ansienv","argv":["./bin/ansienv"]}]}'; seal
+MY_API_KEY=$'colored\x1b[31msecret0123' vrun "$P" --no-cache
+check "RO21 env secret with ANSI: masked" 1 'const s=j.commands[0].output_tail.stdout; s.includes("secret0123")+"/"+s.includes("[REDACTED")' "false/true"
+
+# RO22: ANSI sequences inside or before a secret do not hide it, in the tail and in fail_lines
+RO_NPM=npm_abcdefghijklmnopqrstuvwxyz0123456789
+newproj ro22; stub ansi "printf 'FAIL \\033[32m$RO_NPM\\033[0m plain\\033[1mvalue0123456789\\n'; exit 1"
+cfg '{"commands":[{"id":"ansi","argv":["./bin/ansi"]}]}'; seal
+MY_API_KEY=plainvalue0123456789 vrun "$P" --no-cache
+check "RO22 secrets with ANSI: masked in stdout tail and fail_lines" 1 \
+  'const t=j.commands[0].output_tail; [t.stdout,t.fail_lines].map((s)=>/npm_abc|value0123456789/.test(s)).join("/")' "false/false"
+
+# RO23: a sequence that ends in a non-word character stays a token boundary
+newproj ro23; stub osc "printf 'abc\\033]0;title\\007$RO_NPM\\n'; exit 1"
+cfg '{"commands":[{"id":"osc","argv":["./bin/osc"]}]}'; seal
+vrun "$P" --no-cache
+check "RO23 token behind an OSC sequence after a word: masked" 1 'j.commands[0].output_tail.stdout.includes("npm_abc")' "false"
+
+# RO24: a key on stdout and its value on stderr are masked in the joined fail_lines
+newproj ro24; stub split 'echo "FAIL api_key ="; echo "hunter2hunter2 ERROR" >&2; exit 1'
+cfg '{"commands":[{"id":"split","argv":["./bin/split"]}]}'; seal
+vrun "$P" --no-cache
+check "RO24 joined fail_lines masked" 1 'const f=j.commands[0].output_tail.fail_lines; f.includes("hunter2")+"/"+f.includes("[REDACTED")' "false/true"
