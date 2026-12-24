@@ -3,7 +3,7 @@
 // Help text of `pr merge-check` (spec 017 FR-036/FR-037). Kept out of help.cjs (size).
 const { OUTER_SANDBOX_HELP } = require('./help-verify.cjs');
 
-const MERGE_CHECK_HELP = `  a1-tools pr merge-check --pr <n> [--base <ref>] [--bug <fix-report-id>] [--project <dir>] [--slug <project>] [--no-ci-evidence] [--known-good-hull <file>]
+const MERGE_CHECK_HELP = `  a1-tools pr merge-check --pr <n> [--base <ref>] [--bug <fix-report-id>] [--project <dir>] [--slug <project>] [--no-ci-evidence] [--serial-suites] [--known-good-hull <file>]
                   Spec 017-enforced-self-checks. The last check before \`gh pr merge\`. Runs the suites on head and on the
                   merge-base of <ref> (verify run --base --no-cache: a result cache is never trusted), reads \`gh pr checks <n> --required\` (binary
                   seam A1_GH_BIN; an override is announced on stderr and reported as gh_bin: "override"), compares
@@ -18,7 +18,7 @@ const MERGE_CHECK_HELP = `  a1-tools pr merge-check --pr <n> [--base <ref>] [--b
                   unlisted job, a config or path change, a base without the same ci_evidence, --no-ci-evidence or an A1_GH_BIN override
                   fall back to the local run. The shortcut exists only for plans without a counting reporter (every command reporter none): skip_increase,
                   zero_tests, implausible_crash, retry and the --bug path are verdicts of the local run (why: counting_reporter); a base-red suite cleared with --bug
-                  needs --no-ci-evidence (CI red stays ci_check_red). --no-ci-evidence does not parse ci_evidence at all.
+                  needs --no-ci-evidence (CI red stays ci_check_red). --no-ci-evidence does not parse ci_evidence at all. --serial-suites runs the first runs one after the other for this call (spec 059 FR-036; the report names serial_requested).
                   The report carries ci_evidence {used, why, checks}.
                   Whenever the CI is no evidence (--no-ci-evidence, or the evidence is not usable; the real-hull cases are named SKIPs in CI, so CI proves nothing
                   about them) the PR must still not have a red CI, with or without --known-good-hull: besides the required checks, ALL checks of the PR head are read

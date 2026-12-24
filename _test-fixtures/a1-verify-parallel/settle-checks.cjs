@@ -3,7 +3,7 @@
 // Black-box through the real runVerify (see scene.cjs). A parallel run and a `serialSuites` run of the same tree must give the same report:
 // same ids, order and fields, except times and the `parallel` field.
 // Cases: VP-EQUAL-GREEN, VP-EQUAL-RED, VP-EQUAL-TIMEOUT, VP-EQUAL-KILL, VP-EQUAL-FLAKY, VP-FLAKY-RED, VP-BASERED, VP-BASE-ALONE, VP-RETRY-ALONE,
-// VP-REAL-RED-10, VP-KILL-CONST, VP-KILL-FLAG, VP-KILL-ONEWORKER, VP-ROLLBACK-1LINE, VP-LINES.
+// VP-REAL-RED-10, VP-KILL-CONST, VP-KILL-FLAG, VP-KILL-CLI, VP-KILL-ONEWORKER, VP-ROLLBACK-1LINE, VP-LINES.
 // Mutants (see mutants.sh): M3 retry inside the pool -> VP-RETRY-ALONE; M4 base inside the pool -> VP-BASE-ALONE; M5 a green retry replaces the red
 // -> VP-FLAKY-RED; M7 results in finish order -> VP-EQUAL-GREEN; M11 the constant ignored -> VP-KILL-CONST.
 
@@ -124,6 +124,13 @@ function noOverlap(label, reason, scene, o) {
 const four = (label, parallel) => () => T.mkScene(label, { commands: named(IDS4, 250), parallel });
 
 noOverlap('VP-KILL-FLAG: serialSuites (--serial-suites): no overlap, reason serial_requested', 'serial_requested', four('vp-kill-flag', pool4), { opts: { serialSuites: true } });
+T.test('VP-KILL-CLI: pr merge-check accepts --serial-suites (a missing --pr is the only complaint) and the help names it', () => {
+  const r = require('child_process').spawnSync(process.execPath, [path.join(T.SHARED, 'a1-tools.cjs'), 'pr', 'merge-check', '--serial-suites'], { encoding: 'utf8' });
+  const out = `${r.stdout}${r.stderr}`;
+  T.expect(r.status !== 0 && out.includes('--pr <number> is required'), `--serial-suites is not accepted as a flag: ${out.slice(0, 200)}`);
+  T.expect(require(path.join(T.LIB, 'help-merge-check.cjs')).MERGE_CHECK_HELP.includes('--serial-suites'), 'the help does not name --serial-suites');
+});
+
 noOverlap('VP-KILL-ONEWORKER: workers 1 on the base: no overlap, reason one_worker', 'one_worker', four('vp-kill-one', { workers: 1, pool: IDS4 }), {});
 
 const CONSTANT_LINE = 'const VERIFY_PARALLEL_ENABLED = true;';
