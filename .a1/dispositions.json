@@ -2341,5 +2341,16 @@
     "review_reason": "pr-review-record.cjs:66 only puts the verdict into the payload; same site, same deferral.",
     "reviewed_at": "2026-12-22T13:45:23.761Z",
     "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "config_change",
+    "fingerprint": "verify-config:.a1/verify.json:b83a15d18d995820",
+    "reason": ".a1/verify.json: only affected changes. 17 plan commands had no affected and no smoke selector, so verify run --affected could never choose them; selectors added from strace runs in the outer sandbox. 1435 selectors added, none removed, same 207 keys; commands, wrapper, ci_evidence, smoke and timeouts identical.",
+    "date": "2026-12-24",
+    "by": "claude-fix-affected-map-gaps",
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-24 (second reviewer, not the author), head 8a4cd20 against 01627ec: own parsed-JSON comparison, every difference is under affected, no selector removed, the same 207 keys; for all 2464 tracked files the new selection is a superset of the old one; no gate gets weaker. May be upheld.",
+    "reviewed_at": "2026-12-24T17:03:48.639Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   }
 ]

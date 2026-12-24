@@ -195,7 +195,8 @@ function buildMap({ readSets, planIds, trackedFiles, alwaysIds = [] }) {
 
 /**
  * Staleness findings (D6): a key with no tracked file under it, a selector that matches no plan command, and a plan
- * command that no `affected` and no `smoke` selector matches (`verify run --affected` could never choose it).
+ * command that no `affected` and no `smoke` selector matches (no subset run can choose it;
+ * only a full run does). A command that reads nothing but keys every command reads is in no selector of a built map: add it to `smoke`.
  * @param {string} project repo root (unused for IO; the config and files are passed in)
  * @param {object} cfg parsed .a1/verify.json
  * @param {string[]} planIds
