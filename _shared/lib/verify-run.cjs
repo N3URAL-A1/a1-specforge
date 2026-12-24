@@ -25,6 +25,7 @@ const lockLib = require('./verify-lock.cjs');
 const runnerLib = require('./verify-runner-path.cjs');
 const W = require('./verify-wrapper.cjs');
 const vdest = require('./verify-destructive.cjs'); // spec 058: the pre-spawn gate destructive-test-sandbox-gate
+const { bindDetected } = require('./verify-detect-binding.cjs');
 const { redOutput } = require('./verify-red-output.cjs');
 
 const { VerifyError } = vb;
@@ -596,25 +597,28 @@ function selectBasePlan(project, baseSha, headSha_, guard, hostCtx, onRead) { //
   }
   const baseDeclares = W.wrapperPolicy(guard.base).declared;
   const forced = (commands) => ({ fields: ['commands'], fingerprint: fingerprintOf(vb.CONFIG_RULE, vb.CONFIG_FILE, detectSignature(commands)) });
+  const bind = (resolveHead) => bindDetected(guard.change, { basePlan, resolveHead, signatures: () => [baseSrc, headSrc].map((s) => detectSignature(autodetect(s))), emptySignature: detectSignature([]) });
   if (!baseDeclares && W.wrapperPolicy(guard.head).declared) {
     // spec 037 FR-012, the sole exception to base-only: the base declares no wrapper at all, so the PR supplies it. The base side is
     // not run (it would run bare), the head set runs with the head's wrapper, and the change is forced like any first config.
     const plan = resolveCommands(project, guard.head, headSrc, hostCtx);
-    const change = guard.change || forced(plan.commands);
+    const bound = bind(() => plan);
+    const change = bound.change || forced(plan.commands);
     // the disposition the bootstrap needs covers the content of the head's wrapper files as well (a later swap invalidates it)
-    return { plan, compareBase: false, bootstrap: true, change: { ...change, fingerprint: W.bootstrapFingerprint(project, headSha_, plan.wrapperPolicy, change.fingerprint) } };
+    return { plan, compareBase: false, bootstrap: true, detected: bound.detected, change: { ...change, fingerprint: W.bootstrapFingerprint(project, headSha_, plan.wrapperPolicy, change.fingerprint) } };
   }
   if (basePlan === null) {
     if (baseDeclares) throw new VerifyError('wrapper_missing', 'the merge-base .a1/verify.json declares a wrapper but resolves no command set; the head commands have no base wrapper to run under');
     const plan = resolveCommands(project, guard.head, headSrc, hostCtx);
-    return { plan, compareBase: false, change: guard.change || forced(plan.commands) };
+    const bound = bind(() => plan);
+    return { plan, compareBase: false, detected: bound.detected, change: bound.change || forced(plan.commands) };
   }
   if (guard.change === null && basePlan.source !== 'verify.json') {
     const headAuto = autodetect(headSrc);
     const sig = detectSignature(headAuto);
     if (sig !== detectSignature(autodetect(baseSrc))) return { plan: basePlan, compareBase: true, change: { fields: ['autodetect'], fingerprint: fingerprintOf(vb.CONFIG_RULE, vb.CONFIG_FILE, sig) } };
   }
-  return { plan: basePlan, compareBase: true, change: guard.change };
+  return { plan: basePlan, compareBase: true, ...bind(() => resolveCommands(project, guard.head, headSrc, null)) };
 }
 
 function withReasons(v, extra) {

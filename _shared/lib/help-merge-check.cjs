@@ -77,6 +77,8 @@ const MERGE_CHECK_HELP = `  a1-tools pr merge-check --pr <n> [--base <ref>] [--b
                   fingerprint of the fidelity_config_changed or probes_config_changed reason for those files), have a second reviewer run \`disposition review <fp> --verdict upheld --by <reviewer>\`,
                   commit and push .a1/dispositions.json, run the merge check again. The fingerprint covers the exact head content: change the
                   config again and the verdict no longer matches.
+                  When the merge-base or the head takes its commands from the detection (package.json scripts, pytest files), suites.config_changed also binds the detected commands of both trees
+                  (fields holds autodetect): a later change of a detected command needs a new verdict. Approvals of this kind recorded before this rule no longer match and must be reviewed again.
                   Test-sandbox wrapper (spec 037): when the base .a1/verify.json declares a wrapper every command runs behind it on both sides (see verify run). Exit 2 errors wrapper_missing,
                   wrapper_required, wrapper_unavailable and wrapper_refused stop the check before or at the first command; nothing runs bare. suite_red_on_head may carry the causes
                   wrapper_files_changed (a wrapper file changed: a guard_paths file or a file below the wrapper dir; suites.wrapper_files {paths, fingerprint, dispositioned}; cleared only by a committed, upheld,

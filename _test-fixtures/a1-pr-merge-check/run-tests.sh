@@ -39,6 +39,7 @@
 #   product-validate.cjs: --require-vault no longer implies --spec-status                              : H6, H7
 #   Not covered by an in-suite mutation: the nested-call gate-log rule (F2) holds because merge-check
 #   calls runVerify in process; it would turn red if cmdPrMergeCheck spawned `a1-tools verify run`.
+#   verify-detect-binding.cjs bindDetected(): returns the change as is (cases-detect-approval.sh)        : DA2
 unset A1_VAULT_ROOT A1_VAULT_WRITER_HOST A1_HOST_ID A1_GH_BIN
 set -u
 

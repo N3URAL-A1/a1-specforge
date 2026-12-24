@@ -21,5 +21,7 @@ printf '{"timeout_ms":600000}\n' > "$P/.a1/verify.json"; da_commit "add a harmle
 expect "DA1 harmless verify.json without commands: exit 1, a config change to review" "1|false" "$RC|$(js 'j.suites.config_changed.dispositioned')"
 da_approve "$(js 'j.suites.config_changed.fingerprint')"; mc
 expect "DA1b approved by a second reviewer: exit 0, ok" "0|true" "$RC|$(js 'j.ok')"
+printf 'module.exports = 3;\n' > "$P/src/app.js"; da_commit "a commit that touches neither file"; mc
+expect "DA1c the approval stays valid after it" "0|true" "$RC|$(js 'j.ok')"
 da_suite 1; da_pkg true; da_commit "swap the test script"; mc
 expect "DA2 a later commit swaps scripts.test for true while the real test fails: the approval does not hold" "1|false|false" "$RC|$(js 'j.ok+"|"+(j.suites.config_changed||{}).dispositioned')"
