@@ -2352,5 +2352,13 @@
     "review_reason": "Reinhard 2026-12-24 (second reviewer, not the author), 9bf8252 against 487de4c: only affected differs, 1436 selectors added and none removed over the same 207 keys, the selection is a superset for all 2466 tracked files, and run-activation and run-integrity hold exactly the 85 and 84 keys that the generator rule gives for their new traces; no gate gets weaker, upheld.",
     "reviewed_at": "2026-12-24T18:40:58.788Z",
     "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "config_change",
+    "fingerprint": "verify-config:.a1/verify.json:93dcd07dbe394ea7",
+    "reason": ".a1/verify.json: only affected changes. The suite _test-fixtures/a1-verify-parallel/run-tests.sh had no affected and no smoke selector; 85 selectors for it added from an strace run in the outer sandbox, 0 removed, same 207 keys; all other fields identical.",
+    "date": "2026-12-24",
+    "by": "claude-fix-map-verify-parallel",
+    "review": "pending"
   }
 ]
