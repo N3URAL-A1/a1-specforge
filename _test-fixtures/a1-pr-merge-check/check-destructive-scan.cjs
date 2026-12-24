@@ -553,8 +553,9 @@ check('DS-U16 below a git hand-over only the first argument of git is skipped, o
   const rest = ['  ' + "['-r', d]));"];
   const bad = [
     ['run(' + GQ + ',', 'spawnSync(' + RMQ + ',', ...rest],
-    ['run(' + GQ + ', [', '  [' + RMQ + ", '-r',", '  d]]);'],
-    ['const a = [' + GQ + ',', "  '-C', base, " + RMQ + ", '-r',", '  d];'],
+    // a constant target on the line of the literal keeps the shell-token rule quiet: only the nesting rule finds these two
+    ['run(' + GQ + ', [', '  [' + RMQ + ", '-r', 'x',", '  d]]);'],
+    ['const a = [' + GQ + ',', "  '-C', base, " + RMQ + ", '-r', 'x',", '  d];'],
   ];
   const py = [['run(' + GQ + ',', '    subprocess.call([' + RMQ + ", '-r',", '    d]))']];
   const clean = [
