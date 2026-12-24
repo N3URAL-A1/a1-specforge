@@ -16,7 +16,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { parseFlags, peekVaultRoot, parseFrontmatter } = require('./io.cjs');
+const { parseFlags } = require('./io.cjs');
 const { emitExit } = require('./emit-exit.cjs');
 const { VerifyError, runVerify, resolveCommands, gitSource } = require('./verify-run.cjs');
 const hostLib = require('./verify-host.cjs');
@@ -25,6 +25,7 @@ const { resolveMergeBase, flakyBaseGrown } = vb;
 const { pendingOrOverturned, reviewIntegrity, retiredBetween, entriesAt, DispositionError } = require('./disposition-store.cjs');
 const G = require('./pr-merge-guards.cjs');
 const CE = require('./pr-ci-evidence.cjs');
+const { bugSource } = require('./pr-bug-report.cjs');
 const PV = require('./pr-merge-verlauf.cjs');
 
 const KNOWN_FLAGS = { pr: 'string', base: 'string', bug: 'string', project: 'string', slug: 'string', 'no-ci-evidence': 'bool', 'known-good-hull': 'string' };
@@ -154,43 +155,10 @@ function resolveBaseRef(opts) {
   return vb.gitPinned(opts.project, ['rev-parse', '--verify', `origin/${name}^{commit}`]) !== null ? `origin/${name}` : name;
 }
 
-const BUG_REPORT_TYPE = 'bug-report';
 const BASE_RED_HINT = 're-run with --bug <fix-report-id> on the first run';
 // Spec 047 (FR-003): a command that exited 98 outside the hull refused to run on purpose (a sandbox guard); the fix is a different start, never --bug.
 const NEEDS_HULL_REASON = 'needs_hull';
 const NEEDS_HULL_HINT = 'the suite refused to run outside a sandbox (exit 98): start pr merge-check inside the outer-sandbox hull, e.g. A1_OUTER_GH=1 A1_OUTER_NETWORK=1 bash <a1-specforge>/_shared/bin/outer-sandbox.sh <worktree> --ro-path <a1-specforge> -- node <a1-specforge>/_shared/a1-tools.cjs pr merge-check --pr <n>; own, reviewed code only (A1_OUTER_GH=1 exposes the gh token to the suites)';
-const NONEMPTY = (v) => typeof v === 'string' && v.trim() !== '';
-
-/**
- * SEC-6: only a real a1-fix report counts: frontmatter type bug-report with bug_slug and status. Read with the FLAT
- * parser: fix reports live in the vault, where basic-memory re-dumps them with PyYAML (folded scalars, unindented
- * lists) - valid YAML that the strict nested parser (docs/product/ contract, F-017) rejects. The three keys checked
- * here are plain scalars, so the flat parser is sufficient.
- */
-function isFixReportText(text) {
-  if (typeof text !== 'string' || !text.startsWith('---')) return false;
-  let fm = null;
-  try { fm = parseFrontmatter(text).fm; } catch (_e) { return false; }
-  return !!fm && fm.type === BUG_REPORT_TYPE && NONEMPTY(fm.bug_slug) && NONEMPTY(fm.status);
-}
-
-function readFileOrNull(file) {
-  try { return fs.statSync(file).isFile() ? fs.readFileSync(file, 'utf8') : null; } catch (_e) { return null; }
-}
-
-/**
- * Does `--bug <id>` resolve to an a1-fix report? Vault `project/<slug>/fixes/<id>.md` (read-only peek) or the repo's
- * `.a1/fixes/<id>.md` AS COMMITTED AT THE BASE: a report the branch itself adds proves nothing (SEC-6).
- */
-function bugResolves(opts, baseSha) {
-  const stem = opts.bug.replace(/\.md$/, '');
-  if (stem.endsWith('.postmortem')) return false; // a postmortem is not the fix report
-  const peek = peekVaultRoot();
-  const slug = projectSlug(opts);
-  if (peek && slug !== null && isFixReportText(readFileOrNull(path.join(peek.root, 'project', slug, 'fixes', `${stem}.md`)))) return true;
-  return !!baseSha && isFixReportText(vb.gitPinned(opts.project, ['show', `${baseSha}:.a1/fixes/${stem}.md`]));
-}
-
 /** Reasons from a flaky_base change: the head's .a1/verify.json lists ids the base's did not. */
 function flakyBaseReasons(project, baseSha) {
   const baseText = vb.gitPinned(project, ['show', `${baseSha}:.a1/verify.json`]);
@@ -297,6 +265,7 @@ function mergeCheck(opts) {
   vb.hostGitPins(opts.project); // spec 043 FR-007: the host-side git pins (git dir, common dir, work tree) are taken before any suite runs
   const baseRef = resolveBaseRef(opts);
   const baseSha = resolveMergeBase(opts.project, baseRef);
+  const bug = opts.bug === undefined ? null : bugSource(opts, baseSha); // before any suite runs: PR code cannot write its own report
   const guards = guardReasons(opts, baseSha);
   const verlaufRes = verlaufCheck(opts); // cheap and early; the reasons join the report at the end, so a red block is also named on stderr now (m1)
   if (verlaufRes.reasons.length > 0) process.stderr.write(`pr merge-check: review verlauf not green: ${verlaufRes.reasons.map((x) => x.reason).join(',')}\n`);
@@ -309,12 +278,11 @@ function mergeCheck(opts) {
   // Not keyed to --known-good-hull: a protection that depends on the caller remembering a flag is none (PR 243 hole, reopened by the review of the first fix).
   const hullCi = !ci.used ? hullCiChecks(opts.pr, opts.project) : null;
   const headMoved = (ci.used || hullCi !== null) && prHeadSha(opts.pr, opts.project) !== guards.prHead; // TOCTOU: CI was read for a head that is no longer the PR head
-  const bugOk = opts.bug !== undefined && bugResolves(opts, baseSha);
   const reasons = [
     ...guards.reasons,
     ...verlaufRes.reasons,
     ...(headMoved ? [{ reason: 'head_moved', was: guards.prHead }] : []),
-    ...(ci.used ? ci.reasons : suiteReasons(record, bugOk, opts.bug)),
+    ...(ci.used ? ci.reasons : suiteReasons(record, bug !== null && bug.source !== null, opts.bug)),
     ...checks.red.map((name) => ({ reason: 'required_check_red', check: name })),
     ...checks.pending.map((name) => ({ reason: 'required_check_pending', check: name })),
     ...(hullCi === null ? [] : [
@@ -339,6 +307,7 @@ function mergeCheck(opts) {
     },
     ci_evidence: { used: ci.used, why: ci.why, checks: ci.checks },
     verlauf: { required: verlaufRes.required, required_from: verlaufRes.required_from, exempt_until: verlaufRes.exempt_until },
+    ...(bug === null ? {} : { bug }),
     required_checks: { total: checks.total, red: checks.red.length, pending: checks.pending.length },
     ...(hullCi === null ? {} : { hull_ci: { total: hullCi.total, red: hullCi.red.length, pending: hullCi.pending.length } }),
     upheld_dispositions: guards.upheld,
@@ -362,4 +331,4 @@ function cmdPrMergeCheck(_sub, rest) {
   return emitExit(result.exit, `${JSON.stringify(result.report)}\n`, '');
 }
 
-module.exports = { cmdPrMergeCheck, mergeCheck, scopeOfCall, requiredChecks, bugResolves, ciDecision, MergeCheckError };
+module.exports = { cmdPrMergeCheck, mergeCheck, scopeOfCall, requiredChecks, ciDecision, MergeCheckError };

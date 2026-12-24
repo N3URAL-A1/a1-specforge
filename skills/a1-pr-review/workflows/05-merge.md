@@ -71,7 +71,7 @@ fi
 ## 5.3 Merge check (FR-036, FR-037)
 
 Add `--bug <fix-report-id>` for a test that is red on head AND base and has an a1-fix report (`base_red_unreported` otherwise).
-The report must be a real a1-fix report (frontmatter `type: bug-report`, `bug_slug`, `status`) in the vault or committed at the base.
+The report must be a real a1-fix report (frontmatter `type: bug-report`, `bug_slug`, `status`) in the vault or committed at the base. In the outer sandbox the vault is not visible (a vault inside the repo is never read): 1. put the report on the base as `.a1/fixes/<id>.md` through its own small PR; 2. merge the base into the PR branch and push (the report is read at the merge base); 3. run with `--bug <id>`.
 One `--bug` clears every base-red id; required checks red on head are never compared with the base.
 `head_mismatch` means the local checkout is not the PR head on a clean tree: push or check out the PR head, then run again.
 Four findings block, because a config or a deleted suite can switch checks off. No flag clears any; only a second reviewer does:
@@ -97,7 +97,7 @@ node -e 'const os=require("os");const l=os.loadavg()[1],n=os.cpus().length;conso
 
 Preflight, before the long run (each miss costs a full re-run of 10+ minutes; run only the lines that apply):
 
-- A suite that is red on base and has an a1-fix report: pass `--bug <report-id>` on the first run. The id is the report's file stem `<YYYY-MM-DD>-<bug-slug><suffix>` (vault `project/<slug>/fixes/<id>.md` or `.a1/fixes/<id>.md` committed at base; a report added by the PR branch does not count). With `ci_evidence` configured, also pass `--no-ci-evidence`.
+- A suite that is red on base and has an a1-fix report: pass `--bug <report-id>` on the first run. The id is the report's file stem `<YYYY-MM-DD>-<bug-slug><suffix>` (vault `project/<slug>/fixes/<id>.md` or `.a1/fixes/<id>.md` committed at base; a report added by the PR branch does not count; in the outer sandbox only the base one: 1. put the report on the base as `.a1/fixes/<id>.md` through its own small PR; 2. merge the base into the PR branch and push (the report is read at the merge base); 3. run with `--bug <id>`.). With `ci_evidence` configured, also pass `--no-ci-evidence`.
 - A config change (the first PR that adds `.a1/verify.json` reports `verify_config_first` and `suites.config_changed.hint`; every other change `verify_config_changed`) or a `skip_increase` stops the first run: the fingerprint comes from its report. Expect it: add the disposition, have Reinhard review it in the same round, commit and push, run once more.
 - Push first, so the head matches (`gh pr view <n> --json headRefOid`).
 - A suite that needs `.git` must tolerate the base run from a `git archive` snapshot (no `.git`); a split suite moves a known base-red case to a new id, so name it in the report.
