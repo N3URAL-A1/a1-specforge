@@ -9,7 +9,8 @@
 //   Then at most ONE write (spec 059 FR-032), from --project, argv array, no shell, never `gh api -X DELETE`:
 //     git push --force-with-lease=refs/heads/<branch>:<headRefOid> origin --delete refs/heads/<branch>
 //   The push URL of origin (`git remote get-url --push origin`, insteadOf applied) must be the repository of the PR url, else repo_invalid and no push.
-//   When the push fails the tip is read again (git's text is never parsed): gone = already_gone, another oid = branch_moved, the same oid = delete_failed.
+//   `--all` is asked for: exactly one push URL must exist. After the push (ok or failed) the tip is read again (git's text is never parsed): the same oid
+//   = delete_failed (also after a push that exited 0: GitHub still shows the branch); gone = deleted (push ok) or already_gone; another oid after a failed push = branch_moved.
 //   exit 0  deleted; or already_gone (the tip read answered 404, or the push failed and a second tip read answers 404)
 //   exit 1  refused with the state known: not_merged (OPEN, CLOSED), merge_unproven (MERGED without mergedAt or a 40-hex merge commit),
 //           fork (isCrossRepository), protected_branch (the head is the base or the default branch), branch_moved (the branch tip is not the
@@ -39,7 +40,9 @@ const REPO_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const DOTS_ONLY_RE = /^\.+$/;
 const PR_URL_RE = /^https:\/\/([^/\s]+)\/([^/\s]+)\/([^/\s]+)\/pull\/[0-9]+$/;
 const URL_FORM_RE = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/([^/]*)(\/.*)$/;
-const SCP_FORM_RE = /^(?:[^@/\s]+@)?([^:/\s]+):(?!\/\/)([^/].*)$/;
+const SCP_FORM_RE = /^(?:[^@/\s]+@)?([^:/\s]+):(?!\/\/)(.+)$/;
+const LOCAL_PATH_RE = /^\/[^\s:]*$/;
+const LOCAL_OK_ENV = 'A1_BRANCH_DELETE_LOCAL_OK';
 const PR_FIELDS = 'state,mergedAt,mergeCommit,isCrossRepository,headRefName,headRefOid,baseRefName,url';
 const EXIT_OK = 0;
 const EXIT_REFUSED = 1;
@@ -148,34 +151,37 @@ function gitCall(args, cwd) {
   return { status: r.error ? null : r.status, stdout: r.stdout || '' };
 }
 
-/** `{host, slug}` of a remote url (https, ssh://, scp-like, or a local path with no host); null when it names no owner/repo. */
+/** `{host, slug, local}` of a remote url: https, ssh://, scp-like (`host:/o/r` too) or an absolute local path (host ''); null when it names no host/owner/repo (file://, relative paths). */
 function parseRemoteUrl(raw) {
   const text = raw.trim().replace(/\/+$/, '').replace(/\.git$/, '');
   const m = URL_FORM_RE.exec(text) || SCP_FORM_RE.exec(text);
-  const host = m ? m[1].replace(/^.*@/, '').replace(/:[0-9]*$/, '').toLowerCase() : '';
-  const segs = (m ? m[2] : text).split('/').filter((s) => s !== '');
-  if (segs.length < 2 || (host !== '' && segs.length !== 2)) return null;
-  return { host, slug: segs.slice(-2).join('/').toLowerCase() };
+  if (m === null && !LOCAL_PATH_RE.test(text)) return null;
+  const host = m === null ? '' : m[1].replace(/^.*@/, '').replace(/:[0-9]*$/, '').toLowerCase();
+  if (m !== null && host === '') return null;
+  const segs = (m === null ? text : m[2]).split('/').filter((x) => x !== '' && x !== '..');
+  if (segs.length < 2 || (m !== null && segs.length !== 2)) return null;
+  return { host, local: m === null, slug: segs.slice(-2).join('/').toLowerCase() };
 }
 
-/** The push URL of origin must be the repository of the PR url: the one delete goes there. Else exit 2 `repo_invalid`, no push. */
+/** The ONE push URL of origin (all of them are asked for) must be the repository of the PR url: the one delete goes there. Else exit 2 `repo_invalid`, no push. A local path passes only under ${LOCAL_OK_ENV}=1 (the tests' bare remote). */
 function checkPushUrl(pr, project) {
-  const r = gitCall(['remote', 'get-url', '--push', 'origin'], project);
-  const remote = r.status === 0 ? parseRemoteUrl(r.stdout) : null;
+  const r = gitCall(['remote', 'get-url', '--push', '--all', 'origin'], project);
+  const lines = r.stdout.split('\n').filter((l) => l.trim() !== '');
+  const remote = r.status === 0 && lines.length === 1 ? parseRemoteUrl(lines[0]) : null;
   const want = PR_URL_RE.exec(pr.url);
-  const same = remote !== null && want !== null && remote.slug === `${want[2]}/${want[3]}`.toLowerCase() && (remote.host === '' || remote.host === want[1].toLowerCase());
-  if (!same) throw unverifiable('repo_invalid', pr.state);
+  const hostOk = remote !== null && want !== null && (remote.local ? process.env[LOCAL_OK_ENV] === '1' : remote.host === want[1].toLowerCase());
+  if (!hostOk || remote.slug !== `${want[2]}/${want[3]}`.toLowerCase()) throw unverifiable('repo_invalid', pr.state);
 }
 
-/** The single delete call: a push with a lease on the merged head. A failed push is judged by a second tip read, never by git's text. */
+/** The single delete call: a push with a lease on the merged head, then ONE more tip read (the push exit code alone proves nothing about GitHub). */
 function deleteRef(pr, repo, project) {
   const ref = `refs/heads/${pr.head}`;
-  if (gitCall(['push', `--force-with-lease=${ref}:${pr.headOid}`, 'origin', '--delete', ref], project).status === 0) return 'deleted';
+  const pushed = gitCall(['push', `--force-with-lease=${ref}:${pr.headOid}`, 'origin', '--delete', ref], project).status === 0;
   let after;
   try { after = readTip(repo, pr.head, project, pr.state); } catch (_e) { throw unverifiable('delete_failed', pr.state); }
-  if (after === null) return 'already_gone';
-  if (after !== pr.headOid) throw refuse('branch_moved', pr.state);
-  throw unverifiable('delete_failed', pr.state);
+  if (after === pr.headOid) throw unverifiable('delete_failed', pr.state); // still there at the merged head: outcome unknown
+  if (after !== null && !pushed) throw refuse('branch_moved', pr.state);
+  return pushed ? 'deleted' : 'already_gone';
 }
 
 /** The whole guarded flow; throws GuardError for every refusal, returns the result enum otherwise. */
@@ -206,6 +212,7 @@ function outcomeOf(e) {
 function cmdPrBranchDelete(rest) {
   let outcome;
   try {
+    if (process.env[LOCAL_OK_ENV] === '1') process.stderr.write('pr branch-delete: local push URL allowed\n');
     if (process.env.A1_GH_BIN) process.stderr.write(`pr branch-delete: gh from A1_GH_BIN=${process.env.A1_GH_BIN.replace(/[\u0000-\u001f\u007f]/g, '?')}\n`);
     const done = guardedDelete(parseArgs(rest));
     outcome = { exit: EXIT_OK, body: { ok: true, state: done.state, result: done.result } };

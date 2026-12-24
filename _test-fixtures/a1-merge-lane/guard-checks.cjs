@@ -11,7 +11,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { ROOT, newRepo, cli, stubGh, t, summary, oneJsonLine, assert } = require('./lane-lib.cjs');
+const { ROOT, newRepo, cli, stubGh, gitShim, t, summary, oneJsonLine, assert } = require('./lane-lib.cjs');
 
 const CANARY_TITLE = 'CANARY-TITLE-7f3a91';
 const CANARY_BODY = 'CANARY-BODY-7f3a91';
@@ -55,8 +55,9 @@ function run(label, answers, env, args) {
   const gh = stubGh(repo, label, {
     view: { out: viewDoc(), rc: 0 }, repo: { out: repoDoc(), rc: 0 }, ref1: { out: refDoc(TIP), rc: 0 }, del: { out: '', rc: 0 }, ...answers,
   });
-  const r = cli(repo, args || ['pr', 'branch-delete', '--pr', '5'], { A1_GH_BIN: gh.bin, ...(env || {}) });
-  return { r, gh };
+  const sh = gitShim(repo, label, { url: `https://github.com/${OWNER_REPO}.git` }); // records every push: the delete is a git push since FR-032
+  const r = cli(repo, args || ['pr', 'branch-delete', '--pr', '5'], { A1_GH_BIN: gh.bin, PATH: sh.envPath, ...(env || {}) });
+  return { r, gh, sh };
 }
 
 function assertEnumsOnly(r) {
@@ -131,7 +132,7 @@ const REASONS = {
 const STATE_LABELS = { FORK: 'BG-FORK', BASE: 'BG-BASE', DEFAULT: 'BG-BASE-DEFAULT', 'GHFAIL-VIEW': 'BG-GHFAIL-VIEW', MOVED: 'BG-MOVED' };
 
 for (const [name, answers, code] of REFUSED_CASES) {
-  const { r, gh } = run(name, answers);
+  const { r, gh, sh } = run(name, answers);
   t(`${STATE_LABELS[name] || `BG-STATE-${name}`} exit ${code}, reason ${REASONS[name]}, enums only`, () => {
     assert.strictEqual(r.code, code, `exit ${r.code}, stdout ${r.out.slice(0, 200)}`);
     const j = oneJsonLine(r.out);
@@ -143,16 +144,18 @@ for (const [name, answers, code] of REFUSED_CASES) {
   t(`BG-NODELETE-${name} zero delete calls, after the command asked GitHub`, () => {
     assert.ok(gh.calls().length >= 1, 'the command never consulted gh (a vacuous zero)');
     assert.deepStrictEqual(gh.deleteCalls(), []);
+    assert.deepStrictEqual(sh.pushes(), [], 'a git push was made for a refused PR'); // the delete is a git push since FR-032 (M7: a push before checkMerged)
   });
 }
 
 // ---- already gone (the tip read) ---------------------------------------------------------------------------
 {
-  const { r, gh } = run('gone-pre', { ref1: { err: GONE_ERR, rc: 1 } });
+  const { r, gh, sh } = run('gone-pre', { ref1: { err: GONE_ERR, rc: 1 } });
   t('BG-GONE-PRE the tip read answers 404: already_gone, exit 0, zero delete calls', () => {
     assert.strictEqual(r.code, EXIT_OK, `exit ${r.code}: ${r.out}`);
     assert.strictEqual(oneJsonLine(r.out).result, 'already_gone');
     assert.deepStrictEqual(gh.deleteCalls(), []);
+    assert.deepStrictEqual(sh.pushes(), [], 'a git push was made for a branch that is already gone');
     assertEnumsOnly(r);
   });
 }

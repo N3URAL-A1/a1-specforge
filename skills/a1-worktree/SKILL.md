@@ -116,7 +116,7 @@ by id; a slug shared by several repos is rejected ("pass id instead").
 
 After local `git worktree remove` + `git branch -D` (in `discard`, or for an
 already-merged branch on request), the exit workflow additionally deletes the
-**remote** branch through the helper `pr branch-delete --pr <n> --project <project_root>`, the one delete path of a skill (no question when the PR is merged and `discard` passed without `--force-discard`, `workflows/03-exit.md` Step 4). The helper proves the PR MERGED and deletes with a lease on the merged head. A remote branch that is already gone is
+**remote** branch through the helper `pr branch-delete --pr <n> --project <project_root>`, the one delete path of a skill (no question comes first at all, `workflows/03-exit.md` Step 4.5). The helper proves the PR MERGED and deletes with a lease on the merged head. A remote branch that is already gone is
 **success** (`already_gone`), never an error to retry or force through. A branch without a merged PR is reported and left. See `workflows/03-exit.md` Step 4.5 for the full
 sequence.
 
@@ -136,9 +136,9 @@ None. This skill is pure lifecycle management. Other skills (notably
 - Never modify `~/.a1-worktrees-registry.json` directly with Edit/Write.
 - Pre-Flight checks are mandatory before `enter` — never skip Prepare.
 - User must confirm before any destructive action (`exit --mode discard`,
-  any branch deletion — local or remote, origin cleanup included —
-  force-remove of a dirty worktree). Only exception: a merged PR whose plain
+  any local branch deletion, force-remove of a dirty worktree). Exception: a merged PR whose plain
   `discard` passed (the CLI verified the content is on `origin/<base>` and the tree is clean, `workflows/03-exit.md` Step 4).
+  A remote branch is never a question: only `pr branch-delete` after a merged PR, else it is left.
 - User-facing output language: see `_shared/language-policy.md` (artifacts English,
   conversation in the user's language).
 - One worktree per `<repo-root, slug>` tuple. If a registry entry already

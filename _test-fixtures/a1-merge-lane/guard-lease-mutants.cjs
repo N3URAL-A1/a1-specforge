@@ -13,6 +13,9 @@
 //   M4 raw delete back in 03-exit.md              -> BL-SKILL-NORAW      (M4b: the same in a1-new-feature/SKILL.md)
 //   M5 exit `cancelled` removed from the gate text -> BL-SKILL-STAGE
 //   M6 branch_moved mapped to STOP in the close block -> CB3a
+//   M7 a push before checkMerged                  -> BG-NODELETE-OPEN / -CLOSED (guard-checks.cjs, the recording git shim sees the push)
+//   M8 no tip read after a push that exited 0     -> BL-POSTPUSH
+//   M9 `--all` dropped from the push URL read     -> BL-LEASE-ARGV, BL-PUSHURL MULTI_GOOD_FIRST
 
 const fs = require('fs');
 const path = require('path');
@@ -34,18 +37,23 @@ const EXIT_MD = 'skills/a1-worktree/workflows/03-exit.md';
 const NEWFEAT_MD = 'skills/a1-new-feature/SKILL.md';
 const MERGE_MD = 'skills/a1-pr-review/workflows/05-merge.md';
 const LEASE_PART = { cmd: 'node', args: ['_test-fixtures/a1-merge-lane/guard-lease-checks.cjs'], fail: (l) => `FAIL  ${l}`, pass: (l) => `PASS  ${l}` };
+const GUARD_PART = { cmd: 'node', args: ['_test-fixtures/a1-merge-lane/guard-checks.cjs'], fail: (l) => `FAIL  ${l}`, pass: (l) => `PASS  ${l}` };
 const REVIEW_PART = { cmd: 'bash', args: ['_test-fixtures/a1-pr-review/run-tests.sh'], fail: (l) => `FAIL — ${l}`, pass: (l) => `PASS — ${l}` };
 
 const MUTANTS = [
   { id: 'M1', name: 'lease removed from the push', part: LEASE_PART, file: HELPER, needle: '`--force-with-lease=${ref}:${pr.headOid}`, ', repl: '', kills: ['BL-RACE the branch moves after the tip read', 'BL-LEASE-ARGV exactly one push'] },
   { id: 'M2', name: 'push URL check removed', part: LEASE_PART, file: HELPER, needle: '  checkPushUrl(pr, opts.project);\n', repl: '', kills: ['BL-PUSHURL OWNER:', 'BL-PUSHURL HOST:'] },
-  { id: 'M3', name: 'a failed push with the same tip read as gone', part: LEASE_PART, file: HELPER, needle: "  if (after === null) return 'already_gone';", repl: "  if (after === null || after === pr.headOid) return 'already_gone';", kills: ['BL-FAIL multiline:', 'BL-FAIL silent:'] },
+  { id: 'M3', name: 'a failed push with the same tip read as gone', part: LEASE_PART, file: HELPER, needle: "  if (after === pr.headOid) throw unverifiable('delete_failed', pr.state); // still there at the merged head: outcome unknown", repl: "  if (after === pr.headOid) return 'already_gone';", kills: ['BL-FAIL multiline:', 'BL-FAIL silent:'] },
   { id: 'M4', name: 'raw delete back in 03-exit.md', part: LEASE_PART, file: EXIT_MD, needle: '## Step 5 — Confirm to user', repl: '   git -C <project_root> push origin --delete <branch>\n\n## Step 5 — Confirm to user', kills: ['BL-SKILL-NORAW no raw remote delete'] },
   { id: 'M4b', name: 'raw delete back in a1-new-feature/SKILL.md', part: LEASE_PART, file: NEWFEAT_MD, needle: 'Empty output permits the transition.', repl: 'Empty output (or a confirmed git push origin --delete) permits the transition.', kills: ['BL-SKILL-NORAW no raw remote delete', 'BL-SKILL-STAGE'] },
   { id: 'M5', name: 'exit cancelled removed from the gate text', part: LEASE_PART, file: NEWFEAT_MD, needle: '<spec-path> cancelled` plus', repl: '<spec-path> done` plus', kills: ['BL-SKILL-STAGE'] },
   { id: 'M6', name: 'branch_moved mapped to STOP in the close block', part: REVIEW_PART, file: MERGE_MD, needle: `  1:*'"reason":"fork"'*|1:*'"reason":"branch_moved"'*) echo`, repl: `  1:*'"reason":"fork"'*) echo`, kills: ['CB3a'] },
+  { id: 'M7', name: 'a push before checkMerged', part: GUARD_PART, file: HELPER, needle: '  const pr = readPr(opts.pr, opts.project);\n  checkMerged(pr);', repl: "  const pr = readPr(opts.pr, opts.project);\n  gitCall(['push', 'origin', '--delete', `refs/heads/${pr.head}`], opts.project);\n  checkMerged(pr);", kills: ['BG-NODELETE-OPEN', 'BG-NODELETE-CLOSED'] },
+  { id: 'M8', name: 'no tip read after a push that exited 0', part: LEASE_PART, file: HELPER, needle: "  if (after === pr.headOid) throw unverifiable('delete_failed', pr.state); // still there at the merged head: outcome unknown\n", repl: '', kills: ['BL-POSTPUSH the push exits 0 but GitHub still shows'] },
+  { id: 'M9', name: 'only the first push URL asked for (no --all)', part: LEASE_PART, file: HELPER, needle: "'--push', '--all', 'origin'", repl: "'--push', 'origin'", kills: ['BL-LEASE-ARGV the push URL read comes first', 'BL-PUSHURL MULTI_GOOD_FIRST:'] },
 ];
 const CONTROL = { id: 'M0', name: 'control: the unedited copy', part: LEASE_PART, file: null, kills: ['BL-RACE the branch moves after the tip read', 'BL-PUSHURL OWNER:', 'BL-FAIL multiline:', 'BL-SKILL-NORAW no raw remote delete', 'BL-SKILL-STAGE'], green: true };
+const CONTROL_GUARD = { ...CONTROL, id: 'M0g', name: 'control: the unedited copy, guard-checks', part: GUARD_PART, kills: ['BG-NODELETE-OPEN', 'BG-GONE-PRE'] };
 const CONTROL_REVIEW = { ...CONTROL, id: 'M0r', name: 'control: the unedited copy, a1-pr-review suite', part: REVIEW_PART, kills: ['CB3a'] };
 
 /** The copy of the three trees below a fresh scratch dir; returns its root. */
@@ -81,7 +89,7 @@ function arm(m) {
 }
 
 const want = process.argv.slice(2);
-const all = [CONTROL, CONTROL_REVIEW, ...MUTANTS];
+const all = [CONTROL, CONTROL_GUARD, CONTROL_REVIEW, ...MUTANTS];
 const chosen = want.length === 0 ? all : all.filter((m) => want.includes(m.id));
 if (chosen.length === 0) { console.error(`no arm matches ${want.join(' ')}`); process.exit(2); }
 let bad = 0;

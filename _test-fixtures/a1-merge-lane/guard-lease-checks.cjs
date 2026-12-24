@@ -8,14 +8,14 @@
 //   BL-NOAPI        0 `gh api -X DELETE` calls on every path
 //   BL-SKILL-*      the skill texts: 05-merge.md close-out (CLOSE), 03-exit.md Step 4.5 (EXIT), no raw delete in skills/ or _shared/*.md (NORAW),
 //                   the Remote-branch gate of a1-new-feature (STAGE)
-// The git cases drive the real CLI facade. The shim cases put a recording `git` in front of PATH (it answers `remote get-url --push` and `push`,
+// The git cases drive the real CLI facade. The shim cases put a recording `git` in front of PATH (it answers `remote get-url --push --all` and `push`, in lane-lib.cjs,
 // everything else is the real git); BL-RACE uses no git stub at all, only a gh stub that reads the tip from the real bare remote.
 // The O1 default is built (a skill only reports an unmerged remote branch and leaves it): ASSUMPTION, awaiting the owner.
 
 const fs = require('fs');
 const path = require('path');
 const cp = require('child_process');
-const { ROOT, newRepo, git, cli, stubGh, t, summary, oneJsonLine, assert } = require('./lane-lib.cjs');
+const { ROOT, newRepo, git, cli, stubGh, gitShim, REAL_GIT, t, summary, oneJsonLine, assert } = require('./lane-lib.cjs');
 
 const BRANCH = 'feature/lease-x';
 const OWNER_REPO = 'acme/widgets';
@@ -26,9 +26,7 @@ const MERGE_OID = 'a'.repeat(40);
 const EXIT_OK = 0;
 const EXIT_REFUSED = 1;
 const EXIT_UNVERIFIABLE = 2;
-const SEP = '\u001f';
 const ALLOW_MARK = 'lint-allow: forbidden-example';
-const REAL_GIT = cp.spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
 const GONE_ERR = 'gh: Not Found (HTTP 404)\n';
 const LEASE_ARGV = ['push', `--force-with-lease=refs/heads/${BRANCH}:${TIP}`, 'origin', '--delete', `refs/heads/${BRANCH}`];
 
@@ -39,44 +37,16 @@ const viewDoc = (over) => JSON.stringify({
 const refDoc = (sha) => JSON.stringify({ ref: `refs/heads/${BRANCH}`, object: { sha, type: 'commit' } });
 const repoDoc = () => JSON.stringify({ nameWithOwner: OWNER_REPO, defaultBranchRef: { name: 'main' } });
 
-const SHIM_SCRIPT = [
-  '#!/bin/bash',
-  'd="$(cd "$(dirname "$0")" && pwd)"',
-  'printf \'%s\\x1f\' "$(pwd -P)" "$@" >> "$d/git.log"; printf \'\\n\' >> "$d/git.log"',
-  'case "$1:$2" in',
-  '  remote:get-url) cat "$d/pushurl"; exit "$(cat "$d/urlrc")" ;;',
-  '  push:*) [ -f "$d/push.err" ] && cat "$d/push.err" >&2; exit "$(cat "$d/push.rc")" ;;',
-  'esac',
-  `exec ${REAL_GIT} "$@"`,
-  '',
-].join('\n');
-
-/** A recording git in <scratch>/git-<label>; `url` is what `remote get-url --push origin` prints. */
-function gitShim(repo, label, o) {
-  const dir = path.join(path.dirname(repo), `git-${label}`);
-  fs.mkdirSync(dir);
-  fs.writeFileSync(path.join(dir, 'git'), SHIM_SCRIPT, { mode: 0o755 });
-  fs.writeFileSync(path.join(dir, 'pushurl'), `${o.url}\n`);
-  fs.writeFileSync(path.join(dir, 'urlrc'), String(o.urlRc || 0));
-  fs.writeFileSync(path.join(dir, 'push.rc'), String(o.pushRc === undefined ? 0 : o.pushRc));
-  if (o.pushErr !== undefined) fs.writeFileSync(path.join(dir, 'push.err'), o.pushErr);
-  const log = path.join(dir, 'git.log');
-  const all = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter((l) => l !== '').map((l) => l.split(SEP).slice(0, -1)) : []);
-  // the facade may run its own git calls; only the two the helper makes matter: `remote get-url` and `push`
-  const calls = () => all().filter((c) => c[1] === 'remote' || c[1] === 'push').map((c) => c.slice(1));
-  const pwds = () => all().filter((c) => c[1] === 'push').map((c) => c[0]);
-  return { dir, calls, pushes: () => calls().filter((c) => c[0] === 'push'), pwds };
-}
-
-/** One `pr branch-delete --pr 5` against a stub gh and the git shim; o = { gh, url, urlRc, pushRc, pushErr, project }. */
+/** One `pr branch-delete --pr 5` against a stub gh and the git shim; o = { gh, url (string or lines), urlRc, pushRc, pushErr, pushBig, project }; a push that exits 0 gets a second tip read that answers 404. */
 function run(label, o) {
   const opt = o || {};
+  const pushOk = (opt.pushRc || 0) === 0 && !opt.pushBig;
   const repo = newRepo(`bl-${label}`);
-  const gh = stubGh(repo, label, { view: { out: viewDoc(), rc: 0 }, repo: { out: repoDoc(), rc: 0 }, ref1: { out: refDoc(TIP), rc: 0 }, ...(opt.gh || {}) });
+  const gh = stubGh(repo, label, { view: { out: viewDoc(), rc: 0 }, repo: { out: repoDoc(), rc: 0 }, ref1: { out: refDoc(TIP), rc: 0 }, ...(pushOk ? { ref2: { err: GONE_ERR, rc: 1 } } : {}), ...(opt.gh || {}) });
   const sh = gitShim(repo, label, { url: GOOD_URL, ...opt });
   const project = opt.project ? newRepo(`bl-${label}-p`) : null;
   const args = ['pr', 'branch-delete', '--pr', '5', ...(project ? ['--project', project] : [])];
-  const r = cli(repo, args, { A1_GH_BIN: gh.bin, PATH: `${sh.dir}${path.delimiter}${process.env.PATH}` });
+  const r = cli(repo, args, { A1_GH_BIN: gh.bin, PATH: sh.envPath, ...(opt.localOk ? { A1_BRANCH_DELETE_LOCAL_OK: '1' } : {}) });
   return { r, gh, sh, project };
 }
 
@@ -102,7 +72,7 @@ function enumsOnly(r) {
   t('BL-LEASE-ARGV the push URL read comes first and the push runs from --project', () => {
     const verbs = sh.calls().map((c) => c.slice(0, 2).join(' '));
     assert.deepStrictEqual(verbs, ['remote get-url', 'push --force-with-lease=refs/heads/' + BRANCH + ':' + TIP]);
-    assert.deepStrictEqual(sh.calls()[0], ['remote', 'get-url', '--push', 'origin']);
+    assert.deepStrictEqual(sh.calls()[0], ['remote', 'get-url', '--push', '--all', 'origin']);
     assert.strictEqual(sh.pwds().length, 1, 'no push was recorded (a vacuous check)');
     for (const cwd of sh.pwds()) assert.strictEqual(cwd, fs.realpathSync(project), `git ran in ${cwd}`);
   });
@@ -111,8 +81,8 @@ function enumsOnly(r) {
     for (const bad of ['title', 'body', 'labels', 'comments', 'reviews']) assert.ok(!fields.includes(bad), `asks for ${bad}`);
     assert.ok(fields.includes('headRefOid'));
   });
-  t('BL-NOAPI the reads are pr view, repo view and the tip read; 0 gh api -X DELETE calls', () => {
-    assert.deepStrictEqual(gh.calls().map((l) => l.split(' ').slice(0, 2).join(' ').replace(/ repos\/.*/, ' repos')), ['pr view', 'repo view', 'api repos']);
+  t('BL-NOAPI the reads are pr view, repo view, the tip read and the post-push tip read; 0 gh api -X DELETE calls', () => {
+    assert.deepStrictEqual(gh.calls().map((l) => l.split(' ').slice(0, 2).join(' ').replace(/ repos\/.*/, ' repos')), ['pr view', 'repo view', 'api repos', 'api repos']);
     assert.deepStrictEqual(gh.deleteCalls(), []);
   });
 }
@@ -155,11 +125,49 @@ for (const [name, err] of [['multiline', MULTI], ['silent', undefined], ['gone-t
   });
 }
 
+// ---- BL-POSTPUSH: a push that exited 0 is checked against GitHub once more -------------------------------------------------------
+{
+  const still = run('post-still', { gh: { ref2: { out: refDoc(TIP), rc: 0 } } });
+  t('BL-POSTPUSH the push exits 0 but GitHub still shows the merged head: delete_failed, exit 2, one push', () => {
+    assert.strictEqual(still.r.code, EXIT_UNVERIFIABLE, `exit ${still.r.code}: ${still.r.out}`);
+    assert.strictEqual(oneJsonLine(still.r.out).reason, 'delete_failed');
+    assert.strictEqual(still.sh.pushes().length, 1);
+    assert.strictEqual(still.gh.calls().filter((l) => l.startsWith('api repos')).length, 2, 'the tip was not read after the push');
+  });
+  const moved = run('post-moved', { gh: { ref2: { out: refDoc(OTHER_TIP), rc: 0 } } });
+  t('BL-POSTPUSH the push exits 0 and the branch shows another oid afterwards: deleted, exit 0', () => {
+    assert.strictEqual(moved.r.code, EXIT_OK);
+    assert.strictEqual(oneJsonLine(moved.r.out).result, 'deleted');
+  });
+  const unread = run('post-unread', { gh: { ref2: { err: `gh: HTTP 500\n${BRANCH}\n`, rc: 1 } } });
+  t('BL-POSTPUSH the push exits 0 but the last tip read fails: delete_failed (outcome unknown), exit 2', () => {
+    assert.strictEqual(unread.r.code, EXIT_UNVERIFIABLE);
+    assert.strictEqual(oneJsonLine(unread.r.out).reason, 'delete_failed');
+  });
+  const ok = run('post-ok');
+  t('BL-POSTPUSH the push exits 0 and the last tip read answers 404: deleted, exit 0', () => {
+    assert.strictEqual(ok.r.code, EXIT_OK);
+    assert.strictEqual(oneJsonLine(ok.r.out).result, 'deleted');
+  });
+  // a push that writes more than the output limit (the spawn layer reports an error although git may have run): outcome judged by the tip read
+  const big = run('post-big', { pushBig: true, gh: { ref2: { out: refDoc(TIP), rc: 0 } } });
+  t('BL-FAIL-SPAWN a push that overruns the output limit with the tip unchanged: delete_failed, exit 2, no gh delete', () => {
+    assert.strictEqual(big.r.code, EXIT_UNVERIFIABLE, `exit ${big.r.code}: ${big.r.out}`);
+    assert.strictEqual(oneJsonLine(big.r.out).reason, 'delete_failed');
+    assert.strictEqual(big.sh.pushes().length, 1);
+    assert.deepStrictEqual(big.gh.deleteCalls(), []);
+  });
+}
+
 // ---- BL-PUSHURL ----------------------------------------------------------------------------------------------------------------
 const BAD_URLS = {
   OWNER: 'https://github.com/other/widgets.git', REPO: 'https://github.com/acme/other.git', SCP: 'git@github.com:evil/widgets.git',
   HOST: 'https://evil.example/acme/widgets.git', EMPTY: '', GARBAGE: 'not a url', ONESEG: '/widgets.git',
   THREESEG: 'https://github.com/acme/widgets/extra.git', FORKHOST: 'ssh://git@evil.example:22/acme/widgets',
+  SCPSLASH: 'git@evil.example:/acme/widgets.git', FILEURL: 'file:///x/acme/widgets', RELATIVE: '../x/acme/widgets',
+  LOCALPATH: '/srv/mirror/acme/widgets.git', // a plain local path passes only under A1_BRANCH_DELETE_LOCAL_OK=1 (BL-PUSHURL-LOCAL)
+  MULTI_GOOD_FIRST: [GOOD_URL, 'https://github.com/evil/widgets.git'], MULTI_GOOD_LAST: ['https://github.com/evil/widgets.git', GOOD_URL],
+  MULTI_TWICE: [GOOD_URL, GOOD_URL],
 };
 for (const [name, url] of Object.entries(BAD_URLS)) {
   const { r, gh, sh } = run(`url-${name}`, { url });
@@ -178,7 +186,21 @@ for (const [name, url] of Object.entries(BAD_URLS)) {
     assert.deepStrictEqual(sh.pushes(), []);
   });
 }
-for (const [name, url] of [['https', GOOD_URL], ['scp', 'git@github.com:acme/widgets.git'], ['ssh-case', 'ssh://git@github.com/Acme/Widgets'], ['userinfo', 'https://u:tok@github.com/acme/widgets.git/']]) {
+{
+  const { r, sh } = run('url-local-ok', { url: '/srv/mirror/acme/widgets.git', localOk: true });
+  t('BL-PUSHURL-LOCAL under A1_BRANCH_DELETE_LOCAL_OK=1 an absolute local path with the right two segments passes, one push', () => {
+    assert.strictEqual(r.code, EXIT_OK, `exit ${r.code}: ${r.out}`);
+    assert.strictEqual(sh.pushes().length, 1);
+  });
+  for (const [name, url] of [['relative', '../x/acme/widgets'], ['file', 'file:///x/acme/widgets'], ['wrong-slug', '/srv/mirror/other/widgets.git']]) {
+    const bad = run(`url-local-bad-${name}`, { url, localOk: true });
+    t(`BL-PUSHURL-LOCAL ${name}: refused even under the local switch, 0 push calls`, () => {
+      assert.strictEqual(oneJsonLine(bad.r.out).reason, 'repo_invalid');
+      assert.deepStrictEqual(bad.sh.pushes(), []);
+    });
+  }
+}
+for (const [name, url] of [['https', GOOD_URL], ['scp', 'git@github.com:acme/widgets.git'], ['scp-slash', 'git@github.com:/acme/widgets.git'], ['ssh-case', 'ssh://git@github.com/Acme/Widgets'], ['userinfo', 'https://u:tok@github.com/acme/widgets.git/']]) {
   const { r, sh } = run(`url-ok-${name}`, { url });
   t(`BL-PUSHURL-OK ${name}: the push URL of the PR repository passes, one push`, () => {
     assert.strictEqual(r.code, EXIT_OK, `exit ${r.code}: ${r.out}`);
@@ -232,7 +254,7 @@ function realRemote(label, hookKind) {
     gone: `${REAL_GIT} --git-dir="${bare}" update-ref -d refs/heads/${BRANCH}`,
   };
   if (hookKind) fs.writeFileSync(path.join(dir, 'hook'), `#!/bin/bash\n${hooks[hookKind]}\n`, { mode: 0o755 });
-  const r = cli(repo, ['pr', 'branch-delete', '--pr', '5'], { A1_GH_BIN: path.join(dir, 'gh') });
+  const r = cli(repo, ['pr', 'branch-delete', '--pr', '5'], { A1_GH_BIN: path.join(dir, 'gh'), A1_BRANCH_DELETE_LOCAL_OK: '1' });
   const tipOf = () => cp.spawnSync(REAL_GIT, ['--git-dir', bare, 'rev-parse', '--verify', '-q', `refs/heads/${BRANCH}`], { encoding: 'utf8' });
   return { r, oid, bare, tipOf, calls: () => fs.readFileSync(path.join(dir, 'calls.log'), 'utf8').split('\n').filter((l) => l !== '') };
 }
@@ -244,6 +266,7 @@ function realRemote(label, hookKind) {
     assert.strictEqual(oneJsonLine(x.r.out).result, 'deleted');
     assert.notStrictEqual(x.tipOf().status, 0, 'the branch is still on the remote');
     assert.ok(!x.calls().some((l) => /DELETE/.test(l)), 'a gh api DELETE call was made');
+    assert.strictEqual(x.calls().filter((l) => l.startsWith('api repos')).length, 2, 'the tip is read before and after the real push (the second read answers 404 from the real remote)');
   });
 }
 {
@@ -297,20 +320,39 @@ t('BL-SKILL-EXIT Step 4.5 is one helper call with --project <project_root>; no l
   assert.ok(!/ls-remote|push|--delete/.test(step), 'Step 4.5 still names a raw git call');
   assert.ok(step.includes('`<project_root>` here is the `repo_root` of this registry entry') && step.includes('never the current directory'), 'binding sentence');
   assert.ok(/Exit 77: an intent child/.test(step), 'exit 77');
+  assert.ok(/- Exit 2, `delete_failed`: the outcome is unknown[^\n]*[Ll]ook at the remote before a retry/.test(step), 'delete_failed has no bullet of its own');
+  assert.ok(/No question comes first at all/.test(step) && /no question comes first at all/.test(read('skills/a1-worktree/SKILL.md')), 'the one confirmation rule is not stated in both files');
+  const step5 = section(text, '## Step 5', '## Hard rules');
+  assert.ok(/left on the remote \(fork, branch_moved, no merged PR\)/.test(step5) && !/declined/.test(step5), 'step 5 wording');
   assert.ok(/Never delete a remote branch by a raw git[^\n]*\n?[^\n]*without a merged PR/.test(section(text, '## Hard rules', '## Retro')), 'the hard rule does not name the helper path');
   assert.ok(/pr branch-delete/.test(section(text, '## Hard rules', '## Retro')), 'the hard rule does not name pr branch-delete');
   assert.ok(/pr branch-delete/.test(section(read('skills/a1-worktree/SKILL.md'), '## Origin cleanup', '## Agent integration')), 'the a1-worktree section does not name the helper');
 });
 
-/** Lines that delete a remote branch by hand: a `git push` with --delete, -d, a `:ref` refspec or `+:ref`, or `gh api` with DELETE. Marked examples pass. */
+/** Logical lines of a text: a line that ends in a backslash is joined with the next one (the first line number is kept). */
+function logicalLines(text) {
+  const out = [];
+  let buf = '';
+  let start = 1;
+  text.split('\n').forEach((line, i) => {
+    if (buf === '') start = i + 1;
+    if (line.endsWith('\\')) { buf += `${line.slice(0, -1)} `; return; }
+    out.push([start, buf + line]);
+    buf = '';
+  });
+  if (buf !== '') out.push([start, buf]);
+  return out;
+}
+
+/** Lines that delete a remote branch by hand: a `git push` with --delete, -d, a `:ref` refspec or `+:ref` (a quote may precede it), or `gh api` with DELETE. Marked examples pass. */
 function rawDeleteHits(text) {
   const hits = [];
-  text.split('\n').forEach((line, i) => {
-    if (line.includes(ALLOW_MARK)) return;
-    const push = /\bpush\b[^\n]*(\s--delete\b|\s-d\b|\s\+?:[A-Za-z0-9_<])/.test(line);
+  for (const [no, line] of logicalLines(text)) {
+    if (line.includes(ALLOW_MARK)) continue;
+    const push = /\bpush\b[^\n]*(\s["']?--delete\b|\s-d\b|\s["']?\+?:[A-Za-z0-9_<])/.test(line);
     const api = /\bgh\s+api\b[^\n]*(-X|--method)[ =]*DELETE/i.test(line) || /\bgh\s+api\b[^\n]*\bDELETE\b/i.test(line);
-    if (push || api) hits.push(i + 1);
-  });
+    if (push || api) hits.push(no);
+  }
   return hits;
 }
 function listFiles(dir, out) {
@@ -333,9 +375,11 @@ t('BL-SKILL-NORAW no raw remote delete in skills/ or _shared/*.md (a marked forb
   assert.deepStrictEqual(bad, []);
 });
 t('BL-SKILL-NORAW the scanner itself: five raw forms hit, a marked example and the helper call do not', () => {
-  for (const line of ['git -C x push origin --delete feature/a', 'git push origin :feature/a', 'git push origin +:feature/a', 'gh api -X DELETE repos/o/r/git/refs/heads/a', 'git push -d origin a']) {
+  for (const line of ['git -C x push origin --delete feature/a', 'git push origin :feature/a', 'git push origin +:feature/a', 'gh api -X DELETE repos/o/r/git/refs/heads/a', 'git push -d origin a', 'git push origin ":feature/a"', "git push origin '+:feature/a'", 'git push origin "--delete" a']) {
     assert.deepStrictEqual(rawDeleteHits(line), [1], line);
   }
+  assert.deepStrictEqual(rawDeleteHits('git push origin \\\n  --delete a'), [1], 'a backslash continuation');
+  assert.deepStrictEqual(rawDeleteHits('ok\ngit push origin \\\n  :a'), [2]);
   assert.deepStrictEqual(rawDeleteHits(`git push origin --delete a # ${ALLOW_MARK}`), []);
   assert.deepStrictEqual(rawDeleteHits('node a1-tools.cjs pr branch-delete --pr 5\ngit push origin main'), []);
 });
@@ -348,6 +392,7 @@ t('BL-SKILL-STAGE the Remote-branch gate reads only ls-remote, has no raw push, 
   assert.ok(/Empty output permits the transition/.test(gate) && gate.includes('pr branch-delete --pr <n> --project <project_root>'), 'permit rule or helper');
   assert.ok(gate.includes('spec update-status <spec-path> cancelled') && gate.includes('code-scope release --by <spec-id>'), 'the exit cancelled plus code-scope release is not named');
   assert.ok(/new PR/.test(gate) && /by hand/.test(gate), 'the way out for new commits is not named');
+  assert.ok(/merged without a PR/.test(gate) && /commits after the merge/.test(gate) && /`ls-remote` is empty/.test(gate), 'the ways out for a merge without a PR and for commits after the merge are not named');
 });
 
 summary('a1-merge-lane guard-lease');

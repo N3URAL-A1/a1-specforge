@@ -253,7 +253,7 @@ git -C <project_root> ls-remote --heads origin <feature-branch>
 Empty output permits the transition. Non-empty output → the branch still exists → **refuse** to advance to `origin-cleanup`/`done`. A merged PR: run
 `pr branch-delete --pr <n> --project <project_root>` (the one delete path, `a1-worktree` Step 4.5), then check again. No merged PR: the
 skill only reports the branch and leaves it. An abandoned feature leaves the pipeline with `spec update-status <spec-path> cancelled` plus
-`code-scope release --by <spec-id>` and needs neither stage. New commits after a merge go into a new PR, or the user deletes the branch by hand.
+`code-scope release --by <spec-id>` and needs neither stage. A branch merged without a PR, or with commits after the merge: new commits go into a new PR, or the user deletes the branch by hand; then `ls-remote` is empty and the gate opens.
 
 After the merge, `feature close --by <spec-id> --pr <n>` (called from
 `a1-pr-review` `workflows/05-merge.md`) checks that the PR is MERGED and the

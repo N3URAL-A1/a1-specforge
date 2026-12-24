@@ -120,7 +120,7 @@ those modes intentionally preserve the branch.
 
 One call deletes the remote branch: the helper `pr branch-delete` (spec 059 FR-026, FR-032), the only delete path of a skill. It proves with GitHub
 that the PR is MERGED and from this repository, refuses the base and the default branch, reads the branch tip and deletes with a lease on the merged head.
-An already gone branch is a success, so no existence check and no question come first. `<project_root>` here is the `repo_root` of this registry entry, as `worktree status <id>` prints it (Step 3; it still prints after exit), never the current directory and never the a1-specforge install:
+No question comes first at all (this step never asks), and an already gone branch is a success, so no existence check comes first either. `<project_root>` here is the `repo_root` of this registry entry, as `worktree status <id>` prints it (Step 3; it still prints after exit), never the current directory and never the a1-specforge install:
 
 ```bash
 node <repo>/_shared/a1-tools.cjs pr branch-delete --pr <n> --project <project_root>
@@ -130,7 +130,8 @@ node <repo>/_shared/a1-tools.cjs pr branch-delete --pr <n> --project <project_ro
 
 - Exit 0, `deleted` or `already_gone`: success. Report it.
 - Exit 1, reason `fork` or `branch_moved`: the branch stays on the remote (a fork head, or new commits after the merge). Report it; do not retry and do not force.
-- Any other exit 1 (`not_merged`, `merge_unproven`, `protected_branch`) or exit 2 (`delete_failed`, `repo_invalid`, `gh_failed`, ...): nothing was deleted. Report the reason; do not retry silently and do not fall back to a hand-made delete.
+- Exit 2, `delete_failed`: the outcome is unknown (the delete call failed, or GitHub still shows the branch). Look at the remote before a retry; do not fall back to a hand-made delete.
+- Any other exit 1 (`not_merged`, `merge_unproven`, `protected_branch`) or exit 2 (`repo_invalid`, `gh_failed`, ...): nothing was deleted. Report the reason; do not retry silently and do not fall back to a hand-made delete.
 - Exit 77: an intent child never deletes a remote branch (owner-side only). Report that and stop.
 
 No merged PR (the branch was never merged, or `<n>` is unknown): this step does not delete. Say that `origin/<branch>` may still exist and was left,
@@ -141,9 +142,8 @@ and that the user can delete it by hand or open a PR for the new commits.
 - `keep`: > "Worktree removed. Branch `<branch>` is kept."
 - `discard` (origin cleanup ran): > "Worktree, local branch, and remote
   branch `origin/<branch>` are all gone." (or, if the remote was already
-  gone / user declined: "Worktree and local branch `<branch>` are gone.
-  Remote branch `origin/<branch>` was already deleted." / "... still exists
-  — re-run origin cleanup later if you want it removed.")
+  gone / left on the remote (fork, branch_moved, no merged PR): "Worktree and local branch `<branch>` are gone.
+  Remote branch `origin/<branch>` was already deleted." / "... is left on the remote; the user can delete it by hand.")
 - `handoff`: > "Worktree stays at `<path>`. Status `handoff` — ready for
   `a1-pr-review`."
 
