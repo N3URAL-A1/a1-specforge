@@ -88,10 +88,13 @@ const e = process.env;
 fs.appendFileSync(e.FAKE_GH_LOG, JSON.stringify(a) + '\n');
 const end = (code, out, err) => { fs.writeSync(1, out || ''); fs.writeSync(2, err || ''); process.exit(code); };
 const is = (...want) => a.length === want.length && want.every((w, i) => w === null || w === a[i]);
-if (is('api', 'user', '--jq', '.login')) {
-  const u = e.FAKE_GH_USER || 'octo-test';
+const hostFile = e.FAKE_GH_LOG + '.host';
+const host = fs.existsSync(hostFile) ? fs.readFileSync(hostFile, 'utf8').trim() : e.GH_HOST || 'github.com';
+fs.appendFileSync(e.FAKE_GH_LOG + '.env', JSON.stringify([e.GH_DEBUG, e.DEBUG ?? null]) + '\n');
+if (is('api', 'user', '--jq', '.login, .html_url')) {
+  const u = fs.existsSync(e.FAKE_GH_LOG + '.user') ? fs.readFileSync(e.FAKE_GH_LOG + '.user', 'utf8').trim() : e.FAKE_GH_USER || 'octo-test';
   if (u === 'fail') end(1, '', 'gh: not logged in\n');
-  end(0, u === 'garbage' ? '<html>\nnot a login\n' : u + '\n');
+  end(0, u === 'garbage' ? '<html>\nnot a login\n' : u + '\nhttps://' + host + '/' + u + '\n');
 }
 if (is('api', 'user/orgs', '--paginate', '--jq', '.[].login')) {
   if (e.FAKE_GH_ORGS === 'fail') end(1, '', 'gh: missing scope\n');
@@ -146,7 +149,7 @@ env63() {
 run63() { OUT="$(env63 node "$RUN63" "$@" 2>"$CD63/stderr.txt")"; RC=$?; ERR="$(cat "$CD63/stderr.txt")"; }
 check63() { run63 check --root "$PR"; }
 # create63 [visibility] [owner] [name] [account]
-create63() { run63 create --root "$PR" --account "${4:-octo-test}" --owner "${2:-octo-test}" --name "${3:-demo}" --visibility "${1:-private}"; }
+create63() { run63 create --root "$PR" --account "${4:-octo-test}" --owner "${2:-octo-test}" --name "${3:-demo}" --visibility "${1:-private}" --host github.com; }
 # gv63 <git args...> — git in the project with the case HOME, output shown.
 gv63() { ( cd "${PR:?}" && env63 git "$@" 2>/dev/null ); }
 bare63() { ( cd "${BARE63:?}" && env63 git "$@" 2>/dev/null ); }
@@ -186,10 +189,10 @@ project63 a1
 gx "$PR" add -- CLAUDE.md
 BEFORE63="$(snap63)"; check63
 expect "63.A1 check ready: exit 0" "0|true" "$RC|$(f63 ok)"
-expect "63.A1b account, organisations, identity, file count" '["octo-test",["org-test"],"Test Person","test@example.invalid",3]' \
-  "$(jx "$OUT" '[j.account,j.organisations,j.commit_name,j.commit_email,j.files]')"
+expect "63.A1b account, organisations, identity, file count" '["octo-test","github.com",["org-test"],"Test Person","test@example.invalid",3]' \
+  "$(jx "$OUT" '[j.account,j.host,j.organisations,j.commit_name,j.commit_email,j.files]')"
 expect "63.A1c check changes nothing (HEAD, index bytes, remotes, files below .git)" "$BEFORE63" "$(snap63)"
-expect "63.A1d exactly the login and organisation calls" '["api","user","--jq",".login"]
+expect "63.A1d exactly the login and organisation calls" '["api","user","--jq",".login, .html_url"]
 ["api","user/orgs","--paginate","--jq",".[].login"]' "$(cat "$GHLOG63")"
 FK63=(FAKE_GH_ORGS=fail); check63
 expect "63.A1e failed organisation lookup: exit 0, empty list" "0|[]" "$RC|$(f63 organisations)"
@@ -220,8 +223,9 @@ expect "63.C1d origin main is the local HEAD" "$SHA63" "$(bare63 rev-parse main)
 expect "63.C1e the pushed commit holds CLAUDE.md and the CI file" "2" "$(tree63 | grep -cxE 'CLAUDE\.md|\.github/workflows/ci\.yml')"
 expect "63.C1f subject, no parent, upstream" "chore: initial scaffold|0|origin/main" \
   "$(gv63 log -1 --format=%s)|$(gv63 cat-file commit HEAD | grep -c '^parent ')|$(gv63 rev-parse --abbrev-ref 'main@{upstream}')"
-expect "63.C1g gh calls in order: login, lookup, create with the confirmed target" '["api","user","--jq",".login"]
+expect "63.C1g gh calls in order: login, lookup, create with the confirmed target" '["api","user","--jq",".login, .html_url"]
 ["api","--include","--silent","repos/octo-test/demo"]
+["api","user","--jq",".login, .html_url"]
 ["repo","create","octo-test/demo","--private","--source","'"$PR"'","--remote","origin"]' "$(cat "$GHLOG63")"
 
 # --- C2: public, another owner ---
@@ -239,7 +243,7 @@ usage63() {
   run63 "$@"
   expect "63.C3 $label: exit 2, stderr text, no stdout, no gh call, no commit" "2|1||0|0" "$RC|$([[ -n "$ERR" ]] && echo 1)|$OUT|$(ncalls63)|$(ncommits63)"
 }
-A63=(--account octo-test); O63=(--owner octo-test); N63=(--name demo); V63=(--visibility private); R63=(--root "$PR")
+A63=(--account octo-test --host github.com); O63=(--owner octo-test); N63=(--name demo); V63=(--visibility private); R63=(--root "$PR")
 usage63 "no subcommand"
 usage63 "unknown subcommand" publish "${R63[@]}"
 usage63 "--root missing" create "${A63[@]}" "${O63[@]}" "${N63[@]}" "${V63[@]}"
@@ -253,6 +257,10 @@ for v in '-x' 'a/b' 'a b' '$(x)' 'a;b' $'a\nb' ''; do
   usage63 "owner $q" create "${R63[@]}" "${A63[@]}" --owner "$v" "${N63[@]}" "${V63[@]}"
   usage63 "name $q" create "${R63[@]}" "${A63[@]}" "${O63[@]}" --name "$v" "${V63[@]}"
   usage63 "account $q" create "${R63[@]}" --account "$v" "${O63[@]}" "${N63[@]}" "${V63[@]}"
+done
+usage63 "--host missing" create "${R63[@]}" --account octo-test "${O63[@]}" "${N63[@]}" "${V63[@]}"
+for v in '-x' 'a/b' 'a b' 'https://github.com' ''; do
+  usage63 "host $(printf '%q' "$v")" create "${R63[@]}" --account octo-test --host "$v" "${O63[@]}" "${N63[@]}" "${V63[@]}"
 done
 for v in . .. demo.git; do usage63 "name $v" create "${R63[@]}" "${A63[@]}" "${O63[@]}" --name "$v" "${V63[@]}"; done
 usage63 "unknown flag" check "${R63[@]}" --force yes
@@ -375,10 +383,21 @@ create63
 expect "63.S6 hook adds a file with a token: secret_found, path" "1|secret_found|leak.txt" "$(res63)|$(f63 path)"
 expect "63.S6b one local commit, no repo create, no push, value not printed" "1|0|0|0" \
   "$(ncommits63)|$(ncreate63)|$(npush63)|$(printf '%s' "$OUT$ERR" | grep -c "${SUF63:0:6}")"
-AMEND63="$(f63 'detail.match(/git add -A && git commit --amend -m "chore: initial scaffold"/)?.[0] ?? "no command"')"
-expect "63.S6c the message prints the way back" 'git add -A && git commit --amend -m "chore: initial scaffold"' "$AMEND63"
-rm -f "$PR/.git/hooks/pre-commit" "$PR/leak.txt"
-( cd "${PR:?}" && env63 sh -c "$AMEND63" >/dev/null 2>&1 )
+AMEND63="$(f63 'detail.match(/git -C .* add -A && git -C .* commit --amend -m "chore: initial scaffold"/)?.[0] ?? "no command"')"
+expect "63.S6c the message prints the way back, with the project path" \
+  "git -C '$PR' add -A && git -C '$PR' commit --amend -m \"chore: initial scaffold\"" "$AMEND63"
+rm -f "$PR/.git/hooks/pre-commit"
+create63
+expect "63.S6f the second run stops on the committed file and prints the way back again" "1|secret_found|leak.txt|true" \
+  "$(res63)|$(f63 path)|$(f63 'detail.includes("commit --amend")')"
+rm -f "$PR/leak.txt"; create63
+expect "63.S6g with the file changed and not committed: existing_history with the way back" "1|existing_history|true" \
+  "$(res63)|$(f63 'detail.includes("commit --amend")')"
+gx "$CD63" init -q "$CD63/unrelated"; printf 'u\n' > "$CD63/unrelated/u.txt"; gx "$CD63/unrelated" add -A; gx "$CD63/unrelated" commit -q -m unrelated
+UNREL63="$(cksum < "$CD63/unrelated/.git/index"; git -C "$CD63/unrelated" rev-parse HEAD)"
+( cd "${CD63:?}/unrelated" && env63 sh -c "$AMEND63" >/dev/null 2>&1 )
+expect "63.S6h the printed command run from another repo leaves that repo alone" "$UNREL63" \
+  "$(cksum < "$CD63/unrelated/.git/index"; git -C "$CD63/unrelated" rev-parse HEAD)"
 passes63 "63.S6d after the printed command the same call"
 expect "63.S6e one commit" "1" "$(ncommits63)"
 project63 s7
@@ -496,7 +515,7 @@ expect "63.A2 rejecting pre-commit hook: commit_failed with its text, no repo cr
 project63 a2-wait; hook63 "$PR/.git/hooks/pre-commit" ": > '$CD63/hook-started'" "exec node -e 'setTimeout(function () {}, 20000)'"
 T63=$SECONDS
 OUT="$(env63 node -e 'process.exitCode = require(process.argv[1]).main(process.argv.slice(2), { limits: { commit: 1500 } })' \
-  "$SCRIPT63" create --root "$PR" --account octo-test --owner octo-test --name demo --visibility private 2>"$CD63/stderr.txt")"; RC=$?
+  "$SCRIPT63" create --root "$PR" --account octo-test --owner octo-test --name demo --visibility private --host github.com 2>"$CD63/stderr.txt")"; RC=$?
 expect "63.A2b a waiting hook ends at the limit: commit_failed, the hook had started, detail names the limit" "1|commit_failed|1|true|0" \
   "$(res63)|$([[ -f "$CD63/hook-started" ]] && echo 1)|$(f63 'detail.includes("1.5 s")')|$(ncreate63)"
 expect "63.A2c the end comes in less than 10 s" "1" "$((SECONDS - T63 < 10 ? 1 : 0))"
@@ -505,10 +524,13 @@ expect "63.A2c the end comes in less than 10 s" "1" "$((SECONDS - T63 < 10 ? 1 :
 reject63() { hook63 "$BARE63/hooks/pre-receive" "echo '${1:-refusing to allow a workflow without the workflow scope}'" 'exit 1'; }
 project63 a3; reject63; create63
 expect "63.A3 the origin rejects the push: push_failed with its text" "1|push_failed|true" "$(res63)|$(f63 'detail.includes("without the workflow scope")')"
-expect "63.A3b the message names the repo and the command" "true|true" \
-  "$(f63 'detail.includes("octo-test/demo")')|$(f63 'detail.includes("git push -u origin main")')"
+PUSHCMD63="$(f63 'detail.match(/git -C .* push origin [0-9a-f]+:refs\/heads\/main/)?.[0] ?? "no command"')"
+expect "63.A3b the message names the repo and the command with path and scanned id" \
+  "true|git -C '$PR' push origin $(gv63 rev-parse HEAD):refs/heads/main" "$(f63 'detail.includes("octo-test/demo")')|$PUSHCMD63"
 expect "63.A3c nothing is deleted: commit and origin stay, no repo delete call, no hint for https" "1|1|0|false" \
   "$(ncommits63)|$(gv63 remote | grep -cx origin)|$(grep -c '"delete"' "$GHLOG63")|$(f63 'detail.includes("gh auth")')"
+rm -f "$BARE63/hooks/pre-receive"; ( cd "${CD63:?}" && env63 sh -c "$PUSHCMD63" >/dev/null 2>&1 )
+expect "63.A3h the printed push, run from outside the project, publishes the scanned commit" "$(gv63 rev-parse HEAD)" "$(bare63 rev-parse main)"
 project63 a3-https; reject63
 FK63=(FAKE_GH_URL=https://example.invalid/octo-test/demo.git)
 printf '[url "%s"]\n\tpushInsteadOf = https://example.invalid/octo-test/demo.git\n' "$BARE63" >> "$HM63/.gitconfig"
@@ -568,6 +590,7 @@ hook63 "$CD63/bin/git" 'for a; do case $a in --set-upstream-to=*) echo "upstream
 PATH63="$CD63/bin"; create63
 expect "63.A8 the upstream setting fails after a good push: exit 0 with a note, one push" "0|true|string|1" \
   "$RC|$(f63 ok)|$(jx "$OUT" 'typeof j.note')|$(npush63)"
+expect "63.A8b the note names the project" "true" "$(f63 "note.includes(\"git -C '$PR' branch\")")"
 
 # --- Wave 2: the wiring of the remote step into Phase 1 (T1..T6 read the text, B1..B3 run its blocks) ---
 SKILL63="$REPO_ROOT/skills/a1-new-project/SKILL.md"
@@ -584,7 +607,7 @@ expect "63.T1 1i is the last step, after 1h, and there is no 1f" "1a.|1b.|1c.|1d
   "$(grep '^## ' "$BOOT63" | awk '{ printf "%s%s", sep, $2; sep = "|" }')"
 STEP63="$(sect63 "$BOOT63" '## 1i.')"
 expect_has "63.T2 the question shows every field" \
-  'shows gh account, owner, name, visibility, commit name and email, number of files' "$STEP63"
+  'shows gh account, host, owner, name, visibility, commit name and email, number of files' "$STEP63"
 expect_has "63.T2b the question announces the red first CI run" \
   'the first push starts a CI run that fails until the placeholder commands are replaced' "$STEP63"
 expect_has "63.T2c the four choices" \
@@ -627,7 +650,7 @@ const [file, n, repo] = process.argv.slice(1);
 const s = require("fs").readFileSync(file, "utf8").split("\n## ").find((x) => x.startsWith("1i."));
 const b = [...(s || "").matchAll(/^\x60{3}bash\n([\s\S]*?)^\x60{3}/gm)].map((m) => m[1])[Number(n) - 1];
 if (b === undefined) process.exit(3);
-const fill = { repo, account: "octo-test", owner: "octo-test", name: "demo", visibility: "private" };
+const fill = { repo, host: "github.com", account: "octo-test", owner: "octo-test", name: "demo", visibility: "private" };
 process.stdout.write(b.replace(/<([a-z]+)>/g, (all, k) => fill[k] ?? all));
 ' "$BOOT63" "$1" "$REPO_ROOT" > "$2"
 }
