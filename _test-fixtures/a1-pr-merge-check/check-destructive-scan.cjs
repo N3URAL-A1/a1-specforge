@@ -536,8 +536,9 @@ check('DS-U13 the git exemption ends with a comment, a blank line or a nested ca
     ['const a = [' + GQ + ',', '', next],
     ['const a = [' + GQ + ',', next],
     ['run(' + GQ + ", 'x', () => spawnSync(" + RMQ + ', ' + list + '));'],
+    ['const a = [' + GQ + ',', '', '  ' + RMQ + ", '-r', f];"], // only the blank line ends it: DS-U13b holds the same list without one
   ];
-  return eq(hits('tests/x.cjs', cases), [[2], [2], [3], [2], [1]]);
+  return eq(hits('tests/x.cjs', cases), [[2], [2], [3], [2], [1], [3]]);
 });
 check('DS-U13b the argument list of git stays clean, also over lines and behind a nested call', () => {
   const cases = [
