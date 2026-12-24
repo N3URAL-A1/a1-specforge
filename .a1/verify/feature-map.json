@@ -1118,6 +1118,7 @@
         "_shared/lib/destructive-scan.cjs",
         "_shared/lib/destructive-text.cjs",
         "_shared/lib/verify-destructive.cjs",
+        "_shared/lib/verify-detect-binding.cjs",
         "_shared/lib/verify-dispositions.cjs",
         "_shared/lib/verify-feature-map.cjs",
         "_shared/lib/verify-host.cjs",
