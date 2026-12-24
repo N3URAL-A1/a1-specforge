@@ -38,7 +38,7 @@ T.test('VP-ORDER-START: the first runs start in the order of the pool list, not 
 });
 
 T.test('VP-ALONE-AFTER: commands outside the pool start only after every pool command ended, and run one after the other', () => {
-  const r = T.run(T.mkScene('vp-alone', { commands: [...named(['a', 'b'], 500), ...named(['x', 'y'], 300)], parallel: { workers: 3, pool: ['a', 'b'] } }));
+  const r = T.run(T.mkScene('vp-alone', { commands: [...named(['a', 'b'], OVERLAP_MS), ...named(['x', 'y'], 300)], parallel: { workers: 3, pool: ['a', 'b'] } }));
   T.expect(r.rec.parallel && r.rec.parallel.used === true, `parallel=${JSON.stringify(r.rec.parallel)} error=${r.rec.error}`);
   const poolEnd = Math.max(...T.times(r.ev, 'E', 'a'), ...T.times(r.ev, 'E', 'b'));
   const firstRest = Math.min(...T.times(r.ev, 'S', 'x'), ...T.times(r.ev, 'S', 'y'));
@@ -49,14 +49,14 @@ T.test('VP-ALONE-AFTER: commands outside the pool start only after every pool co
 
 T.test('VP-PAIR: a never_together pair never overlaps, the others still run side by side', () => {
   const ids = ['a', 'b', 'c', 'd'];
-  const r = T.run(T.mkScene('vp-pair', { commands: named(ids, 500), parallel: { workers: 4, pool: ids, never_together: [['a', 'b']] } }));
+  const r = T.run(T.mkScene('vp-pair', { commands: named(ids, OVERLAP_MS), parallel: { workers: 4, pool: ids, never_together: [['a', 'b']] } }));
   T.expect(r.rec.parallel && r.rec.parallel.used === true, `parallel=${JSON.stringify(r.rec.parallel)} error=${r.rec.error}`);
   T.expect(T.maxConc(r.ev, ['a', 'b']) === 1, `a and b overlapped (${T.maxConc(r.ev, ['a', 'b'])} at once)`);
   T.expect(T.maxConc(r.ev) >= 2, `the pool must still use more than one worker, saw ${T.maxConc(r.ev)}`);
 });
 
 T.test('VP-SAMECMD: two runs of one command never overlap, another command runs beside them', () => {
-  const r = T.run(T.mkScene('vp-samecmd', { commands: [{ id: 'a', ms: 500 }, { id: 'a', ms: 500 }, { id: 'b', ms: 500 }], parallel: { workers: 3, pool: ['a', 'b'] } }));
+  const r = T.run(T.mkScene('vp-samecmd', { commands: [{ id: 'a', ms: OVERLAP_MS }, { id: 'a', ms: OVERLAP_MS }, { id: 'b', ms: OVERLAP_MS }], parallel: { workers: 3, pool: ['a', 'b'] } }));
   T.expect(r.rec.parallel && r.rec.parallel.used === true, `parallel=${JSON.stringify(r.rec.parallel)} error=${r.rec.error} ${r.rec.message || ''}`);
   T.expect(T.times(r.ev, 'S', 'a').length === 2, `a must run twice, saw ${T.times(r.ev, 'S', 'a').length}`);
   T.expect(T.maxConc(r.ev, ['a']) === 1, `the two runs of a overlapped (${T.maxConc(r.ev, ['a'])} at once)`);
@@ -75,7 +75,7 @@ function alive(pid) {
 function sleep(ms) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
 
 T.test('VP-POOLDEAD: the pool process is killed in the middle: spawn_failed, exit 2, nothing runs on, no suite process is left', () => {
-  const commands = [{ id: 'n0', ms: 100 }, { id: 'k', ms: 600, mode: 'killpool' }, { id: 'h1', ms: 8000, mode: 'hang' }, { id: 'h2', ms: 8000, mode: 'hang' }, { id: 'z', ms: 100 }];
+  const commands = [{ id: 'n0', ms: 100 }, { id: 'k', ms: OVERLAP_MS, mode: 'killpool' }, { id: 'h1', ms: 8000, mode: 'hang' }, { id: 'h2', ms: 8000, mode: 'hang' }, { id: 'z', ms: 100 }];
   const r = T.run(T.mkScene('vp-pooldead', { commands, parallel: { workers: 3, pool: ['k', 'h1', 'h2'] } }));
   const pids = fs.readFileSync(path.join(r.log, 'pids.log'), 'utf8').split('\n').filter(Boolean).map((l) => Number(l.split(' ')[1]));
   let left = pids.filter(alive);

@@ -138,7 +138,7 @@ function runPool(jobs, d, ctx) {
   if (done === null) reapGroupRunners(pidFile);
   const raws = [];
   (done || []).forEach((x) => { raws[x.key] = x.result; });
-  const tail = String(r.stderr || '').trim().slice(-STDERR_TAIL_CHARS);
+  const tail = String(r.stderr || '').trim().slice(-STDERR_TAIL_CHARS).replace(/[\u0000-\u001f\u007f-\u009f]/g, '?'); // no control character of a suite's stderr reaches the terminal
   const died = done !== null ? null : `pool process died (signal ${r.signal || 'none'}, status ${r.status === null ? 'none' : r.status}${r.error ? `, ${r.error.code || r.error.message}` : ''}${tail ? `, stderr tail: ${tail}` : ''})`;
   return { raws: jobs.reduce((acc, j) => { acc[j.key] = acc[j.key] || MISSING; return acc; }, raws), died };
 }
