@@ -4,7 +4,7 @@
 #
 # The scanner (_shared/lib/destructive-scan.cjs) and the gate function (_shared/lib/verify-destructive.cjs) are proven by
 # check-destructive-scan.cjs (node; the labels DS-C, DS-U, DS-F, DS-X, DG-U, DG-M). This file runs that check inside the suite, maps every
-# PASS/FAIL line of it to ok/bad (label prefix "DG "), and holds the mutant arms W1-m1 to W1-m5 (nh_mutant style: one change in a copy of
+# PASS/FAIL line of it to ok/bad (label prefix "DG "), and holds the mutant arms W1-m1 to W1-m10 (nh_mutant style: one change in a copy of
 # _shared, a needle that does not occur exactly once is a FAIL of the arm, never a silent skip).
 # The check loads the modules through the A1_FX_TOOLS root, so the suite and the mutant arms use the same seam.
 #
@@ -51,6 +51,11 @@ dg_mutant "W1-m3 bootstrap skip removed" verify-destructive.cjs "if (sel.bootstr
 dg_mutant "W1-m4 active forced false" verify-destructive.cjs "const active = cmds.some((c) => bare(c, env));" "const active = false;" "DG-U4" "DG-U4"
 dg_mutant "W1-m5 size check removed" destructive-scan.cjs "if (ent.size > MAX_FILE_BYTES) {" "if (false) {" "DS-F2" "DS-F2"
 dg_mutant "W1-m6 js variable-target rule off" destructive-text.cjs "if (st.js && calls.rmTargetVariable(code, q0, rcode, 'js', st.gitAbove)) emit('rm-rf-var', ln);" "" "DS-C rm-rf-var,DS-U8 " "DS-C rm-rf-var" "DS-U8"
+
+dg_mutant "W1-m7 a blank line keeps the git hand-over" destructive-text.cjs "if (txt === '') { st.gitNext = false; return; }" "if (txt === '') return;" "DS-U13 " "DS-U13"
+dg_mutant "W1-m8 command strings over lines are not followed" destructive-text.cjs "    scanSplitCommands(bare, lang, emit, overdue);" "" "DS-U14" "DS-U14"
+dg_mutant "W1-m9 a joined list is not a command" destructive-calls.cjs " || joinedVariable(code, blanked, lit, byStart)" "" "DS-U15" "DS-U15"
+dg_mutant "W1-m10 a live name that is not UTF-8 is skipped" destructive-scan.cjs "if (badNameHides(ent, bins, exec)) {" "if (false) {" "DS-F12" "DS-F12"
 
 # ============================================================================================================================
 # Wave 2: wiring in runVerify, the refusal reason, the preflight `verify destructive-check`, integration and parity cases (FR-002, FR-006,
@@ -295,6 +300,15 @@ dg_case_15() { # the gate runs before the -bash32 probe of a project file
   unset A1_FX_DG_PROBE
 }
 dg_case_15
+dg_case_15d() { # --base scans the commit, the probe starts the live file: that file is judged too
+  export A1_FX_DG_PROBE="$WORK/dg-probe-live"; : > "$A1_FX_DG_PROBE"
+  BASE_HOOK=dg_h_probe_good new_pr dg15d 0 0
+  dg_payload rm-rf-var >> "$P/tests/run.sh" # uncommitted, and behind `exit 0`: judged as text, never reached
+  dg_vr bare --base main --no-cache
+  expect "DG15d the probed script differs from the commit and is unguarded: exit 2, destructive_tests_bare, not probed" "2|destructive_tests_bare|0|yes" "$RC|$(js 'j.error')|$(dg_probes)|$(dg_msg | grep -qF 'tests/run.sh:' && echo yes || echo no)"
+  unset A1_FX_DG_PROBE
+}
+dg_case_15d
 
 # DG-BARE: the gate has ONE bare-ness decision; the fallback copy in verify-destructive.cjs equals the real isBareRun on every arm
 dg_case_bare() {
@@ -427,6 +441,7 @@ dg_arm_m3() { dg_case_3b; dg_case_p2; }
 dg_arm_m5() { dg_case_p4; }
 dg_arm_m7() { dg_case_13; }
 dg_arm_m8() { dg_case_15; }
+dg_arm_m9() { dg_case_15d; }
 DG_REFUSE_LINE="if (destructive.refuse) throw new VerifyError(destructive.reason, destructive.message.slice(destructive.reason.length + 2));"
 # m0: the gate call removed (the byte-identical reference): the refusal cases must go red
 dg_mutant2 "W2-m0 gate call removed from runVerify" verify-run.cjs dg_arm_12 "$DG_GATE_CALL" 'const destructive = { active: false, refuse: false };' -- DG1 DG2
@@ -437,7 +452,8 @@ dg_mutant2 "W2-m3 bare decision ignores the env flag and the hull (active always
 dg_mutant2 "W2-m4 reason string changed" verify-destructive.cjs dg_arm_m2 "const REASON = 'destructive_tests_bare';" "const REASON = 'destructive_tests_barred';" -- DG1
 dg_mutant2 "W2-m5 preflight never asks ciDecision (--pr ignored)" verify-cli.cjs dg_arm_m5 "    ci = ciFor(opts, d);" "    ci = { checked: false, used: false, why: 'mutant' };" -- P4
 dg_mutant2 "W2-m7 a git failure is not told apart from no repository" verify-destructive.cjs dg_arm_m7 "if (state.cause) return {" "if (false) return {" -- DG13d
-dg_mutant2 "W2-m8 the gate is not asked before the -bash32 probe" verify-host.cjs dg_arm_m8 "host.beforeProbe();" "" -- DG15
+dg_mutant2 "W2-m8 the gate is not asked before the -bash32 probe" verify-host.cjs dg_arm_m8 "host.beforeProbe(key);" "" -- DG15
+dg_mutant2 "W2-m9 the live file of a probe is not judged" verify-destructive.cjs dg_arm_m9 "if (live.findings.length + live.unscannable.length === 0) return;" "return;" -- DG15d
 dg_mutant "W2-m6 scanner spawns a shell" destructive-scan.cjs "const r = spawnSync('git', ['-C', project, 'ls-files'" "spawnSync('sh', ['-c', 'true']); const r = spawnSync('git', ['-C', project, 'ls-files'" "DS-X" "DS-X"
 
 . "$(dirname "${BASH_SOURCE[0]}")/cases-destructive-doc.sh"

@@ -218,8 +218,10 @@ check('DS-F1b a symlink in the live tree is unscannable', () => {
   return eq([res.unscannable.map((u) => u.path), res.findings.length], [['tests/live.sh'], 0]);
 });
 check('DS-F2 a blob over 1 MiB is unscannable, one of exactly 1 MiB is read', () => {
-  const big = '#' + 'x'.repeat(MIB) + '\n';
-  const res = scanRepo({ 'tests/big.sh': big, 'tests/edge.sh': '#' + 'x'.repeat(MIB - 2) + '\n' });
+  // many short comment lines: one long line would be refused by the line bound, so the size check could not be told apart
+  const line = '#' + 'x'.repeat(62) + '\n';
+  const edge = line.repeat(MIB / line.length);
+  const res = scanRepo({ 'tests/big.sh': edge + '\n', 'tests/edge.sh': edge });
   return eq([res.unscannable.map((u) => u.path), res.scanned, res.filtered], [['tests/big.sh'], 1, 2]);
 });
 check('DS-F3 invalid UTF-8 is unscannable', () => {
@@ -510,7 +512,8 @@ check('DS-F10 200 KB in the shapes with quadratic or worse run time are scanned 
     + "s.scanText('tests/a.js', '{ '.repeat(50000) + (' ' + r + ' ').repeat(25000) + '\\n');"
     + "s.scanText('tests/a.sh', (r + ' ').repeat(65000) + '\\n');"
     + "s.scanText('tests/a.sh', ' '.repeat(200000) + 'x\\n');"
-    + "s.scanText('tests/a.js', (q + r + q + ',').repeat(40000) + '\\n');";
+    + "s.scanText('tests/a.js', (q + r + q + ',').repeat(40000) + '\\n');"
+    + "s.scanText('tests/a.js', q + 'git' + q + ',' + ' '.repeat(240000) + 'x\\n');";
   const res = cp.spawnSync(process.execPath, ['-e', child, path.join(SHARED, 'lib', 'destructive-scan.cjs')], { timeout: 20000, encoding: 'utf8' });
   return eq([res.status, res.signal], [0, null]);
 });
@@ -519,6 +522,70 @@ check('DS-F11 a passed deadline is unscannable, never a pass', () => {
   let t = 0;
   const res = S().scanGitTree(r.dir, r.sha, [], { env: {}, now: () => { t += 40000; return t; } });
   return eq([res.unscannable.length > 0, res.unscannable.every((u) => /deadline/.test(u.cause)), res.scanned < 2], [true, true, true]);
+});
+
+// ---------- DS-U13..DS-U15, DS-F12: git's own rm, split and joined command strings, names that are not UTF-8 ----------
+const GQ = "'git'";
+const list = "['-rf', d]";
+const hits = (file, cases) => cases.map((c) => spread(file, c).map((f) => f[0]));
+check('DS-U13 the git exemption ends with a comment, a blank line or a nested call', () => {
+  const next = 'spawnSync(' + RMQ + ', ' + list + ');';
+  const cases = [
+    ['// run with ' + GQ + ',', next],
+    ['use(); // ' + GQ + ',', next],
+    ['const a = [' + GQ + ',', '', next],
+    ['const a = [' + GQ + ',', next],
+    ['run(' + GQ + ", 'x', () => spawnSync(" + RMQ + ', ' + list + '));'],
+  ];
+  return eq(hits('tests/x.cjs', cases), [[2], [2], [3], [2], [1]]);
+});
+check('DS-U13b the argument list of git stays clean, also over lines and behind a nested call', () => {
+  const cases = [
+    ['spawnSync(' + GQ + ', [', '  // why', '  ' + RMQ + ", '-r', file,", ']);'],
+    ['spawnSync(' + GQ + ", ['-C', join(a, b), " + RMQ + ", '-r', f]);"],
+    ['const a = [' + GQ + ',', '  ' + RMQ + ", '-r', f];"],
+    ['spawnSync(' + GQ + ',', '  [' + RMQ + ", '-r', f]);"],
+  ];
+  return eq(hits('tests/x.cjs', cases), cases.map(() => []));
+});
+check('DS-U14 a command string that goes on over the next lines is judged whole', () => {
+  const js = [
+    ["execSync('" + RMC + "' +", '  dir);'],
+    ["execSync('" + RMC + "'", '  + dir);'],
+    ['execSync(', "  '" + RMC + "' + // all of it", '', '  dir);'],
+    ["execSync('" + RMC + "'", '  .concat(d));'],
+  ];
+  const py = [["os.system('" + RMC + "%s'", '          % d)'], ["os.system('" + RMC + "%s' %", '          d)']];
+  const clean = [["execSync('" + RMC + "' +", "  '/tmp/x');", 'use(a + b);'], ["execSync('" + RMC + "/tmp/x');", 'const n = a +', '  b;']];
+  return eq([hits('tests/x.cjs', js), hits('tests/x.py', py), hits('tests/x.cjs', clean)], [[[1], [1], [2], [1]], [[1], [1]], [[], []]]);
+});
+const RMS = RM + ' -rf';
+check('DS-U15 a later command name on the line, a joined list and a triple-quoted f-string are seen', () => {
+  const js = [['x(' + RMQ + ", 'a'); spawnSync(" + RMQ + ', [', "  '-rf',", '  dir,', ']);'], ["execSync(['" + RMS + "', dir].join(' '));"]];
+  const py = [["os.system(' '.join(['" + RMS + "', d]))"], ['os.system(f"""' + RMC + '{d}""")'], ["os.system(f'''" + RMC + "{d}''')"]];
+  const cleanJs = [["execSync(['" + RMS + "', '/tmp/x'].join(' '));"], ["const l = ['" + RMS + "', dir];"]];
+  const cleanPy = [['os.system("""' + RMC + '/tmp/x""")']];
+  return eq([hits('tests/x.cjs', js), hits('tests/x.py', py), hits('tests/x.cjs', cleanJs), hits('tests/x.py', cleanPy)], [[[1], [1]], [[1], [1], [1]], [[], []], [[]]]);
+});
+check('DS-F12 live tree: a test file or folder with a name that is not UTF-8 is unscannable, never skipped', () => {
+  const r = repo({ 'tests/ok.sh': GOOD_SH });
+  const plain = mkWork('plain');
+  put(plain, { 'tests/ok.sh': GOOD_SH });
+  const under = (dir, rel) => Buffer.concat([Buffer.from(dir + path.sep), Buffer.from(rel, 'latin1')]);
+  try {
+    for (const dir of [r.dir, plain]) {
+      fs.writeFileSync(under(dir, 'tests/b\xff.sh'), BAD_SH);
+      fs.mkdirSync(under(dir, 'd\xff'));
+    }
+  } catch (e) {
+    if (e.code !== 'EILSEQ') throw e;
+    console.log('INFO  DS-F12: this file system takes no such name, nothing to check');
+    return undefined;
+  }
+  const live = unscannedPaths(S().scanLiveTree(r.dir, [], { env: {} }));
+  const walked = unscannedPaths(S().scanLiveTree(plain, [], { env: {}, noRepo: true }));
+  // git lists no empty directory, the walk does
+  return eq([live, walked], [['tests/b\xff.sh'], ['d\xff', 'tests/b\xff.sh']]);
 });
 
 // ---------- DG-U13..DG-U15: the gate in the fix round ----------
