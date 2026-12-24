@@ -10,13 +10,13 @@
 
 const fs = require('fs');
 const path = require('path');
-const { newRepo, cli, head, commit, readLog, writeFindings, ROOT, t, assert, summary } = require('./gate-lib.cjs');
+const { newRepo, cli, head, commit, readLog, writeFindings, legacyRound, ROOT, t, assert, summary } = require('./gate-lib.cjs');
 
 const SCOPE = 'pr-1';
 const J = (r) => JSON.parse(r.out.split('\n')[0]);
 const FR = (repo) => cli(repo, ['review', 'round', '--kind', 'pr', '--findings', head(repo), '--phase', SCOPE]);
 const CO = (repo, b, m) => cli(repo, ['review', 'round', '--kind', 'pr', '--blockers', String(b), '--majors', String(m), '--phase', SCOPE]);
-const DEC = (repo, d) => cli(repo, ['review', 'round', '--kind', 'pr', '--decision', d, '--phase', SCOPE]);
+const DEC = (repo, d) => cli(repo, ['review', 'round', '--kind', 'pr', '--decision', d, '--dialog-unverified', '--phase', SCOPE]);
 const SW = (repo, n) => cli(repo, ['review', 'sweep', '--kind', 'pr', '--round', String(n), '--file', `sweep-${n}.json`, '--phase', SCOPE]);
 const CHECK = (repo) => cli(repo, ['review', 'sweep', '--check', '--kind', 'pr', '--phase', SCOPE]);
 const rowsFile = (repo) => path.join(repo, '.a1', 'phases', SCOPE, 'review-rows.jsonl');
@@ -102,8 +102,7 @@ t('SW-DUTY-COUNTS-DECISION counts-only after an owner decision in a scope with r
 });
 t('SW-DUTY-COUNTS-MIXED counts-only rounds before the first --findings round are legacy; the counts-only call after the first pin is refused', () => {
   const repo = newRepo('fx4-mixed');
-  const a = CO(repo, 0, 1);
-  assert(a.code === 0 && J(a).state === 'revise', `legacy round: ${a.out}${a.err}`.slice(0, 200));
+  legacyRound(repo, SCOPE, 'pr', 0, 1);
   commit(repo);
   writeFindings(repo, { minor: [{}] });
   const f = FR(repo);
@@ -112,13 +111,18 @@ t('SW-DUTY-COUNTS-MIXED counts-only rounds before the first --findings round are
 });
 t('SW-DUTY-COUNTS-LEGACY a scope with only counts-only rounds keeps the counts-only call (no findings_required, same states as before)', () => {
   const repo = newRepo('fx4-legacy');
+  legacyRound(repo, SCOPE, 'pr', 0, 0);
   const states = [CO(repo, 0, 1), CO(repo, 0, 1), CO(repo, 0, 0)].map((r) => `${r.code}:${J(r).state}`);
   assert(states.join() === '0:revise,1:owner_decision,1:owner_decision_pending', states.join());
   assert(CHECK(repo).code === 0, 'check');
 });
 t('SW-DUTY-COUNTS-PLAN the plan kind has no rows and stays counts-only after rows in the same scope', () => {
-  const repo = round1('fx4-plan', { major: [{ class: 'a-b' }] });
-  const r = cli(repo, ['review', 'round', '--kind', 'plan', '--blockers', '0', '--majors', '1', '--phase', SCOPE]);
+  const repo = newRepo('fx4-plan'); // one shared non-pr scope: both kinds are legal there
+  commit(repo);
+  writeFindings(repo, { major: [{ class: 'a-b' }] });
+  const pr = cli(repo, ['review', 'round', '--kind', 'pr', '--findings', head(repo), '--phase', 'phase-plan']);
+  assert(pr.code === 0 && fs.existsSync(path.join(repo, '.a1', 'phases', 'phase-plan', 'review-rows.jsonl')), `setup, rows: ${pr.out}${pr.err}`.slice(0, 200));
+  const r = cli(repo, ['review', 'round', '--kind', 'plan', '--blockers', '0', '--majors', '1', '--phase', 'phase-plan']);
   assert(r.code === 0 && J(r).state === 'proceed', `${r.out}${r.err}`.slice(0, 200));
 });
 

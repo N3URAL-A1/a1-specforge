@@ -74,17 +74,23 @@ const LEAN_HELP = `  a1-tools pr review-record --head <sha> --verdict <pass|fail
                   budget_raised:<skill>. A root without skills/ or without _shared/a1-tools.cjs prints scope "out" and exits 0.
                   Exit 0 clean / 1 finding / 2 usage, git or I/O error (base_unresolved, base_budget_invalid).
   a1-tools review round --kind <plan|pr> --blockers <n> --majors <n> [--minors <n>] [--size <n>] --phase <scope>
-  a1-tools review round --kind <plan|pr> --decision <simplify|split|accept> --phase <scope>
+  a1-tools review round --kind <plan|pr> --qid <qid> [--transcript <file>] [--decision <simplify|split|accept>] --phase <scope>
+  a1-tools review round --kind <plan|pr> --decision <simplify|split|accept> --dialog-unverified --phase <scope>
                   Gate review-round-limit. Records one audit (plan) or review (pr) round in the phase gate log and
                   counts rounds across invocations. A plan round passes with 0 BLOCKER, a pr round with 0 BLOCKER and
                   0 MAJOR. stdout JSON {ok, state, verdict, rounds_without_pass, rounds_left, split_candidate, growth_pct,
-                  next}; state proceed|revise (exit 0), owner_decision on the 2nd round without a pass and
-                  owner_decision_pending on any later round until a decision is recorded (exit 1). --decision is accepted
-                  only while a decision is pending (else exit 2 no_decision_pending); simplify and split reset the count,
-                  accept ends the loop. --size (plan lines) sets split_candidate when the plan grew > 25 % since the first
+                  next, scope_first_seen}; state proceed|revise (exit 0), owner_decision on the 2nd round without a pass and
+                  owner_decision_pending on any later round until a decision is recorded (exit 1). A decision is accepted
+                  only while one is pending (else exit 2 no_decision_pending); simplify and split reset the count,
+                  accept ends the loop. It needs a proof: --qid of an answered \`owner ask --class round-limit\` question
+                  bound to this repository, scope and kind (the label is read from the answer, the qid is used up), or
+                  --dialog-unverified where the orchestrator route is not available (else exit 2 qid_required); without
+                  either exit 2 proof_required. The counts-only form for kind pr is kept only for a scope that already
+                  holds counts-only pr rounds (else exit 2 findings_required); kind plan in a pr-<n> scope is exit 2
+                  kind_scope_mismatch. --size (plan lines) sets split_candidate when the plan grew > 25 % since the first
                   failed round. Exit 2 usage error, missing --phase, or an untrusted gate log. The log is per checkout:
                   a host switch, a new worktree, deleting the log or cutting lines from its end restart the count
-                  (a self-limit for agents; a deliberate log edit can undo it). --decision accept for kind pr exits 2
+                  (a self-limit for agents; a deliberate log edit can undo it). accept for kind pr exits 2
                   blocker_not_acceptable while the last round has a BLOCKER.
   a1-tools review round --kind pr --findings <head_sha> --phase <scope>
                   Spec 057. Counts and one pinned row per finding come from <git root>/.a1-review/findings.json (schema 2,
