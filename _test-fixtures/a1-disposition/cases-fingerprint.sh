@@ -51,7 +51,7 @@ G update-ref refs/remotes/origin/main "$(G rev-parse base)"; fpj
 expect "P5 without --base: origin/main, same fingerprint" "origin/main|$P1FP" "$(js 'j.base_ref+"|"+j.fingerprint')"
 
 # ---------- P5b: the base branch moved on after the fork: the merge-base judges, not the tip of the base ref ----------
-FORK="$(G rev-parse base)"; G branch -q feature; G checkout -q base
+FORK="$(G rev-parse base)"; G branch -q feature; G checkout -q -- file.txt; G checkout -q base
 printf '{"commands":[{"id":"c","argv":["true"]}]}\n' > "$R/.a1/verify.json"; G commit -q -am "base moves"; G branch -q moved; G checkout -q feature; fpj --base moved
 expect "P5b merge_base is the fork point, not the tip" "$FORK" "$(js 'j.merge_base')"
 expect "P5b same fingerprint and fields as against the fork point" "$P1FP|commands" "$(js 'j.fingerprint+"|"+j.fields.join()')"
