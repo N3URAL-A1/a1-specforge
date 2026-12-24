@@ -24,7 +24,7 @@ FPRE='^verify-config:\.a1/verify\.json:[0-9a-f]{16}$'
 
 # ---------- P1: changed config, same value as the real run ----------
 fp_repo "$CFG_A" "$CFG_B"
-touch -t 200001010000 "$R/file.txt" # stat-dirty index entry: a refreshing git status would rewrite .git/index
+touch -t 200001010000 "$R/.a1/verify.json" # stat-dirty index entry of the one path the status call reads: a refreshing git status would rewrite .git/index
 BEFORE="$(tree_state)"; fpj --base base; AFTER="$(tree_state)"
 expect "P1 exit 0, one JSON line" "0|1" "$RC|$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')"
 expect "P1 key order" "ok,kind,file,base_ref,merge_base,head,changed,fields,fingerprint,dirty" "$(js 'Object.keys(j).join()')"
