@@ -4,7 +4,7 @@ type: roadmap
 project: a1-specforge
 title: "a1-specforge — Roadmap"
 status: active
-updated: 2026-12-23
+updated: 2026-12-24
 source: "migrated from docs/roadmap.md v3.0 (2026-07-10)"
 milestones:
   - id: m0-repo-extract
@@ -669,11 +669,11 @@ features:
   - id: 065-destructive-test-sandbox-gate
     milestone: continuous
     title: "Destructive-test sandbox gate: bare runs of unguarded destructive test code are refused before anything is spawned (Part C of the test-isolation split)"
-    status: planned
-    stage: null
+    status: done
+    stage: done
     depends_on: []
-    started: null
-    finished: null
+    started: 2026-12-24
+    finished: 2026-12-24
     spec_path: project/a1-specforge/spec/058-destructive-test-sandbox-gate.md
     plan_path: project/a1-specforge/plans/058-destructive-test-sandbox-gate-wave-plan.md
   - id: 066-merge-queue-relief
@@ -912,9 +912,6 @@ None.
 
 ## Changelog
 
-- **2026-12-14** — feature.md created for '046-production-rmtree-guard' — formal spec/plan attached via `product feature-init`
-- **2026-12-14** — 046-production-rmtree-guard -> complete — stage transition via `product stage`
-- **2026-12-15** — feature '058-merge-check-needs-hull-reason' added — Measured 2026-12-14 (ai-harness): merge-check started without the outer-sandbox hull runs the suites without A1_OUTER_SANDBOX; their sandbox guards refuse with exit 98 on purpose, so aiserver-oom-guard-tests is red on base AND head and the check reports base_red_unreported for main. Same check in the hull: ok:true. Treat exit 98 as its own reason (needs_hull, hint: start through the hull), never as pre_existing_red. Evidence: ai-harness bug report project/ai-harness/fixes/2026-12-14-merge-check-bare-suites.md.
 - **2026-12-15** — feature '059-hull-init-process' added — Measured 2026-12-14 (ai-harness): outer_sandbox required:true hulls every command separately; the suite is then PID 1 of the hull and its signal tests go red (rc launcher tests 12 checks, handover hardening R6-1). Green when a parent process is PID 1. Proposal: the hull starts the command under a tiny init so PID 1 is never the suite. Evidence: same bug report.
 - **2026-12-15** — 046-production-rmtree-guard -> review — stage transition via `product stage`
 - **2026-12-15** — 046-production-rmtree-guard -> verify — stage transition via `product stage`
@@ -1012,6 +1009,9 @@ None.
 - **2026-12-23** — feature '079-merge-verdict-carry-over' title set to "Carry a suite verdict over a rebase that changes only generated product files" — via product edit
 - **2026-12-23** — feature.md created for '024-new-project-github-remote' — formal spec/plan attached via `product feature-init`
 - **2026-12-23** — 024-new-project-github-remote -> started — stage transition via `product stage`
+- **2026-12-24** — 065-destructive-test-sandbox-gate -> merge — stage transition via `product stage`
+- **2026-12-24** — 065-destructive-test-sandbox-gate -> origin-cleanup — stage transition via `product stage`
+- **2026-12-24** — 065-destructive-test-sandbox-gate -> done — stage transition via `product stage`
 
 ## Appendix — migrated details
 
