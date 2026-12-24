@@ -156,11 +156,12 @@ function fsSource(project) {
   return { ref: 'HEAD', has: (n) => fs.existsSync(path.join(project, n)), readJson: (n) => readJsonFile(path.join(project, n), n) };
 }
 
-function gitSource(project, sha) {
+function gitSource(project, sha, onRead = () => {}) {
   return {
     ref: sha,
-    has: (n) => vb.gitPinned(project, ['cat-file', '-e', `${sha}:${n}`]) !== null,
+    has: (n) => { onRead(sha, n); return vb.gitPinned(project, ['cat-file', '-e', `${sha}:${n}`]) !== null; },
     readJson: (n) => {
+      onRead(sha, n);
       const text = vb.gitPinned(project, ['show', `${sha}:${n}`]);
       if (text === null) return null;
       if (Buffer.byteLength(text) > MAX_CONFIG_BYTES) throw new VerifyError('bad_config', `${n} at ${sha.slice(0, 12)} is larger than 1 MiB`);
@@ -586,9 +587,9 @@ function baseConfigGuard(project, baseSha, headSha_) {
  * Spec 037: a base without any wrapper and a head that declares one is the bootstrap branch (`bootstrap: true`, base side skipped).
  * @returns {{plan: object, compareBase: boolean, bootstrap?: boolean, change: {fields: string[], fingerprint: string}|null}}
  */
-function selectBasePlan(project, baseSha, headSha_, guard, hostCtx) {
-  const baseSrc = gitSource(project, baseSha);
-  const headSrc = gitSource(project, headSha_);
+function selectBasePlan(project, baseSha, headSha_, guard, hostCtx, onRead) { // onRead(sha, name): every file the detection looks at
+  const baseSrc = gitSource(project, baseSha, onRead);
+  const headSrc = gitSource(project, headSha_, onRead);
   let basePlan = null;
   try { basePlan = resolveCommands(project, guard.base, baseSrc, hostCtx); } catch (e) {
     if (!(e instanceof VerifyError) || e.reason !== 'no_test_command') throw e;
