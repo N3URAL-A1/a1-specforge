@@ -205,9 +205,10 @@ function needsHullReason(record) {
   return ids.length === 0 ? null : { reason: NEEDS_HULL_REASON, commands: ids, hint: NEEDS_HULL_HINT };
 }
 
-/** suites.flaky[] of the report: each entry with the names from its command's red first run. record.flaky itself (read by verify check) stays as it is. */
+/** suites.flaky[] of the report: the first entry of each command carries the names of its red first run (one command can have 100 ids). record.flaky itself (read by verify check) stays as it is. */
 function namedFlaky(record) {
-  return record.flaky.map((f) => ({ ...f, ...redNames((record.commands.find((c) => c.id === f.command) || {}).first_run_output_tail) }));
+  const tailOf = (id) => (record.commands.find((c) => c.id === id) || {}).first_run_output_tail;
+  return record.flaky.map((f, i) => (record.flaky.findIndex((x) => x.command === f.command) === i ? { ...f, ...redNames(tailOf(f.command)) } : f));
 }
 
 function suiteReasons(record, bugOk, bug) {
@@ -217,7 +218,7 @@ function suiteReasons(record, bugOk, bug) {
   if (record.verdict !== 'pass') {
     // FR-004: a refused command is named under needs_hull only; suite_red_on_head stays only when another cause remains
     const causes = record.reasons.filter((r) => r !== NEEDS_HULL_REASON);
-    const failed = record.commands.filter((c) => c.reason !== null && c.reason !== NEEDS_HULL_REASON).map((c) => ({ command: c.id, cause: c.reason, ids: c.failed_ids, ...redNames(c.output_tail) }));
+    const failed = record.commands.filter((c) => c.reason !== null && c.reason !== NEEDS_HULL_REASON).map((c) => ({ command: c.id, cause: c.reason, ids: c.failed_ids, ...redNames(c.output_tail) })); // no first-run fallback: after a green retry suites.flaky[] holds those names
     if (refused === null || failed.length > 0 || causes.length > 0) out.push({ reason: 'suite_red_on_head', causes, failed });
   }
   // spec 028 FR-005: a red-on-base-and-head command listed in env_red for this platform is named under suites.env_red, not here
