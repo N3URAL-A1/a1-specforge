@@ -59,7 +59,7 @@ BASE_HOOK=br_seed_learn new_pr br6 1 1; br_run "$P/.a1/learnings"
 expect "BR6 report under .a1/learnings at the base, hull env: accepted" "0||base:.a1/learnings" "$(br_got)"
 br_run -
 expect "BR6b the same with A1_VAULT_ROOT unset: accepted" "0||base:.a1/learnings" "$(br_got)"
-g "$P" rm -q -r .a1/learnings; g "$P" commit -q -m "branch drops the report"; br_run "$P/.a1/learnings"
+git -C "$P" rm -q -r .a1/learnings; g "$P" commit -q -m "branch drops the report"; br_run "$P/.a1/learnings"
 expect "BR6c the vault folder is gone on the branch, the base still counts" "0||base:.a1/learnings" "$(br_got)"
 br_seed_fixes() { br_report "$1/.a1/fixes"; }
 BASE_HOOK=br_seed_fixes new_pr br7 1 1; br_run "$P/.a1/learnings"
