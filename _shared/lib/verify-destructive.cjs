@@ -17,6 +17,12 @@
 // executed or fetched. Any finding or unscannable entry on a bare run is a refusal with reason destructive_tests_bare (exit 2 in the callers);
 // no --bug or disposition clears it, and there is no PR-authored opt-out. The A1_OUTER_SANDBOX flag stays a declaration (spec 047), and a
 // gitlink (submodule) is not scanned: both are documented limits.
+//
+// The -bash32 probe (probeHost) starts a project file outside every wrapper and per-command hull, so only A1_OUTER_SANDBOX=1 covers it.
+// Without the flag its live text is judged, and on a dirty work tree the test files of the live tree too, since it may source them. Limit:
+// not seen are a sourced file outside the test-file set (bin/ scripts too) or an ignored one, a file with the git index bit
+// assume-unchanged or skip-worktree (not seen as changed), and, on a clean tree whose commands are all hulled or wrapped, a committed
+// file that the probed one sources.
 const scan = require('./destructive-scan.cjs');
 const { VerifyError } = require('./verify-base.cjs');
 
@@ -71,19 +77,25 @@ function runReader(fn) {
 
 /**
  * The host facts of a run (spec 028) with the gate in front of the -bash32 probe: a probe of a project file starts code of the tree under
- * review, so the same prelude answers first, with destructiveOnly, which starts nothing and therefore cannot come back here. With --base
- * the prelude scans the commit while the probe starts the live file, so an active gate also reads that file.
+ * review, so the same prelude answers first, with destructiveOnly, which starts nothing and therefore cannot come back here. The probe
+ * starts the live file outside any hull, so that file is read too (see the module comment). statusPaths: the one of the runner, it throws
+ * when git cannot tell.
  */
-function probeHost(opts, project, runVerify) {
+function probeHost(opts, project, runVerify, statusPaths) {
   const refused = (reason, message) => new VerifyError(reason, message.slice(reason.length + 2));
   let d = null;
+  const judge = (live) => {
+    if (live.findings.length + live.unscannable.length === 0) return;
+    throw refused(REASON, refusalMessage(emptySide('probe'), live, live.findings.length, live.unscannable.length));
+  };
   const beforeProbe = (argv0) => {
     if (d === null) d = runVerify({ ...opts, destructiveOnly: true }).destructive;
     if (d.refuse) throw refused(d.reason, d.message);
-    if (!d.active) return;
-    const live = scan.scanProbeFile(project, argv0, { env: process.env });
-    if (live.findings.length + live.unscannable.length === 0) return;
-    throw refused(REASON, refusalMessage(emptySide('probe'), live, live.findings.length, live.unscannable.length));
+    if (process.env[OUTER_SANDBOX_ENV] === '1') return;
+    const liveTreeRead = d.active && opts.base === undefined; // the head side of the gate
+    // every status path counts, also below .a1/: the probed file may source any of them
+    if (!liveTreeRead && statusPaths(project).length > 0) judge(scan.scanLiveTree(project, [], { env: process.env, execPaths: scan.execPathsOf([{ argv: [argv0] }], project) }));
+    judge(scan.scanProbeFile(project, argv0, { env: process.env })); // last, directly before the start
   };
   return { ...(opts.host || {}), cwd: project, memo: new Map(), noProbe: opts.destructiveOnly === true, beforeProbe };
 }

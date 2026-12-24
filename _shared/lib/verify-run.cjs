@@ -674,7 +674,7 @@ function runVerify(opts) {
   if (opts.base !== undefined && head === null) throw new VerifyError('base_unresolved', '--base needs a git repository with a commit');
   const baseSha = head ? resolveBase(project, opts.base) : null;
   const cfgGuard = opts.base !== undefined ? baseConfigGuard(project, baseSha, head) : null;
-  const hostCtx = vdest.probeHost(opts, project, runVerify); // one probe per distinct argv[0] per run, after the gate for project files
+  const hostCtx = vdest.probeHost(opts, project, runVerify, statusPaths); // one probe per distinct argv[0] per run, after the gate for project files
   const sel = cfgGuard ? selectBasePlan(project, baseSha, head, cfgGuard, hostCtx) : { plan: resolveCommands(project, undefined, undefined, hostCtx), compareBase: false, change: null };
   const plan = sel.plan;
   // spec 043 FR-011: outer_sandbox comes from the merge-base commit only (never the worktree file); a head that adds one is the bootstrap case
