@@ -7,7 +7,7 @@
 #   selectBasePlan compare branch: `...bind(...)` -> guard.change         -> DT1b, DT4b, DT5b
 #   selectBasePlan base-without-command branch: guard.change unbound      -> DT2b
 #   selectBasePlan bootstrap branch: guard.change unbound                 -> DT3b
-#   bindDetected(): only the base decides (head source ignored)           -> DT5b
+#   bindDetected(): only the base decides (head source ignored)           -> DT2b, DT5b
 #   bindDetected(): only the head decides (basePlan ignored)              -> DT4b
 #   bindDetected(): empty-detection shortcut removed                      -> DT7
 
