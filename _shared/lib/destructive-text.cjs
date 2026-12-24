@@ -65,6 +65,13 @@ function handsToGit(code) {
   return t.endsWith(',') && RE_GIT_END.test(trim(t.slice(0, -1)).slice(-GIT_END_CHARS));
 }
 
+/** True when the `'rm'` behind `before` is git's first argument: only the list opened behind `'git',` may stand between them. */
+function isGitsOwnRm(above, before) {
+  if (!handsToGit(above)) return false;
+  const lead = trim(before);
+  return lead === '' || (lead === '[' && above.endsWith(',')); // `above` is trimmed code; an opener there makes this one nested
+}
+
 /** A file this scanner will not judge; the reader turns it into an `unscannable` entry with exactly this cause. */
 class ScanRefused extends Error {
   constructor(cause) { super(cause); this.scanCause = cause; }
@@ -411,7 +418,7 @@ function scanSpreadCalls(lines, lang, emit, overdue) {
     if (overdue()) throw new ScanRefused(DEADLINE_CAUSE);
     const head = codeOnly(lines[i], lang);
     const m = Array.from(head.matchAll(new RegExp(RE_RM_LITERAL, 'g'))).pop(); // the last one: its list is the one left open
-    if (m === undefined || handsToGit(codeAbove(lines, i, lang))) continue;
+    if (m === undefined || isGitsOwnRm(codeAbove(lines, i, lang), head.slice(0, m.index))) continue;
     let depth = depthAfter(blankStrings(head, '').slice(m.index + m[0].length), 0);
     const parts = [head];
     let size = 0;

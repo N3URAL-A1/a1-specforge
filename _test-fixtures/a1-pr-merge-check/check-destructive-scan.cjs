@@ -549,6 +549,21 @@ check('DS-U13b the argument list of git stays clean, also over lines and behind 
   ];
   return eq(hits('tests/x.cjs', cases), cases.map(() => []));
 });
+check('DS-U16 below a git hand-over only the first argument of git is skipped, over lines too', () => {
+  const rest = ['  ' + "['-r', d]));"];
+  const bad = [
+    ['run(' + GQ + ',', 'spawnSync(' + RMQ + ',', ...rest],
+    ['run(' + GQ + ', [', '  [' + RMQ + ", '-r',", '  d]]);'],
+    ['const a = [' + GQ + ',', "  '-C', base, " + RMQ + ", '-r',", '  d];'],
+  ];
+  const py = [['run(' + GQ + ',', '    subprocess.call([' + RMQ + ", '-r',", '    d]))']];
+  const clean = [
+    ['const a = [' + GQ + ',', '  ' + RMQ + ", '-r', f,", '  g];'],
+    ['spawnSync(' + GQ + ',', '  [' + RMQ + ", '-r', f,", '  g]);'],
+    ['spawnSync(' + GQ + ', [', '  ' + RMQ + ", '-r', f,", '  g]);'],
+  ];
+  return eq([hits('tests/x.cjs', bad), hits('tests/x.py', py), hits('tests/x.cjs', clean)], [[[2], [2], [2]], [[2]], [[], [], []]]);
+});
 check('DS-U14 a command string that goes on over the next lines is judged whole', () => {
   const js = [
     ["execSync('" + RMC + "' +", '  dir);'],

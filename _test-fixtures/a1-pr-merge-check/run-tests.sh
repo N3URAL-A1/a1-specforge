@@ -52,7 +52,7 @@ mk_workdir WORK fx-merge-check
 vlock_private "$WORK"   # review fix (Reinhard 2): a direct run never waits on the real per-uid lock
 export GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 HOME="$WORK/home"
 # SEC-R5-1: the stub PR is from 2026-01-01; from VERLAUF_EXEMPT_UNTIL on that is a required PR. The preload (library seam `now`, test side only) keeps the suite clock-independent.
-export NODE_OPTIONS="--require=$REPO_ROOT/_test-fixtures/a1-pr-merge-check/clock-pin.cjs"
+export NODE_OPTIONS="--require=\"$REPO_ROOT/_test-fixtures/a1-pr-merge-check/clock-pin.cjs\""
 mkdir -p "$HOME" "$WORK/bin"
 
 pass=0; fail=0
