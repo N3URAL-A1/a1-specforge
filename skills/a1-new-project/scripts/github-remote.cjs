@@ -387,19 +387,29 @@ function scanBatch(ctx, group) {
   }
 }
 
+/** Author and committer of a commit object must both be the identity that the question shows. */
+function requireCommitIdentity(ctx, sha, raw, who) {
+  const same = ['author', 'committer'].every((role) => {
+    const match = new RegExp('^' + role + ' (.*) <(.*)> \\d+ [+-]\\d+$', 'm').exec(headerOf(raw));
+    return match?.[1] === who.commit_name && match?.[2] === who.commit_email;
+  });
+  if (same) return;
+  throw new Stop('committer_differs', {
+    detail: 'the author or committer name or email of the local commit ' + sha + ' differs from the current git identity '
+      + 'and would be published unseen; the commit stays, nothing is on GitHub. Run: ' + gitAt(ctx.root)
+      + ' commit --amend --reset-author --no-edit',
+  });
+}
+
 /** Scans commit object and files of ${sha}; ${parentReason} names a commit that is not alone. */
-function scanCommit(ctx, sha, parentReason) {
+function scanCommit(ctx, sha, parentReason, who) {
   const raw = readCommit(ctx, sha, parentReason);
   if (hasParent(raw)) throw new Stop(parentReason, { detail: 'the commit has a parent, more than one commit would leave' });
   const found = filterOutput([withoutSignatureMarkers(raw)]);
   if (found.hit) {
     throw new Stop('secret_found', { pattern: found.pattern_name, detail: 'in the commit message or identity' });
   }
-  const [author, committer] = ['author', 'committer'].map((role) => {
-    const match = new RegExp('^' + role + ' (.*) <(.*)> \\d+ [+-]\\d+$', 'm').exec(headerOf(raw));
-    return { commit_name: match?.[1], commit_email: match?.[2] };
-  });
-  requireOneIdentity(author, committer);
+  requireCommitIdentity(ctx, sha, raw, who);
   const entries = treeEntries(ctx, sha);
   entries.forEach(checkEntry);
   batches(entries).forEach((group) => scanBatch(ctx, group));
@@ -534,6 +544,7 @@ function preconditions(ctx) {
   checkBranch(ctx);
   const commit = scaffoldCommit(ctx);
   const who = identity(ctx);
+  if (commit !== null) requireCommitIdentity(ctx, commit, readCommit(ctx, commit, 'existing_history'), who);
   const scan = () => scanWorktree(ctx);
   const files = commit === null ? scan() : withAmendHint(ctx, scan);
   return Object.freeze({ commit, who, files, ...activeAccount(ctx) });
@@ -575,11 +586,11 @@ function commitScaffold(ctx) {
 }
 
 /** Scan B on the new or reused commit; returns its id. */
-function scannedHead(ctx, reused) {
+function scannedHead(ctx, reused, who) {
   const head = git(ctx, ['rev-parse', '--verify', 'HEAD^{commit}']);
   if (!head.ok) throw failed('commit_failed', head);
   const sha = line(head);
-  withAmendHint(ctx, () => scanCommit(ctx, sha, reused ? 'existing_history' : 'commit_failed'));
+  withAmendHint(ctx, () => scanCommit(ctx, sha, reused ? 'existing_history' : 'commit_failed', who));
   return sha;
 }
 
@@ -619,7 +630,7 @@ function create(ctx, args) {
   const ready = preconditions(ctx);
   checkTarget(ctx, args, ready);
   if (ready.commit === null) commitScaffold(ctx);
-  const sha = scannedHead(ctx, ready.commit !== null);
+  const sha = scannedHead(ctx, ready.commit !== null, ready.who);
   checkNoOrigin(ctx); // a hook of the commit can change both
   checkLocalConfig(ctx);
   checkConfirmed(args, activeAccount(ctx)); // gh can be switched while the commit and the scan run
