@@ -28,7 +28,7 @@ const CE = require('./pr-ci-evidence.cjs');
 const { bugSource } = require('./pr-bug-report.cjs');
 const PV = require('./pr-merge-verlauf.cjs');
 
-const KNOWN_FLAGS = { pr: 'string', base: 'string', bug: 'string', project: 'string', slug: 'string', 'no-ci-evidence': 'bool', 'known-good-hull': 'string' };
+const KNOWN_FLAGS = { pr: 'string', base: 'string', bug: 'string', project: 'string', slug: 'string', 'no-ci-evidence': 'bool', 'serial-suites': 'bool', 'known-good-hull': 'string' };
 const MAX_ARG_LENGTH = 4096;
 const GH_TIMEOUT_MS = 60 * 1000;
 const GH_MAX_BYTES = 8 * 1024 * 1024;
@@ -63,12 +63,12 @@ function parseArgs(args) {
   const flags = parseFlags(args, KNOWN_FLAGS);
   if (flags._.length > 0) throw new MergeCheckError('usage', `unexpected argument ${JSON.stringify(flags._[0])}`);
   for (const [k, v] of Object.entries(flags)) {
-    if (k !== '_' && k !== 'no-ci-evidence' && (typeof v !== 'string' || v === '' || v.length > MAX_ARG_LENGTH || v.includes('\0'))) throw new MergeCheckError('usage', `--${k} needs a plain value`);
+    if (k !== '_' && k !== 'no-ci-evidence' && k !== 'serial-suites' && (typeof v !== 'string' || v === '' || v.length > MAX_ARG_LENGTH || v.includes('\0'))) throw new MergeCheckError('usage', `--${k} needs a plain value`);
   }
   if (!PR_RE.test(flags.pr || '')) throw new MergeCheckError('usage', '--pr <number> is required (a positive integer)');
   if (flags.bug !== undefined && !BUG_RE.test(flags.bug)) throw new MergeCheckError('usage', '--bug must be a plain fix-report id (letters, digits, dot, dash, underscore)');
   if (flags.slug !== undefined && !SLUG_RE.test(flags.slug)) throw new MergeCheckError('usage', '--slug must be a plain project slug');
-  return { pr: flags.pr, base: flags.base, bug: flags.bug, slug: flags.slug, noCiEvidence: flags['no-ci-evidence'] === true, knownGoodHull: flags['known-good-hull'], project: path.resolve(process.cwd(), flags.project || '.') };
+  return { pr: flags.pr, base: flags.base, bug: flags.bug, slug: flags.slug, noCiEvidence: flags['no-ci-evidence'] === true, serialSuites: flags['serial-suites'] === true, knownGoodHull: flags['known-good-hull'], project: path.resolve(process.cwd(), flags.project || '.') };
 }
 
 /** Runs the gh seam. Returns { status, stdout, stderr }; a binary that cannot start is a MergeCheckError (exit 2). */
@@ -272,7 +272,7 @@ function mergeCheck(opts) {
   const ci = ciDecision(opts, baseRef, baseSha);
   const record = ci.used
     ? { verdict: 'ci_evidence', cache: null, pre_existing_red: [], flaky: [], config_changed: null, suite_removed: null, head_sha: guards.prHead, commands: [], host: null, skipped_on_host: null, hints: ciHostHints(opts.project) }
-    : runVerify({ project: opts.project, base: baseRef, noCache: true, lazyBase: true, runner: true, knownGoodHull: opts.knownGoodHull });
+    : runVerify({ project: opts.project, base: baseRef, noCache: true, lazyBase: true, runner: true, knownGoodHull: opts.knownGoodHull, serialSuites: opts.serialSuites === true });
   const checks = requiredChecks(opts.pr, opts.project);
   // Whenever the CI is no evidence (the local run decides): the PR's CI must still not be red. ALL checks, read AFTER the local run (like the required checks): right after a push the fixtures jobs are not yet registered.
   // Not keyed to --known-good-hull: a protection that depends on the caller remembering a flag is none (PR 243 hole, reopened by the review of the first fix).
@@ -303,6 +303,7 @@ function mergeCheck(opts) {
       host: record.host || null, skipped_on_host: record.skipped_on_host || null, ...(record.hints && record.hints.length > 0 ? { hints: record.hints } : {}),
       ...(record.base_side ? { base_side: record.base_side, base_pass_count: record.base_pass_count } : {}), ...(record.wrapper_files ? { wrapper_files: record.wrapper_files } : {}),
       ...(record.outer_sandbox ? { outer_sandbox: record.outer_sandbox } : {}),
+      ...(record.parallel ? { parallel: record.parallel } : {}), // spec 059 wave 19: {workers, used, reason} of the parallel first runs (lazy path without the base runner only)
       ...(record.env_red && record.env_red.length > 0 ? { env_red: record.env_red } : {}), ...(record.warnings && record.warnings.length > 0 ? { warnings: record.warnings } : {}),
     },
     ci_evidence: { used: ci.used, why: ci.why, checks: ci.checks },
