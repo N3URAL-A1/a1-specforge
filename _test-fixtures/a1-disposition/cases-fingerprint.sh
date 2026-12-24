@@ -24,10 +24,10 @@ FPRE='^verify-config:\.a1/verify\.json:[0-9a-f]{16}$'
 
 # ---------- P1: changed config, same value as the real run ----------
 fp_repo "$CFG_A" "$CFG_B"
-touch -t 200001010000 "$R/.a1/verify.json" # stat-dirty index entry of the one path the status call reads: a refreshing git status would rewrite .git/index
+touch -t 200001010000 "$R/.a1/verify.json" # stat-dirty index entry: a refreshing git call (git status) would rewrite .git/index
 BEFORE="$(tree_state)"; fpj --base base; AFTER="$(tree_state)"
 expect "P1 exit 0, one JSON line" "0|1" "$RC|$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')"
-expect "P1 key order" "ok,kind,file,base_ref,merge_base,head,changed,fields,fingerprint,dirty" "$(js 'Object.keys(j).join()')"
+expect "P1 key order" "ok,kind,file,base_ref,merge_base,head,changed,fields,fingerprint,inputs,dirty,dirty_files" "$(js 'Object.keys(j).join()')"
 expect "P1 ok, kind, file, base_ref" "true|config_change|.a1/verify.json|base" "$(js '[j.ok,j.kind,j.file,j.base_ref].join("|")')"
 expect "P1 merge_base and head are the two commits" "$(G rev-parse base)|$(G rev-parse HEAD)" "$(js 'j.merge_base+"|"+j.head')"
 expect "P1 changed commands, clean tree" "true|commands|false" "$(js 'j.changed+"|"+j.fields.join()+"|"+j.dirty')"
@@ -88,3 +88,87 @@ expect "P9 another kind: the error names config_change (count 1)" 1 "$(printf '%
 OUT="$(node "$TOOLS" disposition 2>&1 >/dev/null)"
 expect "P10 usage names fingerprint (count 1)" 1 "$(printf '%s\n' "$OUT" | grep -c 'a1-tools disposition fingerprint --kind config_change')"
 expect "P10 --help names fingerprint (count 1)" 1 "$(node "$TOOLS" --help 2>&1 | grep -c 'a1-tools disposition fingerprint --kind config_change \[--base <ref>\]')"
+
+# ---------- P11: only the top level of a work tree ----------
+# tn: the command run from <dir> without --project
+tn() { OUT="$(cd "$1" && node "$TOOLS" disposition fingerprint --kind config_change --base base 2>"$WORK/err")"; RC=$?; ERR="$(cat "$WORK/err")"; }
+top_refused() { expect "$1: exit 2, no stdout, not_top_level with the top path" "2|0|1" "$RC|${#OUT}|$(printf '%s' "$ERR" | grep -c "^disposition: not_top_level: .* use --project $(cd "$R" && pwd -P)$")"; }
+fp_repo "$CFG_A" "$CFG_B"; mkdir -p "$R/sub"; printf 'dirty\n' > "$R/file.txt"
+fpj --base base --project "$R/sub"; top_refused "P11 subdirectory, dirty root file"
+tn "$R/sub"; top_refused "P11 cwd in a subdirectory without --project"
+mkdir -p "$R/sub/.a1"; printf '%s\n' "$CFG_A" > "$R/sub/.a1/verify.json"; G add -A; G commit -q -m sub
+fpj --base base --project "$R/sub"; top_refused "P11 subdirectory with its own .a1/verify.json"
+ln -s "$R" "$WORK/top-link-$REPO_N"; fpj --base base --project "$WORK/top-link-$REPO_N"
+expect "P11 a top level reached through a link is accepted" "0|true" "$RC|$(js 'j.changed')"
+G worktree add -q "$WORK/wt-$REPO_N" HEAD; tn "$WORK/wt-$REPO_N"
+expect "P11 the root of a linked worktree is accepted" "0|true" "$RC|$(js 'j.changed')"
+
+# ---------- P12: dirty without git status and without filters ----------
+fp_repo "$CFG_A" "$CFG_B"
+MARK="$WORK/filter-ran-$REPO_N"
+G config filter.mark.clean "touch '$MARK'; cat"
+printf '*.json filter=mark\n' > "$R/.git/info/attributes"
+touch -t 200001010000 "$R/.a1/verify.json"; fpj --base base
+expect "P12 a configured clean filter does not run; the untouched file is clean" "0|false|0" "$RC|$(js 'j.dirty')|$([[ -e "$MARK" ]] && echo 1 || echo 0)"
+rm -f "$R/.git/info/attributes"
+for flag in assume-unchanged skip-worktree; do
+  G update-index "--$flag" .a1/verify.json; printf '{"commands":[]}\n' > "$R/.a1/verify.json"; fpj --base base
+  expect "P12 an edit hidden by $flag is dirty" "true|.a1/verify.json" "$(js 'j.dirty+"|"+j.dirty_files.join()')"
+  G update-index "--no-$flag" .a1/verify.json; G checkout -q -- .a1/verify.json
+done
+printf '{"commands":[]}\n' > "$R/.a1/verify.json"; G add .a1/verify.json; G show HEAD:.a1/verify.json > "$R/.a1/verify.json"; fpj --base base
+expect "P12 index differs, work tree equals HEAD: dirty" "true" "$(js 'j.dirty')"
+G reset -q --hard
+cp "$R/.a1/verify.json" "$R/copy.json"; rm -f "$R/.a1/verify.json"; fpj --base base
+expect "P12 missing file: dirty" "true" "$(js 'j.dirty')"
+ln -s ../copy.json "$R/.a1/verify.json"; fpj --base base
+expect "P12 a link with the same content: dirty" "true" "$(js 'j.dirty')"
+fp_repo "$CFG_A" -; mkdir -p "$R/.a1"; printf '%s\n' "$CFG_A" > "$R/.a1/verify.json"; G add .a1/verify.json; rm -f "$R/.a1/verify.json"; fpj --base base
+expect "P12 an index entry that HEAD does not have (no file): dirty" "true|.a1/verify.json" "$(js 'j.dirty+"|"+j.dirty_files.join()')"
+
+# ---------- P13: inputs[] and the detection / bootstrap cases ----------
+PKG_A='{"scripts":{"test":"true"}}'
+PKG_B='{"scripts":{"test":"true #2"}}'
+# fp_pkg <base package.json | -> <head package.json>: no verify.json on either side
+fp_pkg() {
+  fp_repo - -
+  G reset -q --hard base; [[ "$1" == "-" ]] || printf '%s\n' "$1" > "$R/package.json"
+  G add -A; G commit -q --allow-empty -m pkg-base; G tag -f base >/dev/null
+  printf '%s\n' "$2" > "$R/package.json"; G add -A; G commit -q -m pkg-head
+}
+fp_repo "$CFG_A" "$CFG_B"; fpj --base base
+expect "P13 a verify.json change reads only verify.json" ".a1/verify.json" "$(js 'j.inputs.join()')"
+printf '%s\n' "$PKG_A" > "$R/package.json"; fpj --base base
+expect "P13 a file that is no input does not make it dirty" "false" "$(js 'j.dirty')"
+fp_pkg "$PKG_A" "$PKG_B"; fpj --base base
+expect "P13 changed package.json script: autodetect" "true|autodetect" "$(js 'j.changed+"|"+j.fields.join()')"
+expect "P13 changed package.json script: equals the run" "$(run_fp)" "$(js 'j.fingerprint')"
+expect "P13 package.json decides: it is an input, the pytest files are never read" "1|0" "$(js '(j.inputs.includes("package.json")?1:0)+"|"+(j.inputs.includes("pytest.ini")?1:0)')"
+printf '%s\n' "$PKG_A" > "$R/package.json"; fpj --base base
+expect "P13 an edited package.json is dirty" "true|package.json" "$(js 'j.dirty+"|"+j.dirty_files.join()')"
+fp_pkg - "$PKG_A"; fpj --base base
+expect "P13 base without any command, head with package.json: forced" "true|commands" "$(js 'j.changed+"|"+j.fields.join()')"
+expect "P13 forced: equals the run" "$(run_fp)" "$(js 'j.fingerprint')"
+expect "P13 forced: the base detection read package.json and the pytest files" "1|1" "$(js '(j.inputs.includes("package.json")?1:0)+"|"+(j.inputs.includes("pytest.ini")?1:0)')"
+printf 'x\n' > "$R/pytest.ini"; fpj --base base
+expect "P13 an untracked pytest file the detection reads is dirty" "true|pytest.ini" "$(js 'j.dirty+"|"+j.dirty_files.join()')"
+fp_repo - '{}'; fpj --base base
+expect "P13 added config without any command: exit 2, no stdout, no_test_command" "2|0|1" "$RC|${#OUT}|$(printf '%s' "$ERR" | grep -c '^disposition: no_test_command: ')"
+fp_repo "$CFG_A" '{"wrapper":{"argv":["env"],"guard_paths":["w.sh"]},"commands":[{"id":"a","argv":["true"]}]}'; fpj --base base
+expect "P13 bootstrap: the guarded wrapper file is an input" ".a1/verify.json,w.sh" "$(js 'j.inputs.join()')"
+printf '# swapped\n' >> "$R/w.sh"; fpj --base base
+expect "P13 bootstrap: an edited wrapper file is dirty" "true|w.sh" "$(js 'j.dirty+"|"+j.dirty_files.join()')"
+
+# ---------- P14: a partial clone is never filled and a missing object is never "file absent" ----------
+fp_repo "$CFG_A" "$CFG_B"; SRC="$R"
+G config uploadpack.allowFilter true
+R="$WORK/partial-$REPO_N"
+git clone -q --filter=blob:none "file://$SRC" "$R" 2>/dev/null
+G tag -f base origin/main~1 >/dev/null 2>&1
+printf '#!/bin/sh\ntouch "%s"\nexec git-upload-pack "$@"\n' "$WORK/upload-ran-$REPO_N" > "$WORK/upload-$REPO_N.sh"; chmod +x "$WORK/upload-$REPO_N.sh"
+G config remote.origin.uploadpack "$WORK/upload-$REPO_N.sh"
+nobj() { find "$R/.git/objects" -type f | wc -l | tr -d ' '; }
+expect "P14 precondition: the base verify.json blob is not in the clone" 1 "$([[ -n "$(G rev-list --objects --missing=print HEAD | grep "^?$(git -C "$SRC" rev-parse base:.a1/verify.json)")" ]] && echo 1 || echo 0)"
+N0="$(nobj)"; fpj --base base
+expect "P14 exit 2, no stdout, missing_object" "2|0|1" "$RC|${#OUT}|$(printf '%s' "$ERR" | grep -c '^disposition: missing_object: ')"
+expect "P14 object count unchanged and upload-pack not started" "$N0|0" "$(nobj)|$([[ -e "$WORK/upload-ran-$REPO_N" ]] && echo 1 || echo 0)"
