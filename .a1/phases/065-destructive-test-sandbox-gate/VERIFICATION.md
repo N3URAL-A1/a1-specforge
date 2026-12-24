@@ -11,11 +11,11 @@ The first pass was on 2026-12-20 at head fe87698 (83 commands). The scenario and
 
 **Cost:** unavailable (the cost tool prints a per-session table, no phase total; not computed here)
 
-## Scenarios (spec Acceptance Scenarios, each proven by a green case in `_test-fixtures/a1-pr-merge-check`: 624 passed on 2026-12-20, 674 passed at c14aaaa, 0 failed)
+## Scenarios (spec Acceptance Scenarios, each proven by a green case in `_test-fixtures/a1-pr-merge-check`: 624 passed on 2026-12-20; green at c14aaaa, where the `verify_run` record holds no case count)
 
 - US-058-1 bare run, unguarded base or head → exit 2 `destructive_tests_bare`, side named, spawn log, lock dir and a1-verify tmp dirs empty: DG1, DG2, DG7, DG9a, DG12, P1, P4.
 - US-058-2 guarded fixture, `A1_OUTER_SANDBOX=1`, wrapper on every command, bootstrap: stdout JSON and exit code byte-equal to the copy with the gate call removed: DG3, DG3b, DG4, DG5, DG6, DG-U7; fail closed for unscannable input: DS-F1..F4.
-- US-058-3 mutants killed: W1-m1..m5, W2-m0..m7 (gate call removed, throw disabled, moved after the lock, isBareRun always true, reason changed, preflight without ciDecision, scanner spawning a shell, no_git branch removed).
+- US-058-3 mutants killed: W1-m1..m10, W2-m0..m9 (W2-m0..m5: gate call removed, throw disabled, moved after the lock, isBareRun always true, reason changed, preflight without ciDecision; W2-m6 scanner spawning a shell; W2-m7 a git failure not told apart from no repository; W2-m8 gate not asked before the -bash32 probe; W2-m9 the live file of a probe not judged).
 - US-058-4 preflight `verify destructive-check` exits 1 with findings and starts nothing (P1); parity with the real run P1..P9.
 
 ## Success criteria
@@ -37,4 +37,4 @@ Before the pass of 2026-12-24 a full run at de569d4 was red: mutant W1-m7 surviv
 
 ## Known limits (documented in the help and the registry row)
 
-`A1_OUTER_SANDBOX=1` is a declaration, not proof; files outside the test-file set and indirection are not seen; gitlink entries are not scanned; a project without a git head is not scanned (`no_git`, explicit review point for Samuel).
+`A1_OUTER_SANDBOX=1` is a declaration, not proof; files outside the test-file set and indirection are not seen; gitlink entries are not scanned; a project without a repository or with an unborn branch has its live files scanned, any other reason for a missing HEAD refuses.
