@@ -17,6 +17,8 @@ configuration error (nothing started). Workers run with `LC_ALL=C` and an isolat
 (empty sentinel `A1_VAULT_ROOT`), like CI. `bash bin/run-suites.sh --help` lists the options.
 Fallback, sequential: `for r in _test-fixtures/*/run*.sh; do bash "$r" || break; done`
 
+A new suite must be matched by `affected` or `smoke` in `.a1/verify.json` (`verify affected-map --check` fails with `unmapped_command`): trace it with `bash bin/affected-trace.sh --only <id> --out <dir>` (Linux with strace, through the outer sandbox) and add its id to every key whose files or listed folder the trace reads (to every key when the trace has a `?` line); only when it cannot be traced and runs under 30 s, add it to `smoke`.
+
 ## Runner pattern
 
 Each suite is a self-contained bash script with `set -u`, a `pass=0 fail=0` counter pair,

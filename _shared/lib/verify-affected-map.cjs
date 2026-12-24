@@ -2,7 +2,7 @@
 
 // Generator and checker of the `affected` map in `.a1/verify.json` (spec 027 slice 2, FR-006, D5/D6).
 //   verify affected-map --traces <dir> [--allow-red <id,...>]   map from `bin/affected-trace.sh` output (prints, writes nothing)
-//   verify affected-map --check                                 dead keys and unknown selectors (D6)
+//   verify affected-map --check                                 dead keys, unknown selectors, commands no selector matches (D6)
 //   verify affected-map --list-ids                              the plan command ids, one per line
 // Also the strace line parser that `bin/affected-trace.sh` pipes into (`node verify-affected-map.cjs --parse-trace <root>`).
 // Exit 0 ok / 1 trace_missing, trace_red, findings / 2 usage, bad config.
@@ -194,12 +194,13 @@ function buildMap({ readSets, planIds, trackedFiles, alwaysIds = [] }) {
 }
 
 /**
- * Staleness findings (D6): a key with no tracked file under it, a selector that matches no plan command.
+ * Staleness findings (D6): a key with no tracked file under it, a selector that matches no plan command, and a plan
+ * command that no `affected` and no `smoke` selector matches (`verify run --affected` could never choose it).
  * @param {string} project repo root (unused for IO; the config and files are passed in)
  * @param {object} cfg parsed .a1/verify.json
  * @param {string[]} planIds
  * @param {string[]} trackedFiles
- * @returns {{findings: Array<{rule: 'dead_key'|'unknown_selector', key?: string, selector?: string}>}}
+ * @returns {{findings: Array<{rule: 'dead_key'|'unknown_selector'|'unmapped_command', key?: string, selector?: string, id?: string}>}}
  * @throws {VerifyError} bad_config when `affected`/`smoke` violate D4
  */
 function checkMap(project, cfg, planIds, trackedFiles) {
@@ -211,6 +212,8 @@ function checkMap(project, cfg, planIds, trackedFiles) {
     for (const s of sels) if (!planIds.some((id) => selectorMatches(s, id))) findings.push({ rule: 'unknown_selector', key, selector: s });
   }
   for (const s of v.smoke) if (!planIds.some((id) => selectorMatches(s, id))) findings.push({ rule: 'unknown_selector', key: 'smoke', selector: s });
+  const all = v.keys.flatMap(([, sels]) => sels).concat(v.smoke);
+  for (const id of planIds) if (!all.some((s) => selectorMatches(s, id))) findings.push({ rule: 'unmapped_command', id });
   return { findings };
 }
 

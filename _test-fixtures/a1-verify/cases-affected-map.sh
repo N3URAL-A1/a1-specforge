@@ -4,7 +4,8 @@
 # The tracer's line parser, the map generator (`verify affected-map --traces`), the staleness check (`--check`, with and
 # without a .git) and `bin/affected-trace.sh` (D5, D6).
 # RED-proof (wave 4 report): cwd tracking dropped -> AM1c; listing rule widened to every path under the listed dir -> AM3, AM3b, AM3e, AM3f;
-# --traces accepts a red trace -> AM4b; checkMap skips selectors -> AM5; --check without the disk fallback -> AM5b.
+# --traces accepts a red trace -> AM4b; checkMap skips selectors -> AM5; --check without the disk fallback -> AM5b;
+# checkMap without the unmapped_command loop -> AM5d here and MR1b in cases-mapreal.sh.
 
 AMMOD="$REPO_ROOT/_shared/lib/verify-affected-map.cjs"
 AMROOT=/tmp/claude-1000/sc/r
@@ -136,6 +137,17 @@ check "AM5b no .git (git archive copy): same exit and findings, tracked_source d
 printf '%s\n' "$AMGOOD" > "$AMCOPY/.a1/verify.json"
 amrun "$AMCOPY" --check
 check "AM5c the clean config in the copy: exit 0, tracked_source disk" 0 'j.ok+"/"+j.tracked_source' "true/disk"
+
+# AM5d..AM5f: every plan command is matched by an affected or a smoke selector (else --affected can never choose it)
+ampproj am5d; cfg '{"each":"_test-fixtures/*/run*.sh","argv_prefix":["bash"],"affected":{"docs/a.md":["_test-fixtures/s1/"]},"smoke":["_test-fixtures/s1/"]}'
+amrun "$P" --check
+check "AM5d a command that no affected and no smoke selector matches: exit 1, unmapped_command with its id" 1 'j.findings.map(f=>f.rule+":"+f.id).join()' "unmapped_command:$AMS2"
+cfg '{"each":"_test-fixtures/*/run*.sh","argv_prefix":["bash"],"affected":{"docs/a.md":["_test-fixtures/s1/"]},"smoke":["_test-fixtures/s2/"]}'
+amrun "$P" --check
+check "AM5e a command matched by smoke only: exit 0" 0 'j.ok+"/"+j.findings.length' "true/0"
+cfg '{"each":"_test-fixtures/*/run*.sh","argv_prefix":["bash"]}'
+amrun "$P" --check
+check "AM5f a config without a map: no unmapped_command finding" 0 'j.ok+"/"+j.findings.length' "true/0"
 
 # AM6: hostile input
 ampproj am6
