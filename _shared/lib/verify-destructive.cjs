@@ -20,11 +20,11 @@
 //
 // The -bash32 probe (probeHost) starts a project file outside every wrapper and per-command hull, so only A1_OUTER_SANDBOX=1 covers it.
 // Without the flag its live text is judged, and on a dirty work tree the test files of the live tree too, since it may source them. Limit:
-// not seen are a sourced file outside the test-file set (bin/ scripts too) or an ignored one, and, on a clean tree whose commands are all
-// hulled or wrapped, a committed file that the probed one sources.
+// not seen are a sourced file outside the test-file set (bin/ scripts too) or an ignored one, a file with the git index bit
+// assume-unchanged or skip-worktree (not seen as changed), and, on a clean tree whose commands are all hulled or wrapped, a committed
+// file that the probed one sources.
 const scan = require('./destructive-scan.cjs');
-const vb = require('./verify-base.cjs');
-const { VerifyError } = vb;
+const { VerifyError } = require('./verify-base.cjs');
 
 const REASON = 'destructive_tests_bare';
 const OUTER_SANDBOX_ENV = 'A1_OUTER_SANDBOX';
@@ -92,10 +92,10 @@ function probeHost(opts, project, runVerify, statusPaths) {
     if (d === null) d = runVerify({ ...opts, destructiveOnly: true }).destructive;
     if (d.refuse) throw refused(d.reason, d.message);
     if (process.env[OUTER_SANDBOX_ENV] === '1') return;
-    judge(scan.scanProbeFile(project, argv0, { env: process.env }));
     const liveTreeRead = d.active && opts.base === undefined; // the head side of the gate
-    if (liveTreeRead || vb.dirtyPaths(statusPaths(project)).length === 0) return;
-    judge(scan.scanLiveTree(project, [], { env: process.env, execPaths: scan.execPathsOf([{ argv: [argv0] }], project) }));
+    // every status path counts, also below .a1/: the probed file may source any of them
+    if (!liveTreeRead && statusPaths(project).length > 0) judge(scan.scanLiveTree(project, [], { env: process.env, execPaths: scan.execPathsOf([{ argv: [argv0] }], project) }));
+    judge(scan.scanProbeFile(project, argv0, { env: process.env })); // last, directly before the start
   };
   return { ...(opts.host || {}), cwd: project, memo: new Map(), noProbe: opts.destructiveOnly === true, beforeProbe };
 }

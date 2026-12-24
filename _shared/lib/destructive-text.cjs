@@ -65,7 +65,11 @@ function handsToGit(code) {
   return t.endsWith(',') && RE_GIT_END.test(trim(t.slice(0, -1)).slice(-GIT_END_CHARS));
 }
 
-/** True when the `'rm'` behind `before` is git's first argument: only the list opened behind `'git',` may stand between them. */
+/**
+ * True when the `'rm'` behind `before` is git's first argument: only the list opened behind `'git',` may stand between them.
+ * Known limits of the rule: other git arguments before rm over several lines (`git -C dir`) are a false refusal, and the one-line path
+ * (gitTracker in destructive-calls.cjs) still skips a list nested below an opened git list.
+ */
 function isGitsOwnRm(above, before) {
   if (!handsToGit(above)) return false;
   const lead = trim(before);
