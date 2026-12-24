@@ -760,6 +760,7 @@ expect "CEW4 every record of CEW1-3 has an integer duration_ms" "true|true|true"
 . "$(dirname "${BASH_SOURCE[0]}")/cases-needs-hull.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/cases-verlauf.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/cases-bug-report.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/cases-detect-approval.sh"
 
 echo "a1-pr-merge-check: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]
