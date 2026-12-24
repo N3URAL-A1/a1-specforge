@@ -8,16 +8,17 @@
 //     gh api repos/<owner/repo>/git/ref/heads/<branch>      (the branch tip: it must still be the merged PR's headRefOid)
 //   Then at most ONE write (spec 059 FR-032), from --project, argv array, no shell, never `gh api -X DELETE`:
 //     git push --force-with-lease=refs/heads/<branch>:<headRefOid> origin --delete refs/heads/<branch>
-//   The push URL of origin (`git remote get-url --push origin`, insteadOf applied) must be the repository of the PR url, else repo_invalid and no push.
-//   `--all` is asked for: exactly one push URL must exist. After the push (ok or failed) the tip is read again (git's text is never parsed): the same oid
+//   The push URL of origin (`git remote get-url --push --all origin`, insteadOf applied; exactly one URL must exist) must be the repository of the PR url, else
+//   repo_invalid and no push. Only https, ssh:// and scp-like URLs count; a local path passes only under A1_BRANCH_DELETE_LOCAL_OK=1 (TEST ONLY, never set in a skill run). After the push (ok or failed) the tip is read again (git's text is never parsed): the same oid
 //   = delete_failed (also after a push that exited 0: GitHub still shows the branch); gone = deleted (push ok) or already_gone; another oid after a failed push = branch_moved.
 //   exit 0  deleted; or already_gone (the tip read answered 404, or the push failed and a second tip read answers 404)
 //   exit 1  refused with the state known: not_merged (OPEN, CLOSED), merge_unproven (MERGED without mergedAt or a 40-hex merge commit),
 //           fork (isCrossRepository), protected_branch (the head is the base or the default branch), branch_moved (the branch tip is not the
 //           merged PR's head commit: the name was reused or moved, or it moved between the read and the push and the lease refused it)
 //   exit 2  unverifiable, nothing deleted: usage, gh_failed, gh_output_invalid (not one JSON object of the expected shape or a missing field),
-//           branch_name_invalid, repo_invalid (also: the push URL of origin is not the PR's repository), delete_failed (the push failed or
-//           timed out and the tip is still the merged head: the outcome is unknown, look at the remote before retrying)
+//           branch_name_invalid, repo_invalid (also: the push URL of origin is not the PR's repository)
+//           delete_failed is NOT in that group: the delete outcome is UNKNOWN, look at the remote before a retry. Causes: the push failed or timed out and the
+//           tip is still the merged head; the push exited 0 but GitHub still shows the merged oid; a tip read after the push failed.
 //   (exit 77: an intent child never reaches this file, the facade's default-deny refuses first; the command is on no allowlist.)
 // stdout is one JSON line of enums: {ok, state?, result: deleted|already_gone|refused|unverifiable, reason?}. It never carries a branch name, a repo
 // name or any PR text, and the gh answers are never echoed. The gh call goes through the same seam semantics as pr-merge-check.cjs (that file is not
@@ -39,8 +40,11 @@ const BRANCH_RE = /^[A-Za-z0-9][A-Za-z0-9._\/-]{0,200}$/;
 const REPO_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const DOTS_ONLY_RE = /^\.+$/;
 const PR_URL_RE = /^https:\/\/([^/\s]+)\/([^/\s]+)\/([^/\s]+)\/pull\/[0-9]+$/;
-const URL_FORM_RE = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/([^/]*)(\/.*)$/;
-const SCP_FORM_RE = /^(?:[^@/\s]+@)?([^:/\s]+):(?!\/\/)(.+)$/;
+const URL_FORM_RE = /^([A-Za-z][A-Za-z0-9+.-]*):\/\/([^/]*)(\/.*)$/;
+const SCP_FORM_RE = /^(?:[^@/\s:]+@)?([^:/\s]+):(?!\/\/)(.+)$/;
+const ALLOWED_SCHEMES = new Set(['https', 'ssh']);
+const HOST_RE = /^[a-z0-9.-]+$/;
+const SEGMENT_RE = /^[A-Za-z0-9_.-]+$/;
 const LOCAL_PATH_RE = /^\/[^\s:]*$/;
 const LOCAL_OK_ENV = 'A1_BRANCH_DELETE_LOCAL_OK';
 const PR_FIELDS = 'state,mergedAt,mergeCommit,isCrossRepository,headRefName,headRefOid,baseRefName,url';
@@ -151,16 +155,24 @@ function gitCall(args, cwd) {
   return { status: r.error ? null : r.status, stdout: r.stdout || '' };
 }
 
-/** `{host, slug, local}` of a remote url: https, ssh://, scp-like (`host:/o/r` too) or an absolute local path (host ''); null when it names no host/owner/repo (file://, relative paths). */
+/** `{host, slug, local}` of a remote url: https or ssh:// (no other scheme), scp-like (`host:/o/r` too) or an absolute local path (host ''); null when it names no host/owner/repo.
+ *  Refused anywhere: whitespace, '#', '?', a backslash, a second '@' in the authority, a '.' or '..' path segment, a segment outside [A-Za-z0-9_.-]. */
 function parseRemoteUrl(raw) {
   const text = raw.trim().replace(/\/+$/, '').replace(/\.git$/, '');
-  const m = URL_FORM_RE.exec(text) || SCP_FORM_RE.exec(text);
-  if (m === null && !LOCAL_PATH_RE.test(text)) return null;
-  const host = m === null ? '' : m[1].replace(/^.*@/, '').replace(/:[0-9]*$/, '').toLowerCase();
-  if (m !== null && host === '') return null;
-  const segs = (m === null ? text : m[2]).split('/').filter((x) => x !== '' && x !== '..');
-  if (segs.length < 2 || (m !== null && segs.length !== 2)) return null;
-  return { host, local: m === null, slug: segs.slice(-2).join('/').toLowerCase() };
+  if (/[\s#?\\]/.test(text)) return null;
+  const u = URL_FORM_RE.exec(text);
+  const scp = u === null ? SCP_FORM_RE.exec(text) : null;
+  if (u !== null && !ALLOWED_SCHEMES.has(u[1].toLowerCase())) return null;
+  const remote = u !== null || scp !== null;
+  if (!remote && !LOCAL_PATH_RE.test(text)) return null;
+  const auth = u !== null ? u[2] : (scp !== null ? scp[1] : '');
+  if ((auth.match(/@/g) || []).length > 1) return null;
+  const host = auth.replace(/^.*@/, '').replace(/:[0-9]*$/, '').toLowerCase();
+  if (remote && !HOST_RE.test(host)) return null;
+  const segs = (u !== null ? u[3] : (scp !== null ? scp[2] : text)).split('/').filter((x) => x !== '');
+  if (segs.some((x) => x === '.' || x === '..' || !SEGMENT_RE.test(x))) return null;
+  if (segs.length < 2 || (remote && segs.length !== 2)) return null;
+  return { host: remote ? host : '', local: !remote, slug: segs.slice(-2).join('/').toLowerCase() };
 }
 
 /** The ONE push URL of origin (all of them are asked for) must be the repository of the PR url: the one delete goes there. Else exit 2 `repo_invalid`, no push. A local path passes only under ${LOCAL_OK_ENV}=1 (the tests' bare remote). */

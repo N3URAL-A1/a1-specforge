@@ -168,6 +168,8 @@ const BAD_URLS = {
   LOCALPATH: '/srv/mirror/acme/widgets.git', // a plain local path passes only under A1_BRANCH_DELETE_LOCAL_OK=1 (BL-PUSHURL-LOCAL)
   MULTI_GOOD_FIRST: [GOOD_URL, 'https://github.com/evil/widgets.git'], MULTI_GOOD_LAST: ['https://github.com/evil/widgets.git', GOOD_URL],
   MULTI_TWICE: [GOOD_URL, GOOD_URL],
+  FILEHOST: 'file://github.com/acme/widgets', SCPUSER: 'evil.example:x@github.com:acme/widgets', FOOSCHEME: 'foo://github.com/acme/widgets', HTTP: 'http://github.com/acme/widgets',
+  HASH: 'https://evil.example#@github.com/acme/widgets', DOTDOT: 'https://github.com/acme/../widgets', QUERY: 'https://github.com/acme/widgets?x@',
 };
 for (const [name, url] of Object.entries(BAD_URLS)) {
   const { r, gh, sh } = run(`url-${name}`, { url });
