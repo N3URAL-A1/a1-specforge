@@ -56,6 +56,19 @@ function joinSplit(pid, rest, state) {
   return head === undefined ? null : head + rs[1];
 }
 
+// What strace prints after "= ": a number with its -y annotation and errno text, or "?". strace pads short lines before the "=".
+const RETURN_RE = /^(?:-?\d+(?:<.*>)?(?:\([a-z]+\))?(?: E[A-Z0-9]+ \(.*\)| \(.*\))?|\?.*)\s*$/;
+// mount file system types without a source file: the first argument is a device name, not a path.
+const NO_SOURCE_MOUNT = /^(?:NULL|"(?:[^"\\]|\\.)*"), (?="(?:[^"\\]|\\.)*", "(?:tmpfs|proc|sysfs|devpts|mqueue)")/;
+
+/** Splits the text behind `name(` at the last `) = <return value>`; a ") = " inside a path is not followed by a return value to the end. */
+function splitReturn(tail) {
+  let found = null;
+  for (const m of tail.matchAll(/\) += /g)) if (RETURN_RE.test(tail.slice(m.index + m[0].length))) found = m;
+  if (found === null) return { args: tail, result: null };
+  return { args: tail.slice(0, found.index), result: tail.slice(found.index + found[0].length) };
+}
+
 /**
  * Parses one `strace -f -y -e trace=%file,fchdir` line (D5, Depth Pass answer 3). Pure apart from `state`.
  * @param {string} line one strace line
@@ -72,9 +85,8 @@ function parseTraceLine(line, state, root) {
   const cm = /^([a-z_0-9]+)\((.*)$/s.exec(rest);
   if (!cm) return null;
   const [, name, tail] = cm;
-  const at = tail.lastIndexOf(') = ');
-  const args = at < 0 ? tail : tail.slice(0, at);
-  const ret = at < 0 ? null : /^(-?\d+)(?:<(.*?)>)?(?:\s|$)/.exec(tail.slice(at + 4));
+  const { args, result } = splitReturn(tail);
+  const ret = result === null ? null : /^(-?\d+)(?:<(.*?)>)?(?:\s|$)/.exec(result);
   const okRet = ret !== null && !ret[1].startsWith('-');
   if (name === 'fchdir') {
     const fm = /^\d+<(.*)>$/.exec(args);
@@ -82,7 +94,8 @@ function parseTraceLine(line, state, root) {
     return null;
   }
   const dm = /^(AT_FDCWD|\d+)(?:<([^>]*)>)?, /.exec(args);
-  const body = dm ? args.slice(dm[0].length) : args;
+  const rest1 = dm ? args.slice(dm[0].length) : args;
+  const body = name === 'mount' ? rest1.replace(NO_SOURCE_MOUNT, '') : rest1;
   if (dm && dm[1] === 'AT_FDCWD' && dm[2] && dm[2].startsWith('/')) state.set(pid, dm[2]);
   const sm = /^"((?:[^"\\]|\\.)*)"(\.\.\.)?/s.exec(body);
   if (!sm || sm[2]) return null;

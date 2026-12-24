@@ -5,11 +5,14 @@
 # without a .git) and `bin/affected-trace.sh` (D5, D6).
 # RED-proof (wave 4 report): cwd tracking dropped -> AM1c; listing rule widened to every path under the listed dir -> AM3, AM3b, AM3e, AM3f;
 # --traces accepts a red trace -> AM4b; checkMap skips selectors -> AM5; --check without the disk fallback -> AM5b;
-# checkMap without the unmapped_command loop -> AM5d here and MR1b in cases-mapreal.sh.
+# checkMap without the unmapped_command loop -> AM5d here and MR1b in cases-mapreal.sh;
+# splitReturn back to lastIndexOf(') = ') -> AM1l, AM1m, AM1o; NO_SOURCE_MOUNT replace dropped -> AM1p; the first mount argument
+# dropped for every type -> AM1q.
 
 AMMOD="$REPO_ROOT/_shared/lib/verify-affected-map.cjs"
 AMROOT=/tmp/claude-1000/sc/r
 # Real strace 6.19 lines (strace -f -qq -y -e trace=%file,fchdir -s 4096, recorded 2026-11-17 in /tmp/claude-1000/sc/r), "<name> <line>".
+# The last six (padchdir..bind) were recorded on 2026-12-24 inside the outer sandbox (bwrap, env -C, a file named "a) = 0").
 cat > "$WORK/am-lines.txt" <<'AMLINES'
 open 1040469 openat(AT_FDCWD</tmp/claude-1000/sc/r/sub>, "f", O_RDONLY|O_CLOEXEC) = 3</tmp/claude-1000/sc/r/sub/f>
 enoent 1040470 statx(AT_FDCWD</tmp/claude-1000/sc/r/sub>, "nope", AT_STATX_SYNC_AS_STAT, STATX_ALL, 0x7ffdc03109d0) = -1 ENOENT (No such file or directory)
@@ -22,6 +25,12 @@ chdir 1040468 chdir("/tmp/claude-1000/sc/r/sub") = 0
 sigchld 1040468 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=1040469, si_uid=1000, si_status=0, si_utime=0, si_stime=0} ---
 unfin 1040468 openat(AT_FDCWD</tmp/claude-1000/sc/r>, "t.sh", O_RDONLY <unfinished ...>
 resumed 1040468 <... openat resumed>) = 3</tmp/claude-1000/sc/r/t.sh>
+padchdir 7     chdir("/tmp")                     = 0
+newroot 7     mkdir("newroot", 0755)            = 0
+padfail 8     chdir("/nope")                    = -1 ENOENT (No such file or directory)
+paren 5     openat(AT_FDCWD</tmp/claude-1000/sc/r>, "a) = 0", O_RDONLY|O_CLOEXEC) = 3</tmp/claude-1000/sc/r/a) = 0>
+tmpfs 7     mount("tmpfs", "/tmp", "tmpfs", MS_NOSUID|MS_NODEV, NULL) = 0
+bind 7     mount("/tmp/claude-1000/sc/r/README.md", "/newroot/tmp/x", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
 AMLINES
 export AM_LINES="$WORK/am-lines.txt"
 
@@ -57,6 +66,15 @@ amcase "AM1i an unfinished line plus its resumed line parse as one call" 'p(L("u
 amcase "AM1j signal lines, exits and empty lines are not path events" 'return [p(L("sigchld")), p("1040468 +++ exited with 0 +++"), p("")]' '[null,null,null]'
 PT_OUT="$(sed -n 's/^\(open\|mkdir_other\|dir\) //p' "$AM_LINES" | sed -n '1p;1p;2p;3p' | node "$AMMOD" --parse-trace "$AMROOT")"
 [[ "$PT_OUT" == $'.\tD\n?\tmkdir\nsub/f\tF' ]] && ok "AM1k --parse-trace prints sorted, de-duplicated <rel>\t<kind> and ?\t<syscall> lines" || bad "AM1k --parse-trace output: $(printf '%s' "$PT_OUT" | tr '\n\t' '|~')"
+
+# AM1l..AM1q: strace pads short lines before "=", and a mount of a file system without a source file has a device name first.
+# The lines are recorded ones (am-lines above); only paths (and in AM1n the pid) are changed, the padding is the recorded one.
+amcase "AM1l a padded chdir out of the root: the next relative mkdir resolves there and is no event" 'p(L("padchdir")); return p(L("newroot"))' 'null'
+amcase "AM1m the same padded chdir into the root: the next relative mkdir is a repo path" 'p(L("padchdir").replace("/tmp", r + "/sub")); return p(L("newroot"))' '{"rel":"sub/newroot","kind":"F"}'
+amcase "AM1n a padded failed chdir is not recorded" 'p(L("padfail").replace("/nope", r + "/nope")); return p(L("newroot").replace(/^7/, "8"))' '{"unresolved":"mkdir"}'
+amcase "AM1o a \") = 0\" inside the return annotation does not cut the line: the annotated path wins over the argument" 'return p(L("paren").replace("\"a) = 0\"", "\"link\""))' '{"rel":"a) = 0","kind":"F"}'
+amcase "AM1p a tmpfs mount: the source name is no path, a target below the root counts" 'const a = p(L("tmpfs")); p(L("padchdir").replace("/tmp", r)); return [a, p(L("tmpfs").replace("\"/tmp\"", "\"sub/t\""))]' '[null,{"rel":"sub/t","kind":"F"}]'
+amcase "AM1q a bind mount (type NULL): the source below the root counts" 'return p(L("bind"))' '{"rel":"README.md","kind":"F"}'
 
 # AM2: candidateKeys
 amcase "AM2 candidate keys per D5; none for _shared/a1-tools.cjs" 'return m.candidateKeys(["_shared/lib/xprov-scope.cjs","_shared/lib/xprov-hook-rules.cjs","_shared/lib/io.cjs","skills/a1-fix/SKILL.md","skills/a1-fix/workflows/x.md","agents/a1-x.md",".a1/phases/p/PLAN.md","_shared/a1-tools.cjs","_shared/gates-registry.md","docs/adr/0001.md","docs/VISION.md","README.md","bin/run-suites.sh","_test-fixtures/a1-x/run-tests.sh","_test-fixtures/suite-groups.json"])' \
