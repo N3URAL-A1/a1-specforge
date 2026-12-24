@@ -11,6 +11,7 @@ const { spawn } = require('child_process');
 const { pickNext } = require('./verify-parallel.cjs');
 const { emitExit } = require('./emit-exit.cjs');
 
+const PARENT_PID = process.ppid; // the verify-parallel.cjs process that started this one; another parent means it died and this pool is an orphan
 const live = new Set(); // group runners that have not ended; ended with SIGTERM when this process is told to stop or exits early
 
 function parseResult(text) {
@@ -54,6 +55,7 @@ function runJobs(spec) {
   const done = [];
   return new Promise((resolve) => {
     const pump = () => {
+      if (process.ppid !== PARENT_PID) { stopAll(); process.exit(3); } // orphan pool: start nothing more
       for (let n = pickNext(pending, running, spec.workers, spec.never); n >= 0; n = pickNext(pending, running, spec.workers, spec.never)) {
         const [job] = pending.splice(n, 1);
         const entry = { id: job.id };

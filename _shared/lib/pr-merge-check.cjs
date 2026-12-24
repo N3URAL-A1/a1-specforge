@@ -303,6 +303,7 @@ function mergeCheck(opts) {
       host: record.host || null, skipped_on_host: record.skipped_on_host || null, ...(record.hints && record.hints.length > 0 ? { hints: record.hints } : {}),
       ...(record.base_side ? { base_side: record.base_side, base_pass_count: record.base_pass_count } : {}), ...(record.wrapper_files ? { wrapper_files: record.wrapper_files } : {}),
       ...(record.outer_sandbox ? { outer_sandbox: record.outer_sandbox } : {}),
+      ...(record.parallel ? { parallel: record.parallel } : {}), // spec 059 wave 19: {workers, used, reason} of the parallel first runs (lazy path without the base runner only)
       ...(record.env_red && record.env_red.length > 0 ? { env_red: record.env_red } : {}), ...(record.warnings && record.warnings.length > 0 ? { warnings: record.warnings } : {}),
     },
     ci_evidence: { used: ci.used, why: ci.why, checks: ci.checks },

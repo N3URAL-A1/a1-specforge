@@ -1,13 +1,14 @@
 'use strict';
-// Mutant arms of a1-verify-parallel (spec 059 wave 19, plan step 4: the fifteen mutants M1..M15). NOT part of the normal run (it starts the three
+// Mutant arms of a1-verify-parallel (spec 059 wave 19, plan step 4: the seventeen mutants M1..M17). NOT part of the normal run (it starts the three
 // check programs once per mutant, about 15 minutes in all). Run it by hand:
-//   A1_VP_MUTANTS=1 bash _test-fixtures/a1-verify-parallel/run-tests.sh            # all fifteen
+//   A1_VP_MUTANTS=1 bash _test-fixtures/a1-verify-parallel/run-tests.sh            # all seventeen
 //   A1_VP_MUTANTS=1 bash _test-fixtures/a1-verify-parallel/run-tests.sh M1 M10     # some
 // Each arm copies the tree under test (A1_FX_SHARED, default this checkout's _shared) into a private directory, applies ONE edit to the copy
 // (the needle must occur exactly once, else the arm FAILs and nothing is skipped silently), runs the named check program against the copy and
 // expects the named case to print a FAIL line (the mutant is killed). The live tree is never edited.
 // Mutants M3/M4 put extra runs into the pool (the retry or base run "inside the pool" as far as the pool can show it: a second run of each pool command
-// that starts while first runs are still going), M10 calls the pool before the destructive gate.
+// that starts while first runs are still going), M10 calls the pool before the destructive gate, M16/M17 edit pr-merge-check.cjs (the flag is not passed on,
+// `parallel` is not in the report) and are killed by the end-to-end case VP-KILL-CLI.
 
 const fs = require('fs');
 const path = require('path');
@@ -22,8 +23,8 @@ const PJ = 'verify-parallel.cjs';
 const MUTANTS = [
   { id: 'M1', name: 'settings read from the head', part: 'settings-checks', file: PJ, needle: 'cfg: baseSettings(project, baseSha),', repl: "cfg: baseSettings(project, 'HEAD'),", kills: ['VP-HEAD-IGNORED:'] },
   { id: 'M2', name: 'invalid settings run parallel (unknown id accepted)', part: 'settings-checks', file: PJ, needle: 'if (!p.pool.every((id) => known.has(id))) return INVALID;', repl: '', kills: ['VP-SET-UNKNOWNID:'] },
-  { id: 'M3', name: 'retry inside the pool (second runs in the pool, after the first)', part: 'settle-checks', file: PJ, needle: "return { raws: runPool(buildJobs(entries, 'h', ctx), d, ctx), info };", repl: "return { raws: runPool([...buildJobs(entries, 'h', ctx), ...buildJobs(entries, 'r', ctx)], d, ctx), info };", kills: ['VP-RETRY-ALONE:'] },
-  { id: 'M4', name: 'base inside the pool (extra runs ahead of the first runs)', part: 'settle-checks', file: PJ, needle: "return { raws: runPool(buildJobs(entries, 'h', ctx), d, ctx), info };", repl: "return { raws: runPool([...buildJobs(entries, 'b', ctx), ...buildJobs(entries, 'h', ctx)], d, ctx), info };", kills: ['VP-BASE-ALONE:'] },
+  { id: 'M3', name: 'retry inside the pool (second runs in the pool, after the first)', part: 'settle-checks', file: PJ, needle: "const pool = runPool(buildJobs(entries, 'h', ctx), d, ctx);", repl: "const pool = runPool([...buildJobs(entries, 'h', ctx), ...buildJobs(entries, 'r', ctx)], d, ctx);", kills: ['VP-RETRY-ALONE:'] },
+  { id: 'M4', name: 'base inside the pool (extra runs ahead of the first runs)', part: 'settle-checks', file: PJ, needle: "const pool = runPool(buildJobs(entries, 'h', ctx), d, ctx);", repl: "const pool = runPool([...buildJobs(entries, 'b', ctx), ...buildJobs(entries, 'h', ctx)], d, ctx);", kills: ['VP-BASE-ALONE:'] },
   { id: 'M5', name: 'a green retry replaces the red (new_flaky dropped)', part: 'settle-checks', file: 'verify-base.cjs', needle: "if (reason === null && flaky.some((i) => !flakyBase.includes(i))) reason = 'new_flaky';", repl: '', kills: ['VP-FLAKY-RED:'] },
   { id: 'M6', name: 'a missing result counts as passed', part: 'pool-checks', file: PJ, needle: 'const MISSING = Object.freeze({ spawnError: true });', repl: 'const MISSING = Object.freeze({ status: 0, signal: null, timedOut: false });', kills: ['VP-POOLDEAD:'] },
   { id: 'M7', name: 'results in finish order', part: 'settle-checks', file: PJ, needle: '(done || []).forEach((x) => { raws[x.key] = x.result; });', repl: '(done || []).forEach((x, n) => { raws[jobs[n].key] = x.result; });', kills: ['VP-EQUAL-GREEN:'] },
@@ -35,6 +36,8 @@ const MUTANTS = [
   { id: 'M13', name: 'same-command rule removed', part: 'pool-checks', file: PJ, needle: '!running.some((r) => r.id === j.id) && ', repl: '', kills: ['VP-SAMECMD:'] },
   { id: 'M14', name: 'the rest started together with the pool', part: 'pool-checks', file: PJ, needle: 'const entries = entriesOf(cmds, d.pool);', repl: 'const entries = entriesOf(cmds, [...new Set(cmds.map((c) => c.id))]);', kills: ['VP-ALONE-AFTER:'] },
   { id: 'M15', name: 'the bare path uses the pool', part: 'pool-checks', file: PJ, needle: "if (!input.hull) return serial('not_in_hull');", repl: '', kills: ['VP-PATHS-SERIAL (bare run'] },
+  { id: 'M16', name: 'serialSuites not passed on to runVerify', part: 'settle-checks', file: 'pr-merge-check.cjs', needle: ', serialSuites: opts.serialSuites === true });', repl: ' });', kills: ['VP-KILL-CLI:'] },
+  { id: 'M17', name: '`parallel` dropped from suites', part: 'settle-checks', file: 'pr-merge-check.cjs', needle: '...(record.parallel ? { parallel: record.parallel } : {}),', repl: '', kills: ['VP-KILL-CLI:'] },
 ];
 
 function apply(m, copy) {

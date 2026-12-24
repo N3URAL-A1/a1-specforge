@@ -2,7 +2,7 @@
 // a1-verify-parallel, part 2: the pool (spec 059 wave 19, FR-033, FR-036 paths). Black-box through the real runVerify (see scene.cjs).
 // Cases: VP-MAX, VP-ORDER-START, VP-ALONE-AFTER, VP-PAIR, VP-SAMECMD, VP-ONCE, VP-POOLDEAD, VP-GATES-FIRST (three parts),
 // VP-PATHS-SERIAL (bare, eager, wrapper, and the per-command hull through the real `decide`).
-// Mutants (see mutants.sh): M3/M4 extra runs inside the pool -> VP-ONCE; M6 a missing result counts as passed -> VP-POOLDEAD;
+// Mutants (see mutants.cjs): M3/M4 extra runs inside the pool (retry, base) -> settle-checks VP-RETRY-ALONE / VP-BASE-ALONE; M6 a missing result counts as passed -> VP-POOLDEAD;
 // M9 the pair rule removed -> VP-PAIR; M10 the pool before the gates -> VP-GATES-FIRST; M12 the worker limit ignored -> VP-MAX;
 // M13 the same-command rule removed -> VP-SAMECMD; M14 the rest started with the pool -> VP-ALONE-AFTER; M15 a bare run uses the pool -> VP-PATHS-SERIAL.
 
@@ -13,20 +13,28 @@ const T = require('./scene.cjs');
 const named = (ids, ms, extra = {}) => ids.map((id) => ({ id, ms, ...extra }));
 const POLL_MS = 200;
 const POLL_TRIES = 25;
+const OVERLAP_MS = 1500; // an overlap case needs runs long against the start skew of a loaded host
 
 T.test('VP-MAX: workers 3, six pool commands: exactly three at once, never more', () => {
   const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
-  const r = T.run(T.mkScene('vp-max', { commands: named(ids, 600), parallel: { workers: 3, pool: ids } }));
+  const r = T.run(T.mkScene('vp-max', { commands: named(ids, OVERLAP_MS), parallel: { workers: 3, pool: ids } }));
   T.expect(r.rc === 0 && r.rec.verdict === 'pass' && r.rec.parallel.used === true, `rc=${r.rc} verdict=${r.rec.verdict} parallel=${JSON.stringify(r.rec.parallel)} error=${r.rec.error}`);
   T.expect(T.maxConc(r.ev) === 3, `want 3 at once, saw ${T.maxConc(r.ev)}`);
 });
 
-T.test('VP-ORDER-START: the first runs start in the order of the pool list, not of the plan', () => {
+T.test('VP-ORDER-START: the first runs start in the order of the pool list, not of the plan (pickNext, then the real start sequence)', () => {
+  const { pickNext, entriesOf } = require(path.join(T.LIB, 'verify-parallel.cjs'));
   const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
-  const r = T.run(T.mkScene('vp-order', { commands: named(ids, 500), parallel: { workers: 3, pool: ['f', 'e', 'd', 'c', 'b', 'a'] } }));
+  const poolOrder = ['f', 'e', 'd', 'c', 'b', 'a'];
+  const pending = entriesOf(ids.map((id) => ({ id })), poolOrder).map((e) => ({ id: e.cmd.id }));
+  const picked = [];
+  while (pending.length > 0) { picked.push(pending.splice(pickNext(pending, [], 3, []), 1)[0].id); }
+  T.expect(picked.join(',') === 'f,e,d,c,b,a', `pickNext must hand out the pool order, got ${picked.join(',')}`);
+  const r = T.run(T.mkScene('vp-order', { commands: named(ids, OVERLAP_MS), parallel: { workers: 2, pool: poolOrder } }));
   const byStart = r.ev.filter((e) => e.k === 'S').sort((x, y) => x.t - y.t).map((e) => e.id);
   T.expect(byStart.length === 6, `want 6 starts, saw ${byStart.join(',')}`);
-  T.expect(byStart.slice(0, 3).sort().join(',') === 'd,e,f', `the first three starts must be f, e, d; saw ${byStart.join(',')}`);
+  const pairs = [0, 2, 4].map((i) => byStart.slice(i, i + 2).sort().join(''));
+  T.expect(pairs.join(',') === 'ef,cd,ab', `with 2 workers the starts must go f,e then d,c then b,a; saw ${byStart.join(',')}`);
 });
 
 T.test('VP-ALONE-AFTER: commands outside the pool start only after every pool command ended, and run one after the other', () => {
@@ -67,7 +75,7 @@ function alive(pid) {
 function sleep(ms) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
 
 T.test('VP-POOLDEAD: the pool process is killed in the middle: spawn_failed, exit 2, nothing runs on, no suite process is left', () => {
-  const commands = [{ id: 'k', ms: 600, mode: 'killpool' }, { id: 'h1', ms: 8000, mode: 'hang' }, { id: 'h2', ms: 8000, mode: 'hang' }, { id: 'z', ms: 100 }];
+  const commands = [{ id: 'n0', ms: 100 }, { id: 'k', ms: 600, mode: 'killpool' }, { id: 'h1', ms: 8000, mode: 'hang' }, { id: 'h2', ms: 8000, mode: 'hang' }, { id: 'z', ms: 100 }];
   const r = T.run(T.mkScene('vp-pooldead', { commands, parallel: { workers: 3, pool: ['k', 'h1', 'h2'] } }));
   const pids = fs.readFileSync(path.join(r.log, 'pids.log'), 'utf8').split('\n').filter(Boolean).map((l) => Number(l.split(' ')[1]));
   let left = pids.filter(alive);
@@ -75,6 +83,7 @@ T.test('VP-POOLDEAD: the pool process is killed in the middle: spawn_failed, exi
   for (const pid of left) { try { process.kill(pid, 'SIGKILL'); } catch (_e) { /* ended meanwhile */ } } // the case started them: it stops them, whatever the verdict
   T.expect(r.rc === 2 && r.rec.error === 'spawn_failed', `want exit 2 spawn_failed, got rc=${r.rc} ${JSON.stringify(r.rec).slice(0, 200)}`);
   T.expect(T.times(r.ev, 'S', 'z').length === 0, 'z ran although the run ended with spawn_failed');
+  T.expect(T.times(r.ev, 'S', 'n0').length === 0, 'n0 (plan index 0, outside the pool) ran although the pool was dead');
   T.expect(pids.length >= 3 && left.length === 0, `${left.length} suite process(es) were still alive ${POLL_TRIES * POLL_MS} ms after the run`);
 });
 

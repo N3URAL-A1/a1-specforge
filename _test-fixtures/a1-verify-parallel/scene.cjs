@@ -169,6 +169,38 @@ function run(scene, o = {}) {
   return { rc: r.status, rec, err: r.stderr, log, ev: readEvents(log), order };
 }
 
+const GH_STUB = `#!/usr/bin/env bash
+case "$1 $2" in
+  "pr view")
+    case "$*" in
+      *headRefOid*) printf '{"headRefOid":"%s"}\\n' "$(git rev-parse HEAD)" ;;
+      *createdAt*) printf '{"body":"","createdAt":"2026-01-01T00:00:00Z"}\\n' ;;
+      *) printf '{"baseRefName":"main"}\\n' ;;
+    esac ;;
+  "pr checks") printf '[{"name":"test","bucket":"pass","state":"SUCCESS"}]\\n' ;;
+  *) echo "unexpected gh args: $*" >&2; exit 9 ;;
+esac
+`;
+const CLOCK_PIN = path.join(REPO, '_test-fixtures', 'a1-pr-merge-check', 'clock-pin.cjs');
+
+/**
+ * Runs the real `a1-tools pr merge-check` (the tree under test) on a scene, with a bash stub for gh (A1_GH_BIN; no network, no real gh), in the hull,
+ * on the lazy path (the scene has no runner files at the base, so the runner path falls back to it). args: more flags, e.g. ['--serial-suites'].
+ * @returns {{rc: number|null, report: object|null, err: string, log: string, ev: object[]}} report = the one JSON line of stdout (null when none)
+ */
+function runMergeCheck(scene, args = []) {
+  const log = mkWork('mc-log');
+  const gh = path.join(mkWork('mc-gh'), 'gh');
+  fs.writeFileSync(gh, GH_STUB, { mode: 0o755 });
+  const env = { ...process.env, A1_GH_BIN: gh, A1_OUTER_SANDBOX: '1', A1_VP_LOG: log, HOME: mkWork('mc-home'), NODE_OPTIONS: `--require=${CLOCK_PIN}`,
+    A1_VERIFY_LOCK_DIR: path.join(mkWork('mc-lock'), 'lock'), A1_VERIFY_LOCK_WAIT_MS: '20000', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' };
+  for (const k of ['A1_VERIFY_LOCK_TOKEN', 'A1_VAULT_ROOT', 'A1_VERIFY_SPAWN_LOG']) delete env[k];
+  const r = cp.spawnSync(process.execPath, [path.join(SHARED, 'a1-tools.cjs'), 'pr', 'merge-check', '--pr', '7', '--base', 'main', '--phase', 'fx-w19', ...args], { encoding: 'utf8', env, cwd: scene.dir, timeout: RUN_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 });
+  let report = null;
+  try { report = JSON.parse(r.stdout); } catch (_e) { report = null; }
+  return { rc: r.status, report, err: String(r.stderr).slice(0, 400), log, ev: readEvents(log) };
+}
+
 const times = (ev, k, id) => ev.filter((e) => e.k === k && (id === undefined || e.id === id)).map((e) => e.t);
 /** Highest number of runs alive at once (over `ids`, or all). At equal times an end counts before a start. */
 function maxConc(ev, ids) {
@@ -192,4 +224,4 @@ function strip(v) {
   return v;
 }
 
-module.exports = { SHARED, LIB, REPO, KEEP, test, expect, pass, fail, finish, mkScene, run, times, maxConc, firstRunsEnd, strip, mkWork };
+module.exports = { runMergeCheck, SHARED, LIB, REPO, KEEP, test, expect, pass, fail, finish, mkScene, run, times, maxConc, firstRunsEnd, strip, mkWork };

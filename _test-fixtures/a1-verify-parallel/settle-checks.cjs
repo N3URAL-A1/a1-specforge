@@ -3,19 +3,21 @@
 // Black-box through the real runVerify (see scene.cjs). A parallel run and a `serialSuites` run of the same tree must give the same report:
 // same ids, order and fields, except times and the `parallel` field.
 // Cases: VP-EQUAL-GREEN, VP-EQUAL-RED, VP-EQUAL-TIMEOUT, VP-EQUAL-KILL, VP-EQUAL-FLAKY, VP-FLAKY-RED, VP-BASERED, VP-BASE-ALONE, VP-RETRY-ALONE,
-// VP-REAL-RED-10, VP-KILL-CONST, VP-KILL-FLAG, VP-KILL-CLI, VP-KILL-ONEWORKER, VP-ROLLBACK-1LINE, VP-LINES.
-// Mutants (see mutants.sh): M3 retry inside the pool -> VP-RETRY-ALONE; M4 base inside the pool -> VP-BASE-ALONE; M5 a green retry replaces the red
-// -> VP-FLAKY-RED; M7 results in finish order -> VP-EQUAL-GREEN; M11 the constant ignored -> VP-KILL-CONST.
+// VP-REAL-RED-10, VP-KILL-CONST, VP-KILL-FLAG, VP-KILL-CLI (end to end through pr merge-check), VP-KILL-ONEWORKER, VP-ROLLBACK-1LINE, VP-LINES.
+// Mutants (see mutants.cjs): M3 retry inside the pool -> VP-RETRY-ALONE; M4 base inside the pool -> VP-BASE-ALONE; M5 a green retry replaces the red
+// -> VP-FLAKY-RED; M7 results in finish order -> VP-EQUAL-GREEN; M11 the constant ignored -> VP-KILL-CONST;
+// M16 serialSuites not passed on by pr-merge-check.cjs -> VP-KILL-CLI; M17 `parallel` dropped from suites -> VP-KILL-CLI.
 
 const fs = require('fs');
 const path = require('path');
 const T = require('./scene.cjs');
 
 const REAL_RED_RUNS = 10;
-const SLOW_MS = 700;
-const MIN_SLOW_MS = 500;
+const SLOW_MS = 1500;
+const MIN_SLOW_MS = 1200; // lower bound only: a loaded host makes runs longer, never shorter
 const LIMITS = Object.freeze({ 'verify-parallel.cjs': 260, 'verify-parallel-pool.cjs': 180, 'verify-run.cjs': 788 });
 const HARD_LIMIT = 800;
+const HANG_TIMEOUT_MS = 2500; // the hanging command is ended by its own limit; the case checks the result, not the time
 
 const named = (ids, ms, extra = {}) => ids.map((id) => ({ id, ms, ...extra }));
 const IDS4 = ['a', 'b', 'c', 'd'];
@@ -40,7 +42,7 @@ T.test('VP-EQUAL-GREEN: green tree: same report as the serial run, and every dur
   T.expect(par.rec.verdict === 'pass', `verdict=${par.rec.verdict}`);
   T.expect(par.rec.commands.map((c) => c.id).join(',') === 'slow,q1,q2,q3', `plan order lost: ${par.rec.commands.map((c) => c.id).join(',')}`);
   const [slow, ...quick] = par.rec.commands;
-  T.expect(slow.duration_ms >= MIN_SLOW_MS && quick.every((c) => c.duration_ms < MIN_SLOW_MS), `durations of the wrong commands: ${par.rec.commands.map((c) => `${c.id}=${c.duration_ms}`).join(' ')}`);
+  T.expect(slow.duration_ms >= MIN_SLOW_MS && quick.every((c) => c.duration_ms < slow.duration_ms), `durations of the wrong commands: ${par.rec.commands.map((c) => `${c.id}=${c.duration_ms}`).join(' ')}`);
 });
 
 T.test('VP-EQUAL-RED: a command red on the head only: same red report as the serial run', () => {
@@ -50,7 +52,7 @@ T.test('VP-EQUAL-RED: a command red on the head only: same red report as the ser
 });
 
 T.test('VP-EQUAL-TIMEOUT: a command that hangs keeps its own time limit: same timed_out report as the serial run', () => {
-  const commands = [{ id: 'a', ms: 100, mode: 'hangOnBroken', timeoutMs: 900 }, ...named(['b', 'c', 'd'], 150)];
+  const commands = [{ id: 'a', ms: 100, mode: 'hangOnBroken', timeoutMs: HANG_TIMEOUT_MS }, ...named(['b', 'c', 'd'], 150)];
   const { par } = equalRuns(T.mkScene('vp-eq-timeout', { commands, parallel: pool4, headBroken: true }));
   T.expect(par.rec.commands[0].timed_out === true && par.rec.commands[0].reason === 'timeout', `a: ${JSON.stringify(par.rec.commands[0]).slice(0, 300)}`);
 });
@@ -124,11 +126,21 @@ function noOverlap(label, reason, scene, o) {
 const four = (label, parallel) => () => T.mkScene(label, { commands: named(IDS4, 250), parallel });
 
 noOverlap('VP-KILL-FLAG: serialSuites (--serial-suites): no overlap, reason serial_requested', 'serial_requested', four('vp-kill-flag', pool4), { opts: { serialSuites: true } });
-T.test('VP-KILL-CLI: pr merge-check accepts --serial-suites (a missing --pr is the only complaint) and the help names it', () => {
-  const r = require('child_process').spawnSync(process.execPath, [path.join(T.SHARED, 'a1-tools.cjs'), 'pr', 'merge-check', '--serial-suites'], { encoding: 'utf8' });
-  const out = `${r.stdout}${r.stderr}`;
-  T.expect(r.status !== 0 && out.includes('--pr <number> is required'), `--serial-suites is not accepted as a flag: ${out.slice(0, 200)}`);
-  T.expect(require(path.join(T.LIB, 'help-merge-check.cjs')).MERGE_CHECK_HELP.includes('--serial-suites'), 'the help does not name --serial-suites');
+T.test('VP-KILL-CLI: through the real pr merge-check: suites.parallel is reported, and --serial-suites gives serial_requested with no overlap', () => {
+  const ids = ['a', 'b', 'c'];
+  const scene = T.mkScene('vp-kill-cli', { commands: named(ids, 1500), parallel: { workers: 3, pool: ids } });
+  const par = T.runMergeCheck(scene);
+  T.expect(par.report !== null, `no report: rc=${par.rc} ${par.err}`);
+  const p = par.report.suites.parallel;
+  T.expect(p && p.used === true && p.reason === 'pool' && p.workers === 3, `without the flag: suites.parallel=${JSON.stringify(p)} rc=${par.rc}`);
+  T.expect(T.maxConc(par.ev) >= 2, `without the flag the commands must overlap, saw ${T.maxConc(par.ev)} at once`);
+  const ser = T.runMergeCheck(scene, ['--serial-suites']);
+  T.expect(ser.report !== null, `no report with the flag: rc=${ser.rc} ${ser.err}`);
+  const s = ser.report.suites.parallel;
+  T.expect(s && s.used === false && s.reason === 'serial_requested', `with --serial-suites: suites.parallel=${JSON.stringify(s)} rc=${ser.rc}`);
+  T.expect(T.times(ser.ev, 'S').length === 3 && T.maxConc(ser.ev) === 1, `with --serial-suites: ${T.times(ser.ev, 'S').length} starts, ${T.maxConc(ser.ev)} at once (want 3 and 1)`);
+  const help = require(path.join(T.LIB, 'help-merge-check.cjs')).MERGE_CHECK_HELP;
+  T.expect(help.includes('--serial-suites') && help.includes('suites.parallel'), 'the help must name --serial-suites and suites.parallel');
 });
 
 noOverlap('VP-KILL-ONEWORKER: workers 1 on the base: no overlap, reason one_worker', 'one_worker', four('vp-kill-one', { workers: 1, pool: IDS4 }), {});

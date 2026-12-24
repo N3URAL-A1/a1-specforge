@@ -8,17 +8,18 @@
 #   settle-checks.cjs    the report equals the serial report, base and retry alone, red stays red, kill switches (VP-EQUAL-*, VP-FLAKY-RED, VP-BASERED,
 #                        VP-BASE-ALONE, VP-RETRY-ALONE, VP-REAL-RED-10, VP-KILL-*, VP-ROLLBACK-1LINE, VP-LINES)
 # scene.cjs holds the shared helpers: a git scene with stub commands that write start and end times (no real suite is started), the child that calls
-# runVerify, the timeline maths. The three programs run side by side; the cases use lower bounds for times so a loaded host does not turn them red.
+# runVerify, the timeline maths. The three programs run side by side; the cases use long stub times and compare relative durations (lower bounds only) so a loaded host does not turn them red.
 #
 # Red against the base archive: A1_FX_SHARED=<git archive of the base>/_shared bash run-tests.sh (the tests are the new ones, the tree is the old one):
 # the library files are missing and no report has a `parallel` field, so every case that needs the pool or the field goes red.
 #
-# Mutants: M1..M15 of the plan (step 4), one edit each on a copy of _shared, see mutants.cjs for the table (needle, edit, the case that must go red):
-#   A1_VP_MUTANTS=1 bash _test-fixtures/a1-verify-parallel/run-tests.sh [M1 M2 ...]      (about 15 minutes for all, not part of the normal run)
+# Mutants: M1..M17 (M1..M15 of the plan step 4, M16/M17 of the review round), one edit each on a copy of _shared, see mutants.cjs for the table (needle, edit, the case that must go red):
+#   A1_VP_MUTANTS=1 bash _test-fixtures/a1-verify-parallel/run-tests.sh [M1 M2 ...]      (about 17 minutes for all, not part of the normal run)
 #   M1 head settings -> VP-HEAD-IGNORED | M2 invalid settings parallel -> VP-SET-UNKNOWNID | M3 retry in pool -> VP-RETRY-ALONE | M4 base in pool -> VP-BASE-ALONE
 #   M5 green retry replaces red -> VP-FLAKY-RED | M6 missing result passes -> VP-POOLDEAD | M7 finish order -> VP-EQUAL-GREEN | M8 unnamed joins pool -> VP-NEWSUITE-ALONE
 #   M9 pair rule gone -> VP-PAIR | M10 pool before gates -> VP-GATES-FIRST | M11 constant ignored -> VP-KILL-CONST | M12 worker limit ignored -> VP-MAX
 #   M13 same-command rule gone -> VP-SAMECMD | M14 rest with the pool -> VP-ALONE-AFTER | M15 bare path uses the pool -> VP-PATHS-SERIAL
+#   M16 serialSuites not passed on by pr-merge-check.cjs -> VP-KILL-CLI | M17 `parallel` dropped from suites -> VP-KILL-CLI
 # M12..M15 guard cases that are green on the base too (everything is serial there), M11 is red on the base only through the missing file.
 #
 # Not named run*.sh siblings on purpose: scene.cjs, *-checks.cjs and mutants.cjs are helpers, the runner picks only this file.

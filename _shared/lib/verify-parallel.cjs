@@ -24,6 +24,8 @@ const HULL_ENV = 'A1_OUTER_SANDBOX';
 const GROUP_RUNNER_FLAG = '--group-runner';
 const KILL_GRACE_MS = 10 * 1000; // the grace verify-run.cjs gives a group runner that does not answer after its time limit
 const MAX_POOL_OUT_BYTES = 64 * 1024 * 1024;
+const MAX_SPAWN_TIMEOUT_MS = 2 ** 31 - 1; // the largest timeout spawnSync takes
+const STDERR_TAIL_CHARS = 300;
 const POOL_FILE = path.join(__dirname, 'verify-parallel-pool.cjs');
 const RUNNER_FILE = path.join(__dirname, 'verify-run.cjs');
 const MISSING = Object.freeze({ spawnError: true }); // a command without a result is a command that could not start (spawn_failed, exit 2), never a pass
@@ -123,17 +125,22 @@ function reapGroupRunners(pidFile) {
 
 /**
  * Starts the pool child, waits for it and returns the raw results by job key (a sparse array). A job without a result gets MISSING.
- * @returns {object[]} raw group-runner results ({status, signal, timedOut, hardKilled, durationMs} or {spawnError: true}), indexed by key
+ * The parent ends the pool after the sum of the job time limits plus one grace per job (a pool that hangs ends in the MISSING path).
+ * @returns {{raws: object[], died: string|null}} raws: raw group-runner results ({status, signal, timedOut, hardKilled, durationMs} or {spawnError: true}),
+ *   indexed by key; died: why the pool gave no result at all (signal, status, stderr tail), null when it answered
  */
 function runPool(jobs, d, ctx) {
   const pidFile = path.join(ctx.tmp, 'pool-pids');
   const spec = { workers: d.workers, never: d.never, runnerFile: RUNNER_FILE, flag: GROUP_RUNNER_FLAG, killGraceMs: KILL_GRACE_MS, pidFile, jobs };
-  const r = spawnSync(process.execPath, [POOL_FILE], { input: JSON.stringify(spec), encoding: 'utf8', shell: false, stdio: ['pipe', 'pipe', 'ignore'], maxBuffer: MAX_POOL_OUT_BYTES, env: ctx.env });
+  const limit = Math.min(MAX_SPAWN_TIMEOUT_MS, jobs.reduce((sum, j) => sum + j.timeoutMs + KILL_GRACE_MS, 0));
+  const r = spawnSync(process.execPath, [POOL_FILE], { input: JSON.stringify(spec), encoding: 'utf8', shell: false, stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: MAX_POOL_OUT_BYTES, env: ctx.env, timeout: limit, killSignal: 'SIGKILL' });
   const done = parseDone(r.stdout);
   if (done === null) reapGroupRunners(pidFile);
   const raws = [];
   (done || []).forEach((x) => { raws[x.key] = x.result; });
-  return jobs.reduce((acc, j) => { acc[j.key] = acc[j.key] || MISSING; return acc; }, raws);
+  const tail = String(r.stderr || '').trim().slice(-STDERR_TAIL_CHARS);
+  const died = done !== null ? null : `pool process died (signal ${r.signal || 'none'}, status ${r.status === null ? 'none' : r.status}${r.error ? `, ${r.error.code || r.error.message}` : ''}${tail ? `, stderr tail: ${tail}` : ''})`;
+  return { raws: jobs.reduce((acc, j) => { acc[j.key] = acc[j.key] || MISSING; return acc; }, raws), died };
 }
 
 /** The base commit's .a1/verify.json as an object; null when absent or not parseable (an unparseable file already stopped the run as bad_config). */
@@ -160,7 +167,10 @@ function firstRuns(project, basePlan, headPlan, baseSha, ctx) {
   const info = { workers: d.workers, used: d.used, reason: d.reason };
   if (!d.used) return { raws: [], info };
   const entries = entriesOf(cmds, d.pool);
-  return { raws: runPool(buildJobs(entries, 'h', ctx), d, ctx), info };
+  const pool = runPool(buildJobs(entries, 'h', ctx), d, ctx);
+  // A dead pool ends the run here, before any command outside the pool starts (a MISSING result is never a pass).
+  if (pool.died !== null && pool.raws.some((x) => x.spawnError === true)) throw new vb.VerifyError('spawn_failed', pool.died);
+  return { raws: pool.raws, info };
 }
 
 module.exports = { VERIFY_PARALLEL_ENABLED, checkSettings, decide, pickNext, entriesOf, buildJobs, runPool, firstRuns };
