@@ -23,10 +23,14 @@ const SETTINGS_KEYS = Object.freeze(['workers', 'pool', 'never_together']);
 const HULL_ENV = 'A1_OUTER_SANDBOX';
 const GROUP_RUNNER_FLAG = '--group-runner';
 const KILL_GRACE_MS = 10 * 1000; // the grace verify-run.cjs gives a group runner that does not answer after its time limit
-const REAP_GRACE_MS = 1000; // a stopped or stuck group runner gets SIGCONT and SIGTERM (its handler ends the suite's process group); after this wait it gets SIGKILL
+const REAP_WAIT_MS = 5000; // a stopped or stuck group runner gets SIGTERM then SIGCONT (its handler ends the suite's process group); after this wait it and its suite groups get SIGKILL
+const REAP_POLL_MS = 100;
+const PS_TIMEOUT_MS = 5000; // no `ps` call of the reaper may block the parent
+const MAX_PID_FILE_BYTES = 4096;
 const MAX_POOL_OUT_BYTES = 64 * 1024 * 1024;
 const MAX_SPAWN_TIMEOUT_MS = 2 ** 31 - 1; // the largest timeout spawnSync takes
 const STDERR_TAIL_CHARS = 300;
+const ARGV_CHARS = 200;
 const POOL_FILE = path.join(__dirname, 'verify-parallel-pool.cjs');
 const RUNNER_FILE = path.join(__dirname, 'verify-run.cjs');
 const MISSING = Object.freeze({ spawnError: true }); // a command without a result is a command that could not start (spawn_failed, exit 2), never a pass
@@ -110,26 +114,56 @@ function parseDone(text) {
 }
 
 function isGroupRunner(pid) {
-  const r = spawnSync('ps', ['-o', 'args=', '-p', String(pid)], { encoding: 'utf8', shell: false });
+  const r = spawnSync('ps', ['-o', 'args=', '-p', String(pid)], { encoding: 'utf8', shell: false, timeout: PS_TIMEOUT_MS });
   return r.status === 0 && r.stdout.includes(GROUP_RUNNER_FLAG) && r.stdout.includes(RUNNER_FILE);
 }
 
 const sleepMs = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const signalPid = (pid, sig) => { try { process.kill(pid, sig); } catch (_e) { /* ended on its own in the meantime */ } };
 
+/** The direct children of `runnerPid` that lead their own process group (pgid == pid): the suite the group runner started detached. */
+function suiteGroupsOf(runnerPid) {
+  const r = spawnSync('ps', ['-A', '-o', 'pid=,ppid=,pgid='], { encoding: 'utf8', shell: false, timeout: PS_TIMEOUT_MS });
+  if (r.status !== 0) return [];
+  return r.stdout.split('\n').map((l) => l.trim().split(/\s+/).map(Number)).filter(([pid, ppid, pgid]) => pid > 1 && ppid === runnerPid && pgid === pid).map(([pid]) => pid);
+}
+
+/**
+ * Last resort for a group runner that did not end on SIGTERM (frozen again, stuck): SIGKILL of the suite groups it leads and of the runner itself.
+ * Only after `ps` shows a group runner of this tree under `pid`, re-checked after the child list was read (a SIGKILLed runner cannot kill its suite's group).
+ * @returns {boolean} true when the identity held and the signals went out
+ */
+function killRunnerTree(pid) {
+  if (!isGroupRunner(pid)) return false;
+  const groups = suiteGroupsOf(pid);
+  if (!isGroupRunner(pid)) return false;
+  for (const g of groups) signalPid(-g, 'SIGKILL');
+  signalPid(pid, 'SIGKILL');
+  return true;
+}
+
+/** The pids of the pool's pid file: a regular file (no link, FIFO or device) of at most MAX_PID_FILE_BYTES, unique, at most `max` of them; [] otherwise. */
+function readRunnerPids(pidFile, max) {
+  try {
+    const st = fs.lstatSync(pidFile);
+    if (!st.isFile() || st.size > MAX_PID_FILE_BYTES) return [];
+    const pids = fs.readFileSync(pidFile, 'utf8').split('\n').map(Number).filter((n) => Number.isInteger(n) && n > 1);
+    return [...new Set(pids)].slice(0, max);
+  } catch (_e) { return []; } // no file: the pool died before its first start
+}
+
 /**
  * The pool died or hung: its group runners are not children of anything that watches them. Ends each one still alive. Only pids the pool wrote to
  * its pid file, and only while `ps` still shows a group runner of this tree under that pid (no pattern, no reused pid).
- * SIGCONT first (a runner frozen by SIGSTOP takes no signal before), SIGTERM (its handler kills the suite's process group), after REAP_GRACE_MS SIGKILL.
+ * SIGTERM (the handler of a runner kills the suite's process group), then SIGCONT (a runner frozen by SIGSTOP takes no signal before it);
+ * after REAP_WAIT_MS what is still there gets SIGKILL, with its suite groups (killRunnerTree).
  */
-function reapGroupRunners(pidFile) {
-  let text = '';
-  try { text = fs.readFileSync(pidFile, 'utf8'); } catch (_e) { return; } // no file: the pool died before its first start
-  const runners = text.split('\n').map(Number).filter((n) => Number.isInteger(n) && n > 1 && isGroupRunner(n));
+function reapGroupRunners(pidFile, maxPids) {
+  const runners = readRunnerPids(pidFile, maxPids).filter(isGroupRunner);
   if (runners.length === 0) return;
   for (const pid of runners) { signalPid(pid, 'SIGTERM'); signalPid(pid, 'SIGCONT'); }
-  sleepMs(REAP_GRACE_MS);
-  for (const pid of runners) if (isGroupRunner(pid)) signalPid(pid, 'SIGKILL');
+  for (let waited = 0; waited < REAP_WAIT_MS && runners.some(isGroupRunner); waited += REAP_POLL_MS) sleepMs(REAP_POLL_MS);
+  for (const pid of runners) killRunnerTree(pid);
 }
 
 /**
@@ -138,7 +172,9 @@ function reapGroupRunners(pidFile) {
  */
 function poolLimit(jobs, d) {
   const per = (j) => j.timeoutMs + KILL_GRACE_MS;
-  const serializes = d.never.length > 0 || new Set(jobs.map((j) => j.id)).size !== jobs.length;
+  const ids = new Set(jobs.map((j) => j.id));
+  const relevantNever = d.never.filter(([x, y]) => ids.has(x) && ids.has(y)); // a pair with a command that is not in this pool serializes nothing
+  const serializes = relevantNever.length > 0 || ids.size !== jobs.length;
   const limit = serializes ? jobs.reduce((sum, j) => sum + per(j), 0) : Math.ceil(jobs.length / d.workers) * Math.max(...jobs.map(per));
   return Math.min(MAX_SPAWN_TIMEOUT_MS, limit);
 }
@@ -157,7 +193,7 @@ function runPool(jobs, d, ctx) {
   const r = spawnSync(process.execPath, [POOL_FILE], { input: JSON.stringify(spec), encoding: 'utf8', shell: false, stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: MAX_POOL_OUT_BYTES, env: ctx.env, timeout: limit, killSignal: 'SIGKILL' });
   const clean = r.status === 0 && !r.signal && !r.error;
   const done = clean ? parseDone(r.stdout) : null;
-  if (done === null) reapGroupRunners(pidFile);
+  if (done === null) reapGroupRunners(pidFile, jobs.length);
   const raws = [];
   (done || []).forEach((x) => { raws[x.key] = x.result; });
   const tail = String(r.stderr || '').trim().slice(-STDERR_TAIL_CHARS).replace(/[\u0000-\u001f\u007f-\u009f]/g, '?'); // no control character of a suite's stderr reaches the terminal
@@ -171,6 +207,9 @@ function baseSettings(project, baseSha) {
   if (text === null) return null;
   try { return JSON.parse(text); } catch (_e) { return null; }
 }
+
+const printable = (text) => String(text).replace(/[\u0000-\u001f\u007f-\u009f]/g, '?');
+const lostMessage = (cmd) => `pool command ${cmd.id} (${printable(cmd.argv.join(' ')).slice(0, ARGV_CHARS)}) gave no result: unknown runner or not executable, or its group runner was killed`;
 
 /**
  * The hook of verify-run.cjs lazyHeadSide: runs the first runs of the pool commands side by side and returns them as raw results
@@ -192,8 +231,8 @@ function firstRuns(project, basePlan, headPlan, baseSha, ctx) {
   const pool = runPool(buildJobs(entries, 'h', ctx), d, ctx);
   // A dead pool or any pool command without a result ends the run here, before any command outside the pool starts (a MISSING result is never a pass).
   const lost = entries.find((e) => pool.raws[e.index].spawnError === true);
-  if (lost !== undefined) throw new vb.VerifyError('spawn_failed', pool.died || `pool command ${lost.cmd.id} gave no result (its group runner could not start or was killed)`);
+  if (lost !== undefined) throw new vb.VerifyError('spawn_failed', pool.died || lostMessage(lost.cmd));
   return { raws: pool.raws, info };
 }
 
-module.exports = { VERIFY_PARALLEL_ENABLED, checkSettings, decide, pickNext, entriesOf, buildJobs, runPool, firstRuns };
+module.exports = { VERIFY_PARALLEL_ENABLED, checkSettings, decide, pickNext, entriesOf, buildJobs, runPool, firstRuns, killRunnerTree };

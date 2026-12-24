@@ -8,7 +8,7 @@
 
 const fs = require('fs');
 const { spawn } = require('child_process');
-const { pickNext } = require('./verify-parallel.cjs');
+const { pickNext, killRunnerTree } = require('./verify-parallel.cjs');
 const { emitExit } = require('./emit-exit.cjs');
 
 const PARENT_PID = process.ppid; // the verify-parallel.cjs process that started this one; another parent means it died and this pool is an orphan
@@ -40,7 +40,7 @@ function startJob(job, spec, onDone) {
     live.delete(child);
     onDone(job, parseResult(out), Date.now() - t0);
   };
-  const guard = setTimeout(() => child.kill('SIGKILL'), job.timeoutMs + spec.killGraceMs);
+  const guard = setTimeout(() => { if (!killRunnerTree(child.pid)) child.kill('SIGKILL'); }, job.timeoutMs + spec.killGraceMs); // the runner and the suite groups it leads; the plain kill when the identity check fails
   child.stdout.setEncoding('utf8');
   child.stdout.on('data', (c) => { out += c; });
   child.stdin.on('error', () => { /* the runner ended before it read its spec: finish() reports it as a command that cannot start */ });
@@ -75,7 +75,7 @@ function runJobs(spec) {
 
 function stopAll() {
   for (const child of live) {
-    try { child.kill('SIGTERM'); } catch (_e) { /* already gone */ }
+    try { child.kill('SIGTERM'); child.kill('SIGCONT'); } catch (_e) { /* already gone */ } // SIGCONT: a runner frozen by SIGSTOP takes the SIGTERM only after it
   }
 }
 
