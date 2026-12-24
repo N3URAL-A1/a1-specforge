@@ -16,10 +16,10 @@
 #   pr-merge-check.cjs: --accept-config-change flag back in KNOWN_FLAGS                                : L2
 #   pr-merge-check.cjs suiteReasons(): suite verdict ignored (`record.verdict !== 'pass'` -> false)   : B1, M1
 #   pr-merge-check.cjs suiteReasons(): base_red_unreported branch off                                  : B2
-#   pr-merge-check.cjs bugResolves(): every --bug id resolves                                          : B4, B6, B8
-#   pr-merge-check.cjs bugResolves(): `.postmortem` exclusion removed                                  : B5
-#   pr-merge-check.cjs isReport(): frontmatter check removed                                           : B6
-#   pr-merge-check.cjs bugResolves(): vault dir ignores --slug                                         : B8
+#   pr-bug-report.cjs bugSource(): every --bug id resolves                                              : B4, B6, B8
+#   pr-bug-report.cjs bugSource(): `.postmortem` exclusion removed                                      : B5
+#   pr-bug-report.cjs isFixReportText(): frontmatter check removed                                     : B6
+#   pr-bug-report.cjs bugSource(): vault dir ignores --slug                                            : B8
 #   pr-merge-check.cjs requiredChecks(): pending list emptied                                          : C2
 #   pr-merge-check.cjs requiredChecks(): only bucket `fail` counts red (cancel / no-shape pass)        : C3
 #   pr-merge-check.cjs requiredChecks(): `--required` dropped from the gh args                         : A1
@@ -178,7 +178,7 @@ expect "B7 --bug in the vault (project/<slug>/fixes): exit 0" 0 "$RC"
 vmc --bug 2026-10-21-vault-bug --slug other
 expect "B8 same id under another project slug does not resolve: exit 1" "1|bug_unresolved" "$RC|$(reasons)"
 # review round 1 of PR #130: an unsafe folder name gives a null slug; a report under project/null/fixes must not resolve.
-# Measured red: dropping `slug !== null &&` in bugResolves() (pr-merge-check.cjs) crashes it (path.join with null, exit 2).
+# Measured red: dropping the `slug === null` guard in bugSource() (pr-bug-report.cjs) crashes it (path.join with null, exit 2).
 mkdir -p "$V/project/null/fixes"; fixrep "$V/project/null/fixes/2026-10-21-null-bug.md" null-bug fixed
 PREV_P="$P"; new_pr "Weird Dir" 1 1; vmc --bug 2026-10-21-null-bug; P="$PREV_P"
 expect "B9 unsafe folder name, no --slug: project/null/fixes does not resolve: exit 1" "1|bug_unresolved" "$RC|$(reasons)"
@@ -759,6 +759,7 @@ expect "CEW4 every record of CEW1-3 has an integer duration_ms" "true|true|true"
 . "$(dirname "${BASH_SOURCE[0]}")/cases-retired.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/cases-needs-hull.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/cases-verlauf.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/cases-bug-report.sh"
 
 echo "a1-pr-merge-check: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]

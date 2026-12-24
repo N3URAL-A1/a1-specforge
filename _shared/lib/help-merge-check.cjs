@@ -62,6 +62,10 @@ const MERGE_CHECK_HELP = `  a1-tools pr merge-check --pr <n> [--base <ref>] [--b
                   needs_hull {reason, commands[], hint} (spec 047): a command without a wrapper or per-command hull exited 98 (a sandbox guard refused to run) while the checker has no A1_OUTER_SANDBOX=1; commands[] holds the sorted unique ids and the hint says to start the check through _shared/bin/outer-sandbox.sh (A1_OUTER_GH=1 A1_OUTER_NETWORK=1 bash <a1-specforge>/_shared/bin/outer-sandbox.sh <worktree> --ro-path <a1-specforge> -- node <a1-specforge>/_shared/a1-tools.cjs pr merge-check --pr <n>; own, reviewed code only, because A1_OUTER_GH=1 exposes the gh token to the suites). Exit 1; it is never cleared by --bug, env_red or a disposition, and its ids never appear in suite_red_on_head failed[] or causes, base_red_unreported or bug_unresolved.
                   --bug <id>: a test red on head AND base needs an a1-fix report (frontmatter type: bug-report, bug_slug, status) in the
                   vault (project/<slug>/fixes/<id>.md) or committed at the base (.a1/fixes/<id>.md); a report the branch adds does not count.
+                  A vault whose real path lies inside the checked repository (any work tree or the git dir; this is the case in the outer sandbox, where the
+                  real vault is not visible, and with the repo-local .a1/learnings fallback) is not read from disk: only the base counts, .a1/fixes/<id>.md or
+                  .a1/learnings/project/<slug>/fixes/<id>.md. So the report goes to the base first, through its own small PR. A report file that links into the
+                  repository does not count either. With --bug the report carries bug {id, source} with source vault, base:.a1/fixes, base:.a1/learnings or null.
                   One --bug clears ALL base-red ids of the run, it is not matched per id. Required checks that are red on head are never
                   compared with the base: a required check red on both sides still blocks.
                   Clearing verify_config_changed / suite_removed / fidelity_config_changed / probes_config_changed: no flag exists. Run \`disposition add --kind config_change
