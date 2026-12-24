@@ -322,7 +322,7 @@ dg_case_15e() {
   mh_tools "$(dirname "$keep")"
   DG_HULL_PROBE=bad BASE_HOOK=dg_h_probe_hull new_pr dg15e 0 0; dg_vr bare --base main --no-cache
   expect "DG15e required hull, unguarded probed script: exit 2, destructive_tests_bare, not probed" "2|destructive_tests_bare|0" "$RC|$(js 'j.error')|$(dg_probes)"
-  DG_HULL_PROBE=good BASE_HOOK=dg_h_probe_hull new_pr dg15e2 0 0; dg_vr bare --base main --no-cache
+  : > "$A1_FX_DG_PROBE"; DG_HULL_PROBE=good BASE_HOOK=dg_h_probe_hull new_pr dg15e2 0 0; dg_vr bare --base main --no-cache
   expect "DG15e2 required hull, guarded probed script: probed once and the run passes" "0|1" "$RC|$(dg_probes)"
   TOOLS="$keep"; unset A1_FX_DG_PROBE A1_FX_HULL_LOG
 }
