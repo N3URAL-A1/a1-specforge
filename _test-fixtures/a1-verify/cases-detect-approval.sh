@@ -10,6 +10,7 @@
 #   bindDetected(): only the base decides (head source ignored)           -> DT2b, DT5b
 #   bindDetected(): only the head decides (basePlan ignored)              -> DT4b
 #   bindDetected(): empty-detection shortcut removed                      -> DT7
+#   bindDetected(): text without BINDING_TAG (no leading NUL)             -> DT9, DT10
 
 dt_pkg() { printf '{"scripts":{"test":"%s"}}\n' "$1" > "$P/package.json"; }
 dt_suite() { printf '#!/usr/bin/env bash\nexit %s\n' "$1" > "$P/suite.sh"; }
@@ -65,3 +66,18 @@ check "DT7 no command and nothing detected: fields and value of verify.json alon
 DT8_BASE='{"commands":[{"id":"unit","argv":["bash","suite.sh"]}]}'; DT8_HEAD='{"timeout_ms":600000,"commands":[{"id":"unit","argv":["bash","suite.sh"]}]}'
 dt_new dt8; dt_pkg "bash suite.sh"; cfg "$DT8_BASE"; seal; cfg "$DT8_HEAD"; dt_pkg true; dt_commit head; vrun "$P" --base main
 check "DT8 own commands on both sides: fields and value of verify.json alone, whatever package.json says" 1 'j.config_changed.fields.join()+"/"+j.config_changed.fingerprint' "timeout_ms/$(node -e 'console.log(require(process.argv[1]).configChange(JSON.parse(process.argv[2]),JSON.parse(process.argv[3])).fingerprint)' "$REPO_ROOT/_shared/lib/verify-base.cjs" "$DT8_BASE" "$DT8_HEAD")"
+
+# whitespace is part of the bound command: U+00A0 and a second space give another value than one space
+dt_ws() { # <label> <new scripts.test>: approve "bash suite.sh", then swap only the whitespace
+  dt_new "$1"; dt_pkg "bash suite.sh"; seal; cfg '{"timeout_ms":600000}'; dt_commit head
+  vrun "$P" --base main; DTFP="$(dt_fp)"; dt_approve "$DTFP"; dt_pkg "$2"; dt_commit whitespace; vrun "$P" --base main
+}
+dt_ws dt9 "bash$(printf '\302\240')suite.sh"
+check "DT9 U+00A0 instead of the space: a new value, the approval does not cover it" 1 'j.config_changed.dispositioned+"/"+(j.config_changed.fingerprint!=="'"$DTFP"'")' "false/true"
+dt_ws dt10 "bash  suite.sh"
+check "DT10 two spaces instead of one: a new value, the approval does not cover it" 1 'j.config_changed.dispositioned+"/"+(j.config_changed.fingerprint!=="'"$DTFP"'")' "false/true"
+
+# an unreadable package.json at the merge-base stops the run (exit 2) once the detection is bound; repair it in a PR of its own
+dt_new dt11; cfg '{"commands":[{"id":"unit","argv":["bash","suite.sh"]}]}'; printf '{broken\n' > "$P/package.json"; seal
+cfg '{"timeout_ms":600000}'; dt_pkg "bash suite.sh"; dt_commit head; vrun "$P" --base main
+[[ "$RC|$(printf '%s%s' "$OUT" "$ERR" | grep -c 'package.json at [0-9a-f]* is not valid JSON')" == 2\|[1-9]* ]] && ok "DT11 unreadable package.json at the merge-base: exit 2 naming the file" || bad "DT11 (rc=$RC out=$OUT err=$ERR)"

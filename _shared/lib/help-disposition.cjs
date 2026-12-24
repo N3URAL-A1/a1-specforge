@@ -47,8 +47,9 @@ const DISPOSITION_HELP = `  a1-tools disposition add --kind <fidelity|skip_incre
                   not bind the base. The reviewer runs the command himself and reads the diff merge_base..head of inputs[]. The value is
                   the one of the local suite run: with ci_evidence merge-check may report no config change.
                   When the merge-base or the head takes its commands from the detection (package.json scripts, pytest files), the value also binds
-                  the detected commands of both trees (fields holds autodetect, inputs[] names package.json and the pytest files). Approvals of
-                  this kind recorded before this rule no longer match and must be reviewed again.
+                  the detected commands of both trees (fields holds autodetect, inputs[] names package.json and the pytest files). This applies
+                  only when .a1/verify.json itself changed; approvals of such a change recorded before this rule no longer match and must be
+                  reviewed again.
                   No change: changed false, fingerprint null. dirty true (with a hint): a file of inputs[] differs from HEAD in the index
                   or in its raw bytes (autocrlf or a clean filter can cause that too) and the value covers the committed state only.
                   Only this fingerprint: suite_removed, fidelity-config and probes-config come with the full merge-check report; a

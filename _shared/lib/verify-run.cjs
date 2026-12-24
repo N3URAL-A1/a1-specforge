@@ -586,7 +586,7 @@ function baseConfigGuard(project, baseSha, headSha_) {
  * Base resolves none (no verify.json, nothing autodetectable): the HEAD set runs, there is nothing to compare against,
  * and the change is forced because the PR itself supplies what judges it.
  * Spec 037: a base without any wrapper and a head that declares one is the bootstrap branch (`bootstrap: true`, base side skipped).
- * @returns {{plan: object, compareBase: boolean, bootstrap?: boolean, change: {fields: string[], fingerprint: string}|null}}
+ * @returns {{plan: object, compareBase: boolean, bootstrap?: boolean, detected?: boolean (value depends on the detection files), change: {fields: string[], fingerprint: string}|null}}
  */
 function selectBasePlan(project, baseSha, headSha_, guard, hostCtx, onRead) { // onRead(sha, name): every file the detection looks at
   const baseSrc = gitSource(project, baseSha, onRead);
