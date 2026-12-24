@@ -10,6 +10,20 @@
 #   pr-bug-report.cjs repoKeys(): an unreadable work tree is skipped like a missing one : BR15
 #   pr-bug-report.cjs bugSource(): the base .a1/learnings path dropped               : BR6, BR6b, BR6c
 #   base read at HEAD instead of the base sha, bug field written without --bug       : N3, BR1, BR3-BR5, BR9, BR12
+# Round 2 (same method; the round 1 code is cb14fe7):
+#   pr-bug-report.cjs and pr-merge-check.cjs of round 1        : BR16 (root), BR17, BR19-BR27, BR29, BR30
+#   walk(): only the final real path is checked, not each hop  : BR16 (root), BR17
+#   walk(): no directory ever counts as inside                 : BR1, BR2, BR6, BR6c, BR8-BR10, BR13, BR14, BR16, BR17, BR25
+#   walk(): every link counts as inside                        : BR18, BR19
+#   isDiskReport(): no nlink check                             : BR30
+#   findSource(): slug from projectSlug() (the work tree)      : BR22, BR23
+#   readVault(): repo-local source is read like any vault      : BR24
+#   repoKeys(): worktree list without -z                       : BR25, BR26
+#   repoKeys(): a failed worktree list counts as no work tree  : BR26
+#   GONE without ENOTDIR                                       : BR27, BR28
+#   readVault(): unknown place without the base .a1/learnings  : BR29
+#   readVault(): no stderr line                                : BR19, BR26, BR29
+#   pr-merge-check.cjs: the source is computed after the run   : BR21
 BR_ID=2026-12-24-br-bug
 br_report() { mkdir -p "$1"; fixrep "$1/$BR_ID.md" br-bug; } # <fixes dir>
 br_run() { # <vault root | -> for unset>; sets OUT, RC
