@@ -1,6 +1,7 @@
 'use strict';
 
-// product edit: replace a feature's depends_on or title, or a milestone's target (spec 028 FR-026/FR-027, spec 049).
+// product edit: replace a feature's depends_on, title, spec_path or plan_path, or a milestone's target (spec 028
+// FR-026/FR-027, spec 049). `product feature-init` on an existing feature.md reuses the path planner and commit below.
 
 const path = require('path');
 const { parseFlags, nowIso, fail, serializeNestedFrontmatter, parseNestedFrontmatter } = require('./io.cjs');
@@ -8,9 +9,12 @@ const { emitExitWithLock, acquireReservationsLock, failWithLock, writeAllOrNothi
 const { usage } = require('./help.cjs');
 const { productMirrorHook } = require('./vault-product-hook.cjs');
 const { productDirFromFlags, buildRoadmapWritesWithChangelog, featureMdWrite, parseRoadmapFile, assertSlug } = require('./product-txn.cjs');
+const { readProductFeature, withPendingFeatureFm } = require('./product-derived.cjs');
 
 const TARGET_RE = /^[0-9]{4}-(0[1-9]|1[0-2])$/;
 const EDIT_WHY = 'via product edit';
+const PATH_MAX_LENGTH = 512;
+const PATH_FIELDS = { 'spec-path': 'spec_path', 'plan-path': 'plan_path' };
 
 function parseIdList(value) {
   const ids = String(value).split(',').map((v) => v.trim()).filter((v) => v !== '');
@@ -48,17 +52,29 @@ function dependsOnError(features, id, deps) {
   return cyc ? `dependency cycle: '${cyc}' already depends on '${id}' (directly or through others)` : null;
 }
 
-/** Error text when `title` would not survive the write path byte for byte, else null (spec 049 D3). */
+/** The one scalar value check of --title, --spec-path and --plan-path: error text when `value` would not survive the
+ * write path byte for byte, else null. `extra(value)` adds field specific rules before the serializer round trip. */
+function scalarError(flag, value, extra = () => null) {
+  if (typeof value !== 'string' || value.trim() === '') return `--${flag} must not be empty`;
+  if (value !== value.trim()) return `--${flag} must not have leading or trailing whitespace`;
+  // C0, DEL and C1 controls plus the line and paragraph separators (U+2028, U+2029).
+  if (/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value)) return `--${flag} must not contain a line break or other control character`;
+  if (value.startsWith('--')) return `--${flag} value ${JSON.stringify(value)} looks like a flag (a value was probably forgotten)`;
+  const extraError = extra(value);
+  if (extraError) return extraError;
+  const notBack = `--${flag} ${JSON.stringify(value)} does not read back as the same text from frontmatter`;
+  try {
+    const serialized = serializeNestedFrontmatter({ value }, ['value']);
+    const back = parseNestedFrontmatter(`---\n${serialized}\n---\n`).fm.value;
+    return back === value ? null : `${notBack} (it would become ${JSON.stringify(back)})`;
+  } catch (e) {
+    return `${notBack} (${e.message})`;
+  }
+}
+
+/** Error text when `title` is not storable, else null (spec 049 D3). */
 function titleError(title) {
-  if (typeof title !== 'string' || title === '' || title.trim() === '') return '--title must not be empty';
-  if (title !== title.trim()) return '--title must not have leading or trailing whitespace';
-  // eslint-disable-next-line no-control-regex
-  if (/[\u0000-\u001F\u007F]/.test(title)) return '--title must not contain a line break or other control character';
-  if (title.startsWith('--')) return `--title value ${JSON.stringify(title)} looks like a flag (a value was probably forgotten)`;
-  const serialized = serializeNestedFrontmatter({ title }, ['title']);
-  const back = parseNestedFrontmatter(`---\n${serialized}\n---\n`).fm.title;
-  if (back !== title) return `--title ${JSON.stringify(title)} does not read back as the same text from frontmatter (it would become ${JSON.stringify(back)})`;
-  return null;
+  return scalarError('title', title);
 }
 
 /** Plan for `--by <id> --title <text>`; the title was validated by titleError already. */
@@ -75,8 +91,67 @@ function planTitleEdit(roadmapFm, features, flags) {
   };
 }
 
+/** Path rules on top of scalarError: relative, no traversal, no URL or home prefix, bounded length. */
+function pathShapeError(flag, value) {
+  const shown = JSON.stringify(value);
+  if (value.length > PATH_MAX_LENGTH) return `--${flag} must be at most ${PATH_MAX_LENGTH} characters, got ${value.length}`;
+  if (value.includes('\\')) return `--${flag} must not contain a backslash, got ${shown}`;
+  if (/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(value)) return `--${flag} must not have a URL scheme, got ${shown}`;
+  if (/^[A-Za-z]:/.test(value)) return `--${flag} must not start with a drive letter ("X:"), got ${shown}`;
+  if (value.startsWith('~')) return `--${flag} must not start with "~", got ${shown}`;
+  if (value.startsWith('/')) return `--${flag} must be a relative path, got ${shown}`;
+  if (value.split('/').includes('..')) return `--${flag} must not contain a ".." segment, got ${shown}`;
+  return null;
+}
+
+/** Error text when `value` is not a storable relative path for `--<flag>`, else null. The literal "null" clears the field. */
+function pathValueError(flag, value) {
+  return value === 'null' ? null : scalarError(flag, value, (v) => pathShapeError(flag, v));
+}
+
+/** { spec_path?, plan_path? } for the path flags present in `flags` (validated before by pathValueError). */
+function pathPatch(flags) {
+  return Object.fromEntries(Object.entries(PATH_FIELDS)
+    .filter(([flag]) => flag in flags)
+    .map(([flag, field]) => [field, flags[flag] === 'null' ? null : flags[flag]]));
+}
+
+/** Plan that sets the path fields of one feature; unchanged only when ROADMAP.md and feature.md both hold the values. */
+function planPathEdit(dir, roadmapFm, id, patch) {
+  const features = Array.isArray(roadmapFm.features) ? roadmapFm.features : [];
+  const f = features.find((x) => x.id === id);
+  if (!f) return { error: `feature '${id}' not found` };
+  const featureMd = readProductFeature(dir, id);
+  const holds = (fm) => Object.entries(patch).every(([k, v]) => (fm[k] === undefined ? null : fm[k]) === v);
+  if (holds(f) && (!featureMd || holds(featureMd.fm))) return { unchanged: true, feature: id };
+  const set = Object.entries(patch).map(([k, v]) => `${k} set to ${JSON.stringify(v)}`).join(', ');
+  return {
+    updatedFm: { ...roadmapFm, features: features.map((x) => (x.id === id ? { ...x, ...patch } : x)) },
+    what: `feature '${id}' ${set}`,
+    featureId: id,
+    featureMdPatch: patch,
+  };
+}
+
+/** Write one plan in one all-or-nothing transaction (or report unchanged), release the lock and exit. */
+function commitPlan({ dir, lockPath, roadmap, plan, why, command }) {
+  if (plan.error) failWithLock(lockPath, `${command}: ${plan.error}`);
+  if (plan.unchanged) {
+    return emitExitWithLock(lockPath, 0, JSON.stringify({ status: 'unchanged', ...plan }, null, 2) + '\n', '');
+  }
+  const updatedFm = { ...plan.updatedFm, updated: nowIso().slice(0, 10) };
+  const pending = plan.featureId ? { id: plan.featureId, patch: plan.featureMdPatch } : null;
+  const built = withPendingFeatureFm(pending, () => buildRoadmapWritesWithChangelog(dir, updatedFm, roadmap.body, plan.what, why, lockPath)).writes;
+  const md = plan.featureId ? featureMdWrite(dir, plan.featureId, plan.featureMdPatch) : null;
+  const writes = md === null ? built : [...built, md];
+  const vaultMirror = writeAllOrNothing(lockPath, writes, command, productMirrorHook(dir));
+  const out = { status: 'OK', edited: plan.what, files_written: writes.map((w) => w.target), vault_mirror: vaultMirror };
+  return emitExitWithLock(lockPath, 0, JSON.stringify(out, null, 2) + '\n', '');
+}
+
 /** Returns { updatedFm, what, featureMdPatch, featureId } or { unchanged } or { error }. */
-function planEdit(roadmapFm, flags) {
+function planEdit(dir, roadmapFm, flags) {
+  if (Object.keys(PATH_FIELDS).some((flag) => flag in flags)) return planPathEdit(dir, roadmapFm, flags.by, pathPatch(flags));
   const features = Array.isArray(roadmapFm.features) ? roadmapFm.features : [];
   if ('title' in flags) return planTitleEdit(roadmapFm, features, flags);
   if (flags.milestone !== undefined) {
@@ -104,24 +179,32 @@ function planEdit(roadmapFm, flags) {
   };
 }
 
-/** --title mode: exclusive with every other mode flag, needs --by, value validated before the lock is taken. */
-function checkTitleMode(flags) {
-  const others = ['depends-on', 'milestone', 'target'].filter((k) => k in flags);
-  if (others.length > 0) fail(`product edit: --title cannot be combined with ${others.map((k) => `--${k}`).join(', ')} (one field per call)`);
-  if (flags.by === undefined) fail('product edit: --title requires --by <feature-id>');
-  const err = titleError(flags.title);
+/** --title / --spec-path / --plan-path mode: exclusive with every other mode flag, needs --by, value validated
+ * before the lock is taken. */
+function checkSingleFieldMode(flags, flag) {
+  const others = ['title', 'spec-path', 'plan-path', 'depends-on', 'milestone', 'target'].filter((k) => k !== flag && k in flags);
+  if (others.length > 0) fail(`product edit: --${flag} cannot be combined with ${others.map((k) => `--${k}`).join(', ')} (one field per call)`);
+  if (flags.by === undefined) fail(`product edit: --${flag} requires --by <feature-id>`);
+  const err = flag === 'title' ? titleError(flags.title) : pathValueError(flag, flags[flag]);
   if (err) fail(`product edit: ${err}`);
-  if (flags._.length > 0) fail(`product edit: unexpected extra argument(s) ${JSON.stringify(flags._)} (quote a multi-word --title)`);
 }
 
 function cmdProductEdit(args) {
-  const flags = parseFlags(args, { by: 'value', 'depends-on': 'value', title: 'value', milestone: 'value', target: 'value', dir: 'value' });
-  const usageText = 'product edit requires either --by <feature-id> --depends-on <ids>, --by <feature-id> --title <text> or --milestone <m-slug> --target <YYYY-MM|null>';
-  if ('title' in flags) checkTitleMode(flags);
+  const flags = parseFlags(args, {
+    by: 'value', 'depends-on': 'value', title: 'value', 'spec-path': 'value', 'plan-path': 'value',
+    milestone: 'value', target: 'value', dir: 'value',
+  });
+  const usageText = 'product edit requires either --by <feature-id> --depends-on <ids>, --by <feature-id> --title <text>, '
+    + '--by <feature-id> --spec-path|--plan-path <p|null> or --milestone <m-slug> --target <YYYY-MM|null>';
+  const single = ['title', 'spec-path', 'plan-path'].find((k) => k in flags);
+  if (single) checkSingleFieldMode(flags, single);
+  if (flags._.length > 0) {
+    fail(`product edit: unexpected extra argument(s) ${JSON.stringify(flags._)}${'title' in flags ? ' (quote a multi-word --title)' : ''}`);
+  }
   const featureMode = flags.by !== undefined || flags['depends-on'] !== undefined;
   const milestoneMode = flags.milestone !== undefined || flags.target !== undefined;
   if (featureMode === milestoneMode) usage(usageText);
-  if (featureMode && !('title' in flags) && (flags.by === undefined || flags['depends-on'] === undefined)) usage(usageText);
+  if (featureMode && !single && (flags.by === undefined || flags['depends-on'] === undefined)) usage(usageText);
   if (milestoneMode && (flags.milestone === undefined || flags.target === undefined)) usage(usageText);
   if (featureMode) assertSlug(flags.by, 'feature-id');
   if (milestoneMode) assertSlug(flags.milestone, 'milestone');
@@ -129,20 +212,8 @@ function cmdProductEdit(args) {
   const lockPath = acquireReservationsLock(path.join(dir, '.product-stage.lock.json'));
   const roadmap = parseRoadmapFile(dir);
   if (!roadmap) failWithLock(lockPath, `product edit: ${path.join(dir, 'ROADMAP.md')} not found`);
-  const plan = planEdit(roadmap.fm, flags);
-  if (plan.error) failWithLock(lockPath, `product edit: ${plan.error}`);
-  if (plan.unchanged) {
-    return emitExitWithLock(lockPath, 0, JSON.stringify({ status: 'unchanged', ...plan }, null, 2) + '\n', '');
-  }
-  const updatedFm = { ...plan.updatedFm, updated: nowIso().slice(0, 10) };
-  const { writes } = buildRoadmapWritesWithChangelog(dir, updatedFm, roadmap.body, plan.what, EDIT_WHY, lockPath);
-  if (plan.featureId) {
-    const md = featureMdWrite(dir, plan.featureId, plan.featureMdPatch);
-    if (md !== null) writes.push(md);
-  }
-  const vaultMirror = writeAllOrNothing(lockPath, writes, 'product edit', productMirrorHook(dir));
-  const out = { status: 'OK', edited: plan.what, files_written: writes.map((w) => w.target), vault_mirror: vaultMirror };
-  return emitExitWithLock(lockPath, 0, JSON.stringify(out, null, 2) + '\n', '');
+  const plan = planEdit(dir, roadmap.fm, flags);
+  return commitPlan({ dir, lockPath, roadmap, plan, why: EDIT_WHY, command: 'product edit' });
 }
 
-module.exports = { cmdProductEdit };
+module.exports = { cmdProductEdit, pathValueError, pathPatch, planPathEdit, commitPlan };

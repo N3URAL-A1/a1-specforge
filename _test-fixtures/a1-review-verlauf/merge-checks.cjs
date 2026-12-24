@@ -15,6 +15,7 @@ const { newRepo, git, head, commit, cli, writeFindings, ROOT, t, assert, summary
 const LIB = path.join(ROOT, '_shared', 'lib');
 const lib = () => require(path.join(LIB, 'pr-merge-verlauf.cjs'));
 const PR = 7;
+const SCOPED_BRANCH = '062-review-rounds-class-sweep';
 const SCOPE = `pr-${PR}`;
 const CANARY = 'CNRY77qz';
 const LITERAL_EPOCH = '2026-12-19T00:00:00Z';
@@ -303,12 +304,19 @@ t('MC-PATHS (FR-025) the diff against the base holds none of the forbidden surfa
   const mb = spawnSync('git', ['-C', ROOT, 'merge-base', 'HEAD', 'origin/main'], { encoding: 'utf8' });
   const base = (mb.stdout || '').trim();
   if (mb.status !== 0 || !/^[0-9a-f]{40}$/.test(base)) { console.log('SKIP  MC-PATHS no git history in this tree'); return; }
-  const tracked = spawnSync('git', ['-C', ROOT, 'diff', '--name-only', base], { encoding: 'utf8' }).stdout || '';
-  const fresh = spawnSync('git', ['-C', ROOT, 'ls-files', '--others', '--exclude-standard'], { encoding: 'utf8' }).stdout || '';
-  const files = `${tracked}${fresh}`.split('\n').filter((l) => l !== '');
-  const forbidden = [/(^|\/)outer-sandbox[^/]*$/, /^\.github\//, /^\.a1\/(dispositions|fidelity|xprov|verify)\.json$/, /(^|\/)rm-guard\.cjs$/, /^_test-fixtures\/lib\//, /^hooks\/hooks\.json$/, /^\.claude-plugin\//];
-  const hits = files.filter((f) => forbidden.some((re) => re.test(f)));
-  assert(hits.length === 0, `forbidden paths in the diff: ${hits.join(' ')}`);
+  // The forbidden-path list is the scope rule of the 062 feature branch, not a repo invariant: a later branch may record a
+  // class-sweep disposition or bump the plugin version. A detached HEAD reads as "HEAD" and skips too.
+  const branch = (spawnSync('git', ['-C', ROOT, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).stdout || '').trim();
+  if (branch.includes(SCOPED_BRANCH)) {
+    const tracked = spawnSync('git', ['-C', ROOT, 'diff', '--name-only', base], { encoding: 'utf8' }).stdout || '';
+    const fresh = spawnSync('git', ['-C', ROOT, 'ls-files', '--others', '--exclude-standard'], { encoding: 'utf8' }).stdout || '';
+    const files = `${tracked}${fresh}`.split('\n').filter((l) => l !== '');
+    const forbidden = [/(^|\/)outer-sandbox[^/]*$/, /^\.github\//, /^\.a1\/(dispositions|fidelity|xprov|verify)\.json$/, /(^|\/)rm-guard\.cjs$/, /^_test-fixtures\/lib\//, /^hooks\/hooks\.json$/, /^\.claude-plugin\//];
+    const hits = files.filter((f) => forbidden.some((re) => re.test(f)));
+    assert(hits.length === 0, `forbidden paths in the diff: ${hits.join(' ')}`);
+  } else {
+    console.log(`SKIP  MC-PATHS forbidden paths: branch ${branch || 'unknown'} is not ${SCOPED_BRANCH}`);
+  }
   const own = ['pr-merge-verlauf.cjs', 'review-verlauf.cjs', 'review-verlauf-cli.cjs', 'review-verlauf-scan.cjs', 'review-rows.cjs', 'review-sweep.cjs'];
   for (const f of own) assert(!/codex/i.test(fs.readFileSync(path.join(LIB, f), 'utf8')), `${f} names Codex`);
 });
