@@ -1,7 +1,7 @@
 # Sourced by run-tests.sh (bug huelle-reboot-oomguard-rot, step 1: a red command keeps the end of its output). Not named run*.sh on purpose.
 #
 # RED-proof (scratch copy): verify-run.cjs runCommand(): drop `...redOutput(...)` -> RO1, RO2, RO3 red; verify-red-output.cjs: drop the `red` test -> RO4; skip filterOutput -> RO5; drop envSecrets -> RO6; cut before mask -> RO7; verify-cli.cjs writeOut: keep output_tail -> RO9.
-# verify-base.cjs settle(): drop first_run_output_tail -> RO15, RO17, RO18; add it without `retried` -> RO16; verify-cli.cjs writeOut: keep first_run_output_tail -> RO18.
+# verify-base.cjs settle(): drop first_run_output_tail -> RO15, RO17, RO18; add the key on every record -> RO16; verify-cli.cjs writeOut: keep first_run_output_tail -> RO18.
 
 # RO1: a red command (exit 1) keeps the end of stdout and stderr, bounded to 60 lines
 newproj ro1; stub bad 'i=0; while [ $i -lt 200 ]; do echo "out-line-$i"; i=$((i+1)); done; echo "boom on stderr" >&2; exit 1'
