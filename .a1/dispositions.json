@@ -2359,6 +2359,9 @@
     "reason": ".a1/verify.json: only affected changes. The suite _test-fixtures/a1-verify-parallel/run-tests.sh had no affected and no smoke selector; 85 selectors for it added from an strace run in the outer sandbox, 0 removed, same 207 keys; all other fields identical.",
     "date": "2026-12-24",
     "by": "claude-fix-map-verify-parallel",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-24 (second reviewer, not the author), 3dd520e against 076203e: only affected differs, one selector for a1-verify-parallel added to 85 of the same 207 keys and none removed, these are exactly the keys that the generator rule gives for its traced read set, and the selection is a superset for all 2476 tracked files; no gate gets weaker, upheld.",
+    "reviewed_at": "2026-12-24T21:54:19.385Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   }
 ]
