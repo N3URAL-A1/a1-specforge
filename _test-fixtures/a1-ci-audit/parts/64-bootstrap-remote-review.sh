@@ -17,6 +17,14 @@
 #   root not quoted / push hint / upstream note without the path ............... Q1 / A3b A3h / A8b
 #   scan B: submodule mode / size / name rule .................................. S11 / S12 / S13
 #   placeholder unquoted / git init and echo on two lines ...................... T7 / B1b
+#
+# MUTANT RESULTS, reused-commit identity (2026-12-24, same way). Red before the script change: I2 I2b..I2f I3b I3c.
+#   comparison in the preconditions removed .................................... I2 I2f
+#   comparison of the final commit removed ..................................... I3b I3c
+#   name / email not compared .................................................. I2f(name) / I1 I2f(mail, author, committer)
+#   author / committer line not compared ....................................... I2f(author) / I1 I2f(committer)
+#   root not quoted in the reset command ....................................... I2c I2d I2e
+# Part 63 case S8b reuses a commit of another identity and now stops with committer_differs; it was not changed here.
 
 # --- Review round 1: L = git-lfs, F = programs of the project git config, I = committer, H = host and account ---
 # --- L1: a custom LFS server in the project's git config or in a root .lfsconfig ---
@@ -72,6 +80,55 @@ project63 i1-reused; gx "$PR" add -A
 create63
 expect "63.I1 a reused scaffold commit with another committer: refused, no repo create" "1|committer_differs|0|0" \
   "$(res63)|$(ncreate63)|$(npush63)"
+
+# --- I2: a reused scaffold commit must carry the identity that the question shows ---
+# ident63 <name> <email> — replaces the git identity of the case HOME.
+ident63() { printf '[user]\n\tname = %s\n\temail = %s\n[init]\n\tdefaultBranch = main\n' "$1" "$2" > "$HM63/.gitconfig"; }
+who63() { bare63 log --format='%an <%ae>|%cn <%ce>' main; }
+project63 i2; mv "$PR" "$CD63/my pro'j;x"; PR="$CD63/my pro'j;x"
+FK63=(FAKE_GH_CREATE=fail); create63; FK63=()
+expect "63.I2 scene: commit made, creating the repo failed" "1|create_failed|1" "$(res63)|$(ncommits63)"
+OLD63="$(gv63 rev-parse HEAD)"
+ident63 'New Person' new@example.invalid; : > "$GHLOG63"
+both63 "63.I2 the identity changed after the commit" committer_differs 0
+expect "63.I2b the detail names the commit, not the config" "true|false" \
+  "$(f63 "detail.includes('$OLD63')")|$(f63 'detail.includes("user.name")')"
+RESET63="$(f63 'detail.match(/git -C .* commit --amend --reset-author --no-edit/)?.[0] ?? "no command"')"
+expect "63.I2c the printed command, with the quoted project path" \
+  "git -C '${PR//\'/\'\\\'\'}' commit --amend --reset-author --no-edit" "$RESET63"
+( cd "${CD63:?}" && env63 sh -c "$RESET63" >/dev/null 2>&1 )
+passes63 "63.I2d after exactly the printed command"
+expect "63.I2e the pushed commit holds only the new identity" \
+  "New Person <new@example.invalid>|New Person <new@example.invalid>|0" \
+  "$(who63)|$(bare63 cat-file commit main | grep -cE 'Test Person|test@example\.invalid')"
+# one difference per case: only the email, only the name, only the author, only the committer
+# reused63 <label> <dir> <VAR=value...> — a scaffold commit made with these variables, then check.
+reused63() {
+  local label="$1" dir="$2"; shift 2
+  project63 "$dir"; gx "$PR" add -A
+  ( cd "${PR:?}" && env63 "$@" git commit -q -m "chore: initial scaffold" )
+  check63
+  expect "63.I2f reused commit, $label: check refuses" "1|committer_differs|0" "$(res63)|$(ncreate63)"
+}
+reused63 "other email in both lines" i2-mail GIT_AUTHOR_EMAIL=old@example.invalid GIT_COMMITTER_EMAIL=old@example.invalid
+reused63 "other name in both lines" i2-name 'GIT_AUTHOR_NAME=Old Person' 'GIT_COMMITTER_NAME=Old Person'
+reused63 "other author only" i2-author GIT_AUTHOR_EMAIL=old@example.invalid
+reused63 "other committer only" i2-committer GIT_COMMITTER_EMAIL=old@example.invalid
+
+# --- I3: a hook rewrites author and committer alike ---
+project63 i3; hook63 "$PR/.git/hooks/post-commit" '[ -f .git/again ] && exit 0' ': > .git/again' \
+  "GIT_COMMITTER_NAME='Hook Person' GIT_COMMITTER_EMAIL=hook@example.invalid git commit -q --amend --no-edit --author='Hook Person <hook@example.invalid>'"
+create63
+expect "63.I3 scene: both lines of the commit carry the hook's identity" \
+  "Hook Person <hook@example.invalid>|Hook Person <hook@example.invalid>" "$(gv63 log -1 --format='%an <%ae>|%cn <%ce>')"
+expect "63.I3b refused, no repo create, no push" "1|committer_differs|0|0" "$(res63)|$(ncreate63)|$(npush63)"
+expect "63.I3c the detail names that commit" "true" "$(f63 "detail.includes('$(gv63 rev-parse HEAD)')")"
+
+# --- I4: an unchanged identity passes on a retry ---
+project63 i4; FK63=(FAKE_GH_CREATE=fail); create63; FK63=()
+OLD63="$(gv63 rev-parse HEAD)"; : > "$GHLOG63"
+passes63 "63.I4 retry with the same identity"
+expect "63.I4b the same commit is pushed" "$OLD63" "$(bare63 rev-parse main)"
 
 # --- H1: the account and the host are compared again before the creation; the host is confirmed ---
 project63 h1-switch; hook63 "$PR/.git/hooks/pre-commit" "echo other-test > '$GHLOG63.user'"
