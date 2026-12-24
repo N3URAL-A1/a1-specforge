@@ -73,7 +73,7 @@ const MERGE_CHECK_HELP = `  a1-tools pr merge-check --pr <n> [--base <ref>] [--b
                   One --bug clears ALL base-red ids of the run, it is not matched per id. Required checks that are red on head are never
                   compared with the base: a required check red on both sides still blocks.
                   Clearing verify_config_changed / suite_removed / fidelity_config_changed / probes_config_changed: no flag exists. Run \`disposition add --kind config_change
-                  --fingerprint <fp> --reason <why> --by <you>\` (fp = suites.config_changed.fingerprint or suites.suite_removed.fingerprint for verify.json, the
+                  --fingerprint <fp> --reason <why> --by <you>\` (fp = suites.config_changed.fingerprint (before a run: \`disposition fingerprint --kind config_change --base <ref>\`) or suites.suite_removed.fingerprint for verify.json, the
                   fingerprint of the fidelity_config_changed or probes_config_changed reason for those files), have a second reviewer run \`disposition review <fp> --verdict upheld --by <reviewer>\`,
                   commit and push .a1/dispositions.json, run the merge check again. The fingerprint covers the exact head content: change the
                   config again and the verdict no longer matches.

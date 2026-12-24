@@ -7,6 +7,7 @@
 //             (--fingerprint <fp> | --rule <id> --file <path> [--line <n> | --text <t>]) [--project <dir>]
 //   retire  <fingerprint> --reason <t> --by <who> [--project <dir>]   (spec 045: append-only; never deletes, needs no second reviewer)
 //   stale   [--base <ref>] [--project <dir>]   (spec 045: read-only report, stale | live | unevaluated; see disposition-stale.cjs)
+//   fingerprint --kind config_change [--base <ref>] [--project <dir>]   (read-only; see disposition-fingerprint.cjs)
 //   review  <fingerprint> --verdict upheld|overturned --reason <t> --by <who> [--project <dir>]
 // Exit 0 recorded / 1 refused (duplicate, unknown fingerprint; JSON `error` on stdout) / 2 usage or
 // unreadable store. There is no --skip and no --ignore: every unknown option is a usage error.
@@ -27,7 +28,8 @@ const FILE_LEVEL_RULES = Object.freeze(['test-not-in-ci']);
 const USAGE = 'usage: a1-tools disposition add --kind <fidelity|skip_increase|class_sweep|config_change> (--fingerprint <fp> | --rule <id> --file <path> [--line <n> | --text <t>]) --reason <t> --by <who> [--project <dir>]\n'
   + '       a1-tools disposition review <fingerprint> --verdict <upheld|overturned> --reason <t> --by <who> [--project <dir>]\n'
   + '       a1-tools disposition retire <fingerprint> --reason <t> --by <who> [--project <dir>]\n'
-  + '       a1-tools disposition stale [--base <ref>] [--project <dir>]\n';
+  + '       a1-tools disposition stale [--base <ref>] [--project <dir>]\n'
+  + '       a1-tools disposition fingerprint --kind config_change [--base <ref>] [--project <dir>]\n';
 
 class UsageError extends Error {}
 
@@ -163,7 +165,7 @@ function cmdRetire(args) {
 
 /** @param {string|undefined} sub @param {string[]} rest */
 function cmdDisposition(sub, rest) {
-  const commands = { add: cmdAdd, review: cmdReview, retire: cmdRetire, stale: (rest) => require('./disposition-stale.cjs').cmdStale(rest) }; // lazy: the report pulls in git and scan code
+  const commands = { add: cmdAdd, review: cmdReview, retire: cmdRetire, stale: (rest) => require('./disposition-stale.cjs').cmdStale(rest), fingerprint: (rest) => require('./disposition-fingerprint.cjs').cmdFingerprint(rest) }; // lazy: the reports pull in git and scan code
   if (!Object.prototype.hasOwnProperty.call(commands, sub)) {
     process.stderr.write(USAGE);
     process.exitCode = 2;
@@ -174,7 +176,7 @@ function cmdDisposition(sub, rest) {
 
 module.exports = {
   cmdDisposition,
-  _cli: { parseStrict, projectOf, emit, UsageError }, // for disposition-stale.cjs (required lazily, so no load-time cycle)
+  _cli: { parseStrict, projectOf, emit, UsageError }, // for disposition-stale.cjs and disposition-fingerprint.cjs (required lazily, so no load-time cycle)
   pendingOrOverturned: S.pendingOrOverturned,
   changedBetween: S.changedBetween,
   loadEntries: S.loadEntries,

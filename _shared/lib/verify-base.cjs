@@ -17,8 +17,17 @@ const { pinnedGitEnv } = require('./xprov-common.cjs');
 
 /** pinnedGitEnv for the verify git calls on the user's project: GIT_CONFIG_GLOBAL=/dev/null drops a global safe.directory, so the
  * project path is pinned as safe (appended after the existing pinned keys; the xprov callers keep the plain pinnedGitEnv). */
+let lazyFetchOff = false; // set only inside withoutLazyFetch: a read-only command must not let a partial clone download objects
+
+/** Runs the synchronous `fn` with GIT_NO_LAZY_FETCH=1 on every verify git call made inside it; other callers keep their environment. */
+function withoutLazyFetch(fn) {
+  lazyFetchOff = true;
+  try { return fn(); } finally { lazyFetchOff = false; }
+}
+
 function verifyGitEnv(project) {
   const env = pinnedGitEnv(process.env);
+  if (lazyFetchOff) env.GIT_NO_LAZY_FETCH = '1';
   const n = Number(env.GIT_CONFIG_COUNT) || 0;
   env[`GIT_CONFIG_KEY_${n}`] = 'safe.directory';
   env[`GIT_CONFIG_VALUE_${n}`] = path.resolve(project);
@@ -593,6 +602,6 @@ function applySkipIncrease(commands, baseSkipped, cleared, retired = new Map()) 
 
 module.exports = {
   verifyGitEnv,
-  checkOuterSandbox, outerSandboxRecord, VerifyError, rmTree, gitPinned, hostGitPins, hostGit, exportTree, assertSafeOut, VERIFY_DIR_PREFIX, skipFingerprint, applySkipIncrease, RETRYABLE, NEVER_PRE_EXISTING, canon, CACHE_DIR, CONFIG_FILE, CONFIG_RULE, configChange, envDigest, cleanupOnExit, tmpRoot, parseVerifyJson, resolveMergeBase, extractSnapshot, withSnapshot, dirtyPaths, isCodeForReuse, CODE_IN_A1, configDigest, commandHash,
+  checkOuterSandbox, outerSandboxRecord, VerifyError, rmTree, gitPinned, withoutLazyFetch, hostGitPins, hostGit, exportTree, assertSafeOut, VERIFY_DIR_PREFIX, skipFingerprint, applySkipIncrease, RETRYABLE, NEVER_PRE_EXISTING, canon, CACHE_DIR, CONFIG_FILE, CONFIG_RULE, configChange, envDigest, cleanupOnExit, tmpRoot, parseVerifyJson, resolveMergeBase, extractSnapshot, withSnapshot, dirtyPaths, isCodeForReuse, CODE_IN_A1, configDigest, commandHash,
   readCache, writeCache, failingIds, settle, idSet, flakyBaseGrown, isRetryable,
 };

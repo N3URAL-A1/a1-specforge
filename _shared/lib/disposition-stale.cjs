@@ -129,4 +129,4 @@ function cmdStale(args, opts = {}) {
   emit(staleReport(fs.realpathSync(path.resolve(project)), base, opts), 0);
 }
 
-module.exports = { cmdStale, staleReport };
+module.exports = { cmdStale, staleReport, DEFAULT_BASE };
