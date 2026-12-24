@@ -397,6 +397,8 @@ ${SPEC_INIT_HELP}
                   written. One product lock + all-or-nothing transaction.
   a1-tools product edit --by <feature-id> --depends-on <ids> [--dir docs/product]
   a1-tools product edit --by <feature-id> --title <text> [--dir docs/product]
+  a1-tools product edit --by <feature-id> --spec-path <p|null> [--dir docs/product]
+  a1-tools product edit --by <feature-id> --plan-path <p|null> [--dir docs/product]
   a1-tools product edit --milestone <m-slug> --target <YYYY-MM|null> [--dir docs/product]
                   Replaces a feature's depends_on (comma list; an empty value
                   clears it) in ROADMAP.md and feature.md, a feature's title
@@ -412,6 +414,16 @@ ${SPEC_INIT_HELP}
                   arguments (quote a multi-word title); it has no length cap. Identical values: status unchanged, exit 0,
                   nothing written. One changelog line per call (a title call
                   logs the JSON-quoted new title).
+                  --spec-path / --plan-path set one path field per call in
+                  ROADMAP.md, index.json and feature.md (when it exists);
+                  the literal null clears it. The value is a vault-relative
+                  path; refused (exit 1, nothing written): empty, leading or
+                  trailing whitespace, control character or line separator,
+                  leading --, more than 512 characters, backslash, URL scheme,
+                  drive letter, leading ~, absolute path, a '..' segment, a
+                  value that does not read back as the same text. The file is not
+                  checked for existence. Every mode refuses unknown flags and
+                  extra arguments.
   a1-tools product markers [--dir docs/product] [--level project|milestone|feature --id <id>]
                   Read-only report (no --set) of the 3 marker levels:
                   project-level 'next' cursor + 'status', per-milestone
@@ -463,14 +475,19 @@ ${SPEC_INIT_HELP}
                   exist. Auto-appends a changelog line and regenerates
                   index.json/NEXT.md. Exit: 0 ok, 1 usage/missing-
                   milestone/duplicate-id/write error.
-  a1-tools product feature-init --id <###-slug> [--spec-path <path>]
-                  [--plan-path <path>] [--dir docs/product]
+  a1-tools product feature-init --id <###-slug> [--spec-path <p|null>]
+                  [--plan-path <p|null>] [--dir docs/product]
                   Creates docs/product/features/<id>/feature.md (schema-v1
                   frontmatter: id/project/milestone/title/status/stage/
                   depends_on/spec_path/plan_path), mirrored from the
                   feature's existing ROADMAP.md features[] entry (which
                   must already exist — add it first via 'product
-                  add-feature'). Refuses if feature.md already exists.
+                  add-feature'). When feature.md already exists and
+                  --spec-path and/or --plan-path is given, sets those fields
+                  like 'product edit' (both in one transaction; status OK or
+                  unchanged); without a path flag it refuses. Path values are
+                  checked as for 'product edit'. --phase <value> is accepted
+                  and ignored; any other unknown argument is refused.
                   Auto-appends a changelog line and regenerates
                   index.json/NEXT.md. Exit: 0 ok, 1 usage/missing-feature/
                   already-exists/write error.

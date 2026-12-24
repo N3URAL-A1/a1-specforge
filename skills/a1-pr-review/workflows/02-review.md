@@ -292,7 +292,7 @@ Name each BLOCKER that stayed unverified (title, file:line, reasons); `pr findin
 
 **Round record (gate `review-round-limit`)** after every review round, with both reviewers' counts (a pr round passes only with 0 BLOCKER and 0 MAJOR; the count is cumulative per PR). The counts are those of the written `findings.json`: an unverified BLOCKER counts as a BLOCKER:
 ```bash
-(cd "<worktree_path>" && node <repo>/_shared/a1-tools.cjs review round --kind pr --findings <head_sha> --phase pr-<n>); RC=$?  # legacy counts-only form: review round --kind pr --blockers <blockers> --majors <majors> --minors <minors> --phase pr-<n>
+(cd "<worktree_path>" && node <repo>/_shared/a1-tools.cjs review round --kind pr --findings <head_sha> --phase pr-<n>); RC=$?  # only for a chain that already holds counts-only rounds: review round --kind pr --blockers <blockers> --majors <majors> --minors <minors> --phase pr-<n>
 echo "review round exit=$RC"
 ```
 Exit 0 `proceed`: go on to 2.6 / Phase 3. Exit 0 `revise` or exit 1: load `02c-round-limit.md` (delta re-review, owner decision); exit 2: fix the call or the gate log.

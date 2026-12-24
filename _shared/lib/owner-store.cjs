@@ -45,6 +45,7 @@ const os = require('os');
 const path = require('path');
 const OH = require('./xprov-owner-home.cjs');
 const CC = require('./owner-consent-class.cjs');
+const RC = require('./owner-round-class.cjs');
 const rmGuard = require('./rm-guard.cjs');
 
 const ROOT_PREFIX = 'a1-fx-root.';
@@ -375,6 +376,7 @@ function questionProblem(rec) {
     && (rec.recommended === null || isStr(rec.recommended))
     && isStr(rec.question_sha256) && SHA_RE.test(rec.question_sha256)
     && STATES.includes(rec.state);
+  if (RC.bindingProblem(rec) !== null) return 'bad_record';   // class round-limit needs its binding and fixed options
   return ok ? CC.bindingProblem(rec) : 'bad_record';   // spec 041: a question of class consent-request also needs its well-formed binding
 }
 

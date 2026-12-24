@@ -23,6 +23,8 @@ const FR = (repo, h) => cli(repo, ['review', 'round', '--kind', 'pr', '--finding
 const J = (r) => JSON.parse(r.out);
 const GOOD = (cls) => ({ blocker: [{ class: cls || 'fail-open' }], major: [{ class: 'path-traversal' }] });
 
+const PLAN_SCOPE = 'phase-lock'; // kind plan is refused in a pr-<n> scope
+
 /** Runs `n` copies of the CLI at the same time in one repo; returns {code, out}[] (stdout kept per call). */
 function parallel(repo, args, n) {
   const dir = path.join(path.dirname(repo), 'par');
@@ -37,7 +39,7 @@ function parallel(repo, args, n) {
 /** Appends a hand-built line to the scope log (what a hand edit of the chain plus a re-link would write). */
 function forge(repo, f) {
   const ctx = gateLog().gitContext(repo);
-  gateLog().appendGateLine({ root: ctx.root, commonDir: ctx.commonDir, scope: SCOPE, gateId: f.gate, verdict: f.verdict, exitCode: f.exit, headSha: head(repo), extra: f.extra });
+  gateLog().appendGateLine({ root: ctx.root, commonDir: ctx.commonDir, scope: SCOPE, gateId: f.gate, verdict: f.verdict, exitCode: f.exit, headSha: head(repo), ts: '2026-12-01T00:00:00.000Z', extra: f.extra });
 }
 
 // --- class A: the pin comes from a real round record only -----------------------------------------------------
@@ -134,7 +136,7 @@ t('FX-LOCK-FINDINGS three parallel --findings calls on one head: one round, two 
 
 t('FX-LOCK-COUNTS three parallel counts-only fail rounds are serialised: revise, owner_decision, owner_decision_pending', () => {
   const repo = newRepo('fx-lock-counts');
-  const res = parallel(repo, ['review', 'round', '--kind', 'plan', '--blockers', '1', '--majors', '0', '--phase', SCOPE], PARALLEL);
+  const res = parallel(repo, ['review', 'round', '--kind', 'plan', '--blockers', '1', '--majors', '0', '--phase', PLAN_SCOPE], PARALLEL);
   const states = res.map((r) => JSON.parse(r.out.split('\n')[0]).state).sort().join();
   assert(states === 'owner_decision,owner_decision_pending,revise', states);
   assert(res.map((r) => r.code).sort().join() === '0,1,1', 'exit codes');
@@ -142,10 +144,10 @@ t('FX-LOCK-COUNTS three parallel counts-only fail rounds are serialised: revise,
 
 t('FX-LOCK-DECISION two parallel --decision calls: one is decided, the other finds no decision pending', () => {
   const repo = newRepo('fx-lock-dec');
-  for (let i = 0; i < 2; i++) cli(repo, ['review', 'round', '--kind', 'plan', '--blockers', '1', '--majors', '0', '--phase', SCOPE]);
-  const res = parallel(repo, ['review', 'round', '--kind', 'plan', '--decision', 'split', '--phase', SCOPE], 2);
+  for (let i = 0; i < 2; i++) cli(repo, ['review', 'round', '--kind', 'plan', '--blockers', '1', '--majors', '0', '--phase', PLAN_SCOPE]);
+  const res = parallel(repo, ['review', 'round', '--kind', 'plan', '--decision', 'split', '--dialog-unverified', '--phase', PLAN_SCOPE], 2);
   assert(res.map((r) => r.code).sort().join() === '0,2', `exit codes ${res.map((r) => r.code)}`);
-  assert(readLog(repo, SCOPE).filter((r) => r.round_decision === 'split').length === 1, 'decision lines');
+  assert(readLog(repo, PLAN_SCOPE).filter((r) => r.round_decision === 'split').length === 1, 'decision lines');
 });
 
 const lockDirOf = (repo) => gateLog().lockDirFor(gateLog().gitContext(repo).commonDir); // the directory the library really uses (env override honoured)
@@ -169,7 +171,7 @@ t('FX-LOCK-RELEASED-LINK a call whose line cannot be appended (scope is a symlin
   assert(bad.code === 2 && J(bad).reason === 'untrusted_log', `setup: exit ${bad.code} ${bad.out}${bad.err}`.slice(0, 300));
   assert(!fs.existsSync(lockDirOf(repo)), 'the lock directory is still there after the failed append');
   const t0 = Date.now();
-  const next = cli(repo, ['review', 'round', '--kind', 'plan', '--blockers', '0', '--majors', '0', '--phase', 'pr-2']);
+  const next = cli(repo, ['review', 'round', '--kind', 'plan', '--blockers', '0', '--majors', '0', '--phase', PLAN_SCOPE]);
   const ms = Date.now() - t0;
   assert(next.code === 0 && ms < FAST_NEXT_CALL_MS, `the next call took ${ms} ms (exit ${next.code}): it waited for a lock that was never released`);
 });

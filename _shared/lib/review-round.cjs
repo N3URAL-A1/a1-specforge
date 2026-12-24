@@ -6,9 +6,13 @@
 // M1-P1 ran 14 audit rounds, the last three FAIL with 0 BLOCKER. The count now lives in the phase gate log
 // (<repo>/.a1/phases/<scope>/gate-log.jsonl, hash-chained, never committed), so it survives new invocations.
 //
-// Two call shapes, both with --phase <scope> (stripped by the gate-log hook):
-//   review round --kind plan|pr --blockers N --majors N [--minors N] [--size N]   records one round
-//   review round --kind plan|pr --decision simplify|split|accept                  records the owner decision
+// Call shapes, all with --phase <scope> (stripped by the gate-log hook):
+//   review round --kind plan|pr --blockers N --majors N [--minors N] [--size N]   records one round (counts-only: kind pr
+//                                                        only in a chain that already has counts-only pr rounds)
+//   review round --kind pr --findings <head_sha>                                  records one pr round from findings.json
+//   review round --kind plan|pr --qid <qid> | --decision <label> --dialog-unverified   owner decision (review-round-proof.cjs)
+// Kind plan is refused in a pr-<n> scope. Every round call prints scope_first_seen: a scope name is free text, so a
+// restart of the count under a new name cannot be gated, only shown.
 //
 // A round passes for kind `plan` with 0 BLOCKER (MAJORs become tasks or Known Issues, no new round) and for
 // kind `pr` with 0 BLOCKER and 0 MAJOR (git-workflow: every BLOCKER and MAJOR is fixed before the merge).
@@ -28,6 +32,7 @@ const gateLog = require('./gate-log.cjs');
 const { emitExit } = require('./emit-exit.cjs');
 const { envWithoutGitRedirects } = require('./git-env.cjs');
 const rowsLib = require('./review-rows.cjs');
+const proofLib = require('./review-round-proof.cjs');
 const intake = require('./review-intake.cjs');
 
 const GATE = 'review-round-limit';
@@ -38,10 +43,10 @@ const MAX_ROUNDS_WITHOUT_PASS = 2;
 // A plan that grew by more than this share since the first failed round of the streak is a split candidate.
 const GROWTH_SPLIT_THRESHOLD = 0.25;
 const KINDS = Object.freeze(['plan', 'pr']);
-const DECISIONS = Object.freeze(['simplify', 'split', 'accept']);
+const PR_SCOPE_RE = /^pr-[0-9]+$/;
 const COUNT_MAX = 100000;
 const RESERVED_REMEDY = 'rename the class: it may not contain Review-Verlauf or a1-verlauf';
-const USAGE = 'a1-tools review round --kind plan|pr (--blockers N --majors N [--minors N] [--size N] | --findings <head_sha> | --decision simplify|split|accept) --phase <scope>';
+const USAGE = 'a1-tools review round --kind plan|pr (--blockers N --majors N [--minors N] [--size N] | --findings <head_sha> | --qid <qid> [--transcript <file>] [--decision simplify|split|accept] | --decision simplify|split|accept --dialog-unverified) --phase <scope>';
 
 class UsageError extends Error {
   constructor(reason, detail, extra) {
@@ -53,10 +58,16 @@ class UsageError extends Error {
 }
 
 function parseFlags(rest) {
-  const allowed = ['--kind', '--blockers', '--majors', '--minors', '--size', '--decision', '--findings'];
+  const allowed = ['--kind', '--blockers', '--majors', '--minors', '--size', '--decision', '--findings', '--qid', '--transcript'];
+  const switches = ['--dialog-unverified'];
   const out = {};
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
+    if (switches.includes(a)) {
+      if (a.slice(2) in out) throw new UsageError('duplicate_flag', `${a} given twice`);
+      out[a.slice(2)] = true;
+      continue;
+    }
     if (!allowed.includes(a)) throw new UsageError('unknown_flag', `unknown argument ${JSON.stringify(String(a).slice(0, 60))}`);
     if (i + 1 >= rest.length) throw new UsageError('missing_value', `${a} needs a value`);
     const key = a.slice(2);
@@ -98,10 +109,10 @@ function historyFrom(records, kind) {
   const out = [];
   for (const r of records) {
     if (!isOwnRecord(r, kind)) continue;
-    if (typeof r.round_decision === 'string') out.push({ decision: r.round_decision });
+    if (proofLib.isCountedDecision(r)) out.push({ decision: r.round_decision });
     else if (isCountedRound(r)) {
       const size = Number.isInteger(r.round_size) ? r.round_size : null;
-      out.push({ blockers: r.round_blockers, majors: r.round_majors, size, refused: r.round_state === 'refused' });
+      out.push({ blockers: r.round_blockers, majors: r.round_majors, size, refused: r.round_state === 'refused', ...(proofLib.isBeforeCutoff(r) ? {} : { late: true }) });
     }
   }
   return out;
@@ -139,6 +150,9 @@ function streakOf(history, kind) {
     // A refused round (recorded while a decision was pending) never counts, but it is the newest review result,
     // so the accept guard reads its BLOCKERs.
     if (h.refused) { last = h; continue; }
+    // Behind a stop only another a1-tools copy writes an unrefused round: it never counts, but its BLOCKER feeds the accept
+    // guard. A late round without a BLOCKER must not replace `last` (it would clear an earlier one).
+    if (h.late && open >= MAX_ROUNDS_WITHOUT_PASS) { if (h.blockers > 0) last = h; continue; }
     if (h.decision || roundPassed(h, kind)) { open = 0; firstSize = null; last = null; continue; }
     if (open === 0) firstSize = h.size;
     open += 1;
@@ -205,7 +219,7 @@ function owedSweep(records, rows) {
   if (keys.length === 0) return none;
   const after = records.slice(records.indexOf(rounds[n - 1]) + 1);
   const swept = after.some((r) => rowsLib.isPinRecord(r) && r.gate === SWEEP_GATE && r.sweep_round === n);
-  const decided = after.some((r) => isOwnRecord(r, 'pr') && typeof r.round_decision === 'string');
+  const decided = after.some((r) => isOwnRecord(r, 'pr') && proofLib.isCountedDecision(r));
   return { owed: !swept && !decided, complete: swept, round: n, keys };
 }
 
@@ -217,17 +231,23 @@ function owedFromChain(root, scope, records, text) {
 }
 
 /** Exit 1 `sweep_required`: nothing is written, nothing counted. */
-function printSweepRequired(owed, scope) {
-  const res = { ok: false, gate: GATE, kind: 'pr', state: 'sweep_required', round: owed.round, keys: owed.keys, scope, next: NEXT.sweep_required };
+function printSweepRequired(owed, scope, records) {
+  const res = { ok: false, gate: GATE, kind: 'pr', state: 'sweep_required', round: owed.round, keys: owed.keys, scope, scope_first_seen: firstSeen(records), next: NEXT.sweep_required };
   return emitExit(1, `${JSON.stringify(res)}\n`, `review round: sweep_required (round ${owed.round} owes the class sweep for ${owed.keys.join(', ')}; record it with review sweep)\n`);
+}
+
+/** Timestamp of the first round or decision line of this gate in the scope, or null (nothing recorded before this call). */
+function firstSeen(records) {
+  const first = records.find((r) => r.gate === GATE && r.verdict !== 'error');
+  return first ? first.ts : null;
 }
 
 const NEXT = Object.freeze({
   sweep_required: 'stop; write the class sweep file sweep-<round>.json for the keys named, record it with review sweep, then call review round again',
   proceed: 'continue; for kind plan, turn every MAJOR into a plan task or a Known Issue (no new audit round)',
   revise: 'one revision round; the next review checks only the open findings and the changed sections (delta)',
-  owner_decision: 'stop; ask the owner via AskUserQuestion: simplify, split or accept; record it with --decision',
-  owner_decision_pending: 'stop; no further round before the owner decision is recorded with --decision',
+  owner_decision: 'stop; ask the owner (simplify, split or accept) with owner ask --class round-limit, on route=dialog with AskUserQuestion; record it with --qid <qid> or --decision <label> --dialog-unverified',
+  owner_decision_pending: 'stop; no further round before the owner decision is recorded with --qid or --decision <label> --dialog-unverified',
   decided: 'apply the owner decision (simplify/split: counter reset; accept: continue with the open findings as Known Issues)',
 });
 
@@ -252,10 +272,6 @@ function readChain(scope, mustLog) {
   return { root: ctx.root, records: trusted.chain.records };
 }
 
-function readHistory(scope, kind) {
-  return historyFrom(readChain(scope).records, kind);
-}
-
 function worktreeHead(root) {
   const r = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, shell: false, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, env: envWithoutGitRedirects(process.env) });
   return r.status === 0 ? String(r.stdout).trim() : null;
@@ -263,7 +279,7 @@ function worktreeHead(root) {
 
 /** Usage errors of the `--findings` call shape that need no file: mixed flags, kind, head argument. */
 function checkFindingsFlags(flags) {
-  if (['blockers', 'majors', 'minors', 'decision'].some((k) => k in flags)) throw new UsageError('mixed_call', '--findings takes no counts and no decision');
+  if (['blockers', 'majors', 'minors'].some((k) => k in flags) || proofLib.isDecisionCall(flags)) throw new UsageError('mixed_call', '--findings takes no counts and no decision');
   if (flags.kind !== 'pr') throw new UsageError('kind_invalid', '--findings is for --kind pr');
   if (!HEX40_RE.test(flags.findings)) throw new UsageError('head_mismatch', '--findings needs the 40-hex head sha of the reviewed commit');
 }
@@ -290,7 +306,7 @@ function runFindings(flags, scope) {
   const refused = res.state === 'owner_decision_pending';
   if (!refused) { // the pending refusal comes first (spec 057 FR-008), then the sweep duty
     const owed = owedFromChain(root, scope, records, pinned.text);
-    if (owed.owed) return printSweepRequired(owed, scope);
+    if (owed.owed) return printSweepRequired(owed, scope, records);
   }
   const rows = refused ? [] : intake.buildRows(round, findings);
   const rowsSha = rows.length === 0 ? pinned.sha : rowsLib.appendRows(root, scope, records, rows);
@@ -299,11 +315,11 @@ function runFindings(flags, scope) {
   if (refused) extra.round_state = 'refused';
   gateLog.setRecordExtra(extra);
   const list = refused ? [] : rows.map((r) => ({ key: r.key, sev: r.sev, class: r.class }));
-  return printRound(res, scope, list);
+  return printRound(res, scope, records, list);
 }
 
-function printRound(res, scope, findings) {
-  const out = `${JSON.stringify({ ...res, scope, next: NEXT[res.state], ...(findings ? { findings } : {}) })}\n`;
+function printRound(res, scope, records, findings) {
+  const out = `${JSON.stringify({ ...res, scope, scope_first_seen: firstSeen(records), next: NEXT[res.state], ...(findings ? { findings } : {}) })}\n`;
   const err = res.split_candidate ? `review round: plan grew ${res.growth_pct}% since the first failed round of this streak - split candidate\n` : '';
   return emitExit(res.ok ? 0 : 1, out, res.ok ? err : `${err}review round: ${res.state} (${res.rounds_without_pass} rounds without a pass in ${scope})\n`);
 }
@@ -315,28 +331,26 @@ function run(rest) {
   if (!KINDS.includes(flags.kind)) throw new UsageError('kind_invalid', '--kind must be plan or pr');
   const kind = flags.kind;
   if (flags.findings !== undefined) return runFindings(flags, scope);
-  if (flags.decision !== undefined) {
-    if (['blockers', 'majors', 'minors', 'size'].some((k) => k in flags)) throw new UsageError('mixed_call', '--decision takes no counts');
-    if (!DECISIONS.includes(flags.decision)) throw new UsageError('decision_invalid', '--decision must be simplify, split or accept');
-    const res = evaluateDecision(readHistory(scope, kind), kind, flags.decision);
-    if (!res.ok) {
-      const why = res.reason === 'blocker_not_acceptable'
-        ? 'the last pr round has an open BLOCKER; accept covers MAJORs only (fix or split the BLOCKER)'
-        : 'no owner decision is pending in this scope (fewer than 2 rounds without a pass)';
-      throw new UsageError(res.reason, why);
-    }
-    gateLog.setRecordExtra({ round_kind: kind, round_decision: flags.decision });
-    return emitExit(0, `${JSON.stringify({ ...res, scope, next: NEXT.decided })}\n`, '');
+  if (kind === 'plan' && PR_SCOPE_RE.test(scope)) throw new UsageError('kind_scope_mismatch', `--kind plan does not belong in the pr scope ${scope}; use --kind pr`);
+  if (proofLib.isDecisionCall(flags)) {
+    return proofLib.runDecision(flags, scope, kind, { UsageError, readChain, historyFrom, evaluateDecision, firstSeen, next: NEXT.decided });
   }
   return runCounts(flags, scope, kind);
 }
 
 const COUNTS_AFTER_ROWS_REMEDY = 'this scope records rounds with --findings; use review round --kind pr --findings <head_sha>';
+const COUNTS_FRESH_REMEDY = 'self-reported counts are kept only for a scope that already holds counts-only pr rounds; use review round --kind pr --findings <head_sha>';
+
+/** A pr round in counts-only form is legacy: refused once the chain has rows, and in a chain without an earlier one. */
+function checkCountsOnlyPr(records) {
+  if (records.some((r) => rowsLib.isPinRecord(r))) throw new UsageError('findings_required', COUNTS_AFTER_ROWS_REMEDY);
+  if (!roundRecords(records, 'pr').some(proofLib.isBeforeCutoff)) throw new UsageError('findings_required', COUNTS_FRESH_REMEDY);
+}
 
 /**
  * `review round --kind plan|pr --blockers N --majors N [--minors N] [--size N]`: the counts-only call shape. A pr round
- * without rows would hide its findings from the class sweep duty, so once the chain holds a rows pin (spec 057 T12) the
- * call is refused `findings_required`; legacy scopes without any pin keep the form.
+ * without rows would hide its findings from the class sweep duty, so it is refused `findings_required` except in a legacy
+ * chain: one with counts-only pr rounds and no rows pin (spec 057 T12).
  */
 function runCounts(flags, scope, kind) {
   const cur = {
@@ -347,19 +361,17 @@ function runCounts(flags, scope, kind) {
     size: count(flags, 'size', false),
   };
   const { root, records } = readChain(scope);
-  if (kind === 'pr' && records.some((r) => rowsLib.isPinRecord(r))) throw new UsageError('findings_required', COUNTS_AFTER_ROWS_REMEDY);
+  if (kind === 'pr') checkCountsOnlyPr(records);
   const res = evaluateRound(historyFrom(records, kind), cur);
   if (kind === 'pr' && res.state !== 'owner_decision_pending') {
     const owed = owedFromChain(root, scope, records);
-    if (owed.owed) return printSweepRequired(owed, scope);
+    if (owed.owed) return printSweepRequired(owed, scope, records);
   }
   const extra = { round_kind: kind, round_blockers: cur.blockers, round_majors: cur.majors };
   if (cur.size !== null) extra.round_size = cur.size;
   if (res.state === 'owner_decision_pending') extra.round_state = 'refused';
   gateLog.setRecordExtra(extra);
-  const out = `${JSON.stringify({ ...res, scope, next: NEXT[res.state] })}\n`;
-  const err = res.split_candidate ? `review round: plan grew ${res.growth_pct}% since the first failed round of this streak - split candidate\n` : '';
-  return emitExit(res.ok ? 0 : 1, out, res.ok ? err : `${err}review round: ${res.state} (${res.rounds_without_pass} rounds without a pass in ${scope})\n`);
+  return printRound(res, scope, records);
 }
 
 /**

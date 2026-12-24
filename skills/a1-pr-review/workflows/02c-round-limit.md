@@ -36,20 +36,31 @@ unchanged PR diff again. A new finding outside the fix diff is at most MINOR, ma
 ## Round limit reached (exit 1)
 
 Two review rounds without a clean result (`owner_decision`), or a round while that stop is open
-(`owner_decision_pending`). Stop fixing. Ask the owner with AskUserQuestion (routable per `_shared/owner-question-routing.md`; one question, neutral header such
-as "PR review"), naming the PR, the open findings in one line each and the round count:
+(`owner_decision_pending`). Stop fixing. Ask the owner (one question) through `owner ask --class round-limit` with `--kind pr --scope pr-<n>`, run from the worktree
+(command shape: `_shared/owner-question-routing.md` section `Round limit question`). On `route=dialog` ask with AskUserQuestion (neutral header such as "PR review"). Name the PR, the open findings in one line each and the round count
+(the `--question` context of `owner ask` holds under 150 characters, a longer one is refused: summarize there, list in full in your message):
 
 1. **Simplify**: cut the change to its core, then one more round (count restarts).
 2. **Split**: move the open part into a follow-up PR or spec.
 3. **Accept**: merge with the open MAJORs under "Known Issues" in the PR body. A BLOCKER is never accepted; it is
-   fixed or split off (`--decision accept` exits 2 `blocker_not_acceptable` while the last round has a BLOCKER).
+   fixed or split off (accept exits 2 `blocker_not_acceptable` while the last round has a BLOCKER).
 
-Record the answer:
+Record the answer. With `route=oskar`: send the question, wait for the answer and call with its qid (do not call `owner verify` first, that uses the qid up).
+`--transcript <path>` as in the routing doc. The decision is the verified label:
 
 ```bash
-(cd "<worktree_path>" && node <repo>/_shared/a1-tools.cjs review round --kind pr --decision <simplify|split|accept> --phase pr-<n>); RC=$?
+(cd "<worktree_path>" && node <repo>/_shared/a1-tools.cjs review round --kind pr --qid <qid> --transcript <path> --phase pr-<n>); RC=$?
 echo "review round decision exit=$RC"
 ```
+
+With `route=dialog` only (the call exits 2 `qid_required` while the orchestrator answers):
+
+```bash
+(cd "<worktree_path>" && node <repo>/_shared/a1-tools.cjs review round --kind pr --decision <simplify|split|accept> --dialog-unverified --phase pr-<n>); RC=$?
+echo "review round decision exit=$RC"
+```
+
+A `dialog-unverified` decision is named as such, with the label, in the PR body (the Review-Verlauf block shows it; write it in prose as `Verlauf-Block`) and in the retro of this run.
 
 No answer: no merge; report the open findings. Never record a decision the owner did not give.
 

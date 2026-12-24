@@ -1,0 +1,288 @@
+'use strict';
+// Owner question class `round-limit` and `review round --qid | --dialog-unverified` (bug
+// 2026-12-22-review-round-limit-self-passable). Every case runs the real CLI of the tree copy in a scratch git repo.
+// Negative --qid cases seed question, pin and answer through the store (the way `owner answer` leaves them) and prove
+// that the refusal did NOT consume the question and wrote no proof line.
+const { execFileSync, spawnSync } = require('child_process');
+const { assert, t, done, scene, lib, fs, path, mkWork } = require('./test-lib.cjs');
+const V = require('./verify-lib.cjs');
+const O = require('./orch-lib.cjs');
+
+const S = lib('owner-store.cjs');
+const T = lib('owner-text.cjs');
+const PROC = lib('owner-proctree.cjs');
+const TOOLS = path.join(process.env.A1_TREE, '_shared/a1-tools.cjs');
+const OPTIONS = ['simplify', 'split', 'accept'];
+const SCOPE = 'phase-x';
+const GIT_ID = ['-c', 'user.name=fx', '-c', 'user.email=fx@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null'];
+const NOW_MIN = 10;
+
+function newRepo(label) {
+  const repo = path.join(mkWork(label), 'repo');
+  fs.mkdirSync(repo);
+  execFileSync('git', ['-C', repo, 'init', '-q']);
+  execFileSync('git', ['-C', repo, ...GIT_ID, 'commit', '-q', '--allow-empty', '-m', 'base']);
+  return fs.realpathSync(repo);
+}
+
+/** One `review round` call. env.A1_HOST_ID is a fixture value unless a case asks for the orchestrator route. */
+function round(repo, args, extra) {
+  const env = { ...O.ownerEnvForTest({ A1_OWNER_NOW: V.at(NOW_MIN), ...(extra || {}) }), PATH: process.env.PATH };
+  if (!(extra && extra.A1_HOST_ID)) env.A1_HOST_ID = 'fixture-host';
+  const r = spawnSync(process.execPath, [TOOLS, 'review', 'round', ...args], { cwd: repo, encoding: 'utf8', env });
+  let json = {};
+  try { json = JSON.parse(r.stdout); } catch (_e) { /* a case asserts on rc and reason */ }
+  return { rc: r.status, out: r.stdout || '', err: r.stderr || '', json };
+}
+
+const logOf = (repo, scope) => {
+  const f = path.join(repo, '.a1/phases', scope, 'gate-log.jsonl');
+  return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
+};
+const proofLines = (repo, scope) => logOf(repo, scope).filter((r) => 'round_proof' in r || 'round_decision' in r);
+
+/** Two plan rounds without a pass: a decision is pending in the scope. */
+function pending(repo, scope) {
+  const call = ['--kind', 'plan', '--blockers', '1', '--majors', '0', '--phase', scope || SCOPE];
+  assert.strictEqual(round(repo, call).rc, 0);
+  assert.strictEqual(round(repo, call).rc, 1);
+}
+
+/** Two --findings pr rounds: a decision is pending; the last round has a BLOCKER when asked. */
+function pendingPr(repo, scope, blocker) {
+  const dir = path.join(repo, '.a1-review');
+  fs.mkdirSync(dir, { recursive: true });
+  for (const n of [1, 2]) {
+    execFileSync('git', ['-C', repo, ...GIT_ID, 'commit', '-q', '--allow-empty', '-m', `r${n}`]);
+    const head = execFileSync('git', ['-C', repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    const entry = { source: 'reinhard', class: 'fail-open', title: 't', file: 'a.cjs', line: 1, detail: 'd' };
+    const doc = { schema_version: 2, head_sha: head, summary: 's', blocker: blocker && n === 2 ? [entry] : [], major: [entry], minor: [], source_counts: {}, merged_count: 0 };
+    fs.writeFileSync(path.join(dir, 'findings.json'), JSON.stringify(doc));
+    const r = round(repo, ['--kind', 'pr', '--findings', head, '--phase', scope]);
+    assert.strictEqual(r.rc, n === 1 ? 0 : 1, r.out + r.err);
+    if (n === 1) sweep(repo, scope, blocker);
+  }
+}
+
+function sweep(repo, scope) {
+  const entry = { key: '1.1', class: 'fail-open', fixed: false };
+  fs.writeFileSync(path.join(repo, '.a1-review', 'sweep-1.json'), JSON.stringify({ entries: [entry], fix_diff_rechecked: true }));
+  const env = { ...process.env, A1_HOST_ID: 'fixture-host' };
+  const r = spawnSync(process.execPath, [TOOLS, 'review', 'sweep', '--kind', 'pr', '--round', '1', '--file', 'sweep-1.json', '--phase', scope], { cwd: repo, encoding: 'utf8', env });
+  assert.strictEqual(r.status, 0, `sweep: ${r.stdout}${r.stderr}`);
+}
+
+/** A question of the class as `owner ask` stores it, a pin of this process and an answer record. o overrides each part. */
+function seed(label, repo, o = {}) {
+  const sc = scene(label);
+  const vault = O.mkVault(path.dirname(sc.dir));
+  const cls = o.cls || 'round-limit';
+  const base = { question: `Review round limit: scope ${o.scope || SCOPE}`, options: o.options || OPTIONS, recommended: (o.options || OPTIONS)[0] };
+  const binding = { repo: o.repo || repo, scope: o.scope || SCOPE, kind: o.kind || 'plan' };
+  const rec = {
+    version: 1, qid: S.newQid(), session_id: 's-1', repo: binding.repo, class: cls, ...base, question_sha256: T.sha256Question(base),
+    created: V.at(0), expires: V.at(24 * 60), state: 'open', ...(cls === 'round-limit' ? { binding } : {}),
+  };
+  assert.deepStrictEqual(S.writeQuestion(rec), { ok: true });
+  S.writePin({ version: 1, oskar_id: 'oskar-9', pinned: V.at(1), pane_pid: V.PANE_PID, pane_start: V.PANE_START, lineage: V.lineageOf() });
+  if (o.answer !== null) {
+    const a = { version: 1, qid: rec.qid, question_sha256: rec.question_sha256, choice: o.choice || 'split', ...(o.text ? { text: o.text } : {}),
+      source: V.ROBERT, vault_root: vault.root, oskar_id: 'oskar-9', lineage: V.lineageOf(), answered: V.at(5) };
+    assert.deepStrictEqual(S.writeAnswer(a), { ok: true });
+  }
+  return { qid: rec.qid, dir: sc.dir };
+}
+
+const stateOf = (qid) => S.readQuestion(qid).record.state;
+const QID = (qid, extra) => ['--kind', 'plan', '--qid', qid, ...(extra || []), '--phase', SCOPE];
+
+/** The call is refused with `reason`, the question keeps its state and the log gets no decision line. */
+function refused(repo, args, reason, q, state, env) {
+  const r = round(repo, args, env);
+  assert.strictEqual(r.rc, 2, r.out + r.err);
+  assert.strictEqual(r.json.reason, reason, r.out + r.err);
+  if (q) assert.strictEqual(stateOf(q), state || 'open', 'the question was consumed by a refused call');
+  assert.deepStrictEqual(proofLines(repo, args[args.indexOf('--phase') + 1]), []);
+  return r;
+}
+
+const repo = newRepo('rl-neg');
+pending(repo);
+
+t('a forged qid is refused no_question', () => {
+  scene('rl-forged');
+  refused(repo, QID('f'.repeat(32)), 'no_question');
+});
+t('an unanswered question is refused no_answer_record and stays open', () => {
+  const q = seed('rl-unanswered', repo, { answer: null });
+  refused(repo, QID(q.qid), 'no_answer_record', q.qid);
+});
+t('an expired answer is refused expired', () => {
+  const q = seed('rl-expired', repo);
+  refused(repo, QID(q.qid), 'expired', q.qid, 'open', { A1_OWNER_NOW: V.at(25 * 60) });
+});
+t('an already used question is refused already_used', () => {
+  const q = seed('rl-used', repo);
+  assert.strictEqual(S.transition(q.qid, 'open', 'used').ok, true);
+  refused(repo, QID(q.qid), 'already_used', q.qid, 'used');
+});
+t('a question of class decision (no binding) is refused wrong_class', () => {
+  const q = seed('rl-class', repo, { cls: 'decision' });
+  refused(repo, QID(q.qid), 'wrong_class', q.qid);
+});
+for (const [name, over] of [['scope', { scope: 'other-phase' }], ['kind', { kind: 'pr' }], ['repository', { repo: '/nonexistent/repo' }]]) {
+  t(`a question bound to another ${name} is refused binding_mismatch`, () => {
+    const q = seed(`rl-bind-${name}`, repo, over);
+    refused(repo, QID(q.qid), 'binding_mismatch', q.qid);
+  });
+}
+t('an `other` free-text answer is refused choice_not_a_decision', () => {
+  const q = seed('rl-other', repo, { choice: 'other', text: 'accept' });
+  refused(repo, QID(q.qid), 'choice_not_a_decision', q.qid);
+});
+t('--decision that differs from the verified label is refused decision_mismatch', () => {
+  const q = seed('rl-differs', repo, { choice: 'split' });
+  refused(repo, QID(q.qid, ['--decision', 'accept']), 'decision_mismatch', q.qid);
+});
+t('a transcript without the peer envelope is refused peer_mismatch', () => {
+  const q = seed('rl-transcript', repo);
+  const file = path.join(mkWork('rl-tr'), 't.jsonl');
+  fs.writeFileSync(file, '{"type":"user","message":{"content":"[owner-answer] yes"}}\n');
+  refused(repo, QID(q.qid, ['--transcript', file]), 'peer_mismatch', q.qid);
+});
+t('--qid together with --dialog-unverified or counts is mixed_call; --transcript needs --qid', () => {
+  const q = seed('rl-mixed', repo);
+  refused(repo, QID(q.qid, ['--dialog-unverified']), 'mixed_call', q.qid);
+  refused(repo, QID(q.qid, ['--blockers', '0']), 'mixed_call', q.qid);
+  refused(repo, ['--kind', 'plan', '--decision', 'split', '--transcript', '/tmp/x', '--phase', SCOPE], 'mixed_call', q.qid);
+});
+t('no decision pending: a valid qid is refused and stays open', () => {
+  const fresh = newRepo('rl-nopending');
+  const q = seed('rl-nopending-q', fresh);
+  refused(fresh, QID(q.qid), 'no_decision_pending', q.qid);
+});
+t('a valid qid records the verified label once: proof and qid on the gate line, question used, second use already_used', () => {
+  const r2 = newRepo('rl-ok');
+  pending(r2);
+  const q = seed('rl-ok-q', r2, { choice: 'split' });
+  const r = round(r2, QID(q.qid));
+  assert.strictEqual(r.rc, 0, r.out + r.err);
+  assert.strictEqual(r.json.decision, 'split');
+  assert.strictEqual(r.json.proof, 'owner-verified');
+  assert.ok(r.json.scope_first_seen, 'scope_first_seen');
+  const line = logOf(r2, SCOPE).pop();
+  assert.deepStrictEqual([line.round_decision, line.round_proof, line.round_qid], ['split', 'owner-verified', q.qid]);
+  assert.strictEqual(stateOf(q.qid), 'used');
+  const audit = fs.readFileSync(path.join(q.dir, 'owner-audit.jsonl'), 'utf8');
+  assert.ok(audit.includes('"verify"') && audit.includes(q.qid), audit);
+  pending(r2);
+  const again = round(r2, QID(q.qid));
+  assert.strictEqual(again.json.reason, 'already_used', again.out);
+});
+t('pr accept with an open BLOCKER stays refused with a verified answer, and the qid is not consumed', () => {
+  const r3 = newRepo('rl-pr');
+  pendingPr(r3, 'pr-3', true);
+  const q = seed('rl-pr-q', r3, { scope: 'pr-3', kind: 'pr', choice: 'accept' });
+  const r = round(r3, ['--kind', 'pr', '--qid', q.qid, '--phase', 'pr-3']);
+  assert.strictEqual(r.json.reason, 'blocker_not_acceptable', r.out + r.err);
+  assert.strictEqual(stateOf(q.qid), 'open');
+});
+
+t('store: a round-limit question without a binding, with other options or an extra binding key is refused bad_record', () => {
+  scene('rl-store');
+  const base = { question: 'q', options: OPTIONS, recommended: 'split' };
+  const rec = { version: 1, qid: S.newQid(), session_id: 's', repo: '/r', class: 'round-limit', ...base, question_sha256: T.sha256Question(base), created: V.at(0), expires: V.at(60), state: 'open' };
+  const good = { repo: '/r', scope: 'pr-1', kind: 'pr' };
+  for (const bad of [rec, { ...rec, binding: { ...good, extra: 1 } }, { ...rec, binding: { ...good, kind: 'x' } }, { ...rec, binding: { ...good, scope: '../x' } }, { ...rec, binding: good, options: ['yes', 'no'] }]) {
+    assert.strictEqual(S.writeQuestion(bad).reason, 'bad_record', JSON.stringify(bad));
+  }
+  assert.deepStrictEqual(S.writeQuestion({ ...rec, binding: good }), { ok: true });
+});
+
+// ---- the orchestrator route: the pin names the fake pane, so `owner ask` and the dialog refusal see route=oskar ----
+function pinPane() {
+  const pid = Number(O.tmux('list-panes', '-t', '=orchestrator', '-F', '#{pane_pid}').split('\n')[0]);
+  const lineage = { pane_pid: pid, matched_pid: pid, cli_pid: process.pid, uid: process.geteuid() };
+  assert.strictEqual(S.writePin({ version: 1, oskar_id: 'oskar-9', pinned: V.at(1), pane_pid: pid, pane_start: PROC.readStartTime(pid), lineage }).ok, true);
+}
+const ORCH = { A1_HOST_ID: 'aiserver' };
+const records = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => n.startsWith('q-')) : []);
+const ask = (args, env) => O.outside(['ask', '--class', 'round-limit', ...args], { A1_OWNER_NOW: V.at(0), ...(env || ORCH) });
+const ASK = (r, over) => { const a = { scope: SCOPE, kind: 'plan', recommended: 'split', repo: r, ...over }; return Object.entries(a).flatMap(([k, v]) => (v === null ? [] : [`--${k}`, v])); };
+
+t('dialog route refused while the orchestrator answers: qid_required names the owner ask call, nothing recorded', () => {
+  scene('rl-oskar-dialog');
+  pinPane();
+  const r = refused(repo, ['--kind', 'plan', '--decision', 'split', '--dialog-unverified', '--phase', SCOPE], 'qid_required', null, null, ORCH);
+  assert.ok(r.json.ask.includes('owner ask --class round-limit') && r.json.ask.includes(`--scope ${SCOPE}`) && r.json.ask.includes('--kind plan'), r.out);
+});
+t('owner ask --class round-limit writes the bound question with the fixed options; dialog route writes nothing', () => {
+  const sc = scene('rl-ask');
+  pinPane();
+  const sub = path.join(repo, 'sub');
+  fs.mkdirSync(sub, { recursive: true });
+  const off = ask(ASK(sub), { A1_HOST_ID: 'fixture-host' });
+  assert.strictEqual(off.rc, 3, off.out);
+  assert.deepStrictEqual(records(sc.dir), []);
+  const r = ask([...ASK(sub), '--question', 'open: two BLOCKERs']);
+  assert.strictEqual(r.rc, 0, r.out);
+  const rec = S.readQuestion(r.out.match(/\[owner-question:([0-9a-f]{32})\]/)[1]).record;
+  assert.strictEqual(rec.class, 'round-limit');
+  assert.deepStrictEqual(rec.binding, { repo, scope: SCOPE, kind: 'plan' });
+  assert.deepStrictEqual(rec.options, OPTIONS);
+  assert.ok(rec.question.includes(SCOPE) && rec.question.includes('plan') && rec.question.includes('two BLOCKERs'), rec.question);
+});
+t('owner ask refuses --option, a missing scope, a bad scope or kind, a foreign recommendation and a non-repository', () => {
+  const sc = scene('rl-ask-bad');
+  pinPane();
+  const plain = mkWork('rl-nogit');
+  const bad = [[...ASK(repo), '--option', 'yes'], ASK(repo, { scope: null }), ASK(repo, { scope: '../x' }), ASK(repo, { kind: 'x' }), ASK(repo, { recommended: 'yes' }), ASK(plain)];
+  for (const args of bad) {
+    const r = ask(args);
+    assert.strictEqual(r.rc, 2, `${args.join(' ')}: ${r.out}`);
+  }
+  const stray = O.outside(['ask', '--question', 'q', '--option', 'a', '--option', 'b', '--recommended', 'a', '--scope', 'x'], ORCH);
+  assert.strictEqual(stray.rc, 2, stray.out);
+  assert.deepStrictEqual(records(sc.dir), []);
+});
+t('owner ask refuses a context that does not fit behind the fixed sentence and names the limit; the longest fitting one is kept whole', () => {
+  const sc = scene('rl-ask-long');
+  pinPane();
+  const over = ask([...ASK(repo), '--question', 'x'.repeat(300)]);
+  assert.strictEqual(over.rc, 2, over.out);
+  const limit = Number((over.out.match(/at most (\d+) characters/) || [])[1]);
+  assert.ok(limit > 0 && limit < 300, over.out);
+  assert.strictEqual(ask([...ASK(repo), '--question', 'y'.repeat(limit + 1)]).rc, 2);
+  assert.deepStrictEqual(records(sc.dir), []);
+  const fit = ask([...ASK(repo), '--question', 'z'.repeat(limit)]);
+  assert.strictEqual(fit.rc, 0, fit.out);
+  const rec = S.readQuestion(fit.out.match(/\[owner-question:([0-9a-f]{32})\]/)[1]).record;
+  assert.ok(rec.question.endsWith(` ${'z'.repeat(limit)}`) && rec.question.length === 300, `${rec.question.length}`);
+});
+t('the dialog line of an aiserver host without a pin records round_route pin_missing', () => {
+  scene('rl-nopin');
+  const r5 = newRepo('rl-route');
+  pending(r5);
+  const r = round(r5, ['--kind', 'plan', '--decision', 'split', '--dialog-unverified', '--phase', SCOPE], ORCH);
+  assert.strictEqual(r.rc, 0, r.out + r.err);
+  assert.strictEqual(logOf(r5, SCOPE).pop().round_route, 'pin_missing');
+});
+t('end to end: owner ask, answer inside the orchestrator tree, review round --qid from outside', () => {
+  const r4 = newRepo('rl-e2e');
+  pending(r4);
+  const sc = scene('rl-e2e-q');
+  O.mkVault(path.dirname(sc.dir));
+  pinPane();
+  const asked = ask(ASK(r4));
+  assert.strictEqual(asked.rc, 0, asked.out);
+  const qid = asked.out.match(/\[owner-question:([0-9a-f]{32})\]/)[1];
+  const [answered] = O.inPane(path.dirname(sc.dir), [['answer', qid, '--choice', 'simplify', '--source', 'robert:terminal:2026-12-09T10:04:00Z']]);
+  assert.strictEqual(answered.rc, 0, answered.out);
+  pinPane(); // inPane respawned the pane: pin the process that wrote the answer, as a running Oskar's pin does
+  const r = round(r4, QID(qid), ORCH);
+  assert.strictEqual(r.rc, 0, r.out + r.err);
+  assert.strictEqual(r.json.decision, 'simplify');
+});
+
+process.on('exit', O.cleanup);
+done();
