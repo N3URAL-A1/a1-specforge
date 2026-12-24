@@ -203,6 +203,7 @@
         "_shared/lib/disposition-store.cjs",
         "_shared/lib/disposition.cjs",
         "_shared/lib/disposition-stale.cjs",
+        "_shared/lib/disposition-fingerprint.cjs",
         "_shared/lib/help-disposition.cjs"
       ],
       "reach": [

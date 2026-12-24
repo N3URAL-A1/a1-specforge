@@ -377,6 +377,10 @@ expect "H8 kind config_change with a rule of another kind is refused: exit 2" 2 
 # shellcheck source=cases-stale.sh
 . "$(dirname "${BASH_SOURCE[0]}")/cases-stale.sh"
 
+# ---------- `disposition fingerprint` ----------
+# shellcheck source=cases-fingerprint.sh
+. "$(dirname "${BASH_SOURCE[0]}")/cases-fingerprint.sh"
+
 # ---------- spec 045 (Wave 4, FR-017): every requirement has a named case (index in the header) ----------
 X_FILES=("$REPO_ROOT"/_test-fixtures/a1-disposition/cases-*.sh "$REPO_ROOT"/_test-fixtures/a1-disposition/run-tests.sh \
   "$REPO_ROOT"/_test-fixtures/a1-pr-merge-check/cases-retired.sh "$REPO_ROOT"/_test-fixtures/a1-test-fidelity/cases-retired.sh \
