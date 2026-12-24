@@ -15,8 +15,8 @@
 # Red against the base archive: A1_FX_SHARED=<git archive of the base>/_shared bash run-tests.sh (the tests are the new ones, the tree is the old one):
 # the library files are missing and no report has a `parallel` field, so every case that needs the pool or the field goes red.
 #
-# Mutants: M1..M17 (M1..M15 of the plan step 4, M16/M17 of the review round), one edit each on a copy of _shared, see mutants.cjs for the table (needle, edit, the case that must go red):
-#   A1_VP_MUTANTS=1 bash _test-fixtures/a1-verify-parallel/run-tests.sh [M1 M2 ...]      (about 17 minutes for all, not part of the normal run)
+# Mutants: M1..M21 (M1..M15 of the plan step 4, M16/M17 of the review round, M18..M21 of the hardening: M18 no SIGCONT -> VP-HARD-STALL, M19 exit status unchecked -> VP-HARD-EXIT-*, M20 no ppid interval -> VP-HARD-ORPHAN, M21 spawnError of a living pool ignored -> VP-HARD-SPAWNERR-FIRST), one edit each on a copy of _shared, see mutants.cjs for the table (needle, edit, the case that must go red):
+#   A1_VP_MUTANTS=1 bash _test-fixtures/a1-verify-parallel/run-tests.sh [M1 M2 ...]      (about 15 minutes for all, not part of the normal run)
 #   M1 head settings -> VP-HEAD-IGNORED | M2 invalid settings parallel -> VP-SET-UNKNOWNID | M3 retry in pool -> VP-RETRY-ALONE | M4 base in pool -> VP-BASE-ALONE
 #   M5 green retry replaces red -> VP-FLAKY-RED | M6 missing result passes -> VP-POOLDEAD | M7 finish order -> VP-EQUAL-GREEN | M8 unnamed joins pool -> VP-NEWSUITE-ALONE
 #   M9 pair rule gone -> VP-PAIR | M10 pool before gates -> VP-GATES-FIRST | M11 constant ignored -> VP-KILL-CONST | M12 worker limit ignored -> VP-MAX

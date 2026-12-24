@@ -12,6 +12,7 @@ const { pickNext } = require('./verify-parallel.cjs');
 const { emitExit } = require('./emit-exit.cjs');
 
 const PARENT_PID = process.ppid; // the verify-parallel.cjs process that started this one; another parent means it died and this pool is an orphan
+const ORPHAN_CHECK_MS = 500; // how often the pool looks for its parent, besides every job start and end
 const live = new Set(); // group runners that have not ended; ended with SIGTERM when this process is told to stop or exits early
 
 function parseResult(text) {
@@ -81,6 +82,7 @@ function stopAll() {
 function main() {
   const spec = JSON.parse(fs.readFileSync(0, 'utf8'));
   process.on('exit', stopAll);
+  setInterval(() => { if (process.ppid !== PARENT_PID) { stopAll(); process.exit(3); } }, ORPHAN_CHECK_MS).unref(); // a long job must not hide a dead parent
   for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, () => { stopAll(); process.exit(1); });
   runJobs(spec).then((done) => emitExit(0, JSON.stringify({ done }), ''), (e) => emitExit(2, '', `verify-parallel-pool: ${e.message}\n`));
 }
