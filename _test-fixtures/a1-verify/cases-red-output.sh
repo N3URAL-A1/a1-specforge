@@ -1,6 +1,7 @@
 # Sourced by run-tests.sh (bug huelle-reboot-oomguard-rot, step 1: a red command keeps the end of its output). Not named run*.sh on purpose.
 #
 # RED-proof (scratch copy): verify-run.cjs runCommand(): drop `...redOutput(...)` -> RO1, RO2, RO3 red; verify-red-output.cjs: drop the `red` test -> RO4; skip filterOutput -> RO5; drop envSecrets -> RO6; cut before mask -> RO7; verify-cli.cjs writeOut: keep output_tail -> RO9.
+# verify-base.cjs settle(): drop first_run_output_tail -> RO15, RO17, RO18; add it without `retried` -> RO16; verify-cli.cjs writeOut: keep first_run_output_tail -> RO18.
 
 # RO1: a red command (exit 1) keeps the end of stdout and stderr, bounded to 60 lines
 newproj ro1; stub bad 'i=0; while [ $i -lt 200 ]; do echo "out-line-$i"; i=$((i+1)); done; echo "boom on stderr" >&2; exit 1'
@@ -96,3 +97,31 @@ cfg '{"commands":[{"id":"bigfail","argv":["./bin/bigfail"]}]}'; seal
 MY_API_KEY=plainvalue0123456789 vrun "$P" --no-cache
 check "RO14 4 MiB bound: first FAIL kept, no prefix of the cut secret" 1 \
   'const f=j.commands[0].output_tail.fail_lines; f.includes("first")+"/"+f.includes("plain")' "true/false"
+
+# RO15: red first run, green retry (new_flaky): the name of the first run stays, masked; the green retry adds no output_tail; flaky entries keep their shape
+newproj ro15; stub flips "if [ -e '$WORK/ro15.mark' ]; then echo fine; exit 0; fi; : > '$WORK/ro15.mark'; echo 'FAIL fake flaky check name token=ghp_abcdefghijklmnopqrstuvwxyz0123456789ABCD'; exit 1"
+cfg '{"commands":[{"id":"flips","argv":["./bin/flips"]}]}'; seal
+vrun "$P" --no-cache
+check "RO15 flaky command: first_run_output_tail names the check, masked, no output_tail" 1 \
+  'const c=j.commands[0]; const f=c.first_run_output_tail.fail_lines; [c.reason,f.includes("FAIL fake flaky check name"),f.includes("ghp_"),"output_tail" in c,Object.keys(j.flaky[0]).join()].join("/")' "new_flaky/true/false/false/command,id"
+
+# RO16: a green command run once has no new key
+newproj ro16; stub ok16 'echo "FAIL is only a word here"; exit 0'
+cfg '{"commands":[{"id":"ok16","argv":["./bin/ok16"]}]}'; seal
+vrun "$P" --no-cache
+check "RO16 green command: neither output_tail nor first_run_output_tail" 0 \
+  'const c=j.commands[0]; c.retried+"/"+("output_tail" in c)+"/"+("first_run_output_tail" in c)' "false/false/false"
+
+# RO17: red twice keeps both runs
+newproj ro17; stub twice "if [ -e '$WORK/ro17.mark' ]; then echo 'FAIL second run'; exit 1; fi; : > '$WORK/ro17.mark'; echo 'FAIL first run'; exit 1"
+cfg '{"commands":[{"id":"twice","argv":["./bin/twice"]}]}'; seal
+vrun "$P" --no-cache
+check "RO17 red twice: output_tail is the second run, first_run_output_tail the first" 1 \
+  'const c=j.commands[0]; c.output_tail.fail_lines+"|"+c.first_run_output_tail.fail_lines' "FAIL second run|FAIL first run"
+
+# RO18: the --out evidence file holds neither key, the stdout JSON holds the first run
+newproj ro18; stub flips18 "if [ -e '$WORK/ro18.mark' ]; then exit 0; fi; : > '$WORK/ro18.mark'; echo 'FAIL only-on-the-first-run'; exit 1"
+cfg '{"commands":[{"id":"flips18","argv":["./bin/flips18"]}]}'; seal
+vrun "$P" --no-cache --out "$P/.a1/phases/ro18/VERIFICATION.md"
+check "RO18 --out file has no first_run_output_tail and no first-run text, stdout JSON has" 1 \
+  'const f=require("fs").readFileSync(j.out,"utf8"); [f.includes("output_tail"),f.includes("only-on-the-first-run"),j.commands[0].first_run_output_tail.fail_lines].join("/")' "false/false/FAIL only-on-the-first-run"

@@ -13,6 +13,8 @@ const SECRET_MIN_LEN = 8;
 const FAIL_SCAN_BYTES = 4 * 1024 * 1024;
 const FAIL_MAX_LINES = 40;
 const FAIL_MAX_BYTES = 4 * 1024;
+const REPORT_TAIL_LINES = 10;
+const REPORT_TAIL_BYTES = 2 * 1024;
 const FAIL_LINE_RE = /(^|[\s[(])(FAIL|FAILED|not ok|ERROR|Error)\b/;
 const NO_FOLLOW = fs.constants.O_NOFOLLOW || 0;
 const NON_BLOCK = fs.constants.O_NONBLOCK || 0;
@@ -84,4 +86,16 @@ function redOutput(r, stdoutFile, errFile, env) {
   return { output_tail: { stdout: out.text, stderr: err.text, cut: out.cut || err.cut, ...(fails === '' ? {} : { fail_lines: fails }) } };
 }
 
-module.exports = { redOutput, redTail, failLines, envSecrets };
+/**
+ * What a report shows of a kept (already masked) output_tail: its fail_lines, else the last lines of each stream (10 lines, 2 KiB in all).
+ * {} without a tail, so a record that kept no output gets no new key.
+ */
+function redNames(tail) {
+  if (!tail) return {};
+  if (tail.fail_lines) return { fail_lines: tail.fail_lines };
+  const last = [tail.stdout, tail.stderr].filter((t) => t).map((t) => t.replace(/\n+$/, '').split('\n').slice(-REPORT_TAIL_LINES).join('\n')).join('\n');
+  if (last === '') return {};
+  return { fail_lines: Buffer.from(last, 'utf8').subarray(-REPORT_TAIL_BYTES).toString('utf8').replace(/^\u{FFFD}+/u, '') };
+}
+
+module.exports = { redOutput, redTail, failLines, envSecrets, redNames };

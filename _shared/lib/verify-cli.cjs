@@ -50,8 +50,8 @@ function writeOut(file, record, project = process.cwd()) {
   assertSafeOut(abs, project, false);
   fs.mkdirSync(path.dirname(abs), { recursive: true });
   const existing = fs.existsSync(abs) ? readMd(abs) : { fm: {}, body: '' };
-  // output_tail (a red command's masked output) stays out of the committed evidence file: it lives in the stdout JSON and the 0600 report copy only.
-  const committed = { ...record, commands: Array.isArray(record.commands) ? record.commands.map(({ output_tail: _t, ...c }) => c) : record.commands };
+  // output_tail and first_run_output_tail (a red command's masked output) stay out of the committed evidence file: they live in the stdout JSON and the 0600 report copy only.
+  const committed = { ...record, commands: Array.isArray(record.commands) ? record.commands.map(({ output_tail: _t, first_run_output_tail: _f, ...c }) => c) : record.commands };
   writeMdAtomic(abs, { ...existing.fm, verify_run: committed }, existing.body);
   return abs;
 }
