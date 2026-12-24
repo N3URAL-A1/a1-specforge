@@ -2,11 +2,11 @@
 
 const fs = require('fs');
 const path = require('path');
-const os = require('os');
 
 const { BUG_STATUSES, BUG_SEVERITIES } = require('./status-constants.cjs');
 const { usage } = require('./help.cjs');
 const { emitExit } = require('./emit-exit.cjs');
+const { runIntegrityCheck, runRefresh, isRefreshCall, dirFlagsValid, printedJson, exitCodeFor, stderrNotes, refreshesOfRun } = require('./fix-integrity.cjs');
 const {
   vaultRoot,
   peekVaultRoot,
@@ -245,10 +245,6 @@ function roundTripScalar(key, value) {
   return fail(`fix init-postmortem: --${key.replace(/_/g, '-')} ${JSON.stringify(String(value).slice(0, 60))} cannot be written as a frontmatter value`);
 }
 
-function agentsLockPath() {
-  return learningsMachineryDir('_canonical', 'agents.lock.json');
-}
-
 function lastPromotePath() {
   return learningsMachineryDir('_state', 'last_promote.json');
 }
@@ -272,68 +268,67 @@ function fixRetroEntryCheck(fixId) {
     retro_entry: present ? 'present' : 'missing',
     ...(present ? {} : { hint: RETRO_MISSING_HINT }),
   };
+  const run = refreshesOfFix(fixId);
+  if (run.unusable) return emitRetroFailure(2, { ...result, reason: 'audit_unusable' }, 'the audit file is unusable');
+  const unnamed = unnamedRefreshes(run.refreshes, text);
+  if (unnamed.length > 0) {
+    const lines = unnamed.map((r) => `  - ${printable(r.id)} ${printable(r.file)}`).join('\n');
+    const hint = [present ? null : RETRO_MISSING_HINT, `name each refresh in the retro entry under lock_refreshes:\n${lines}`];
+    const failed = { ...result, unnamed_refreshes: unnamed, hint: hint.filter(Boolean).join('; ') };
+    return emitRetroFailure(1, failed, `${unnamed.length} lock refresh(es) of this run are not named in the retro entry for ${fixId}`);
+  }
   if (present) return result;
-  emitExit(1, JSON.stringify(result, null, 2) + '\n', `fix integrity-check: no retro entry for ${fixId}. Hint: ${RETRO_MISSING_HINT}\n`);
+  return emitRetroFailure(1, result, `no retro entry for ${fixId}. Hint: ${RETRO_MISSING_HINT}`);
+}
+
+function emitRetroFailure(code, result, message) {
+  emitExit(code, printedJson(result), `fix integrity-check: ${message}\n`);
+  return result;
+}
+
+// The run scope of `<date>-<bug-slug>` is `fix-<bug-slug>`; an id without a date has none (spec 060).
+function refreshesOfFix(fixId) {
+  const slug = /^\d{4}-\d{2}-\d{2}-(.+)$/.exec(fixId)?.[1];
+  return slug ? refreshesOfRun(`fix-${slug}`) : { unusable: false, refreshes: [] };
+}
+
+// Ids and keys come from disk; control characters are shown, never passed through.
+const printable = (value) => String(value).replace(/\p{Cc}|\p{Cf}|\p{Zl}|\p{Zp}/gu, (c) => `<U+${c.codePointAt(0).toString(16).padStart(4, '0')}>`);
+
+// A refresh is named when one line of the store holds both its id and its entry key.
+function unnamedRefreshes(refreshes, text) {
+  const lines = text.split('\n');
+  return refreshes
+    .filter((r) => !lines.some((line) => line.includes(printable(r.id)) && line.includes(printable(r.file))))
+    .map(({ id, file }) => ({ id, file }));
+}
+
+// spec 060: a refresh (or a refused one) ends with the module's exit code; 3 means recorded
+function cmdFixIntegrityRefresh(args) {
+  const { code, result, note } = runRefresh({ args });
+  emitExit(code, printedJson(result), stderrNotes(result) + (note ? `${note}\n` : ''));
   return result;
 }
 
 function cmdFixIntegrityCheck(args) {
+  if (isRefreshCall(args)) return cmdFixIntegrityRefresh(args);
+  if (!dirFlagsValid(args)) {
+    const result = { status: 'usage_error', reason: 'arguments_invalid' };
+    emitExit(2, printedJson(result), 'fix integrity-check: --agents-dir and --skills-dir need a value\n');
+    return result;
+  }
   const flags = parseFlags(args, {
     'agents-dir': 'value',
     'skills-dir': 'value',
     'fix-id': 'value',
   });
   if (flags['fix-id'] !== undefined) return fixRetroEntryCheck(flags['fix-id']);
-  const agentsDir = flags['agents-dir'] || path.join(os.homedir(), '.claude', 'agents');
-  const skillsDir = flags['skills-dir'] || path.join(os.homedir(), '.claude', 'skills');
-  const lockPath = agentsLockPath();
-
-  if (!fs.existsSync(lockPath)) {
-    // Bootstrap: write the lock file from current state
-    const crypto = require('crypto');
-    const hashes = {};
-    for (const dir of [agentsDir, skillsDir]) {
-      if (!fs.existsSync(dir)) continue;
-      for (const entry of fs.readdirSync(dir)) {
-        if (!entry.endsWith('.md')) continue;
-        const full = path.join(dir, entry);
-        try {
-          const content = fs.readFileSync(full, 'utf8');
-          hashes[entry] = crypto.createHash('sha256').update(content).digest('hex').slice(0, 16);
-        } catch (_e) {}
-      }
-    }
-    const lockDir = path.dirname(lockPath);
-    if (!fs.existsSync(lockDir)) fs.mkdirSync(lockDir, { recursive: true });
-    fs.writeFileSync(lockPath, JSON.stringify({ generated_at: nowIso(), hashes }, null, 2), 'utf8');
-    return { status: 'bootstrapped', lock_path: lockPath, file_count: Object.keys(hashes).length };
-  }
-
-  const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
-  const crypto = require('crypto');
-  const mismatches = [];
-  const current = {};
-  for (const dir of [agentsDir, skillsDir]) {
-    if (!fs.existsSync(dir)) continue;
-    for (const entry of fs.readdirSync(dir)) {
-      if (!entry.endsWith('.md')) continue;
-      const full = path.join(dir, entry);
-      try {
-        const content = fs.readFileSync(full, 'utf8');
-        const hash = crypto.createHash('sha256').update(content).digest('hex').slice(0, 16);
-        current[entry] = hash;
-        if (lock.hashes[entry] && lock.hashes[entry] !== hash) {
-          mismatches.push({ file: entry, expected: lock.hashes[entry], actual: hash });
-        }
-      } catch (_e) {}
-    }
-  }
-  return {
-    status: mismatches.length === 0 ? 'ok' : 'mismatch',
-    mismatches,
-    files_checked: Object.keys(current).length,
-    lock_generated_at: lock.generated_at,
-  };
+  // spec 060: a check that does not pass ends with its own exit code, which the gate log records
+  const result = runIntegrityCheck({ agentsDir: flags['agents-dir'], skillsDir: flags['skills-dir'] });
+  const code = exitCodeFor(result);
+  // printed here for every code: the facade's own print would not escape; its later emit is a no-op
+  emitExit(code, printedJson(result), stderrNotes(result));
+  return result;
 }
 
 const REMEDY_KIND_HINT = '(pass --remedy-kind lint|ci|test|gate|guard|none)';
@@ -681,6 +676,7 @@ module.exports = {
   cmdFixList,
   cmdFixFindDuplicates,
   cmdFixIntegrityCheck,
+  runIntegrityCheck,
   cmdFixInitPostmortem,
   cmdFixValidatePostmortem,
   cmdFixCountPostmortemsSince,

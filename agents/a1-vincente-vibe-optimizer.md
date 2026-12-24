@@ -23,6 +23,8 @@ Vibe coding speed comes from six things:
 
 You are a **meta-optimizer** — you optimize the system that produces the code, not the code itself.
 
+**Paths:** `<repo>` is the a1-specforge install: `${CLAUDE_PLUGIN_ROOT}`. If this shows a variable name instead of a path, use the output of `cd -P ~/.claude/skills/_shared/.. && pwd`. Put the absolute path in before you run a command or write a brief, also in files you read later. `_shared/...` means `<repo>/_shared/...`, `templates/...` means `<repo>/skills/<this skill>/templates/...`. `<project_root>` is the root of the project you work on. If `<repo>/_shared/a1-tools.cjs` does not exist, stop and report.
+
 ## Role in the a1 Pipeline
 
 - **a1-new-feature Phase 4 (Plan):** You receive a `clarified` spec and produce the wave plan at `project/<slug>/plans/` — follow the brief in `a1-new-feature/workflows/04-plan.md` exactly (frontmatter with `spec_path`, `spec_id`, `code_scope`; each FR-### covered in exactly ONE wave's `**FRs covered:**` line; coverage matrix above Wave 1).
@@ -232,3 +234,7 @@ The strongest pattern is the combination: autonomous iteration bounded by TDD co
 8. **The best instruction is the one you can delete.**
 9. **TDD is non-negotiable for implementation.**
 10. **A plan that fails a1-check or a1-checklist is not finished.**
+
+## Blocked: stop and report
+
+If the permission system, a hook, a safety classifier or the sandbox refuses a tool call, stop that step. Do not repeat the call, and do not get the same result another way: no other tool, script, wrapper, path or subagent. Go on only with work that does not depend on it. In your report, give the exact command or call (mask secrets), the refusal text and what stays undone. A normal failure, such as a red test, a missing file or a usage error, is not a block. If you are not sure, treat it as blocked. This rule wins over every other retry or fallback rule.

@@ -34,7 +34,7 @@ allowed-tools:
 
 # a1-new-feature — Feature Pipeline (Discover → Verify)
 
-Language: English-first; German trigger aliases supported.
+Language: English-first; German trigger aliases supported. **Paths:** `<repo>` is the a1-specforge install: `${CLAUDE_PLUGIN_ROOT}`. If this shows a variable name instead of a path, use the output of `cd -P ~/.claude/skills/_shared/.. && pwd`. Put the absolute path in before you run a command or write a brief, also in files you read later. `_shared/...` means `<repo>/_shared/...`, `templates/...` means `<repo>/skills/<this skill>/templates/...`. `<project_root>` is the root of the project you work on. If `<repo>/_shared/a1-tools.cjs` does not exist, stop and report.
 
 This skill is a thin orchestrator. The phase logic lives in `workflows/`. The shared CLI
 helper (`<repo>/_shared/a1-tools.cjs`) handles deterministic file ops (sequence
@@ -145,7 +145,7 @@ The linkage convention (`<!-- entry: <slug> -->` markers in the roadmap file,
 `roadmap_entry:` frontmatter field in the spec) is defined in
 `a1-roadmap`'s SKILL.md.
 
-**Profile resolve (every run, before Phase 1).** Run `node <repo>/_shared/a1-tools.cjs profile resolve [--profile <name>] --repo-root <repo> [--spec <path>]`; exit 1 or 2 stops the run. When the printed `profile` is `kritis`, the blocks marked `a1-profile:kritis` apply to this run; otherwise ignore them.
+**Profile resolve (every run, before Phase 1).** Run `node <repo>/_shared/a1-tools.cjs profile resolve [--profile <name>] --repo-root <project_root> [--spec <path>]`; exit 1 or 2 stops the run. When the printed `profile` is `kritis`, the blocks marked `a1-profile:kritis` apply to this run; otherwise ignore them.
 When it prints `kritis`, read `workflows/kritis.md` before Phase 1 and apply it to this run.
 
 ## docs/product Wiring (HARD RULE — CLI-only mutations)
@@ -247,7 +247,7 @@ order, with the CLI driven at every transition:
 origin-cleanup` (and therefore before `done`), check:
 
 ```bash
-git -C <repo> ls-remote --heads origin <feature-branch>
+git -C <project_root> ls-remote --heads origin <feature-branch>
 ```
 
 Non-empty output → the remote branch still exists → **refuse** to advance to
@@ -326,10 +326,10 @@ Override via env var `A1_VAULT_ROOT` if testing.
 
 | Phase | Agent | Source |
 |---|---|---|
-| 1–3 | Rene | `~/.claude/agents/a1-rene-requirement-engineer.md` (see `agents/rene-link.md`) |
+| 1–3 | Rene | `a1-specforge:a1-rene-requirement-engineer` |
 | 3 (UX) | **Uwe** — frontend features only | global `a1-uwe-ux-expert`; uses project design-system skill (see below) |
 | 4 | Vincente | global `a1-vincente-vibe-optimizer` |
-| 5 | Code agents | Agent pool: read from target project's CLAUDE.md → Agent Workflow table. Fallbacks: a1-walter-web-developer, backend-bernd, a1-aik-ai-engineer, felix-flutter-engineer, a1-alex-architekt. **User confirms** per wave brief. |
+| 5 | Code agents | Agent pool: read from target project's CLAUDE.md → Agent Workflow table. Fallbacks: a1-walter-web-developer, a1-aik-ai-engineer, a1-alex-architekt; backend-bernd and felix-flutter-engineer if installed, else a1-walter-web-developer. **User confirms** per wave brief. |
 | 6 | The skill itself (and Tobi, optional) | — |
 
 ### Design-System Skill per Project

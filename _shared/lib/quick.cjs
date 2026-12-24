@@ -284,8 +284,14 @@ function cmdQuickEligibility(args) {
   // already reported above and would trivially "not conflict".
   if (scopePaths.length > 0) {
     const file = reservationsFile(flags);
-    const data = loadReservations(file);
-    const conflicts = findConflictingReservations(data.reservations, scopePaths, flags.by);
+    let reservations = [];
+    try {
+      reservations = loadReservations(file).reservations;
+    } catch (e) {
+      if (!e.reservationsUnreadable) throw e;
+      reasons.push(`a reservation conflict cannot be excluded (fail closed): ${e.message}`);
+    }
+    const conflicts = findConflictingReservations(reservations, scopePaths, flags.by);
     if (conflicts.length > 0) {
       const holders = [...new Set(conflicts.map((c) => c.feature))];
       reasons.push(`conflicting code-scope reservation held by: ${holders.join(', ')}`);

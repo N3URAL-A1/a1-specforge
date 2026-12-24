@@ -107,7 +107,7 @@ List each BLOCKER in one line, then follow the routing of the round record above
 
 After every a1-plan run — PASS or PASS-WITH-MAJORS (written once, after Phase 4b has routed) or
 revision-limit-reached — write one retro entry per `_shared/retro-template.md`
-(entry format + write targets: learning store first, dev cache best-effort),
+(entry format + write target: learning store only),
 with skill = `a1-plan` and these **additional fields** beyond the base schema:
 
 ```

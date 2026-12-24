@@ -242,6 +242,7 @@
       "kind": "cli",
       "paths": [
         "_shared/lib/fix-class-sweep.cjs",
+        "_shared/lib/fix-integrity.cjs",
         "_shared/lib/fix.cjs"
       ],
       "reach": [

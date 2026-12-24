@@ -37,7 +37,7 @@ allowed-tools:
 
 # a1-reconcile — Spec ↔ Code Drift Detection (Scope → Report)
 
-Language: English-first; German trigger aliases supported.
+Language: English-first; German trigger aliases supported. **Paths:** `<repo>` is the a1-specforge install: `${CLAUDE_PLUGIN_ROOT}`. If this shows a variable name instead of a path, use the output of `cd -P ~/.claude/skills/_shared/.. && pwd`. Put the absolute path in before you run a command or write a brief, also in files you read later. `_shared/...` means `<repo>/_shared/...`, `templates/...` means `<repo>/skills/<this skill>/templates/...`. `<project_root>` is the root of the project you work on. If `<repo>/_shared/a1-tools.cjs` does not exist, stop and report.
 
 This skill is a thin orchestrator. The phase logic lives in `workflows/`. The
 shared CLI helper (`<repo>/_shared/a1-tools.cjs reconcile`) handles
@@ -152,7 +152,7 @@ Learning store defaults to repo-local `.a1/learnings/`; set `A1_VAULT_ROOT` to u
 |---|---|---|
 | 1 Scope | — (the skill itself) | — |
 | 2 Parse | — (CLI helper only) | `_shared/a1-tools.cjs reconcile parse-spec` |
-| 3 Probe | a1-marco-mapper, Alex (optional, for architecture-level DIVERGED) | `agents/*-link.md` |
+| 3 Probe | a1-marco-mapper, Alex (optional, for architecture-level DIVERGED) | `a1-specforge:a1-marco-mapper`, `a1-specforge:a1-alex-architekt` |
 | 4 Report | — (the skill itself) | — |
 
 Sub-agents in Phase 3 receive a probe brief (`templates/agent-probe-brief.md`)

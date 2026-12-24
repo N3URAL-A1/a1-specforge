@@ -73,7 +73,7 @@ Free prose is rejected. If you find nothing: `[]`.
 - Do NOT modify any files in REPO_PATH.
 - Do NOT create or edit drift report files.
 - NO spec edits.
-- NO statements about semantic correctness — only structural presence/form.
+- NO statements about semantic correctness — only structural presence/form (the architecture focus header of Alex's brief overrides this line).
 - NO discussion of alternative architectures.
 ```
 

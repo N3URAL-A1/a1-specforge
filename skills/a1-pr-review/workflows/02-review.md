@@ -57,7 +57,7 @@ Note the printed `head_sha` value as `<head_sha>` for 2.3a and 2.4. Exit 0 **and
 Run the 2.2b scope check FIRST (it only reads git, no spawn), then spawn Reinhard here and, when the surface is hit, Samuel in the same
 turn, so both review in parallel.
 
-Use the `Agent` tool with `subagent_type: "a1-reinhard-reviewer"`. The brief MUST
+Use the `Agent` tool with `subagent_type: "a1-specforge:a1-reinhard-reviewer"`. The brief MUST
 include:
 
 ```

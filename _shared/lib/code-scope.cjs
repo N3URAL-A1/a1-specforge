@@ -28,6 +28,8 @@ const {
   validateScopePath,
   ScopeLimitError,
   scopeKey,
+  scopeSegments,
+  isGlobSegment,
   hasDirSignal,
   normalizeScopePath,
 } = require('./segment-glob.cjs');
@@ -110,6 +112,61 @@ function widenStoredPaths(stored, candidate) {
   return widened ? merged : null;
 }
 
+/** True if the new path keeps everything the stored path claimed: the same
+ * scopeKey, or a literal directory path above it. One-way on purpose
+ * (scopePathsOverlap is symmetric). Unclear cases count as not covered. */
+function coversStoredPath(candidate, stored) {
+  if (scopeKey(candidate) === scopeKey(stored)) return true;
+  const norm = normalizeScopePath(candidate);
+  if (!hasDirSignal(norm) || validateScopePath(stored) !== null) return false;
+  const dir = scopeSegments(norm);
+  const segs = scopeSegments(normalizeScopePath(stored));
+  if (dir.some(isGlobSegment) || segs.includes('..')) return false;
+  return dir.length <= segs.length && dir.every((seg, i) => seg === segs[i]);
+}
+
+// A claim at one of these stages has ended: a re-claim starts fresh.
+const ENDED_STAGES = ['origin-cleanup', 'done'];
+
+/** Stored paths of the holder's still-active claims, without duplicates. */
+function findActivePaths(reservations, by) {
+  const stored = reservations
+    .filter((r) => r.type === 'code_scope' && r.by === by && !ENDED_STAGES.includes(r.stage))
+    .flatMap((r) => (Array.isArray(r.paths) ? r.paths : []));
+  return [...new Set(stored)];
+}
+
+/** Compare a new list with the stored active paths. A stored directory form
+ * that is repeated without its signal keeps the stored spelling; with
+ * --replace the caller's spelling wins and the stored form counts as dropped. */
+function reconcilePaths(stored, paths, replace) {
+  const isDir = (p) => hasDirSignal(normalizeScopePath(p));
+  const sameKey = (a, b) => scopeKey(a) === scopeKey(b);
+  const weakened = stored.filter((sp) => isDir(sp) && paths.some((p) => sameKey(p, sp)) &&
+    !paths.some((p) => isDir(p) && coversStoredPath(p, sp)));
+  const lost = stored.filter((sp) => !paths.some((p) => coversStoredPath(p, sp)));
+  if (replace) return { paths, dropped: [...lost, ...weakened] };
+  return { paths: paths.map((p) => weakened.find((sp) => sameKey(p, sp)) || p), dropped: lost };
+}
+
+/** True if --replace with this list would release something the claim holds
+ * (a key-identical list can still lose a directory signal). */
+function dropsStoredPath(existing, paths) {
+  return reconcilePaths(existing.paths || [], paths, true).dropped.length > 0;
+}
+
+function emitConflict(lockPath, file, claim, overlaps, subject) {
+  const out = { status: 'CONFLICT', file, claim, overlaps };
+  const featureIds = [...new Set(overlaps.map((o) => o.feature))];
+  return emitExitWithLock(lockPath, 1, JSON.stringify(out, null, 2) + '\n', `conflict: ${subject} overlaps in-flight feature(s): ${featureIds.join(', ')}\n`);
+}
+
+function emitPathsDropped(lockPath, file, claim, dropped) {
+  const out = { status: 'PATHS_DROPPED', file, claim, dropped };
+  const msg = `paths dropped (fail closed): this claim would release stored path(s): ${dropped.join(', ')}; pass the full list, or add --replace to narrow on purpose\n`;
+  return emitExitWithLock(lockPath, 1, JSON.stringify(out, null, 2) + '\n', msg);
+}
+
 /** spec 028 FR-015: stderr warning when `by` is no ROADMAP.md features[].id. Silent without a readable roadmap or features. */
 function warnIfNotProductFeatureId(file, by) {
   try {
@@ -125,7 +182,7 @@ function warnIfNotProductFeatureId(file, by) {
 }
 
 function cmdCodeScopeClaim(args) {
-  const flags = parseFlags(args, { by: 'value', scope: 'value', file: 'value' });
+  const flags = parseFlags(args, { by: 'value', scope: 'value', file: 'value', replace: 'bool' });
   const file = reservationsFile(flags);
   if (!flags.by || !flags.scope) {
     usage('code-scope claim requires --by <feature-id> --scope <path>[,<path>...]');
@@ -142,51 +199,50 @@ function cmdCodeScopeClaim(args) {
   const data = loadReservations(file);
   const existingSame = data.reservations.find((r) => r.type === 'code_scope' && r.by === by);
 
-  if (existingSame) {
+  if (existingSame && !ENDED_STAGES.includes(existingSame.stage)) {
     const existingNorm = (existingSame.paths || []).map(scopeKey).sort();
     const candidateNorm = paths.map(scopeKey).sort();
     const identical =
       existingNorm.length === candidateNorm.length &&
       existingNorm.every((p, i) => p === candidateNorm[i]);
-    if (identical) {
+    if (identical && !(flags.replace && dropsStoredPath(existingSame, paths))) {
       const merged = widenStoredPaths(existingSame.paths || [], paths);
       if (merged === null) {
         const out = { status: 'OK', idempotent: true, file, reservation: existingSame };
         return emitExitWithLock(lockPath, 0, JSON.stringify(out, null, 2) + '\n', '');
       }
-      // The candidate adds a directory signal the stored form lacks: check the
-      // widened scope against every other feature before storing it (fail safe).
-      const widenOverlaps = findScopeOverlaps(data.reservations, merged, by);
-      if (widenOverlaps.length > 0) {
-        const out = { status: 'CONFLICT', file, claim: { by, paths: merged }, overlaps: widenOverlaps };
-        const featureIds = [...new Set(widenOverlaps.map((o) => o.feature))];
-        return emitExitWithLock(lockPath, 1, JSON.stringify(out, null, 2) + '\n', `conflict: widened scope overlaps in-flight feature(s): ${featureIds.join(', ')}\n`);
-      }
-      const widened = { ...existingSame, paths: merged };
-      const next = {
-        reservations: data.reservations.map((r) => (r === existingSame ? widened : r)),
-      };
-      writeJsonAtomic(file, next);
-      const out = { status: 'OK', idempotent: true, widened: true, file, reservation: widened };
-      return emitExitWithLock(lockPath, 0, JSON.stringify(out, null, 2) + '\n', '');
+      return widenReservation(lockPath, file, data, existingSame, merged);
     }
   }
 
-  const overlaps = findScopeOverlaps(data.reservations, paths, by);
-  if (overlaps.length > 0) {
-    const out = { status: 'CONFLICT', file, claim: { by, paths }, overlaps };
-    const featureIds = [...new Set(overlaps.map((o) => o.feature))];
-    return emitExitWithLock(lockPath, 1, JSON.stringify(out, null, 2) + '\n', `conflict: scope overlaps in-flight feature(s): ${featureIds.join(', ')}\n`);
-  }
+  const next = reconcilePaths(findActivePaths(data.reservations, by), paths, flags.replace);
+  const claim = { by, paths: next.paths };
+  const overlaps = findScopeOverlaps(data.reservations, claim.paths, by);
+  if (overlaps.length > 0) return emitConflict(lockPath, file, claim, overlaps, 'scope');
+  if (next.dropped.length > 0 && !flags.replace) return emitPathsDropped(lockPath, file, claim, next.dropped);
+  return storeClaim(lockPath, file, data, existingSame, { ...claim, dropped: next.dropped });
+}
 
-  // A re-claim by the same feature with other paths keeps the stage already reached, except after the lifecycle ended (evolve run 10).
-  const RESET_STAGES = ['origin-cleanup', 'done'];
-  const keptStage = existingSame && CODE_SCOPE_STAGES.includes(existingSame.stage) && !RESET_STAGES.includes(existingSame.stage) ? existingSame.stage : 'started';
-  const reservation = { type: 'code_scope', paths, by, at: nowIso(), stage: keptStage };
-  const remaining = data.reservations.filter((r) => !(r.type === 'code_scope' && r.by === by));
-  const next = { reservations: [...remaining, reservation] };
+/** The candidate adds a directory signal the stored form lacks: check the
+ * widened scope against every other feature before storing it (fail safe). */
+function widenReservation(lockPath, file, data, existing, merged) {
+  const overlaps = findScopeOverlaps(data.reservations, merged, existing.by);
+  if (overlaps.length > 0) return emitConflict(lockPath, file, { by: existing.by, paths: merged }, overlaps, 'widened scope');
+  const widened = { ...existing, paths: merged };
+  const next = { reservations: data.reservations.map((r) => (r === existing ? widened : r)) };
   writeJsonAtomic(file, next);
-  const out = { status: 'OK', idempotent: false, file, reservation };
+  const out = { status: 'OK', idempotent: true, widened: true, file, reservation: widened };
+  return emitExitWithLock(lockPath, 0, JSON.stringify(out, null, 2) + '\n', '');
+}
+
+/** Replace the holder's entry with the new claim. A re-claim keeps the stage
+ * already reached, except after the lifecycle ended (evolve run 10). */
+function storeClaim(lockPath, file, data, existing, { by, paths, dropped }) {
+  const keep = existing && CODE_SCOPE_STAGES.includes(existing.stage) && !ENDED_STAGES.includes(existing.stage);
+  const reservation = { type: 'code_scope', paths, by, at: nowIso(), stage: keep ? existing.stage : 'started' };
+  const remaining = data.reservations.filter((r) => !(r.type === 'code_scope' && r.by === by));
+  writeJsonAtomic(file, { reservations: [...remaining, reservation] });
+  const out = { status: 'OK', idempotent: false, file, reservation, ...(dropped.length > 0 && { dropped }) };
   return emitExitWithLock(lockPath, 0, JSON.stringify(out, null, 2) + '\n', '');
 }
 

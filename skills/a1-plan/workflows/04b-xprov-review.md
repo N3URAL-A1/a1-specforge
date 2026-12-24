@@ -1,7 +1,7 @@
 <!-- load: conditional trigger=xprov permit-check -->
 # Phase 4b: Cross-provider plan review (`plan-review-xprov`), only on request
 Send the audited PLAN.md to a second provider (Codex) only when the owner asked for it (spec 038): one driver call per requested target, the orchestrator reads its stdout JSON. `04-audit.md` loads this file after `xprov permit-check`, never on `denied`. Rare cases: `xprov --help <topic>`.
-Precondition: AUDIT.md verdict **PASS**/**PASS-WITH-MAJORS**; inputs PLAN.md (sha256 in `xreview/index.json`) and `<repo>`. Nobody asked, or no permit: no Codex call, no failure, Claude-only review (Reinhard; customers: a1-ludwig-legal).
+Precondition: AUDIT.md verdict **PASS**/**PASS-WITH-MAJORS**; inputs PLAN.md (sha256 in `xreview/index.json`) and `<project_root>`. Nobody asked, or no permit: no Codex call, no failure, Claude-only review (Reinhard; customers: a1-ludwig-legal).
 ## Step 1.0 — Codex only on request (spec 038)
 Codex never runs by default; Step 1.0 makes no gate call. Steps 1 and 1b call the gate only for a target whose `xprov consent request` exited 0 (the owner's chat yes per target), asked only in an interactive chat. Order: permit-check, recommend, question, claim, gate.
 1. **No chat** (headless, CI, subagent, `claude -p`, intent run; an intent sandbox refusal, exit 77, is final): ask nothing, call no runner or `xprov` command, print `ℹ Codex not requested (no chat): Claude-only review.`, skip Steps 1 and 1b, take the `not_applicable` row of Step 2.

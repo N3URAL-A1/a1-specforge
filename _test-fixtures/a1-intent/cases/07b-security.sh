@@ -192,6 +192,7 @@ if [[ "$b31c" == "0 1 done parent_step_failed 0 null 0 1" ]]; then
   ok "B31c an integrity check that calls io fail() (process.exit) -> run does not exit: failed parent_step_failed, 0 spawns, no started_at, both locks gone [FR-051, W7 security minor]"
 else bad "B31c an integrity check that calls io fail() (process.exit) -> run does not exit: failed parent_step_failed, 0 spawns, no started_at, both locks gone [FR-051, W7 security minor]" "$b31c" "rs: ${RS:0:200} err: $(head -c 200 "$SB/.rs-err")"; fi
 # d: the postmortem post-step does the same -> run survives, failed parent_step_failed
+w6_baseline
 w6_claim action=fix
 b16_script "-three"
 stub_mode script
@@ -238,5 +239,40 @@ b34="$(w7_alive "$b34_grp") ${b19_bad:-ok}"
 kill -9 "$b34_grp" 2>/dev/null; a1_fx_rm_tree "$FHOME/.a1-intents/runs/$b34_id"
 if [[ "$b34" == "alive ok" ]]; then ok "B34 a dead holder whose lock names a malformed intent id (36 hex/dash characters, not INTENT_ID_RE) -> reclaimed without touching the group its run dir names [FR-025, Reinhard NIT]"
 else bad "B34 a dead holder whose lock names a malformed intent id (36 hex/dash characters, not INTENT_ID_RE) -> reclaimed without touching the group its run dir names [FR-025, Reinhard NIT]" "$b34"; fi
+
+# ---------- B35-B37: the real integrity check in the runner (spec 060 FR-005) ----------
+b35_canon="$VAULT/pattern/a1-learnings/_canonical"
+b35_log() { grep "\"intent_id\":\"$W6_ID\"" "$FHOME/.a1-intents/log.jsonl" | grep -c "$1"; }
+# -> <driver exit> <folder> <failure_reason> <spawns> <locks> <status the check returned> <parent_step_failed detail lines>
+b35_run() {
+  w6_claim action=fix
+  w7_steps integrity-real
+  printf '%s %s %s %s %s %s %s' "$RS_RC" "$(w6_where "$W6_ID")" "$(w6_fm "$VAULT/inbox/intents/done/$W6_ID.md" failure_reason)" "$W6_SPAWNS" "$(w7_locks)" \
+    "$(sed -n 's/.*"event":"integrity".*"status":"\([a-z_]*\)".*/\1/p' "$SB/.spy")" "$(grep "\"intent_id\":\"$W6_ID\"" "$FHOME/.a1-intents/log.jsonl" | grep parent_step_failed | grep -c integrity_check)"
+}
+# B35: drift (a lock entry whose file is gone)
+w6_baseline
+printf '{"schema": 2, "hashes": {"agents/gone.md": "%064d"}}\n' 0 >"$b35_canon/agents.lock.$(w6_hostid).json"
+b35_before="$(sha256_of "$b35_canon/agents.lock.$(w6_hostid).json")"
+b35="$(b35_run) $( [[ "$(sha256_of "$b35_canon/agents.lock.$(w6_hostid).json")" == "$b35_before" ]] && echo unchanged)"
+if [[ "$b35" == "0 done parent_step_failed 0 0 mismatch 1 unchanged" ]]; then
+  ok "B35 the real integrity check on drift -> the run process stays alive, failed parent_step_failed (integrity_check), 0 spawns, the lock is not refreshed [spec 060 FR-005]"
+else bad "B35 the real integrity check on drift -> the run process stays alive, failed parent_step_failed (integrity_check), 0 spawns, the lock is not refreshed [spec 060 FR-005]" "$b35" "rs: ${RS:0:200} err: $(head -c 300 "$SB/.rs-err")"; fi
+# B36: no baseline
+a1_fx_rm_tree "$b35_canon"
+b36="$(b35_run) $( [[ -z "$(find "$b35_canon" -type f 2>/dev/null)" ]] && echo nothing-written)"
+if [[ "$b36" == "0 done parent_step_failed 0 0 no_baseline 1 nothing-written" ]]; then
+  ok "B36 the real integrity check without a baseline -> failed parent_step_failed (integrity_check), 0 spawns, no lock written [spec 060 FR-005]"
+else bad "B36 the real integrity check without a baseline -> failed parent_step_failed (integrity_check), 0 spawns, no lock written [spec 060 FR-005]" "$b36" "rs: ${RS:0:200} err: $(head -c 300 "$SB/.rs-err")"; fi
+# B37: unacknowledged agent refreshes are counted in the log line
+w6_baseline
+printf '%s\n' '{"action":"refresh","by":"agent","id":"r-1"}' '{"action":"refresh","by":"agent","id":"r-2"}' >"$b35_canon/agents.lock.$(w6_hostid).audit.jsonl"
+w6_claim action=fix
+w7_steps integrity-real
+b37="$W6_SPAWNS $(b35_log 'integrity_check: passed (agent_refreshes: 2)')"
+if [[ "$b37" == "1 1" ]]; then
+  ok "B37 a passing check with 2 agent refreshes -> the runner's log line carries the number [spec 060 FR-005]"
+else bad "B37 a passing check with 2 agent refreshes -> the runner's log line carries the number [spec 060 FR-005]" "$b37" "rs: ${RS:0:200} err: $(head -c 300 "$SB/.rs-err")"; fi
+a1_fx_rm_tree "$b35_canon"
 
 chmod -R u+w "$WORK"

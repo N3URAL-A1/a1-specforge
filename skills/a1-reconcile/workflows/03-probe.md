@@ -13,12 +13,12 @@ context once, not per-target).
 ## Step 2 — Build probe briefs from the template
 
 For each repo group, read
-`~/.claude/skills/a1-reconcile/templates/agent-probe-brief.md` and substitute:
+`templates/agent-probe-brief.md` and substitute:
 
 - `<AGENT_NAME>` — `a1-marco-mapper` for the structural probe; add `Alex`
   as a second parallel dispatch if any target has `kind: function` or
   `kind: endpoint` AND the project has > 5 such targets (architecture-level
-  scrutiny).
+  scrutiny). For Alex only, put this header on top of the brief: "Focus: Architecture drift. Do not spend time on file existence, a1-marco-mapper covers that. Look instead for boundary, layer and coupling drift against the spec." The header overrides the semantic-correctness bullet of Out of Scope for him. Alex is not used for MISSING or EXTRA.
 - `<PROJECT_SLUG>`, `<REPO_PATH>` — from frontmatter
 - `<SPEC_SUMMARY_BLOCK>` — bullet list of `parsed_targets[]` entries, grouped
   by spec_id, formatted as `- FR-### (<kind>): <ref> — <context>`
@@ -47,7 +47,7 @@ Task(subagent_type="general-purpose",
 > files — check first: `git ls-files | wc -l` (or `find . -type f -not -path
 > './node_modules/*' -not -path './.git/*' | wc -l` outside git).
 
-For agents with a dedicated `subagent_type` (e.g. `a1-marco-mapper`), use
+For agents with a dedicated `subagent_type` (e.g. `a1-specforge:a1-marco-mapper`), use
 that type. Otherwise `general-purpose` with the agent persona on line 1 of
 the brief.
 
@@ -119,7 +119,7 @@ After collecting a1-marco-mapper results, check if any drift has
 Dispatch Alex as a focused DIVERGED semantic probe:
 
 ```
-Task(subagent_type="a1-alex-architekt",
+Task(subagent_type="a1-specforge:a1-alex-architekt",
      description="Alex DIVERGED semantic probe <slug>",
      prompt="IMPORTANT: Return ONLY a JSON array. No prose.\n\n
 You are Alex (a1-alex-architekt). Task: semantic analysis of DIVERGED spec findings.\n\n

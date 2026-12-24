@@ -512,6 +512,18 @@ const noteOf = (j) => ((j && j.warnings) || []).join('\n');
   check('FCP10 exit 0, CHANGELOG-archive.md exists and is in product_commit_pending', r.rc === 0 && exists(path.join(t.product, 'CHANGELOG-archive.md')) && (r.json.product_commit_pending || []).includes('docs/product/CHANGELOG-archive.md'), `rc=${r.rc} out=${r.out} err=${r.err}`);
 }
 
+// FC27 an unreadable reservations registry is not a released scope: the close stops at `stages` and leaves the file and the spec.
+{
+  const t = build('fc27');
+  const registryFile = path.join(t.A, '.a1', 'reservations.json');
+  fs.writeFileSync(registryFile, `<<<<<<< HEAD\n${read(registryFile)}`);
+  const before = [read(registryFile), read(t.spec)];
+  const r = close(t, ARGS);
+  check('FC27 exit 1 step_failed at stages', r.rc === 1 && r.json && r.json.reason === 'step_failed' && r.json.step === 'stages', `rc=${r.rc} out=${r.out} err=${r.err}`);
+  eq('FC27 registry and spec bytes equal', [read(registryFile), read(t.spec)], before);
+  check('FC27 no lock left', !exists(`${registryFile}.lock`));
+}
+
 // FC-help `--help` prints the usage only (stdout, exit 0), no error line before it.
 {
   for (const flag of ['--help', '-h']) {

@@ -37,7 +37,7 @@ unchanged, so Gate 4.5 and `wave next-check` read it like a Vincente plan.
 
 Size M/L only (S: the Step 1 fast path).
 
-Use the **Agent** tool with `subagent_type: "a1-vincente-vibe-optimizer"` and
+Use the **Agent** tool with `subagent_type: "a1-specforge:a1-vincente-vibe-optimizer"` and
 `model: "opus"` to spawn Vincente with this brief:
 
 > Scope note: Vincente owns FEATURE-level wave plans (vault
@@ -136,9 +136,9 @@ Use the **Agent** tool with `subagent_type: "a1-vincente-vibe-optimizer"` and
 >
 > **Code agent suggestions:**
 > - Frontend / Web: Walter
-> - Backend / API / Cloud Functions: Bernd or Walter (generic)
+> - Backend / API / Cloud Functions: Walter (generic), or Bernd if installed
 > - AI/ML/RAG/LLM: Aik
-> - Flutter Mobile: Felix (or project-specific flutter agent)
+> - Flutter Mobile: Felix if installed, else Walter (or project-specific flutter agent)
 > - System design / ADRs (needed before a wave?): Alex
 > - Security-sensitive wave/fix (auth, secrets, RLS, input validation): a1-samuel-security reviews the fix
 >
@@ -250,14 +250,14 @@ narrows it. Exit 1 with `status: INVALID_SCOPE` → fix the `code_scope` list. E
 error, fix the invocation. The collision costs one question here and the whole plan at
 Phase 5 (2026-10-19 spec 019 vs 016, 2026-10-08 a1-fix hook held by 013).
 
-The status update runs only on depth-check exit 0. Link the wave-plan back into the spec:
+The status update runs only on depth-check exit 0. Link the wave-plan into the spec and the product roadmap:
 
 ```bash
-node <repo>/_shared/a1-tools.cjs spec update-status \
-  <spec-path> planned --wave-plan-path "<plan-path>"
+node <repo>/_shared/a1-tools.cjs spec update-status <spec-path> planned --wave-plan-path "<plan-path>"
+node <repo>/_shared/a1-tools.cjs product feature-init --id <spec-id> --plan-path "<vault-relative plan-path>"
 ```
 
-Helper sets `wave_plan_path` and appends `phase: plan, completed: <iso>` to `phase_history`.
+Helper sets `wave_plan_path` and appends `phase: plan, completed: <iso>` to `phase_history`. `feature-init` wants the vault-relative path; skip it without a `docs/product/` entry.
 
 ## Hand-off to Phase 4.5 (Consistency Gate)
 

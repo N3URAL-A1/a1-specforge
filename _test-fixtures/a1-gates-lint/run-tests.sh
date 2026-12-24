@@ -513,6 +513,8 @@ WIRED="$(node -e 'const j=JSON.parse(process.argv[1]);const w=j.wired.filter(x=>
 
 . "$(dirname "${BASH_SOURCE[0]}")/cases-pr-reinhard.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/cases-bundle.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/cases-agent-rules.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/cases-plugin-paths.sh"
 
 echo "a1-gates-lint: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]

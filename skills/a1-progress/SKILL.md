@@ -27,7 +27,7 @@ allowed-tools:
 
 # a1-progress — Project Status & Routing
 
-Language: English-first; German trigger aliases supported.
+Language: English-first; German trigger aliases supported. **Paths:** `<repo>` is the a1-specforge install: `${CLAUDE_PLUGIN_ROOT}`. If this shows a variable name instead of a path, use the output of `cd -P ~/.claude/skills/_shared/.. && pwd`. Put the absolute path in before you run a command or write a brief, also in files you read later. `_shared/...` means `<repo>/_shared/...`, `templates/...` means `<repo>/skills/<this skill>/templates/...`. `<project_root>` is the root of the project you work on. If `<repo>/_shared/a1-tools.cjs` does not exist, stop and report.
 
 No sub-agents needed. The orchestrator reads project state directly and presents it.
 
@@ -99,7 +99,7 @@ claims from other features currently being worked on (see the
 roadmap-gate-parallel-features convention: `_shared/a1-tools.cjs code-scope`).
 
 ```bash
-node _shared/a1-tools.cjs code-scope list --stale-days 7
+node <repo>/_shared/a1-tools.cjs code-scope list --stale-days 7
 ```
 
 For each `code_scope` reservation in the JSON output, display:
@@ -150,13 +150,13 @@ FR-019). Without the note no line is printed. This skill never runs
 
 1. Detect project root (look for `.a1/`, `docs/product/`, `CLAUDE.md`, `.git`)
 2. If `docs/product/` exists: read roadmap/feature state via
-   `node _shared/a1-tools.cjs product status` and `product markers` (primary
+   `node <repo>/_shared/a1-tools.cjs product status` and `product markers` (primary
    source, see above). Otherwise fall back to scanning `.a1/` structure for
    phases and their state.
 3. Read PLAN.md for wave structure
 4. Read STATUS.md for completed tasks
 5. Run git log for recent commits
 6. Run test suite briefly (`npm test -- --passWithNoTests 2>/dev/null | tail -5`)
-7. Read in-flight features via `node _shared/a1-tools.cjs code-scope list --stale-days 7` (see above)
+7. Read in-flight features via `node <repo>/_shared/a1-tools.cjs code-scope list --stale-days 7` (see above)
 8. Vault cockpit: `vault status` + `vault lint` summary lines, or `vault: not configured` (see above)
 9. Present status and route

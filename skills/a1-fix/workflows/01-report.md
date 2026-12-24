@@ -3,9 +3,9 @@
 Goal: turn a vague user report ("X is broken") into a complete, structured bug
 report on disk. Output: a bug-report file in the Vault with `status: reported`.
 
-**Pre-condition:** Phase 00 (Pre-Flight) must have completed with integrity-check
-status `ok` or `bootstrapped`. Never run Phase 01 if integrity-check returned
-`mismatch`.
+**Pre-condition:** Phase 00 (Pre-Flight) ended with a plain check of integrity-check with exit 0.
+On exit 1, 2 or 3 never run Phase 01; a missing baseline needs the owner's `--refresh-all`
+(`00-preflight.md`, Check 1).
 
 ## Inputs you need before starting
 
@@ -42,7 +42,7 @@ If user says "new report, but related": continue with Step 2 and add
 
 ## Step 2 — Spawn Falk for the triage interview
 
-Use the `Agent` tool to spawn Falk (`~/.claude/agents/a1-falk-fault-finder.md`) with this brief:
+Use the `Agent` tool to spawn Falk (`a1-specforge:a1-falk-fault-finder`) with this brief:
 
 > You are Falk in triage mode. Task: conduct a structured bug triage interview
 > with the user. Required topics, in this order:
@@ -87,7 +87,7 @@ project/<project-slug>/fixes/<YYYY-MM-DD>-<bug-slug><suffix>.md
 
 ## Step 4 — Render the bug report
 
-Read `~/.claude/skills/a1-fix/templates/bug-report-template.md` and substitute:
+Read `templates/bug-report-template.md` and substitute:
 
 - `<PROJECT_SLUG>`, `<BUG_SLUG>`, `<ONE_LINE_TITLE>`
 - `<YYYY-MM-DDTHH:MM>` for `reported_at` (use local time, minute precision)

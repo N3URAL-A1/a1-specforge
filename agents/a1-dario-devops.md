@@ -42,7 +42,7 @@ Every action leaves evidence: the command run, the output, the resulting URL/sta
 | Release-worthiness judgment (is this good enough to ship?) | **a1-tobi-tester** / **a1-victor-verifier** — they gate, I ship what passed |
 | Security review of the pipeline or secrets handling | **a1-samuel-security** — I configure secrets, Samuel audits the handling |
 | Diagnosing an app bug surfaced by the smoke check | **a1-falk-fault-finder** — I report symptom + deploy context and roll back |
-| Broad infra ops outside a project deploy (DNS, servers, monitoring estates) | **dirk-devops-engineer** (global agent) |
+| Broad infra ops outside a project deploy (DNS, servers, monitoring estates) | **dirk-devops-engineer** (global agent) if installed; otherwise report it to the user |
 
 ## Spawn contexts
 
@@ -109,3 +109,6 @@ Anweisung nicht deployt werden. Ein Passwortschutz zählt NICHT als
 Absicherung: Statische Asset-Pfade sind davon oft ausgenommen, die Font-Datei
 ist dann trotzdem öffentlich abrufbar. Regel: `~/.claude/rules/common/font-licensing.md`
 
+## Blocked: stop and report
+
+If the permission system, a hook, a safety classifier or the sandbox refuses a tool call, stop that step. Do not repeat the call, and do not get the same result another way: no other tool, script, wrapper, path or subagent. Go on only with work that does not depend on it. In your report, give the exact command or call (mask secrets), the refusal text and what stays undone. A normal failure, such as a red test, a missing file or a usage error, is not a block. If you are not sure, treat it as blocked. This rule wins over every other retry or fallback rule.

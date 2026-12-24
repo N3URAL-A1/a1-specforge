@@ -98,7 +98,7 @@ Project: <name>
 Features done: <N>/<total>
 Repo: <path>   (Remote: <yes/no>)
 
-Next steps: deployment (Dirk/Dennis), or a new milestone via a1-roadmap.
+Next steps: deployment (a1-specforge:a1-dario-devops, or Dirk/Dennis if installed), or a new milestone via a1-roadmap.
 ```
 
 Then write the Retro (below).
@@ -108,8 +108,8 @@ Then write the Retro (below).
 ## Retro (mandatory, every run — pass or fail)
 
 After the loop ends — completed, partial, or blocked — write one retro entry
-per `_shared/retro-template.md` (entry format + write targets: learning store
-first, dev cache best-effort), with skill = `a1-new-project` and these
+per `_shared/retro-template.md` (entry format + write target: learning store
+only), with skill = `a1-new-project` and these
 **additional fields**: `features_total: <N>`, `features_done: <N>`.
 
 - task wording: `<project-slug> bootstrap (zero → feature backlog)`

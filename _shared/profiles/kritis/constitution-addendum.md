@@ -48,7 +48,7 @@ Add this exact line to the vault constitution body (anywhere; the resolver scans
 a1-profile: kritis
 ```
 
-`constitution write-mirror` carries it verbatim to `<repo>/constitution.md`. `a1-tools profile
+`constitution write-mirror` carries it verbatim to `<project_root>/constitution.md`. `a1-tools profile
 resolve` reads it as the lowest-precedence source — flag, then spec frontmatter, then
 `docs/product/index.json`, then this marker (`docs/adr/2026-10-28-optional-profile-lane.md`
 section 3). Any other value on the `a1-profile:` line is a fail-closed error (exit 2, file

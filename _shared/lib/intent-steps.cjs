@@ -70,7 +70,7 @@ function exitAsThrow(fn) {
 }
 
 // Default integrity check: fix.cjs's own library function (no a1-tools spawn).
-const integrityCheck = () => require('./fix.cjs').cmdFixIntegrityCheck([]);
+const integrityCheck = () => require('./fix.cjs').runIntegrityCheck();
 
 const { HEADLESS_REMEDY_REASON } = require('./intent-constants.cjs');
 
@@ -101,8 +101,9 @@ async function runPreSteps(ctx, d, log) {
     log('integrity_check: threw', String(e && e.message).slice(0, 120));
     return failed('integrity_check');
   }
-  const ok = r && (r.status === 'ok' || r.status === 'bootstrapped');
-  log(`integrity_check: ${ok ? 'passed' : 'failed'}`, r && r.status);
+  const ok = r && r.status === 'ok';
+  const open = r?.agent_refreshes?.length || 0; // spec 060 FR-005: unacknowledged agent refreshes
+  log(`integrity_check: ${ok ? 'passed' : 'failed'}${open ? ` (agent_refreshes: ${open})` : ''}`, r && r.status);
   return ok ? null : failed('integrity_check');
 }
 

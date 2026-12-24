@@ -5,7 +5,7 @@
 # is the regression net for Wave 16's extraction of `fix` into lib/fix.cjs.
 #
 # Covers: next-suffix, update-status (valid + invalid), find-duplicates
-# (no dupes / has dupes), integrity-check (bootstrap/clean/mismatch),
+# (no dupes / has dupes), integrity-check (spec 060, cases/integrity.sh),
 # init-postmortem, count-postmortems-since, update-promote-state,
 # write-suggestion, plus mandatory hostile-input cases (path traversal,
 # injection-shaped strings, oversized values) per CONVENTIONS.md.
@@ -47,6 +47,8 @@ assert_rc() {
 mk_workdir WORK work
 VAULT="$WORK/vault"
 mkdir -p "$VAULT"
+
+. "$(dirname "${BASH_SOURCE[0]}")/cases/integrity.sh"
 
 # ---------------------------------------------------------------------------
 # next-suffix — happy-path numbering
@@ -168,62 +170,6 @@ EOF
     assert "find-duplicates finds matching bug with 2 keyword hits" "1"
   else
     assert "find-duplicates finds matching bug with 2 keyword hits" "0"
-  fi
-}
-
-# ---------------------------------------------------------------------------
-# integrity-check — bootstrap (no lock) / clean state / corrupted (mismatch)
-# ---------------------------------------------------------------------------
-run_integrity_check() {
-  local agents_dir="$WORK/agents"
-  local skills_dir="$WORK/skills"
-  mkdir -p "$agents_dir" "$skills_dir"
-  cat > "$agents_dir/walter.md" <<'EOF'
-# Walter agent
-Original content.
-EOF
-
-  local out exit_code
-  # First call: no lock file exists yet -> bootstrap.
-  out=$(A1_VAULT_ROOT="$VAULT" node "$TOOLS" fix integrity-check \
-    --agents-dir "$agents_dir" --skills-dir "$skills_dir" 2>&1)
-  exit_code=$?
-  assert_rc "integrity-check bootstraps when no lock exists" 0 "$exit_code" "$out"
-  if printf '%s' "$out" | grep -q '"status": "bootstrapped"'; then
-    assert "integrity-check reports bootstrapped status" "1"
-  else
-    assert "integrity-check reports bootstrapped status" "0"
-  fi
-
-  # Second call: lock now exists, file unchanged -> clean/ok.
-  out=$(A1_VAULT_ROOT="$VAULT" node "$TOOLS" fix integrity-check \
-    --agents-dir "$agents_dir" --skills-dir "$skills_dir" 2>&1)
-  exit_code=$?
-  assert_rc "integrity-check clean-state exit=0" 0 "$exit_code" "$out"
-  if printf '%s' "$out" | grep -q '"status": "ok"'; then
-    assert "integrity-check reports ok when unchanged" "1"
-  else
-    assert "integrity-check reports ok when unchanged" "0"
-  fi
-
-  # Mutate the file -> corrupted / mismatch detected.
-  cat > "$agents_dir/walter.md" <<'EOF'
-# Walter agent
-Modified content — hash should now differ.
-EOF
-  out=$(A1_VAULT_ROOT="$VAULT" node "$TOOLS" fix integrity-check \
-    --agents-dir "$agents_dir" --skills-dir "$skills_dir" 2>&1)
-  exit_code=$?
-  assert_rc "integrity-check mismatch-detection exit=0" 0 "$exit_code" "$out"
-  if printf '%s' "$out" | grep -q '"status": "mismatch"'; then
-    assert "integrity-check detects corrupted/mismatched file" "1"
-  else
-    assert "integrity-check detects corrupted/mismatched file" "0"
-  fi
-  if printf '%s' "$out" | grep -q '"file": "walter.md"'; then
-    assert "integrity-check names the mismatched file" "1"
-  else
-    assert "integrity-check names the mismatched file" "0"
   fi
 }
 
@@ -846,7 +792,7 @@ run_next_suffix
 run_update_status
 run_class_query_gate
 run_find_duplicates
-run_integrity_check
+run_integrity_cases
 run_fix_retro_entry
 run_init_postmortem
 run_init_postmortem_hostile

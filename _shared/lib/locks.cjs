@@ -23,15 +23,71 @@ function reservationsFile(flags) {
   return flags.file ? path.resolve(flags.file) : path.join(process.cwd(), '.a1', 'reservations.json');
 }
 
-function loadReservations(file) {
-  if (!fs.existsSync(file)) return { reservations: [] };
+/** The typed error for a registry that exists but cannot be used. It never
+ * carries file content. A1_INPUT: the dispatcher reports it and exits 2. The
+ * caller cannot go on, so this file's own registry lock is released here (a
+ * no-op when not held); a caller holding another lock releases that itself. */
+function unreadableReservations(file, reason, fix = 'resolve the conflict or restore the file from git') {
+  releaseReservationsLock(`${file}.lock`);
+  const err = new Error(
+    `cannot use the reservations registry ${file}: ${reason}. ` +
+      `To fix, ${fix}, then repeat`
+  );
+  err.code = 'A1_INPUT';
+  err.reservationsUnreadable = true;
+  return err;
+}
+
+function isSymbolicLink(file) {
   try {
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (!parsed || !Array.isArray(parsed.reservations)) return { reservations: [] };
-    return parsed;
+    return fs.lstatSync(file).isSymbolicLink();
   } catch (_e) {
-    return { reservations: [] };
+    return false;
   }
+}
+
+const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/** Why the entry at `index` cannot be used, or null. A code_scope entry needs
+ * string paths (an empty array is valid and overlaps nothing); the fields of
+ * other types are not checked. Never quotes the entry. */
+function entryProblem(entry, index) {
+  if (!isPlainObject(entry)) return `the entry at index ${index} is not an object`;
+  if (entry.type !== 'code_scope') return null;
+  if (!Array.isArray(entry.paths)) return `the entry at index ${index} (code_scope) has no "paths" array`;
+  if (entry.paths.some((p) => typeof p !== 'string')) return `the entry at index ${index} (code_scope) has a path that is not a string`;
+  return null;
+}
+
+/** The registry in `file`. Only a missing file is an empty registry; anything
+ * else that cannot be read as one throws (unreadableReservations), so no
+ * command overwrites it or answers "no conflict" from it. */
+function loadReservations(file) {
+  let text;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch (e) {
+    // A dangling symlink reads as ENOENT too, but the name is taken.
+    if (e.code === 'ENOENT' && !isSymbolicLink(file)) return { reservations: [] };
+    const reason = e.code === 'ENOENT' ? 'it is a symbolic link to a missing target' : `read failed (${e.code})`;
+    throw unreadableReservations(file, reason);
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch (_e) {
+    // The parser's message quotes the content, so it is not passed on.
+    throw unreadableReservations(file, text.trim() === '' ? 'the file is empty' : 'it is not valid JSON');
+  }
+  if (!parsed || !Array.isArray(parsed.reservations)) {
+    throw unreadableReservations(file, 'it has no "reservations" array');
+  }
+  const bad = parsed.reservations.findIndex((entry, i) => entryProblem(entry, i) !== null);
+  // A restore from git does not help when the bad entry is committed, so the hint names the entry.
+  if (bad !== -1) {
+    throw unreadableReservations(file, entryProblem(parsed.reservations[bad], bad), `correct or remove the entry at index ${bad} in the file`);
+  }
+  return parsed;
 }
 
 function writeJsonAtomic(file, data) {

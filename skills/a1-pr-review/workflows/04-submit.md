@@ -75,7 +75,7 @@ a1-pr-review is complete. Registry status: `pr-open`.
 
 With a caller (a spec id or phase handed over) this retro is folded into the caller's machine record and prose retro (`05-merge.md` close-out item 1); write none here.
 Without a caller, write one retro entry exactly as defined in `_shared/retro-template.md`
-(entry format + write targets: learning store first, dev cache best-effort),
+(entry format + write target: learning store only),
 with skill = `a1-pr-review`. Write it once, after the merge, as step 1 of the close-out in
 `05-merge.md` 5.4 (the merge-check gate-log lines only exist after 5.3, and the worktree exit deletes the log).
 A run that stops before the merge writes it at the stop.
