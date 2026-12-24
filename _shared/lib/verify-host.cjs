@@ -14,7 +14,6 @@ const { spawnSync } = require('child_process');
 const { VerifyError } = require('./verify-base.cjs');
 
 const BASH32_SUFFIX = '-bash32';
-const GATED = Symbol('beforeProbe called'); // memo key, never an argv[0]
 const PROBE_TIMEOUT_MS = 5000;
 const PROBE_ARGS = Object.freeze(['-c', 'echo "${BASH_VERSINFO[0]}"']);
 const EXPECTED_BASH_MAJOR = 3;
@@ -69,7 +68,7 @@ function probesProjectFile(argv0, cwd) {
 
 /**
  * Split commands into the ones to run and the ones this host skips. Order is kept. host.noProbe: nothing is started, a -bash32 command
- * stays in the run list. host.beforeProbe: called once per run, before the first probe that would start a file of the project.
+ * stays in the run list. host.beforeProbe: called with argv[0] before each probe that would start a file of the project.
  * @param {object[]} commands resolved commands (`requiresHost`: string[]|null)
  * @param {{platform?: string, probeTimeoutMs?: number, spawn?: Function, cwd?: string, noProbe?: boolean, beforeProbe?: Function}} host injected host facts
  * @param {Map<string, object>} memo probe results per argv[0] for this run (the caller owns it)
@@ -84,10 +83,7 @@ function hostFilter(commands, host, memo) {
       skipped.push({ id: c.id, requires_host: c.requiresHost, host_platform: platform });
     } else if (host.noProbe !== true && isBash32Candidate(c)) {
       const key = c.argv[0];
-      if (host.beforeProbe && !memo.has(GATED) && probesProjectFile(key, host.cwd)) {
-        host.beforeProbe();
-        memo.set(GATED, true);
-      }
+      if (host.beforeProbe && !memo.has(key) && probesProjectFile(key, host.cwd)) host.beforeProbe(key);
       if (!memo.has(key)) memo.set(key, probeBashMajor(key, { spawn: host.spawn, timeoutMs: host.probeTimeoutMs, cwd: host.cwd }));
       const p = memo.get(key);
       const detail = p.error || (p.major === EXPECTED_BASH_MAJOR ? null : `${key} reports bash major ${p.major}, expected ${EXPECTED_BASH_MAJOR}`);

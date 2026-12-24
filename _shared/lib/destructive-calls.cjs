@@ -10,7 +10,7 @@ const OPENERS = Object.freeze(['(', '[', '{']);
 const CLOSERS = Object.freeze([')', ']', '}']);
 const GUARD_CALL = 'tmpguard.inside(';
 const RE_RM_PATH = new RegExp(`^([^\\s]*/)?${R_M}$`);
-const RE_COMPUTED = /(^|[^A-Za-z0-9_])(fs|fsp|promises)[ \t]*\[[ \t]*['"`](rm|rmSync|rmdir|rmdirSync)['"`][ \t]*\]/g;
+const RE_COMPUTED = new RegExp(`(^|[^A-Za-z0-9_])(fs|fsp|promises)[ \\t]*\\[[ \\t]*['"\`](${R_M}|${R_M}Sync|${R_M}dir|${R_M}dirSync)['"\`][ \\t]*\\]`, 'g');
 
 const isRecursive = (f) => f === '--recursive' || (/^-[A-Za-z]+$/.test(f) && /[rR]/.test(f));
 const skipBlank = (s, at) => { let i = at; while (s[i] === ' ' || s[i] === '\t') i += 1; return i; };
@@ -24,12 +24,18 @@ function literalsOf(code, q0, lang) {
     const c = code[i];
     if (c === '\\') { i += 2; continue; }
     if (open === null && QUOTES.includes(c)) {
+      const width = lang === 'py' && code.startsWith(c.repeat(3), i) ? 3 : 1; // a triple-quoted python string is one literal
       const m = lang === 'py' ? /(^|[^A-Za-z0-9_])([rRbBfFuU]{1,2})$/.exec(code.slice(Math.max(0, i - 3), i)) : null;
       const prefix = m ? m[2] : '';
-      open = { start: i - prefix.length, from: i + 1, quote: c, prefix };
-    } else if (open !== null && c === open.quote) {
-      close(i, i + 1);
+      open = { start: i - prefix.length, from: i + width, quote: c.repeat(width), prefix };
+      i += width;
+      continue;
+    }
+    if (open !== null && code.startsWith(open.quote, i)) {
+      close(i, i + open.quote.length);
+      i += open.quote.length;
       open = null;
+      continue;
     }
     i += 1;
   }
@@ -124,26 +130,58 @@ function appendedVariable(blanked, lits, lang) {
   return out;
 }
 
+const JOIN_REACH = 4096; // a list joined into a command string is followed this far
+
+/** `['<a recursive rm>', dir].join(' ')` and `' '.join([...])`: an element of the joined list is appended to the command. */
+function joinedVariable(code, blanked, lit, byStart) {
+  let open = lit.start - 1;
+  while (blanked[open] === ' ' || blanked[open] === '\t') open -= 1;
+  if (blanked[open] !== '[') return false;
+  const reach = blanked.slice(0, open + JOIN_REACH);
+  const end = closing(reach, open + 1);
+  if (end < 0) return false;
+  if (!reach.startsWith('.join(', skipBlank(reach, end + 1)) && !reach.slice(Math.max(0, open - 16), open).trimEnd().endsWith('.join(')) return false;
+  for (let at = skipBlank(reach, lit.end); reach[at] === ',';) {
+    at = skipBlank(reach, at + 1);
+    const to = elementEnd(reach, at);
+    if (code.slice(at, to).trim() !== '' && constantValue(code, at, to, byStart) === null) return true;
+    at = to;
+  }
+  return false;
+}
+
 const RE_GIT_WORD = /(^|[/_])git$/;
 
 /**
- * Tells for each literal, in order, whether a `git` literal stands before it in the same call or array, so `'rm'` is git's own
- * subcommand. One pointer over the line: the flag drops at a `;` or at a bracket that closes past the git literal.
+ * Tells for each literal, in order, whether `'rm'` is git's own subcommand: a `git` literal stands before it and the list it opened is
+ * still open. Only the argument array behind it (`'git', [`) may be entered; inside a nested call or another bracket the rm is not git's.
+ * One pointer over the line: the list ends at a `;` or at a bracket that closes past the git literal.
  */
 function gitTracker(blanked, gitAbove) {
   let at = 0;
-  let depth = gitAbove ? 0 : null;
+  let open = gitAbove ? [] : null; // the brackets opened behind the git literal; true: its argument array
+  let foreign = 0; // how many of them are not that array
+  const argumentArray = (i) => {
+    let p = i - 1;
+    while (blanked[p] === ' ' || blanked[p] === '\t') p -= 1;
+    return blanked[i] === '[' && open.length === 0 && (p < 0 || blanked[p] === ',');
+  };
   return (lit) => {
     for (; at < lit.start; at += 1) {
       const c = blanked[at];
-      if (depth === null) continue;
-      if (OPENERS.includes(c)) depth += 1;
-      else if (CLOSERS.includes(c)) depth = depth === 0 ? null : depth - 1;
-      else if (c === ';') depth = null;
+      if (open === null) continue;
+      if (OPENERS.includes(c)) {
+        const own = argumentArray(at);
+        foreign += own ? 0 : 1;
+        open.push(own);
+      } else if (CLOSERS.includes(c)) {
+        if (open.length === 0) open = null;
+        else foreign -= open.pop() ? 0 : 1;
+      } else if (c === ';') open = null;
     }
-    const held = depth !== null;
+    const held = open !== null && foreign === 0;
     at = Math.max(at, lit.end);
-    if (RE_GIT_WORD.test(lit.body)) depth = 0;
+    if (RE_GIT_WORD.test(lit.body)) { open = []; foreign = 0; }
     return held;
   };
 }
@@ -159,7 +197,7 @@ function rmTargetVariable(code, q0, blanked, lang, gitAbove) {
   for (let k = 0; k < lits.length; k += 1) {
     const lit = lits[k];
     const gitOwns = afterGit(lit);
-    if (openRmCommand(lit.body) && (appended[k] || (!isConstant(lit) && lit.body.includes('{')))) return true;
+    if (openRmCommand(lit.body) && (appended[k] || (!isConstant(lit) && lit.body.includes('{')) || joinedVariable(code, blanked, lit, byStart))) return true;
     if (lit.start >= consumed && isConstant(lit) && RE_RM_PATH.test(lit.body)) {
       const list = argumentList(code, blanked, lit, byStart);
       if (list.variable && !gitOwns) return true;

@@ -247,9 +247,26 @@ function scanGitTree(project, sha, binPaths, opts) {
 function lsLive(project) {
   const r = spawnSync('git', ['-C', project, 'ls-files', '-z', '-c', '-o', '--exclude-standard'], { shell: false, maxBuffer: GIT_MAX_BUFFER, env: vb.verifyGitEnv(project), timeout: GIT_TIMEOUT_MS });
   if (r.status !== 0) throw new Error('git ls-files failed');
-  const names = new Set();
-  for (const part of r.stdout.toString('latin1').split('\0')) if (part !== '') names.add(Buffer.from(part, 'latin1').toString('utf8'));
-  return Array.from(names).sort();
+  const names = new Set(r.stdout.toString('latin1').split('\0').filter((p) => p !== ''));
+  const root = Buffer.from(`${project}${path.sep}`);
+  return Array.from(names, (part) => {
+    const name = nameOf(Buffer.from(part, 'latin1'));
+    return name.badName ? { ...name, full: Buffer.concat([root, Buffer.from(part, 'latin1')]) } : name;
+  }).sort(byRel);
+}
+
+/** A file name from raw bytes; a name that is not valid UTF-8 cannot be opened by its decoded form and is marked. */
+function nameOf(buf) {
+  const text = buf.toString('utf8');
+  return Buffer.from(text, 'utf8').equals(buf) ? { rel: text, badName: false } : { rel: buf.toString('latin1'), badName: true };
+}
+const byRel = (a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0);
+
+/** True when a live entry with a name that is not valid UTF-8 can hide test code: a directory, a test file or a link for one. */
+function badNameHides(ent, bins, exec) {
+  let st;
+  try { st = fs.lstatSync(ent.full); } catch (e) { return e.code !== 'ENOENT'; }
+  return st.isDirectory() || isTestPath(ent.rel, bins) || (st.isSymbolicLink() && linkHides(ent.rel, bins, exec));
 }
 
 /** The files and links below a directory that is no git repository; node_modules and .git are never entered, links never followed. */
@@ -259,13 +276,16 @@ function walkPlain(project, clock) {
   while (todo.length > 0) {
     if (clock.now() > clock.deadline) throw new Error(DEADLINE_CAUSE);
     const dir = todo.pop();
-    for (const e of fs.readdirSync(path.join(project, dir), { withFileTypes: true })) {
-      if (NEVER_ENTER.includes(e.name.toLowerCase())) continue;
-      const rel = dir === '' ? e.name : `${dir}/${e.name}`;
-      if (e.isDirectory()) todo.push(rel); else names.push(rel);
+    for (const buf of fs.readdirSync(path.join(project, dir), 'buffer')) {
+      const name = nameOf(buf);
+      if (NEVER_ENTER.includes(name.rel.toLowerCase())) continue;
+      const rel = dir === '' ? name.rel : `${dir}/${name.rel}`;
+      if (name.badName) names.push({ rel, badName: true, full: Buffer.concat([Buffer.from(`${path.join(project, dir)}${path.sep}`), buf]) });
+      else if (fs.lstatSync(path.join(project, rel)).isDirectory()) todo.push(rel);
+      else names.push({ rel, badName: false });
     }
   }
-  return names.sort();
+  return names.sort(byRel);
 }
 
 const isLink = (full) => { try { return fs.lstatSync(full).isSymbolicLink(); } catch (_e) { return false; } }; // a stat fault is reported by readLive
@@ -301,8 +321,13 @@ function scanLiveTree(project, binPaths, opts) {
     const clock = clockOf(opts);
     let names;
     try { names = opts && opts.noRepo === true ? walkPlain(project, clock) : lsLive(project); } catch (e) { return finish(treeFailure(res, `git read failure: ${e.message}`)); }
-    for (const rel of names) {
+    for (const ent of names) {
+      const { rel } = ent;
       if (clock.now() > clock.deadline) { timedOut(res); break; }
+      if (ent.badName) {
+        if (badNameHides(ent, bins, exec)) { res.filtered += 1; res.unscannable.push({ path: rel, cause: 'path is not valid UTF-8' }); }
+        continue;
+      }
       if (isLink(path.join(project, rel))) {
         if (linkHides(rel, bins, exec)) { res.filtered += 1; res.unscannable.push({ path: rel, cause: 'symlink entry' }); }
         continue;
@@ -321,4 +346,26 @@ function scanLiveTree(project, binPaths, opts) {
   }
 }
 
-module.exports = { scanText, isTestPath, binPathsOf, execPathsOf, repoState, scanGitTree, scanLiveTree, FAULT_ENV, MAX_FILE_BYTES, MAX_LINE_CHARS, SCAN_DEADLINE_MS, GUARD_FILES, RULES };
+/**
+ * The live text of a file of the project that the -bash32 probe would start (argv0, also through a link), read as shell unless its name
+ * names another language. The git tree the gate scanned is not what the probe starts. A file that cannot be started gives nothing.
+ */
+function scanProbeFile(project, argv0, opts) {
+  const res = newResult();
+  let rel = argv0;
+  try {
+    const root = fs.realpathSync(project);
+    const full = fs.realpathSync(path.resolve(root, argv0));
+    if (!full.startsWith(root + path.sep)) return res;
+    rel = path.relative(root, full);
+    const got = readLive(full);
+    if (got === null) return res;
+    if (got.cause) res.unscannable.push({ path: rel, cause: got.cause });
+    else scanOne(res, EXT_RE.test(rel) ? rel : `${rel}.sh`, got.buf, opts, clockOf(opts));
+  } catch (e) {
+    if (e.code !== 'ENOENT') res.unscannable.push({ path: rel, cause: causeOf(e) });
+  }
+  return { ...res, findings: res.findings.map((f) => ({ ...f, path: rel })), unscannable: res.unscannable.map((u) => ({ ...u, path: rel })) };
+}
+
+module.exports = { scanProbeFile, scanText, isTestPath, binPathsOf, execPathsOf, repoState, scanGitTree, scanLiveTree, FAULT_ENV, MAX_FILE_BYTES, MAX_LINE_CHARS, SCAN_DEADLINE_MS, GUARD_FILES, RULES };

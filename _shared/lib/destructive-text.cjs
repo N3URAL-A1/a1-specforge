@@ -15,6 +15,10 @@
 // a single-quoted mktemp text in sh; before a statement whose findings vanish with the string contents blanked in JS). The guard
 // implementation files are exempt at their real paths relative to the project dir, never by basename.
 //
+// Known limit: the text is not parsed as js, so a quote or a backtick inside a regex literal reads as the start of a string and can hide
+// the code behind it (the rest of the line, for a backtick the lines up to the next one). Refusing a file that ends inside an open template
+// string is no way out: five test files of this repository do.
+//
 // Run time is linear in the input: one pass over the tokens, no pattern with nested repetition; a logical line is bounded.
 const calls = require('./destructive-calls.cjs');
 
@@ -35,7 +39,9 @@ const RE_RMDIR = new RegExp('(' + R_M + 'dirSync|[.]' + R_M + 'dir[ \\t]*[(])');
 const RE_RM_WORD = /(^|[^A-Za-z0-9_])rm(Sync)?([^A-Za-z0-9_]|$)/;
 const RE_IMPORT_OPEN = /^(import|export|const|let|var)\b[^{}=]*\{[^}]*$/;
 const RE_RM_LITERAL = /['"`]([^'"`\s]*\/)?rm['"`][ \t]*(,|$)/; // the command name as an argument, its list may go on
-const RE_GIT_BEFORE = /['"`]([^'"`\s]*\/)?git['"`][ \t]*,[ \t]*[[(]?[ \t]*$/; // the line above hands 'rm' to git
+const RE_GIT_END = /['"`]([^'"`\s]*\/)?git['"`]$/;
+const GIT_END_CHARS = 256; // the end-anchored pattern only ever sees this much
+const RE_APPEND_NEXT = /^([+%]|\.format\(|\.concat\()/; // a line that goes on with the command string of the line above
 const LOOKAHEAD_LINES = 16; // an argument list is followed this far
 const LOOKAHEAD_CHARS = 4096;
 const RE_FS_SOURCE = /(from|require[ \t]*\()[ \t]*['"](node:)?fs(\/promises)?['"]/;
@@ -50,6 +56,13 @@ function trim(s) {
   while (a < b && (s[a] === ' ' || s[a] === '\t')) a += 1;
   while (b > a && (s[b - 1] === ' ' || s[b - 1] === '\t')) b -= 1;
   return s.slice(a, b);
+}
+
+/** True when the code of a line ends with `'git',` (an opened list may follow): the next line's 'rm' belongs to git. */
+function handsToGit(code) {
+  let t = trim(code);
+  if (t.endsWith('[') || t.endsWith('(')) t = trim(t.slice(0, -1));
+  return t.endsWith(',') && RE_GIT_END.test(trim(t.slice(0, -1)).slice(-GIT_END_CHARS));
 }
 
 /** A file this scanner will not judge; the reader turns it into an `unscannable` entry with exactly this cause. */
@@ -283,9 +296,12 @@ function trackImport(st, txt, ln, emit) {
 function handle(st, line, ln, emit) {
   let raw = line;
   let txt = trim(raw);
-  if (txt === '') return;
-  st.gitAbove = st.gitNext; // `'git', [` ends the line above: an 'rm' on this line is git's own
-  st.gitNext = st.lang !== 'sh' && RE_GIT_BEFORE.test(txt);
+  if (txt === '') { st.gitNext = false; return; }
+  st.gitAbove = false;
+  if (st.lang !== 'sh' && (st.gitNext || txt.includes('git'))) {
+    const bare = trim(codeOnly(txt, st.lang));
+    if (bare !== '') { st.gitAbove = st.gitNext; st.gitNext = handsToGit(bare); } // a comment line changes nothing
+  }
   if (st.q === '') {
     if (txt[0] === '#') {
       const p = txt.indexOf(DATA_MARK);
@@ -352,6 +368,39 @@ function depthAfter(blanked, depth) {
   return d;
 }
 
+/** The code of the nearest line above that is not only a comment; '' when there is none or a blank line comes first. */
+function codeAbove(lines, i, lang) {
+  for (let j = i - 1; j >= 0 && trim(lines[j]) !== ''; j -= 1) {
+    const code = trim(codeOnly(lines[j], lang));
+    if (code !== '') return code;
+  }
+  return '';
+}
+
+/**
+ * A js or py command string that goes on over the next lines by `+`, `%`, `.format(` or `.concat(`: those lines are joined (same bounds
+ * as for argument lists) and judged as one line. Emits on the first line.
+ */
+function scanSplitCommands(lines, lang, emit, overdue) {
+  for (let i = 0; i + 1 < lines.length; i += 1) {
+    if (!lines[i].includes(R_M) || !(/[+%]/.test(lines[i]) || RE_APPEND_NEXT.test(trim(lines[i + 1])))) continue;
+    if (overdue()) throw new ScanRefused(DEADLINE_CAUSE);
+    const parts = [trim(codeOnly(lines[i], lang))];
+    let size = 0;
+    for (let j = i + 1; j < lines.length && j <= i + LOOKAHEAD_LINES && size <= LOOKAHEAD_CHARS; j += 1) {
+      const next = trim(codeOnly(lines[j].slice(0, LOOKAHEAD_CHARS), lang));
+      if (next === '') continue;
+      const last = parts[parts.length - 1];
+      if (!(last.endsWith('+') || last.endsWith('%') || RE_APPEND_NEXT.test(next))) break;
+      parts.push(next);
+      size += next.length;
+    }
+    if (parts.length < 2) continue;
+    const joined = parts.join(' ');
+    if (calls.rmTargetVariable(joined, '', blankStrings(joined, ''), lang)) emit('rm-rf-var', i + 1);
+  }
+}
+
 /**
  * js and py argument lists over several lines: from a line with the literal `'rm'` the following lines are joined until the call closes,
  * at most LOOKAHEAD_LINES lines and LOOKAHEAD_CHARS characters, so the cost stays linear. Emits on the line of the literal.
@@ -361,8 +410,8 @@ function scanSpreadCalls(lines, lang, emit, overdue) {
     if (!RE_RM_LITERAL.test(lines[i])) continue;
     if (overdue()) throw new ScanRefused(DEADLINE_CAUSE);
     const head = codeOnly(lines[i], lang);
-    const m = RE_RM_LITERAL.exec(head);
-    if (m === null || (i > 0 && RE_GIT_BEFORE.test(codeOnly(lines[i - 1], lang)))) continue;
+    const m = Array.from(head.matchAll(new RegExp(RE_RM_LITERAL, 'g'))).pop(); // the last one: its list is the one left open
+    if (m === undefined || handsToGit(codeAbove(lines, i, lang))) continue;
     let depth = depthAfter(blankStrings(head, '').slice(m.index + m[0].length), 0);
     const parts = [head];
     let size = 0;
@@ -425,7 +474,12 @@ function scanText(relPath, text, ctx) {
     flush(piece, lnum);
   });
   if (parts.length > 0) flush(parts.pop(), accLn);
-  if (lang !== 'sh') scanSpreadCalls(lines.map((l) => l.replace(/\r$/, '')), lang, emit, () => now() > deadline);
+  if (lang !== 'sh') {
+    const bare = lines.map((l) => l.replace(/\r$/, ''));
+    const overdue = () => now() > deadline;
+    scanSpreadCalls(bare, lang, emit, overdue);
+    scanSplitCommands(bare, lang, emit, overdue);
+  }
   return out;
 }
 

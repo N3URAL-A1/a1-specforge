@@ -71,12 +71,19 @@ function runReader(fn) {
 
 /**
  * The host facts of a run (spec 028) with the gate in front of the -bash32 probe: a probe of a project file starts code of the tree under
- * review, so the same prelude answers first, with destructiveOnly, which starts nothing and therefore cannot come back here.
+ * review, so the same prelude answers first, with destructiveOnly, which starts nothing and therefore cannot come back here. With --base
+ * the prelude scans the commit while the probe starts the live file, so an active gate also reads that file.
  */
 function probeHost(opts, project, runVerify) {
-  const beforeProbe = () => {
-    const d = runVerify({ ...opts, destructiveOnly: true }).destructive;
-    if (d.refuse) throw new VerifyError(d.reason, d.message.slice(d.reason.length + 2));
+  const refused = (reason, message) => new VerifyError(reason, message.slice(reason.length + 2));
+  let d = null;
+  const beforeProbe = (argv0) => {
+    if (d === null) d = runVerify({ ...opts, destructiveOnly: true }).destructive;
+    if (d.refuse) throw refused(d.reason, d.message);
+    if (!d.active) return;
+    const live = scan.scanProbeFile(project, argv0, { env: process.env });
+    if (live.findings.length + live.unscannable.length === 0) return;
+    throw refused(REASON, refusalMessage(emptySide('probe'), live, live.findings.length, live.unscannable.length));
   };
   return { ...(opts.host || {}), cwd: project, memo: new Map(), noProbe: opts.destructiveOnly === true, beforeProbe };
 }
