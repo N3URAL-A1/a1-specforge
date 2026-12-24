@@ -240,7 +240,7 @@ order, with the CLI driven at every transition:
 | **Review** | code review (Reinhard or equivalent) confirmed | `code-scope stage --by <spec-id> --set review` |
 | **Verify** | Phase 6 scenario walkthrough all-green | `code-scope stage --by <spec-id> --set verify` |
 | **Merge** | feature branch merged to `main`, build green post-merge | `code-scope stage --by <spec-id> --set merge` |
-| **Origin cleanup** | remote branch deleted (see `a1-worktree` Step 4.5) | `code-scope stage --by <spec-id> --set origin-cleanup` |
+| **Origin cleanup** | remote branch gone (`pr branch-delete`, see `a1-worktree` Step 4.5) | `code-scope stage --by <spec-id> --set origin-cleanup` |
 | **Done** | all of the above confirmed | `code-scope release --by <spec-id>` (frees the scope), then `spec update-status <spec-path> done` |
 
 **Remote-branch gate (hard block):** before running `code-scope stage --set
@@ -250,11 +250,10 @@ origin-cleanup` (and therefore before `done`), check:
 git -C <project_root> ls-remote --heads origin <feature-branch>
 ```
 
-Non-empty output → the remote branch still exists → **refuse** to advance to
-`origin-cleanup`/`done`. Route back to `a1-worktree`'s Exit workflow (Step
-4.5) to delete the remote branch first. Only empty output (or an explicit,
-confirmed `git push origin --delete` having just run) permits the
-transition.
+Empty output permits the transition. Non-empty output → the branch still exists → **refuse** to advance to `origin-cleanup`/`done`. A merged PR: run
+`pr branch-delete --pr <n> --project <project_root>` (the one delete path, `a1-worktree` Step 4.5), then check again. No merged PR: the
+skill only reports the branch and leaves it. An abandoned feature leaves the pipeline with `spec update-status <spec-path> cancelled` plus
+`code-scope release --by <spec-id>` and needs neither stage. New commits after a merge go into a new PR, or the user deletes the branch by hand.
 
 After the merge, `feature close --by <spec-id> --pr <n>` (called from
 `a1-pr-review` `workflows/05-merge.md`) checks that the PR is MERGED and the

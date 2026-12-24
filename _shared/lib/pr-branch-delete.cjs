@@ -6,15 +6,17 @@
 //     gh pr view <n> --json state,mergedAt,mergeCommit,isCrossRepository,headRefName,headRefOid,baseRefName,url
 //     gh repo view --json nameWithOwner,defaultBranchRef   (its nameWithOwner must equal the owner/repo of the PR url)
 //     gh api repos/<owner/repo>/git/ref/heads/<branch>      (the branch tip: it must still be the merged PR's headRefOid)
-//   Then at most ONE write: gh api -X DELETE repos/<owner/repo>/git/refs/heads/<branch>
-//   exit 0  deleted; or already_gone (the tip read answered 404, or the delete answered 404 / "Reference does not exist" AND a second tip read
-//           confirms the ref is gone)
+//   Then at most ONE write (spec 059 FR-032), from --project, argv array, no shell, never `gh api -X DELETE`:
+//     git push --force-with-lease=refs/heads/<branch>:<headRefOid> origin --delete refs/heads/<branch>
+//   The push URL of origin (`git remote get-url --push origin`, insteadOf applied) must be the repository of the PR url, else repo_invalid and no push.
+//   When the push fails the tip is read again (git's text is never parsed): gone = already_gone, another oid = branch_moved, the same oid = delete_failed.
+//   exit 0  deleted; or already_gone (the tip read answered 404, or the push failed and a second tip read answers 404)
 //   exit 1  refused with the state known: not_merged (OPEN, CLOSED), merge_unproven (MERGED without mergedAt or a 40-hex merge commit),
 //           fork (isCrossRepository), protected_branch (the head is the base or the default branch), branch_moved (the branch tip is not the
-//           merged PR's head commit: the name was reused or moved, nothing is deleted)
+//           merged PR's head commit: the name was reused or moved, or it moved between the read and the push and the lease refused it)
 //   exit 2  unverifiable, nothing deleted: usage, gh_failed, gh_output_invalid (not one JSON object of the expected shape or a missing field),
-//           branch_name_invalid, repo_invalid, delete_failed (the DELETE call failed or timed out and the ref was not confirmed gone: the
-//           delete outcome is unknown, look at the remote before retrying)
+//           branch_name_invalid, repo_invalid (also: the push URL of origin is not the PR's repository), delete_failed (the push failed or
+//           timed out and the tip is still the merged head: the outcome is unknown, look at the remote before retrying)
 //   (exit 77: an intent child never reaches this file, the facade's default-deny refuses first; the command is on no allowlist.)
 // stdout is one JSON line of enums: {ok, state?, result: deleted|already_gone|refused|unverifiable, reason?}. It never carries a branch name, a repo
 // name or any PR text, and the gh answers are never echoed. The gh call goes through the same seam semantics as pr-merge-check.cjs (that file is not
@@ -35,8 +37,9 @@ const STATES = Object.freeze(['OPEN', 'CLOSED', 'MERGED']);
 const BRANCH_RE = /^[A-Za-z0-9][A-Za-z0-9._\/-]{0,200}$/;
 const REPO_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const DOTS_ONLY_RE = /^\.+$/;
-const PR_URL_RE = /^https:\/\/[^/\s]+\/([^/\s]+)\/([^/\s]+)\/pull\/[0-9]+$/;
-const ALREADY_GONE_RE = /\(HTTP 404\)|Reference does not exist/;
+const PR_URL_RE = /^https:\/\/([^/\s]+)\/([^/\s]+)\/([^/\s]+)\/pull\/[0-9]+$/;
+const URL_FORM_RE = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/([^/]*)(\/.*)$/;
+const SCP_FORM_RE = /^(?:[^@/\s]+@)?([^:/\s]+):(?!\/\/)([^/].*)$/;
 const PR_FIELDS = 'state,mergedAt,mergeCommit,isCrossRepository,headRefName,headRefOid,baseRefName,url';
 const EXIT_OK = 0;
 const EXIT_REFUSED = 1;
@@ -122,7 +125,7 @@ function readRepo(cwd, state) {
 /** The PR url must name the repository `repo view` reported (the cwd's repository); a PR of another repository is never deleted from here. */
 function checkSameRepo(pr, repo) {
   const m = PR_URL_RE.exec(pr.url);
-  if (m === null || `${m[1]}/${m[2]}`.toLowerCase() !== repo.nameWithOwner.toLowerCase()) throw unverifiable('repo_invalid', pr.state);
+  if (m === null || `${m[2]}/${m[3]}`.toLowerCase() !== repo.nameWithOwner.toLowerCase()) throw unverifiable('repo_invalid', pr.state);
 }
 
 /** The branch tip sha, or `null` when the ref does not exist (HTTP 404). Any other failure is exit 2 (gh_failed / gh_output_invalid). */
@@ -138,20 +141,41 @@ function readTip(repo, branch, cwd, state) {
   return sha;
 }
 
-/** The single delete call. `deleted`, or `already_gone` only when a second read confirms the ref is gone; anything else is `delete_failed` (outcome unknown). */
-function deleteRef(repo, branch, cwd, state) {
-  let r;
-  try {
-    r = ghCall(['api', '-X', 'DELETE', `repos/${repo.nameWithOwner}/git/refs/heads/${branch}`], cwd, true);
-  } catch (_e) {
-    throw unverifiable('delete_failed', state); // the call could not run or timed out: whether it reached GitHub is unknown
-  }
-  if (r.status === 0) return 'deleted';
-  if (!ALREADY_GONE_RE.test(r.stderr)) throw unverifiable('delete_failed', state);
+/** A git spawn without a shell; a binary that cannot start or a timeout gives `status: null`. Never prompts. */
+function gitCall(args, cwd) {
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: '0' };
+  const r = spawnSync('git', args, { cwd, shell: false, encoding: 'utf8', timeout: GH_TIMEOUT_MS, maxBuffer: GH_MAX_BYTES, stdio: ['ignore', 'pipe', 'pipe'], env });
+  return { status: r.error ? null : r.status, stdout: r.stdout || '' };
+}
+
+/** `{host, slug}` of a remote url (https, ssh://, scp-like, or a local path with no host); null when it names no owner/repo. */
+function parseRemoteUrl(raw) {
+  const text = raw.trim().replace(/\/+$/, '').replace(/\.git$/, '');
+  const m = URL_FORM_RE.exec(text) || SCP_FORM_RE.exec(text);
+  const host = m ? m[1].replace(/^.*@/, '').replace(/:[0-9]*$/, '').toLowerCase() : '';
+  const segs = (m ? m[2] : text).split('/').filter((s) => s !== '');
+  if (segs.length < 2 || (host !== '' && segs.length !== 2)) return null;
+  return { host, slug: segs.slice(-2).join('/').toLowerCase() };
+}
+
+/** The push URL of origin must be the repository of the PR url: the one delete goes there. Else exit 2 `repo_invalid`, no push. */
+function checkPushUrl(pr, project) {
+  const r = gitCall(['remote', 'get-url', '--push', 'origin'], project);
+  const remote = r.status === 0 ? parseRemoteUrl(r.stdout) : null;
+  const want = PR_URL_RE.exec(pr.url);
+  const same = remote !== null && want !== null && remote.slug === `${want[2]}/${want[3]}`.toLowerCase() && (remote.host === '' || remote.host === want[1].toLowerCase());
+  if (!same) throw unverifiable('repo_invalid', pr.state);
+}
+
+/** The single delete call: a push with a lease on the merged head. A failed push is judged by a second tip read, never by git's text. */
+function deleteRef(pr, repo, project) {
+  const ref = `refs/heads/${pr.head}`;
+  if (gitCall(['push', `--force-with-lease=${ref}:${pr.headOid}`, 'origin', '--delete', ref], project).status === 0) return 'deleted';
   let after;
-  try { after = readTip(repo, branch, cwd, state); } catch (_e) { throw unverifiable('delete_failed', state); }
+  try { after = readTip(repo, pr.head, project, pr.state); } catch (_e) { throw unverifiable('delete_failed', pr.state); }
   if (after === null) return 'already_gone';
-  throw unverifiable('delete_failed', state);
+  if (after !== pr.headOid) throw refuse('branch_moved', pr.state);
+  throw unverifiable('delete_failed', pr.state);
 }
 
 /** The whole guarded flow; throws GuardError for every refusal, returns the result enum otherwise. */
@@ -166,7 +190,8 @@ function guardedDelete(opts) {
   const tip = readTip(repo, pr.head, opts.project, pr.state);
   if (tip === null) return { state: pr.state, result: 'already_gone' };
   if (tip !== pr.headOid) throw refuse('branch_moved', pr.state);
-  return { state: pr.state, result: deleteRef(repo, pr.head, opts.project, pr.state) };
+  checkPushUrl(pr, opts.project);
+  return { state: pr.state, result: deleteRef(pr, repo, opts.project) };
 }
 
 function outcomeOf(e) {

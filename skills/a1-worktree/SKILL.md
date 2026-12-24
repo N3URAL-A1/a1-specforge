@@ -116,11 +116,8 @@ by id; a slug shared by several repos is rejected ("pass id instead").
 
 After local `git worktree remove` + `git branch -D` (in `discard`, or for an
 already-merged branch on request), the exit workflow additionally deletes the
-**remote** branch: `git push origin --delete <branch>`, guarded by explicit
-user confirmation (none needed when the PR is merged and `discard` passed without `--force-discard`, `workflows/03-exit.md` Step 4). A remote branch that is already gone
-(`git ls-remote --heads origin <branch>` empty, or the delete fails with
-"remote ref does not exist") is treated as **success**, never as an error to
-retry or force through. See `workflows/03-exit.md` Step 4.5 for the full
+**remote** branch through the helper `pr branch-delete --pr <n> --project <project_root>`, the one delete path of a skill (no question when the PR is merged and `discard` passed without `--force-discard`, `workflows/03-exit.md` Step 4). The helper proves the PR MERGED and deletes with a lease on the merged head. A remote branch that is already gone is
+**success** (`already_gone`), never an error to retry or force through. A branch without a merged PR is reported and left. See `workflows/03-exit.md` Step 4.5 for the full
 sequence.
 
 ## Agent integration

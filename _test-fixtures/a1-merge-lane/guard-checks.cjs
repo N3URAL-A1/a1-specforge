@@ -1,12 +1,13 @@
 'use strict';
 // Wave 1 of spec 059 (merge-queue relief), FR-024 and FR-025: `pr branch-delete` and the lint rule `branch_delete_chained`.
 //   BG-STATE-* / BG-NODELETE-*  the counter cases: a branch is deleted only for a PR that GitHub reports MERGED, and then exactly once
-//   BG-OK, BG-GONE, BG-GHFAIL   the one delete call; an already gone branch; every gh failure ends without a delete
+//   BG-GONE-PRE                 an already gone branch (the tip read answers 404): exit 0, no delete
+//   (the delete call itself, since FR-032 a lease push, and its cases BL-* live in guard-lease-checks.cjs)
 //   BG-OUTPUT-ENUMS             stdout and stderr carry enums only (no branch name, repo name or PR text)
 //   BG-LINT-*                   fixtures for the rule over throwaway skill trees; BG-LINT-GREEN-CURRENT over the real skills/
 //   BG-INTENT-77                an intent child is refused and the allowlist holds no entry for the command
 // Every case drives the real CLI facade with a stub gh (A1_GH_BIN) that records each call; nothing is a copy of the logic.
-// The SKILL cases (step 5.5 in 05-merge.md, the exit sentence in 03-exit.md) belong to stage B (those files are held by another feature).
+// The SKILL cases (BL-SKILL-*) are in guard-lease-checks.cjs since wave 12.
 
 const fs = require('fs');
 const path = require('path');
@@ -145,37 +146,7 @@ for (const [name, answers, code] of REFUSED_CASES) {
   });
 }
 
-// ---- the one delete ------------------------------------------------------------------------------------------------------
-{
-  const { r, gh } = run('ok');
-  t('BG-OK MERGED from this repo: exit 0, state enum and deleted', () => {
-    assert.strictEqual(r.code, EXIT_OK, `exit ${r.code}: ${r.out} ${r.err}`);
-    const j = oneJsonLine(r.out);
-    assert.strictEqual(j.ok, true);
-    assert.strictEqual(j.state, 'MERGED');
-    assert.strictEqual(j.result, 'deleted');
-  });
-  t('BG-OK exactly one delete call, with the exact ref path', () => {
-    assert.deepStrictEqual(gh.deleteCalls(), [`api -X DELETE repos/${OWNER_REPO}/git/refs/heads/${BRANCH}`]);
-  });
-  t('BG-OK the reads are pr view, repo view, the ref tip (GET), then the delete (in this order)', () => {
-    const verbs = gh.calls().map((l) => l.split(' ').slice(0, 2).join(' ').replace(/ repos\/.*/, ' repos'));
-    assert.deepStrictEqual(verbs, ['pr view', 'repo view', 'api repos', 'api -X']);
-    assert.strictEqual(gh.calls()[2], `api repos/${OWNER_REPO}/git/ref/heads/${BRANCH}`);
-  });
-  t('BG-OK pr view asks for fields only, never PR text', () => {
-    const view = gh.calls().find((l) => l.startsWith('pr view'));
-    const fields = view.split('--json ')[1].split(' ')[0].split(',');
-    for (const bad of ['title', 'body', 'labels', 'comments', 'reviews']) assert.ok(!fields.includes(bad), `asks for ${bad}`);
-    assert.ok(fields.includes('state') && fields.includes('mergedAt') && fields.includes('isCrossRepository'));
-  });
-  t('BG-OUTPUT-ENUMS success: no branch, repo name or canary on stdout or stderr', () => {
-    assert.strictEqual(r.code, EXIT_OK, 'the command did not run to its success path');
-    assertEnumsOnly(r);
-  });
-}
-
-// ---- already gone, and gh failures at the delete ---------------------------------------------------------------------------
+// ---- already gone (the tip read) ---------------------------------------------------------------------------
 {
   const { r, gh } = run('gone-pre', { ref1: { err: GONE_ERR, rc: 1 } });
   t('BG-GONE-PRE the tip read answers 404: already_gone, exit 0, zero delete calls', () => {
@@ -185,51 +156,6 @@ for (const [name, answers, code] of REFUSED_CASES) {
     assertEnumsOnly(r);
   });
 }
-{
-  const { r, gh } = run('gone-still', { del: { err: GONE_ERR, rc: 1 } });
-  t('BG-GONE-404-STILLTHERE a delete that answers 404 while the ref is still there is delete_failed, exit 2', () => {
-    assert.strictEqual(r.code, EXIT_UNVERIFIABLE, `exit ${r.code}: ${r.out}`);
-    assert.strictEqual(oneJsonLine(r.out).reason, 'delete_failed');
-    assert.strictEqual(gh.deleteCalls().length, 1);
-    assertEnumsOnly(r);
-  });
-  const reread = run('gone-reread-fail', { del: { err: GONE_ERR, rc: 1 }, ref2: { err: MULTILINE_ERR, rc: 1 } });
-  t('BG-GONE-404-REREADFAIL a delete 404 whose confirming read fails otherwise is delete_failed, exit 2', () => {
-    assert.strictEqual(reread.r.code, EXIT_UNVERIFIABLE);
-    assert.strictEqual(oneJsonLine(reread.r.out).reason, 'delete_failed');
-  });
-}
-for (const [name, err] of [['404', `gh: Not Found (HTTP 404) ${BRANCH} CANARY\n`], ['422', `gh: Reference does not exist (HTTP 422) ${BRANCH}\n`]]) {
-  const { r, gh } = run(`gone-${name}`, { del: { err, rc: 1 }, ref2: { err: GONE_ERR, rc: 1 } });
-  t(`BG-GONE-404-CONFIRM ${name}: a delete answer confirmed gone by the read is exit 0 already_gone, one delete call`, () => {
-    assert.strictEqual(r.code, EXIT_OK, `exit ${r.code}`);
-    const j = oneJsonLine(r.out);
-    assert.strictEqual(j.result, 'already_gone');
-    assert.strictEqual(j.state, 'MERGED');
-    assert.strictEqual(gh.deleteCalls().length, 1);
-    assertEnumsOnly(r);
-  });
-}
-for (const [name, err] of [['500', `gh: Server Error (HTTP 500) ${BRANCH} CANARY\n`], ['multiline', MULTILINE_ERR], ['silent', '']]) {
-  const { r, gh } = run(`delfail-${name}`, { del: { err, rc: 1 } });
-  t(`BG-GHFAIL-DEL ${name}: a failed delete is exit 2, not already_gone`, () => {
-    assert.strictEqual(r.code, EXIT_UNVERIFIABLE, `exit ${r.code}`);
-    assert.strictEqual(oneJsonLine(r.out).ok, false);
-    assert.strictEqual(gh.deleteCalls().length, 1);
-    assertEnumsOnly(r);
-  });
-}
-
-{
-  // an answer above the 8 MiB cap makes spawnSync report an error (the same layer as a timeout or a binary that vanishes) after the call ran
-  const { r, gh } = run('delfail-spawn', { del: { out: 'x'.repeat(9 * 1024 * 1024), rc: 0 } });
-  t('BG-GHFAIL-DEL-SPAWN a delete call that errors in the spawn layer is delete_failed (outcome unknown), exit 2', () => {
-    assert.strictEqual(r.code, EXIT_UNVERIFIABLE, `exit ${r.code}: ${r.out.slice(0, 200)}`);
-    assert.strictEqual(oneJsonLine(r.out).reason, 'delete_failed');
-    assert.strictEqual(gh.deleteCalls().length, 1);
-  });
-}
-
 // ---- usage ------------------------------------------------------------------------------------------------------------------
 for (const [name, args] of [['MISSING', ['pr', 'branch-delete']], ['HOSTILE', ['pr', 'branch-delete', '--pr', '5;rm']], ['ZERO', ['pr', 'branch-delete', '--pr', '0']], ['EXTRA', ['pr', 'branch-delete', '--pr', '5', 'x']], ['DUP', ['pr', 'branch-delete', '--pr', '5', '--pr', '6']], ['DUPEQ', ['pr', 'branch-delete', '--pr=5', '--pr', '6']]]) {
   const { r, gh } = run(`usage-${name}`, {}, {}, args);

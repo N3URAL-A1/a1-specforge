@@ -133,17 +133,19 @@ const LEAN_HELP = `  a1-tools pr review-record --head <sha> --verdict <pass|fail
                   step of its own, never chained to \`gh pr merge\` (workflow lint rule branch_delete_chained). Reads
                   \`gh pr view\` (state, mergedAt, mergeCommit, isCrossRepository, head branch and head commit, base branch,
                   url), \`gh repo view\` (default branch; its repository must be the one in the PR url) and the branch tip
-                  (\`gh api repos/<r>/git/ref/heads/<b>\`) through the A1_GH_BIN seam, then makes exactly one
-                  \`gh api -X DELETE\` call. stdout is one JSON line of enums {ok, state?, result:
+                  (\`gh api repos/<r>/git/ref/heads/<b>\`) through the A1_GH_BIN seam, checks that the push URL of origin
+                  (\`git remote get-url --push origin\`) is the repository of the PR url, then makes exactly one call from
+                  --project (FR-032, FR-026: the one delete path of every skill): \`git push
+                  --force-with-lease=refs/heads/<b>:<headRefOid> origin --delete refs/heads/<b>\`. stdout is one JSON line of enums {ok, state?, result:
                   deleted|already_gone|refused|unverifiable, reason?}; it never carries a branch name, a repo name or any PR
-                  text. Exit 0 deleted, or already_gone (the tip read answered 404, or the delete answered 404 / "Reference
-                  does not exist" and a second tip read confirms the ref is gone) / 1 refused, state known: not_merged (OPEN,
+                  text. Exit 0 deleted, or already_gone (the tip read answered 404, or the push failed and a second tip read
+                  answers 404) / 1 refused, state known: not_merged (OPEN,
                   CLOSED), merge_unproven (no mergedAt or no 40-hex merge commit), fork, protected_branch (head is the base or
-                  the default branch), branch_moved (the tip is not the merged PR's head commit, nothing is deleted) /
+                  the default branch), branch_moved (the tip is not the merged PR's head commit, or it moved before the push and the lease refused it) /
                   2 unverifiable: usage (also a repeated --pr), gh_failed, gh_output_invalid (unparsable answer or a missing
-                  field), branch_name_invalid, repo_invalid; nothing was deleted for all of these. delete_failed means the
-                  delete outcome is unknown (the call failed or timed out and the ref is not confirmed gone): look at the
-                  remote before a retry. Exit 77: an intent child (the command is on no allowlist).
+                  field), branch_name_invalid, repo_invalid (also: the push URL of origin is not the PR's repository, 0 push calls); nothing
+                  was deleted for all of these. delete_failed means the delete outcome is unknown (the push failed or timed
+                  out and the tip is still the merged head): look at the remote before a retry. Exit 77: an intent child (the command is on no allowlist).
   a1-tools pr lane --pr <n> --repo <owner/name> --repo-dir <main clone>
                   Spec 059 FR-001..FR-004. Decides from git objects only whether PR <n> may take the docs lane; the PR work
                   tree is never opened. <owner/name> must be in PR_LANE_REPOS, <main clone> an absolute canonical path with a
