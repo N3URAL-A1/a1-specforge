@@ -409,7 +409,7 @@ project63 s8; hook63 "$PR/.git/hooks/commit-msg" "printf '\\nnote %s\\n' '$TOK63
 create63
 expect "63.S8 a hook appends a token to the message: secret_found, no repo create" "1|secret_found|0|0" \
   "$(res63)|$(ncreate63)|$(printf '%s' "$OUT$ERR" | grep -c "${SUF63:0:6}")"
-project63 s8-reused; gx "$PR" add -A; gx "$PR" commit -q -m "chore: initial scaffold" -m "note $TOK63"
+project63 s8-reused; gx "$PR" add -A; ( cd "${PR:?}" && env63 git commit -q -m "chore: initial scaffold" -m "note $TOK63" )
 create63
 expect "63.S8b a reused scaffold commit with a token in the body: secret_found, no repo create" "1|secret_found|0|0" "$(res63)|$(ncreate63)|$(npush63)"
 project63 s9; leak63
