@@ -62,6 +62,14 @@ const MERGE_CHECK_HELP = `  a1-tools pr merge-check --pr <n> [--base <ref>] [--b
                   needs_hull {reason, commands[], hint} (spec 047): a command without a wrapper or per-command hull exited 98 (a sandbox guard refused to run) while the checker has no A1_OUTER_SANDBOX=1; commands[] holds the sorted unique ids and the hint says to start the check through _shared/bin/outer-sandbox.sh (A1_OUTER_GH=1 A1_OUTER_NETWORK=1 bash <a1-specforge>/_shared/bin/outer-sandbox.sh <worktree> --ro-path <a1-specforge> -- node <a1-specforge>/_shared/a1-tools.cjs pr merge-check --pr <n>; own, reviewed code only, because A1_OUTER_GH=1 exposes the gh token to the suites). Exit 1; it is never cleared by --bug, env_red or a disposition, and its ids never appear in suite_red_on_head failed[] or causes, base_red_unreported or bug_unresolved.
                   --bug <id>: a test red on head AND base needs an a1-fix report (frontmatter type: bug-report, bug_slug, status) in the
                   vault (project/<slug>/fixes/<id>.md) or committed at the base (.a1/fixes/<id>.md); a report the branch adds does not count.
+                  A vault on disk is not read when its path (as given or resolved) lies in the checked repository (any work tree or the git dir), when a link on the
+                  way to the report passes through it, or when A1_VAULT_ROOT is unset (repo-local .a1/learnings): only the base counts, .a1/fixes/<id>.md or
+                  .a1/learnings/project/<slug>/fixes/<id>.md. A report file with more than one hard link does not count. A place that cannot be determined
+                  (one stderr line names the cause; git older than 2.36 is such a case) is read from the base only. An explicit A1_VAULT_ROOT into another
+                  clone is the caller's decision. <slug> is --slug, else ROADMAP.md project at the base, else the directory name. The report source is decided
+                  before any suite runs. In the outer sandbox the real vault is not visible: 1. put the report on the base as .a1/fixes/<id>.md through its
+                  own small PR; 2. merge the base into the PR branch and push (the report is read at the merge base); 3. run with --bug <id>.
+                  With --bug the report carries bug {id, slug, source} with source vault, base:.a1/fixes, base:.a1/learnings or null.
                   One --bug clears ALL base-red ids of the run, it is not matched per id. Required checks that are red on head are never
                   compared with the base: a required check red on both sides still blocks.
                   Clearing verify_config_changed / suite_removed / fidelity_config_changed / probes_config_changed: no flag exists. Run \`disposition add --kind config_change

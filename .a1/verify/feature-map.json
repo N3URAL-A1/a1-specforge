@@ -578,6 +578,7 @@
       "title": "a1-tools pr",
       "kind": "cli",
       "paths": [
+        "_shared/lib/pr-bug-report.cjs",
         "_shared/lib/pr-ci-evidence.cjs",
         "_shared/lib/pr-findings-evidence.cjs",
         "_shared/lib/pr-findings-merge.cjs",

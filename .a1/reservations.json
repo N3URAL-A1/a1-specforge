@@ -3,6 +3,18 @@
     {
       "type": "code_scope",
       "paths": [
+        "skills/a1-new-project/SKILL.md",
+        "skills/a1-new-project/workflows/01-bootstrap.md",
+        "skills/a1-new-project/scripts/github-remote.cjs",
+        "_test-fixtures/a1-ci-audit/parts/63-bootstrap-remote.sh"
+      ],
+      "by": "024-new-project-github-remote",
+      "at": "2026-12-23T18:37:27.477Z",
+      "stage": "started"
+    },
+    {
+      "type": "code_scope",
+      "paths": [
         ".a1/lane-docs.json",
         ".a1/verify/feature-map.json",
         "README.md",
@@ -40,22 +52,15 @@
         "_test-fixtures/product-modules/run-files.sh",
         "skills/a1-worktree/SKILL.md",
         "bin/check-plugin-paths.cjs",
-        "_test-fixtures/a1-gates-lint/cases-plugin-paths.sh"
+        "_test-fixtures/a1-gates-lint/cases-plugin-paths.sh",
+        "_shared/lib/verify-parallel.cjs",
+        "_shared/lib/verify-parallel-pool.cjs",
+        "_shared/lib/verify-run.cjs",
+        "_test-fixtures/a1-verify-parallel/",
+        "_shared/lib/pr-merge-check.cjs"
       ],
       "by": "066-merge-queue-relief",
-      "at": "2026-12-23T00:33:26.367Z",
-      "stage": "started"
-    },
-    {
-      "type": "code_scope",
-      "paths": [
-        "skills/a1-new-project/SKILL.md",
-        "skills/a1-new-project/workflows/01-bootstrap.md",
-        "skills/a1-new-project/scripts/github-remote.cjs",
-        "_test-fixtures/a1-ci-audit/parts/63-bootstrap-remote.sh"
-      ],
-      "by": "024-new-project-github-remote",
-      "at": "2026-12-23T18:37:27.477Z",
+      "at": "2026-12-24T17:00:40.253Z",
       "stage": "started"
     }
   ]
