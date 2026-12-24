@@ -2,13 +2,14 @@
 # Where the --bug report may come from (pr-bug-report.cjs): a vault inside the checked repository is never read from disk.
 # Sourced by run-tests.sh (uses new_pr, expect, js, reasons, fixrep, g, WORK, TOOLS, CHK).
 #
-# Measured red (git-archive copy, one edit each, suite run):
-#   pr-merge-check.cjs and pr-bug-report.cjs as before this change (git show 782641d)      : MUT_ALL
-#   pr-bug-report.cjs placeOf(): every path counts as 'outside'                            : MUT_PLACE
-#   pr-bug-report.cjs isDiskReport(): the report file is read without its own placeOf()    : MUT_FILE
-#   pr-bug-report.cjs repoKeys(): only `project` counts (no other work tree, no main tree) : MUT_TREES
-#   pr-bug-report.cjs repoKeys(): an unreadable work tree is skipped like a missing one    : MUT_UNKNOWN
-#   pr-bug-report.cjs bugSource(): the base .a1/learnings path dropped                     : MUT_LEARN
+# Measured red (git-archive copy, one mutation each, suite run; cases that fail):
+#   pr-merge-check.cjs as before this change (782641d): BR1, BR2, BR5-BR11, BR13-BR15 (BR3, BR4: only the missing bug field)
+#   pr-bug-report.cjs placeOf(): every path counts as 'outside'                      : BR1, BR2, BR5, BR6, BR6b, BR6c, BR8-BR10, BR13-BR15
+#   pr-bug-report.cjs isDiskReport(): no placeOf() on the report file                : BR10
+#   pr-bug-report.cjs repoKeys(): only `project` (no work tree list, no main tree)   : BR13-BR15
+#   pr-bug-report.cjs repoKeys(): an unreadable work tree is skipped like a missing one : BR15
+#   pr-bug-report.cjs bugSource(): the base .a1/learnings path dropped               : BR6, BR6b, BR6c
+#   base read at HEAD instead of the base sha, bug field written without --bug       : N3, BR1, BR3-BR5, BR9, BR12
 BR_ID=2026-12-24-br-bug
 br_report() { mkdir -p "$1"; fixrep "$1/$BR_ID.md" br-bug; } # <fixes dir>
 br_run() { # <vault root | -> for unset>; sets OUT, RC
