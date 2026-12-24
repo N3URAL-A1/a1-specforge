@@ -20,12 +20,11 @@ mkdir -p "$PROOT"
 if [ -d "$PROOT/.git" ]; then
   echo "→ Already a git repo, skipping git init."
 else
-  git -C "$PROOT" init -b main
-  echo "→ Local git repo initialized."
+  git -C "$PROOT" init -b main && echo "→ Local git repo initialized."
 fi
 ```
 
-No remote and no push here: the GitHub remote is step 1i.
+No remote and no push here: the GitHub remote is step 1i. `init -b` needs git 2.28 or newer.
 
 ## 1c. CLAUDE.md from template
 
@@ -105,13 +104,13 @@ warning does not stop Phase 1.
 node <repo>/skills/a1-new-project/scripts/github-remote.cjs check --root "$PROOT"; RC=$?; echo "exit=$RC"
 ```
 
-Exit not 0: ask nothing, report the reason, stay local. Exit 0: ask one question (`AskUserQuestion`) that shows gh account,
+Exit not 0: ask nothing, report the reason, stay local. Exit 0: ask one question (`AskUserQuestion`) that shows gh account, host,
 owner, name, visibility, commit name and email, number of files, and that the first push starts a CI run that fails until the
 placeholder commands are replaced. Choices: private under this account (first), private under another owner (see
 `organisations`), public, stay local. A declined, missing or unavailable answer means local. Run only the confirmed target:
 
 ```bash
-node <repo>/skills/a1-new-project/scripts/github-remote.cjs create --root "$PROOT" --account <account> --owner <owner> --name <name> --visibility <visibility>; RC=$?; echo "exit=$RC"
+node <repo>/skills/a1-new-project/scripts/github-remote.cjs create --root "$PROOT" --host '<host>' --account '<account>' --owner '<owner>' --name '<name>' --visibility '<visibility>'; RC=$?; echo "exit=$RC"
 ```
 
 Give this call a Bash limit of 600000 ms. A refused or failed remote step does not stop Phase 1: report reason and text, delete

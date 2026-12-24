@@ -3,11 +3,13 @@
 // github-remote.cjs - the GitHub remote of a freshly scaffolded project (a1-new-project, Phase 1).
 //
 //   check  --root <dir>
-//   create --root <dir> --account <a> --owner <o> --name <n> --visibility private|public
+//   create --root <dir> --host <h> --account <a> --owner <o> --name <n> --visibility private|public
 //
 // Prints one JSON object. Exit 0 done, 1 refused or failed with a named reason, 2 usage error.
 // Order: every local check, then gh; the commit that will leave is scanned before the repo is created,
 // and the push names exactly that commit id. Nothing is ever deleted.
+// Remaining risk: a pre-push hook (also the one git-lfs installs) runs after the last check.
+// The gh behaviour (lookup answer, repo create, credential helper) was never verified against GitHub.
 
 const fs = require('fs');
 const path = require('path');
@@ -35,9 +37,11 @@ const LOGIN_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
 const NAME_RE = /^[A-Za-z0-9._][A-Za-z0-9._-]{0,99}$/;
 const HTTPS_RE = /^https:\/\/(?:[^/@]*@)?([^/]+)\//i;
 const SIGNATURE_MARKER_RE = /-----(?:BEGIN|END) (?:PGP SIGNATURE|SSH SIGNATURE|SIGNED MESSAGE)-----/g;
+const HOST_RE = /^[A-Za-z0-9][A-Za-z0-9.-]{0,252}(?::\d{1,5})?$/;
+const HTML_URL_RE = /^https:\/\/([^/]+)\//;
+const CREDENTIAL_FILES = Object.freeze(['.envrc', '.netrc', '.pgpass']);
+const DROPPED_ENV_RE = /^(DEBUG|GIT_CURL_VERBOSE|GIT_TRACE.*)$/;
 const IDENT_RE = /^(.+) <(.+)> \d+ [+-]\d+$/;
-const AMEND_HINT = 'The local commit stays, nothing is on GitHub. Fix the file or the hook, then run: '
-  + 'git add -A && git commit --amend -m "' + SUBJECT + '"';
 const REFUSED_CONFIG = Object.freeze([
   ['url.*.insteadOf', /^url\..*\.insteadof$/i],
   ['url.*.pushInsteadOf', /^url\..*\.pushinsteadof$/i],
@@ -47,13 +51,22 @@ const REFUSED_CONFIG = Object.freeze([
   ['core.gitProxy', /^core\.gitproxy$/i],
   ['core.askPass', /^core\.askpass$/i],
   ['includeIf.hasconfig:*', /^includeif\.hasconfig:/i],
+  ['lfs.url', /^lfs\.url$/i],
+  ['lfs.pushurl', /^lfs\.pushurl$/i],
+  ['lfs.<url>.*', /^lfs\..*[:/].*\.[^.]+$/i],
+  ['remote.<name>.lfsurl', /^remote\..*\.lfs(push)?url$/i],
+  ['filter.*.clean', /^filter\..*\.clean$/i],
+  ['filter.*.smudge', /^filter\..*\.smudge$/i],
+  ['filter.*.process', /^filter\..*\.process$/i],
 ]);
+/** The families a .lfsconfig file can use to name another server. */
+const LFS_FAMILIES = Object.freeze(REFUSED_CONFIG.filter(([name]) => /lfs/.test(name)));
 const FLAGS = Object.freeze({
   check: Object.freeze(['root']),
-  create: Object.freeze(['root', 'account', 'owner', 'name', 'visibility']),
+  create: Object.freeze(['root', 'host', 'account', 'owner', 'name', 'visibility']),
 });
 const USAGE = 'usage: github-remote.cjs check --root <dir>\n'
-  + '       github-remote.cjs create --root <dir> --account <a> --owner <o> --name <n> --visibility private|public';
+  + '       github-remote.cjs create --root <dir> --host <h> --account <a> --owner <o> --name <n> --visibility private|public';
 
 class UsageError extends Error {}
 
@@ -70,6 +83,7 @@ class Stop extends Error {
 const validName = (v) => NAME_RE.test(v) && v !== '.' && v !== '..' && !/\.git$/i.test(v);
 const VALIDATORS = Object.freeze({
   root: (v) => v !== '',
+  host: (v) => HOST_RE.test(v),
   account: (v) => LOGIN_RE.test(v),
   owner: (v) => LOGIN_RE.test(v),
   name: validName,
@@ -96,9 +110,11 @@ function parseArgs(argv) {
 // ---------- child processes ----------
 
 function childEnv(source) {
-  const { GH_FORCE_TTY, GH_DEBUG, ...base } = envWithoutGitRedirects(source);
+  const { GH_FORCE_TTY, ...base } = envWithoutGitRedirects(source);
   return {
-    ...base,
+    ...Object.fromEntries(Object.entries(base).filter(([key]) => !DROPPED_ENV_RE.test(key))),
+    GH_DEBUG: '', // set and empty: with it unset gh falls back to DEBUG
+    GIT_NO_LAZY_FETCH: '1', // a missing object must not start a promisor remote's program
     LC_ALL: 'C',
     GIT_TERMINAL_PROMPT: '0',
     SSH_ASKPASS_REQUIRE: 'never',
@@ -129,6 +145,10 @@ function run(ctx, bin, args, { limit = ctx.limits.git, maxBuffer = MESSAGE_BUFFE
 const git = (ctx, args, options) => run(ctx, 'git', ['-c', 'core.fsmonitor=false', ...args], options);
 const gh = (ctx, args, options) => run(ctx, 'gh', args, { limit: ctx.limits.gh, ...options });
 const line = (res) => res.stdout.toString('utf8').replace(/\r?\n$/, '');
+const quoted = (text) => "'" + text.replace(/'/g, "'\\''") + "'";
+const gitAt = (root) => 'git -C ' + quoted(root);
+const amendHint = (root) => 'The local commit stays, nothing is on GitHub. Fix the file or the hook, then run: '
+  + gitAt(root) + ' add -A && ' + gitAt(root) + ' commit --amend -m "' + SUBJECT + '"';
 
 /** The NUL-terminated records of an output, as Buffers. */
 function splitNul(buf) {
@@ -182,14 +202,31 @@ function secretFound(file, pattern) {
 function checkName(file) {
   const hit = pathNameHit([file]);
   if (hit) throw secretFound(file, hit.pattern);
-  const last = path.posix.basename(file);
-  if (last === '.env' || (last.startsWith('.env.') && last !== '.env.example')) throw secretFound(file, 'env_file');
+  const last = path.posix.basename(file).toLowerCase();
+  if (last !== '.env.example' && (last.endsWith('.env') || last.startsWith('.env.'))) throw secretFound(file, 'env_file');
+  if (CREDENTIAL_FILES.includes(last)) throw secretFound(file, 'credential_file');
 }
 
 const decode = (buf, view) => {
   if (view !== 'utf16be') return buf.toString(view);
   return Buffer.from(buf.subarray(0, buf.length - (buf.length % 2))).swap16().toString('utf16le');
 };
+
+const isJson = (text) => {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch (_err) {
+    return false; // not JSON: the raw-text scan is the whole scan
+  }
+};
+
+/** A JSON file above one window: its parsed values were never scanned. */
+function unscannedJson(size, head, read, views) {
+  if (size <= head.length || !views.some((view) => /^\s*[[{"]/.test(decode(head, view)))) return false;
+  const whole = read(0, size);
+  return views.some((view) => isJson(decode(whole, view)));
+}
 
 /** The first pattern name in the content, read in overlapping windows, or null. */
 function contentHit(size, read) {
@@ -203,7 +240,7 @@ function contentHit(size, read) {
       const found = filterOutput([decode(window, view)]);
       if (found.hit) return found.pattern_name;
     }
-    if (end >= size) return null;
+    if (end >= size) return unscannedJson(size, head, read, views) ? 'scan_cap_reached' : null;
   }
 }
 
@@ -358,6 +395,11 @@ function scanCommit(ctx, sha, parentReason) {
   if (found.hit) {
     throw new Stop('secret_found', { pattern: found.pattern_name, detail: 'in the commit message or identity' });
   }
+  const [author, committer] = ['author', 'committer'].map((role) => {
+    const match = new RegExp('^' + role + ' (.*) <(.*)> \\d+ [+-]\\d+$', 'm').exec(headerOf(raw));
+    return { commit_name: match?.[1], commit_email: match?.[2] };
+  });
+  requireOneIdentity(author, committer);
   const entries = treeEntries(ctx, sha);
   entries.forEach(checkEntry);
   batches(entries).forEach((group) => scanBatch(ctx, group));
@@ -377,15 +419,29 @@ function topLevel(root, env, limits) {
   return real;
 }
 
-/** Refuses config of this project that redirects the push or runs a program for it. */
+const refusedFamily = (families, key) => families.find(([, re]) => re.test(key));
+
+/** git-lfs reads this file too, and it travels with the folder. */
+function checkLfsConfig(ctx) {
+  if (!fs.existsSync(path.join(ctx.root, '.lfsconfig'))) return;
+  const res = git(ctx, ['config', '--file', '.lfsconfig', '--name-only', '-z', '--list'], { maxBuffer: LIST_BUFFER });
+  if (!res.ok) throw new Stop('local_config_redirect', { detail: 'git cannot read .lfsconfig' });
+  const hit = splitNul(res.stdout).map((b) => refusedFamily(LFS_FAMILIES, b.toString('utf8'))).find(Boolean);
+  if (hit) {
+    throw new Stop('local_config_redirect', { detail: '.lfsconfig names another LFS server with ' + hit[0] + '; remove it' });
+  }
+}
+
+/** Refuses config of this project that redirects the push or an upload, or runs a program. */
 function checkLocalConfig(ctx) {
+  checkLfsConfig(ctx);
   const res = git(ctx, ['config', '--show-scope', '--name-only', '-z', '--list'], { maxBuffer: LIST_BUFFER });
   if (!res.ok) throw failed('local_config_redirect', res);
   const fields = splitNul(res.stdout).map((b) => b.toString('utf8'));
   for (let i = 0; i + 1 < fields.length; i += 2) {
     const [scope, key] = [fields[i], fields[i + 1]];
     if (scope !== 'local' && scope !== 'worktree') continue;
-    const family = REFUSED_CONFIG.find(([, re]) => re.test(key));
+    const family = refusedFamily(REFUSED_CONFIG, key);
     if (family) {
       throw new Stop('local_config_redirect', {
         detail: 'git config key family ' + family[0] + ' is set in ' + scope + ' scope; remove it, '
@@ -399,9 +455,10 @@ function checkNoOrigin(ctx) {
   const listed = git(ctx, ['remote']);
   if (!listed.ok) throw failed('origin_exists', listed);
   const named = line(listed).split('\n').includes('origin');
-  if (named || git(ctx, ['remote', 'get-url', 'origin']).ok) {
-    throw new Stop('origin_exists', { detail: 'a remote named origin already exists' });
-  }
+  const hasUrl = git(ctx, ['remote', 'get-url', 'origin']).ok;
+  if (!named && !hasUrl) return;
+  const cause = hasUrl ? '' : '; it has no url, so a remote.origin.* key in your global git config may be the cause';
+  throw new Stop('origin_exists', { detail: 'a remote named origin already exists' + cause });
 }
 
 function checkBranch(ctx) {
@@ -423,25 +480,51 @@ function scaffoldCommit(ctx) {
   if (subjectOf(raw) !== SUBJECT || hasParent(raw)) throw refuseHistory('the repo has its own history');
   const status = git(ctx, ['status', '--porcelain', '-z', '--untracked-files=all'], { maxBuffer: LIST_BUFFER });
   if (!status.ok) throw failed('existing_history', status);
-  if (status.stdout.length > 0) throw refuseHistory('the scaffold commit exists, but the folder has changes');
+  if (status.stdout.length > 0) {
+    throw refuseHistory('the scaffold commit exists, but the folder has changes. ' + amendHint(ctx.root));
+  }
   return commits[0];
 }
 
+/** The question shows one name and email, so both lines of a commit must carry them. */
+function requireOneIdentity(author, committer) {
+  if (author.commit_name === committer.commit_name && author.commit_email === committer.commit_email) return;
+  throw new Stop('committer_differs', {
+    detail: 'the git committer name or email differs from the author and would be published unseen; '
+      + 'make committer.* and GIT_COMMITTER_* match user.name and user.email',
+  });
+}
+
 function identity(ctx) {
-  const [author] = ['GIT_AUTHOR_IDENT', 'GIT_COMMITTER_IDENT'].map((name) => {
+  const [author, committer] = ['GIT_AUTHOR_IDENT', 'GIT_COMMITTER_IDENT'].map((name) => {
     const res = git(ctx, ['-c', 'user.useConfigOnly=true', 'var', name]);
     const match = res.ok ? IDENT_RE.exec(line(res)) : null;
     if (!match) throw new Stop('git_identity_missing', { detail: 'set user.name and user.email for git' });
     return { commit_name: match[1], commit_email: match[2] };
   });
+  requireOneIdentity(author, committer);
   return author;
 }
 
+/** The login and the host that gh really talks to. */
 function activeAccount(ctx) {
-  const res = gh(ctx, ['api', 'user', '--jq', '.login']);
+  const res = gh(ctx, ['api', 'user', '--jq', '.login, .html_url']);
   if (res.error === 'ENOENT') throw new Stop('gh_missing', { detail: 'install gh, then run the step again' });
-  if (!res.ok || !LOGIN_RE.test(line(res))) throw failed('gh_not_ready', res);
-  return line(res);
+  const [account, url] = line(res).split('\n');
+  const host = HTML_URL_RE.exec(url || '');
+  if (!res.ok || !LOGIN_RE.test(account) || !host) throw failed('gh_not_ready', res);
+  return Object.freeze({ account, host: host[1] });
+}
+
+/** After a hit on an existing scaffold commit: the way to get the fixed file into it. */
+function withAmendHint(ctx, scan) {
+  try {
+    return scan();
+  } catch (err) {
+    if (!(err instanceof Stop) || !['secret_found', 'file_unreadable'].includes(err.answer.reason)) throw err;
+    const { ok, reason, detail, ...rest } = err.answer;
+    throw new Stop(reason, { ...rest, detail: detail + '. ' + amendHint(ctx.root) });
+  }
 }
 
 /** Every check that needs no target; writes nothing. */
@@ -451,8 +534,9 @@ function preconditions(ctx) {
   checkBranch(ctx);
   const commit = scaffoldCommit(ctx);
   const who = identity(ctx);
-  const files = scanWorktree(ctx);
-  return Object.freeze({ commit, who, files, account: activeAccount(ctx) });
+  const scan = () => scanWorktree(ctx);
+  const files = commit === null ? scan() : withAmendHint(ctx, scan);
+  return Object.freeze({ commit, who, files, ...activeAccount(ctx) });
 }
 
 // ---------- check and create ----------
@@ -461,13 +545,23 @@ function check(ctx) {
   const ready = preconditions(ctx);
   const orgs = gh(ctx, ['api', 'user/orgs', '--paginate', '--jq', '.[].login']);
   const organisations = orgs.ok ? line(orgs).split('\n').filter((o) => LOGIN_RE.test(o)) : [];
-  return { ok: true, account: ready.account, organisations, ...ready.who, files: ready.files };
+  return { ok: true, account: ready.account, host: ready.host, organisations, ...ready.who, files: ready.files };
 }
 
-function checkTarget(ctx, args, account) {
-  if (account.toLowerCase() !== args.account.toLowerCase()) {
-    throw new Stop('account_mismatch', { detail: 'the active gh account is ' + account + ', confirmed was ' + args.account });
+/** The active account and host must be the confirmed ones. */
+function checkConfirmed(args, active) {
+  if (active.host.toLowerCase() !== args.host.toLowerCase()) {
+    throw new Stop('host_mismatch', { detail: 'gh talks to ' + active.host + ', confirmed was ' + args.host });
   }
+  if (active.account.toLowerCase() !== args.account.toLowerCase()) {
+    throw new Stop('account_mismatch', {
+      detail: 'the active gh account is ' + active.account + ', confirmed was ' + args.account,
+    });
+  }
+}
+
+function checkTarget(ctx, args, active) {
+  checkConfirmed(args, active);
   const res = gh(ctx, ['api', '--include', '--silent', 'repos/' + args.owner + '/' + args.name]);
   if (res.ok) throw new Stop('repo_exists', { detail: args.owner + '/' + args.name + ' exists on GitHub' });
   if (!/^HTTP\/[\d.]+ 404\b/.test(res.stdout.toString('utf8'))) throw failed('lookup_failed', res);
@@ -485,13 +579,7 @@ function scannedHead(ctx, reused) {
   const head = git(ctx, ['rev-parse', '--verify', 'HEAD^{commit}']);
   if (!head.ok) throw failed('commit_failed', head);
   const sha = line(head);
-  try {
-    scanCommit(ctx, sha, reused ? 'existing_history' : 'commit_failed');
-  } catch (err) {
-    if (!(err instanceof Stop) || !['secret_found', 'file_unreadable'].includes(err.answer.reason)) throw err;
-    const { ok, reason, detail, ...rest } = err.answer;
-    throw new Stop(reason, { ...rest, detail: detail + '. ' + AMEND_HINT });
-  }
+  withAmendHint(ctx, () => scanCommit(ctx, sha, reused ? 'existing_history' : 'commit_failed'));
   return sha;
 }
 
@@ -518,21 +606,23 @@ function pushArgs(originUrl, sha) {
 function push(ctx, url, sha, target) {
   const res = git(ctx, pushArgs(url, sha), { limit: ctx.limits.push });
   if (!res.ok) {
-    const hint = 'The repo ' + target + ' exists. Repeat with: git push -u origin main'
+    const hint = 'The repo ' + target + ' exists. Repeat with: ' + gitAt(ctx.root) + ' push origin ' + sha + ':refs/heads/main'
       + (HTTPS_RE.test(url) ? ' (if the login fails: gh auth setup-git, or gh auth refresh -s workflow)' : '');
     throw failed('push_failed', res, hint);
   }
   const upstream = git(ctx, ['branch', '--set-upstream-to=origin/main', 'main']);
-  return upstream.ok ? {} : { note: 'pushed; set the upstream by hand: git branch --set-upstream-to=origin/main main' };
+  if (upstream.ok) return {};
+  return { note: 'pushed; set the upstream by hand: ' + gitAt(ctx.root) + ' branch --set-upstream-to=origin/main main' };
 }
 
 function create(ctx, args) {
   const ready = preconditions(ctx);
-  checkTarget(ctx, args, ready.account);
+  checkTarget(ctx, args, ready);
   if (ready.commit === null) commitScaffold(ctx);
   const sha = scannedHead(ctx, ready.commit !== null);
   checkNoOrigin(ctx); // a hook of the commit can change both
   checkLocalConfig(ctx);
+  checkConfirmed(args, activeAccount(ctx)); // gh can be switched while the commit and the scan run
   const url = createRepo(ctx, args);
   const target = args.owner + '/' + args.name;
   const extra = push(ctx, url, sha, target);
