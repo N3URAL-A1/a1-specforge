@@ -244,3 +244,4 @@ nh_mutant "e bare_run not set on runner-path records" verify-run.cjs "const with
 nh_mutant "f 98 checked before the timeout" verify-run.cjs "if (r.timed_out) return 'timeout';" "if (r.timed_out && r.exit_code !== NEEDS_HULL_EXIT) return 'timeout';" nh_case_16 NH16
 nh_mutant "g signal guard removed from the 98 branch" verify-run.cjs "r.exit_code === NEEDS_HULL_EXIT && r.signal === null && r.bare_run === true" "r.exit_code === NEEDS_HULL_EXIT && r.bare_run === true" nh_case_16 NH16
 nh_mutant "h hull half removed from isBareRun" verify-run.cjs "return !cmd.hull && !cmd.wrapper && source[OUTER_SANDBOX_ENV] !== '1';" "return !cmd.wrapper && source[OUTER_SANDBOX_ENV] !== '1';" nh_case_17 NH17
+. "$(dirname "${BASH_SOURCE[0]}")/cases-destructive-gate.sh"   # spec 058 / feature 065: scanner and gate cases, last on purpose (after the mutant arms above)
