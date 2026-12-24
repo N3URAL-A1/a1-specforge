@@ -27,6 +27,7 @@ const W = require('./verify-wrapper.cjs');
 const vdest = require('./verify-destructive.cjs'); // spec 058: the pre-spawn gate destructive-test-sandbox-gate
 const { bindDetected } = require('./verify-detect-binding.cjs');
 const { redOutput } = require('./verify-red-output.cjs');
+const vp = require('./verify-parallel.cjs'); // spec 059 wave 19: parallel first runs of the lazy path (hook in lazyHeadSide)
 
 const { VerifyError } = vb;
 
@@ -315,7 +316,7 @@ function isBareRun(cmd, env) {
  * commit in cmd.wrapper.source), created before and removed after every spawn: first run, retry and each following command get
  * their own. The writable snapshot (cwd) never holds the code that confines the payload.
  */
-function runCommand(cmd, cwd, tmp, label, env) {
+function runCommand(cmd, cwd, tmp, label, env, ready = null) { // ready: the raw group-runner result of a first run the pool already did (verify-parallel.cjs)
   const rwDir = cmd.hull ? W.hullScratch(tmp, label) : null; // spec 043 FR-015: the report file of a hull command lives in a scratch dir bound read-write into the hull
   const reportFile = rwDir ? path.join(rwDir, 'report') : path.join(tmp, `report-${label}`);
   const stdoutFile = path.join(tmp, `stdout-${label}`);
@@ -330,7 +331,7 @@ function runCommand(cmd, cwd, tmp, label, env) {
     const inner = W.wrapArgv(cmd.wrapper || null, rep.injectFlags(cmd.kind, cmd.argv, reportFile, cmd.viaScript), ex ? ex.root : undefined); // spec 037 FR-003: the wrapper prefix is added last, after the reporter flags
     const argv = cmd.hull ? W.hullArgv(hx ? { ...cmd, hull: { ...cmd.hull, bin: hx.bin } } : cmd, cwd, ex ? ex.root : null, rwDir, inner) : inner; // spec 043 FR-018: [hull..., --, ...wrapper.argv, --, ...argv]
     noteSpawn(label, cmd.id);
-    r = spawnGroup(argv, cwd, stdoutFile, cmd.timeoutMs, cmd.hull ? W.hullEnv(env, cmd) : env, errFile, cmd.hull ? W.hullTermGraceMs() : 0);
+    r = ready || spawnGroup(argv, cwd, stdoutFile, cmd.timeoutMs, cmd.hull ? W.hullEnv(env, cmd) : env, errFile, cmd.hull ? W.hullTermGraceMs() : 0);
   } finally {
     if (hx) { try { hx.release(); } catch (e) { discardError = discardError || e; } }
     if (ex) { try { ex.release(); } catch (e) { discardError = e; } } // a spawn failure keeps its own error; a failed discard alone is reported below
@@ -338,7 +339,7 @@ function runCommand(cmd, cwd, tmp, label, env) {
   if (discardError) throw new VerifyError('wrapper_unavailable', `cannot remove the wrapper export of command ${JSON.stringify(String(cmd.id).slice(0, 120))} (${discardError.code || discardError.message}); stopping`);
   W.assertHullRan(cmd, r, cmd.hull ? W.readHead(errFile) : ''); // spec 043 FR-017: exit 97 or 99 of the hull, before the wrapper's own mapping; never a retry or a bare run
   W.assertWrapperRan(cmd, r); // spec 037 FR-006: before the generic spawn_failed, and never a retry or a bare run
-  const durationMs = Math.round(Number(process.hrtime.bigint() - t0) / 1e6);
+  const durationMs = typeof r.durationMs === 'number' ? r.durationMs : Math.round(Number(process.hrtime.bigint() - t0) / 1e6);
   // FR-041: a command that cannot start (unknown runner) is an error of the tool, never a verdict.
   if (r.spawnError === true) throw new VerifyError('spawn_failed', `cannot start ${JSON.stringify(cmd.argv.join(' ').slice(0, 200))} (unknown runner or not executable) in ${path.basename(cwd)}`);
   const counts = rep.parseReport(cmd.kind, readCapped(reportFile, false), cmd.kind === 'node-test' ? readCapped(stdoutFile, true) : null, cwd);
@@ -456,7 +457,8 @@ function runHeadSide(project, plan, head, hash, ctx) {
  * @returns {{settled: object[], cache: string, base: object|null, baseMs: number|null, baseRan: string[]}}
  */
 function lazyHeadSide(project, basePlan, headPlan, baseSha, ctx) {
-  const firsts = headPlan.commands.map((c, i) => runCommand(c, ctx.cwd, ctx.tmp, `h${i}`, ctx.env));
+  const par = vp.firstRuns(project, basePlan, headPlan, baseSha, ctx); // spec 059 wave 19: the pool commands' first runs side by side; every other command runs below, alone, as before
+  const firsts = headPlan.commands.map((c, i) => runCommand(c, ctx.cwd, ctx.tmp, `h${i}`, ctx.env, par.raws[i]));
   const finished = firsts.map((raw) => finishCommand(raw, ctx.touches));
   const red = new Set(headPlan.commands.filter((c, i) => finished[i].reason !== null).map((c) => c.id));
   const need = basePlan.commands.filter((c) => red.has(c.id) || c.kind !== 'none');
@@ -469,7 +471,7 @@ function lazyHeadSide(project, basePlan, headPlan, baseSha, ctx) {
     const done = vb.settle(finished[i], retry, base ? (base.ids.get(c.id) || new Set()) : new Set(), headPlan.flakyBase);
     return { ...done, duration_ms: typeof firsts[i].duration_ms === 'number' ? firsts[i].duration_ms : null, retry_duration_ms: retryRaw && typeof retryRaw.duration_ms === 'number' ? retryRaw.duration_ms : null };
   });
-  return { settled, cache: 'off', base, baseMs, baseRan: need.filter((c) => !c.file || vb.gitPinned(project, ['cat-file', '-e', `${baseSha}:${c.file}`]) !== null).map((c) => c.id) };   // same present-at-base rule as the runner path (a file absent at base did not run)
+  return { settled, cache: 'off', parallel: par.info, base, baseMs, baseRan: need.filter((c) => !c.file || vb.gitPinned(project, ['cat-file', '-e', `${baseSha}:${c.file}`]) !== null).map((c) => c.id) };   // same present-at-base rule as the runner path (a file absent at base did not run)
 }
 
 const sideRecord = (ids, res) => ({ requested: ids.length, exit: res.exit, ms: res.ms, lock_wait_ms: res.lockWaitMs, checks_skipped: res.checksSkipped, summary_notes: res.summaryNotes });
@@ -741,8 +743,8 @@ function runVerify(opts) {
     let sides;
     if (lazy) {
       const tHead = process.hrtime.bigint();
-      const lz = selectSides(project, timed, headTimed, baseSha, head, { tmp, touches, env: runEnv, envSuite: suiteEnv(runEnv), useRunner: opts.runner === true, lockWaitMs: lock.waitedMs });
-      sides = { base: lz.base, side: lz, baseMs: lz.baseMs, headMs: msSince(tHead) - (lz.baseMs || 0), baseRan: lz.baseRan, runner: lz.runner || null, runnerWaitMs: lz.runnerWaitMs || 0 };
+      const lz = selectSides(project, timed, headTimed, baseSha, head, { tmp, touches, env: runEnv, envSuite: suiteEnv(runEnv), useRunner: opts.runner === true, lockWaitMs: lock.waitedMs, serialSuites: opts.serialSuites === true });
+      sides = { base: lz.base, side: lz, baseMs: lz.baseMs, headMs: msSince(tHead) - (lz.baseMs || 0), baseRan: lz.baseRan, runner: lz.runner || null, runnerWaitMs: lz.runnerWaitMs || 0, parallel: lz.parallel || null };
     } else {
       sides = eagerSides(project, timed, headTimed, { compareBase: sel.compareBase, baseSha, baseHash, head, hash, withBase: opts.base !== undefined }, { tmp, touches, noCache, env: runEnv });
     }
@@ -763,7 +765,7 @@ function runVerify(opts) {
       cache: { head: side.cache, base: base ? base.cache : (lazy ? 'off' : 'none') }, ...(configChanged ? { config_changed: configChanged } : {}), ...(removed ? { suite_removed: removed } : {}), ...(wrapperFiles ? { wrapper_files: wrapperFiles } : {}),
       ...(outer ? { outer_sandbox: outer } : {}), ...(sel.bootstrap === true ? { base_side: W.BOOTSTRAP_SIDE, base_pass_count: 0 } : {}), commands: settled,
       ...(lazy ? { base_run: { mode: 'lazy', ran: sides.baseRan, of: timed.commands.length } } : {}),
-      ...(sides.runner ? { runner_source: sides.runner.fallback === null ? 'base' : 'none', runner: sides.runner } : {}),
+      ...(sides.runner ? { runner_source: sides.runner.fallback === null ? 'base' : 'none', runner: sides.runner } : {}), ...(sides.parallel ? { parallel: sides.parallel } : {}),
       lock: lock.mode, lock_wait_ms: lock.waitedMs + (sides.runnerWaitMs || 0),
       duration_ms: { head: headMs, base: baseMs, total: msSince(tTotal) },
     };

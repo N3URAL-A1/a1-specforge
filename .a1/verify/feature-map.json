@@ -1125,6 +1125,7 @@
         "_shared/lib/verify-lock.cjs",
         "_shared/lib/verify-map-cli.cjs",
         "_shared/lib/verify-map-derive.cjs",
+        "_shared/lib/verify-parallel.cjs",
         "_shared/lib/verify-red-output.cjs",
         "_shared/lib/verify-reporters.cjs",
         "_shared/lib/verify-reuse.cjs",
@@ -1136,7 +1137,8 @@
         "_shared/lib/verify-affected-map.cjs",
         "_shared/lib/verify-feature-check.cjs",
         "_shared/lib/verify-feature-cli.cjs",
-        "_shared/lib/verify-feature-run.cjs"
+        "_shared/lib/verify-feature-run.cjs",
+        "_shared/lib/verify-parallel-pool.cjs"
       ],
       "reach": [
         "node",
