@@ -57,10 +57,14 @@
         "_shared/lib/verify-parallel-pool.cjs",
         "_shared/lib/verify-run.cjs",
         "_test-fixtures/a1-verify-parallel/",
-        "_shared/lib/pr-merge-check.cjs"
+        "_shared/lib/pr-merge-check.cjs",
+        "skills/a1-pr-review/workflows/05-merge.md",
+        "_test-fixtures/a1-pr-review/",
+        "skills/a1-new-feature/SKILL.md",
+        "_shared/push-cadence.md"
       ],
       "by": "066-merge-queue-relief",
-      "at": "2026-12-24T17:00:40.253Z",
+      "at": "2026-12-24T21:09:11.879Z",
       "stage": "started"
     }
   ]
