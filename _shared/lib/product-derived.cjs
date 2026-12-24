@@ -25,6 +25,27 @@ function readProductFeature(dir, id) {
   return { file, content, ...parsed };
 }
 
+/** The feature.md patch ({ id, patch }) that the running transaction is about to write, or null. */
+let pendingFeatureFm = null;
+
+/** Run `build` (synchronous) so that every derivation inside it sees `override` on top of that feature.md. An edit
+ * derives before it rewrites feature.md, and a null path in ROADMAP.md falls back to the file. */
+function withPendingFeatureFm(override, build) {
+  pendingFeatureFm = override;
+  try {
+    return build();
+  } finally {
+    pendingFeatureFm = null;
+  }
+}
+
+/** readProductFeature with the pending patch applied. */
+function readPendingFeature(dir, id) {
+  const onDisk = readProductFeature(dir, id);
+  if (!onDisk || !pendingFeatureFm || pendingFeatureFm.id !== id) return onDisk;
+  return { ...onDisk, fm: { ...onDisk.fm, ...pendingFeatureFm.patch } };
+}
+
 /** Build the set of known ROADMAP.md feature ids from an already-parsed
  * roadmap frontmatter object (FR-018/FR-011). Shared by the `product
  * validate` read-time cross-check (Wave 2) and the `audit-set --feature`
@@ -346,7 +367,7 @@ function regenerateDerived(productDir, roadmapFm, visionFmOverride, auditFmOverr
   const features = featuresIn.map((f) => {
     let spec_path = f.spec_path !== undefined ? f.spec_path : null;
     let plan_path = f.plan_path !== undefined ? f.plan_path : null;
-    const featureMd = readProductFeature(productDir, f.id);
+    const featureMd = readPendingFeature(productDir, f.id);
     if (featureMd) {
       if ((spec_path === null || spec_path === undefined) && featureMd.fm.spec_path) {
         spec_path = featureMd.fm.spec_path;
@@ -457,4 +478,5 @@ module.exports = {
   readProductFeature,
   roadmapFeatureIdSet,
   regenerateDerived,
+  withPendingFeatureFm,
 };

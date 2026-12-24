@@ -8,7 +8,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { newRepo, cli, head, commit, readLog, writeFindings, ROOT, TOOLS, t, assert, summary } = require('./gate-lib.cjs');
+const { newRepo, cli, head, commit, readLog, writeFindings, legacyRound, ROOT, TOOLS, t, assert, summary } = require('./gate-lib.cjs');
 const { spawnSync } = require('child_process');
 const { rmTree } = require('../lib/safe-tmp.cjs');
 
@@ -106,7 +106,7 @@ t('SW-DUTY-DECISION a recorded owner decision ends the duty; no sweep is demande
   commit(repo);
   writeFindings(repo, { major: [{ class: 'q-r' }] });
   assert(FR(repo, head(repo)).code === 1, 'round 2 (owner_decision)');
-  const d = cli(repo, ['review', 'round', '--kind', 'pr', '--decision', 'accept', '--phase', SCOPE]);
+  const d = cli(repo, ['review', 'round', '--kind', 'pr', '--decision', 'accept', '--dialog-unverified', '--phase', SCOPE]);
   assert(d.code === 0, `decision: ${d.out}${d.err}`.slice(0, 200));
   const chk = CHECK(repo);
   assert(chk.code === 0 && J(chk).state === 'no_sweep_owed', `check after decision: ${chk.out}`.slice(0, 200));
@@ -118,6 +118,7 @@ t('SW-DUTY-DECISION a recorded owner decision ends the duty; no sweep is demande
 
 t('SW-DUTY-LEGACY a scope whose rounds are all counts-only is never subject to the duty', () => {
   const repo = newRepo('sw-legacy');
+  legacyRound(repo, SCOPE, 'pr', 0, 0);
   assert(CO(repo, 1, 2, 3).code === 0, 'round 1');
   const r2 = CO(repo, 0, 1, 0);
   assert(J(r2).state === 'owner_decision', `round 2 must be evaluated as before: ${r2.out}`.slice(0, 200));
@@ -134,8 +135,14 @@ t('SW-DUTY-NOBM a round with MINORs only owes no sweep', () => {
 });
 
 t('SW-DUTY-KIND the duty applies to kind pr only: a plan round after a pr round with B/M is not refused', () => {
-  const repo = round1('sw-kind');
-  const r = cli(repo, ['review', 'round', '--kind', 'plan', '--blockers', '0', '--majors', '1', '--phase', SCOPE]);
+  const repo = newRepo('sw-kind'); // one shared non-pr scope: both kinds are legal there
+  commit(repo);
+  writeFindings(repo, { major: [{ class: 'a-b' }] });
+  const pr = cli(repo, ['review', 'round', '--kind', 'pr', '--findings', head(repo), '--phase', 'phase-kind']);
+  assert(pr.code === 0, `pr round: ${pr.out}${pr.err}`.slice(0, 200));
+  const owed = cli(repo, ['review', 'sweep', '--check', '--kind', 'pr', '--phase', 'phase-kind']);
+  assert(owed.code === 1 && J(owed).state === 'sweep_required', `setup, sweep owed: ${owed.out}`.slice(0, 200));
+  const r = cli(repo, ['review', 'round', '--kind', 'plan', '--blockers', '0', '--majors', '1', '--phase', 'phase-kind']);
   assert(r.code === 0 && J(r).state === 'proceed', `${r.out}${r.err}`.slice(0, 200));
 });
 
@@ -393,7 +400,7 @@ t('SW-CHECK-STATES exit 1 sweep_required with the round and owed keys; 0 sweep_c
 t('SW-CHECK-UNTRUSTED an edited gate log and a tampered rows file exit 2 (untrusted_log, rows_untrusted)', () => {
   const repo = round1('sw-check-bad');
   const rows = rowsText(repo);
-  assert(cli(repo, ['review', 'round', '--kind', 'plan', '--blockers', '0', '--majors', '0', '--phase', SCOPE]).code === 0, 'a second line, so that the edit of the first breaks the chain');
+  legacyRound(repo, SCOPE, 'plan', 0, 0); // a second line, so that the edit of the first breaks the chain
   const log = path.join(repo, '.a1', 'phases', SCOPE, 'gate-log.jsonl');
   const good = fs.readFileSync(log, 'utf8');
   fs.writeFileSync(log, good.replace('"round_majors":2', '"round_majors":0'));

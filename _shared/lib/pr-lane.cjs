@@ -1,6 +1,6 @@
 'use strict';
 
-// `pr lane --pr <n> --repo <owner/name> --repo-dir <main clone dir>` (spec 059 FR-001..FR-004 and FR-009, threats T1 to T3, roadmap 066, redesign A).
+// `pr lane --pr <n> --repo <owner/name> --repo-dir <main clone dir> [--no-ci-evidence]` (spec 059 FR-001..FR-004, FR-008 and FR-009, threats T1 to T3, roadmap 066, redesign A).
 // Decides from git objects only whether a PR may take the docs lane (a lane that starts no suites of the host's plan). The PR work tree is
 // NOT opened or read: the trusted caller names the main clone, and every read is a plumbing call against that clone's object store.
 //   - the repository must be in PR_LANE_REPOS (`repo_not_allowed`) and the clone must be plain (`repo_state_suspect`, pr-lane-repo-check.cjs);
@@ -14,7 +14,9 @@
 // stdout (exit 0) is exactly one JSON object {lane, reason, files, head_sha, base_sha, base, base_oid, ci_evidence, carry}: `files` is the NUMBER of
 // changed entries (a path of a PR is never echoed), `head_sha` the PR head (headRefOid: the merge must be bound to exactly this commit),
 // `base_sha` the live base tip that was used, `base` the base branch name, `base_oid` the baseRefOid of the PR (empty strings until known).
-// `ci_evidence` is `not_configured` and `carry` is `none` until the later waves compute them. exit 2: usage error ({ok:false, reason} on stdout).
+// `ci_evidence` (FR-008) is `configured` only when the live base tip and the PR head carry the same valid `ci_evidence` value in
+// `.a1/verify.json`, and never with --no-ci-evidence, under A1_GH_BIN, or after a refusal of the store checks or an earlier one; it is a hint
+// for the choice of the lock, never a verdict (merge-check decides again). `carry` is `none` until a later wave computes it. exit 2: usage error ({ok:false, reason} on stdout).
 // Reasons of lane `full`: disabled, repo_not_allowed, repo_state_suspect, ref_unresolved, base_not_allowed, not_fetched, base_stale,
 // compare_unreadable, compare_mismatch, merge_conflict, merge_base_ambiguous, diff_unreadable, empty_diff, too_many_files, path_invalid, rename_or_copy, type_change, submodule,
 // symlink, mode_change, path_outside_allowlist. Reason of lane `docs`: allowlisted.
@@ -28,12 +30,19 @@ const diff = require('./pr-lane-diff.cjs');
 const { classify, isInvalidPath, inAllowlist, full, MAX_FILES } = require('./pr-lane-classify.cjs');
 const { repoStateSuspect } = require('./pr-lane-repo-check.cjs');
 const { compareProblem } = require('./pr-lane-compare.cjs');
+const { parseCiEvidence } = require('./pr-ci-evidence.cjs');
+const { canon } = require('./verify-base.cjs');
 
 const PR_LANE_ENABLED = true;
 const PR_LANE_BASES = Object.freeze(['main']);
 const PR_LANE_REPOS = Object.freeze(['N3URAL-A1/a1-specforge', 'N3URAL-A1/ai-harness']);
 
 const KNOWN_FLAGS = { pr: 'string', repo: 'string', 'repo-dir': 'string' };
+const NO_CI_EVIDENCE_FLAG = 'no-ci-evidence';
+const CI_CONFIG_FILE = '.a1/verify.json';
+const CI_CONFIGURED = 'configured';
+const CI_NOT_CONFIGURED = 'not_configured';
+const NO_HINT_REASONS = Object.freeze(['ref_unresolved', 'diff_unreadable']); // the diff step could not read what it judges
 const MAX_ARG_LENGTH = 4096;
 const GH_MAX_BYTES = 1024 * 1024;
 const GH_CWD = '/';
@@ -93,7 +102,7 @@ function readLiveTip(repo, base, deadline) {
   return isSha(sha) ? sha : null;
 }
 
-const EMPTY_FACTS = Object.freeze({ head_sha: '', base_sha: '', base: '', base_oid: '' });
+const EMPTY_FACTS = Object.freeze({ head_sha: '', base_sha: '', base: '', base_oid: '', ci_evidence: CI_NOT_CONFIGURED });
 
 /** The compare of GitHub for a local `docs` verdict: the same verdict, or `full` with compare_unreadable / compare_mismatch. */
 function confirmWithGithub(run, entries, local) {
@@ -121,8 +130,29 @@ function storeProblem(ctx, pr, tip) {
   return anc === 'yes' ? '' : 'diff_unreadable';
 }
 
-/** The whole decision: { lane, reason, files, head_sha, base_sha, base, base_oid }. */
+/** The canonical `ci_evidence` value of the committed `.a1/verify.json` of one commit, or null (no file, not JSON, no or an invalid key). */
+function readCiEvidence(ctx, sha) {
+  const r = diff.gitRun(ctx, ['cat-file', 'blob', `${sha}:${CI_CONFIG_FILE}`]);
+  if (!r.ok) return null;
+  try {
+    const cfg = JSON.parse(r.stdout.toString('utf8'));
+    return parseCiEvidence(cfg) === null ? null : canon(cfg.ci_evidence);
+  } catch (_e) {
+    process.stderr.write(`pr lane: ${CI_CONFIG_FILE} is not usable, ci_evidence is ${CI_NOT_CONFIGURED}\n`); // never its content: it is PR-controlled
+    return null;
+  }
+}
+
+/** `configured` only when the live base `tip` and the live `head` carry the same value; the flag and a gh override switch it off. */
+function ciEvidenceState(ctx, opts, tip, head) {
+  if (opts.noCiEvidence || process.env.A1_GH_BIN) return CI_NOT_CONFIGURED;
+  const base = readCiEvidence(ctx, tip);
+  return base !== null && readCiEvidence(ctx, head) === base ? CI_CONFIGURED : CI_NOT_CONFIGURED;
+}
+
+/** The whole decision: { lane, reason, files, head_sha, base_sha, base, base_oid, ci_evidence }, lane `full` / `disabled` when the switch is off. */
 function decide(opts) {
+  if (!PR_LANE_ENABLED) return { ...full('disabled'), ...EMPTY_FACTS };
   const deadline = diff.createDeadline(diff.LANE_DEADLINE_MS);
   if (!PR_LANE_REPOS.includes(opts.repo)) return { ...full('repo_not_allowed'), ...EMPTY_FACTS };
   let ctx = null;
@@ -146,7 +176,10 @@ function decideIn(ctx, opts, deadline) {
   const known = { ...facts, base_sha: tip };
   const problem = storeProblem(ctx, pr, tip);
   if (problem !== '') return { ...full(problem), ...known };
-  return { ...decideDiff(Object.freeze({ ctx, opts, tip, head: pr.headOid, deadline })), ...known };
+  const verdict = decideDiff(Object.freeze({ ctx, opts, tip, head: pr.headOid, deadline }));
+  // after the lane verdict, so that this hint never takes time from it
+  const ciEvidence = NO_HINT_REASONS.includes(verdict.reason) ? CI_NOT_CONFIGURED : ciEvidenceState(ctx, opts, tip, pr.headOid);
+  return { ...verdict, ...known, ci_evidence: ciEvidence };
 }
 
 function usageError(reason) {
@@ -164,7 +197,7 @@ function checkRepoDir(dir) {
 }
 
 function parseArgs(args) {
-  const flags = parseFlags(args, KNOWN_FLAGS);
+  const flags = parseFlags(args, { ...KNOWN_FLAGS, [NO_CI_EVIDENCE_FLAG]: 'bool' });
   if (flags._.length > 0) throw usageError('usage');
   for (const name of Object.keys(KNOWN_FLAGS)) { // a repeated flag is ambiguous: parseFlags would silently keep the last one
     if (args.filter((a) => a === `--${name}` || a.startsWith(`--${name}=`)).length > 1) throw usageError('usage');
@@ -173,14 +206,14 @@ function parseArgs(args) {
   }
   if (!PR_RE.test(flags.pr) || !REPO_RE.test(flags.repo)) throw usageError('usage');
   checkRepoDir(flags['repo-dir']);
-  return { pr: flags.pr, repo: flags.repo, repoDir: flags['repo-dir'] };
+  return { pr: flags.pr, repo: flags.repo, repoDir: flags['repo-dir'], noCiEvidence: flags[NO_CI_EVIDENCE_FLAG] === true };
 }
 
 /** The exact JSON object of FR-001 (with the base binding the later waves recheck). */
 function render(v) {
   return {
     lane: v.lane, reason: v.reason, files: v.files, head_sha: v.head_sha, base_sha: v.base_sha, base: v.base, base_oid: v.base_oid,
-    ci_evidence: 'not_configured', carry: 'none',
+    ci_evidence: v.ci_evidence, carry: 'none',
   };
 }
 
@@ -189,7 +222,7 @@ function cmdPrLane(rest) {
   try {
     if (process.env.A1_GH_BIN) process.stderr.write(`pr lane: gh from A1_GH_BIN=${process.env.A1_GH_BIN.replace(/[\u0000-\u001f\u007f]/g, '?')}\n`);
     const opts = parseArgs(rest);
-    const out = render(PR_LANE_ENABLED ? decide(opts) : { ...full('disabled'), ...EMPTY_FACTS });
+    const out = render(decide(opts));
     return emitExit(EXIT_OK, `${JSON.stringify(out)}\n`, `pr lane: ${out.lane} (${out.reason})\n`);
   } catch (e) {
     const reason = e && e.laneUsage ? e.message : 'internal';
@@ -197,4 +230,6 @@ function cmdPrLane(rest) {
   }
 }
 
-module.exports = { cmdPrLane, classify, isInvalidPath, inAllowlist, ghRead, baseNameOk, PR_LANE_ENABLED, PR_LANE_BASES, PR_LANE_REPOS };
+// decide(opts) is the entry of a direct caller: opts = { pr, repo, repoDir, noCiEvidence }. The caller validates them as parseArgs does (decide
+// does not) and passes noCiEvidence; the kill switch is applied inside.
+module.exports = { cmdPrLane, decide, classify, isInvalidPath, inAllowlist, ghRead, baseNameOk, PR_LANE_ENABLED, PR_LANE_BASES, PR_LANE_REPOS };
