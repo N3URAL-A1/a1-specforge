@@ -425,7 +425,14 @@ function hullSpec(outer, project, src) {
 }
 
 // FR-019: which hull may run when the PR itself touches the hull -------------------------------------------------------------------------
-const HULL_PATHS = Object.freeze(['_shared/bin/outer-sandbox.sh', '_shared/bin/outer-sandbox-prefix.sh', '_shared/bin/rm-guard.sh']); // the script and its two sourced helpers (the run dir helper and the deletion guard twin), in this order
+// the script and its two sourced helpers (the run dir helper and the deletion guard twin), in this order, then the report helper of spec 065: its shell
+// part, the node helper and every module it loads (the closure; a case of verify-hull-twin.cjs compares the list with the real requires). Base names are unique.
+const HULL_PATHS = Object.freeze([
+  '_shared/bin/outer-sandbox.sh', '_shared/bin/outer-sandbox-prefix.sh', '_shared/bin/rm-guard.sh',
+  '_shared/bin/outer-sandbox-report.sh', '_shared/bin/outer-bug-report.cjs',
+  '_shared/lib/bug-report-file.cjs', '_shared/lib/bug-report-git.cjs', '_shared/lib/path-trust.cjs',
+  '_shared/lib/io-frontmatter.cjs', '_shared/lib/io-nested-frontmatter.cjs', '_shared/lib/io-scalar.cjs', '_shared/lib/fs-safe.cjs', '_shared/lib/rm-guard.cjs',
+]);
 const WRITABLE_BY_OTHERS = 0o022;
 const HULL_EXPORT_FILE_MODE = 0o555;
 const HULL_EXPORT_DIR_MODE = 0o500;

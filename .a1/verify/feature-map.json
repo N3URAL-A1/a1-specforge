@@ -452,6 +452,27 @@
       "timeout_ms": 30000
     },
     {
+      "id": "outer-bug-report",
+      "title": "outer-bug-report host helper",
+      "kind": "cli",
+      "paths": [
+        "_shared/bin/outer-bug-report.cjs",
+        "_shared/lib/bug-report-file.cjs",
+        "_shared/lib/bug-report-git.cjs",
+        "_shared/lib/path-trust.cjs"
+      ],
+      "reach": [
+        "node",
+        "_shared/bin/outer-bug-report.cjs",
+        "--help"
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": "Usage: outer-bug-report\\.cjs check"
+      },
+      "timeout_ms": 30000
+    },
+    {
       "id": "owner",
       "title": "a1-tools owner",
       "kind": "cli",
