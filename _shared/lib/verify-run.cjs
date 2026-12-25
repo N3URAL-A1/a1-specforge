@@ -31,6 +31,7 @@ const vp = require('./verify-parallel.cjs'); // spec 059 wave 19: parallel first
 
 const { VerifyError } = vb;
 const detectFile = require('./verify-detect-file.cjs');
+const configFile = require('./verify-config-file.cjs'); // .a1/verify.json: regular file only, commits and worktree
 
 const DEFAULT_TIMEOUT_MS = 15 * 60 * 1000;
 const MAX_TIMEOUT_MS = 24 * 60 * 60 * 1000;
@@ -213,7 +214,7 @@ function detectSignature(commands) {
  *   `-bash32` id are removed from `commands` and returned in `skipped` before any hash or run; null = no host filtering
  */
 function resolveCommands(project, config, src = fsSource(project), hostCtx = null) {
-  const cfg = config === undefined ? readJsonFile(path.join(project, '.a1', 'verify.json'), '.a1/verify.json') : config;
+  const cfg = config === undefined ? configFile.configOnDisk(project) : config;
   if (cfg !== null && (typeof cfg !== 'object' || Array.isArray(cfg))) throw new VerifyError('bad_config', '.a1/verify.json must be an object');
   const envRed = hostLib.validateEnvRed(cfg);
   const topWrapper = W.topWrapper(cfg); // validated even when no verify.json command uses it (FR-001)
@@ -564,7 +565,7 @@ function readLockfile(project, name) {
 
 /** `.a1/verify.json` of a commit (null = none there); size-capped and parsed like the working-tree file. */
 function configAt(project, sha, which) {
-  const text = vb.gitPinned(project, ['show', `${sha}:${vb.CONFIG_FILE}`]);
+  const text = configFile.configTextAt(project, sha);
   if (text !== null && Buffer.byteLength(text) > MAX_CONFIG_BYTES) throw new VerifyError('bad_config', `the ${which} .a1/verify.json is larger than 1 MiB`);
   return vb.parseVerifyJson(text, which);
 }
@@ -678,7 +679,7 @@ function runVerify(opts) {
   const project = fs.realpathSync(opts.project);
   if (opts.affected === true && opts.base !== undefined) throw new VerifyError('usage', '--affected cannot be combined with --base');
   const head = headSha(project);
-  const configDigest = vb.configDigest(readLockfile(project, vb.CONFIG_FILE)); // the bytes this run reads (verify reuse state rule 3)
+  const configDigest = vb.configDigest(configFile.configTextOnDisk(project)); // the bytes this run reads (verify reuse state rule 3)
   if (opts.base !== undefined && head === null) throw new VerifyError('base_unresolved', '--base needs a git repository with a commit');
   const baseSha = head ? resolveBase(project, opts.base) : null;
   const cfgGuard = opts.base !== undefined ? baseConfigGuard(project, baseSha, head) : null;
@@ -687,7 +688,7 @@ function runVerify(opts) {
   const plan = sel.plan;
   // spec 043 FR-011: outer_sandbox comes from the merge-base commit only (never the worktree file); a head that adds one is the bootstrap case
   const outer = baseSha ? vb.outerSandboxRecord(cfgGuard ? cfgGuard.base : configAt(project, baseSha, 'base'), cfgGuard ? cfgGuard.head : null, baseSha) : null;
-  const aff = opts.affected === true ? affectedLib.planAffected(project, plan, head, baseSha, readJsonFile(path.join(project, '.a1', 'verify.json'), '.a1/verify.json'), statusPaths) : null;
+  const aff = opts.affected === true ? affectedLib.planAffected(project, plan, head, baseSha, configFile.configOnDisk(project), statusPaths) : null;
   const runPlan = aff && aff.selection === 'subset' ? { ...plan, commands: plan.commands.filter((c) => aff.ids.includes(c.id)) } : plan;
   const flakyBase = cfgGuard && sel.compareBase && cfgGuard.shrunkFlaky !== null ? cfgGuard.shrunkFlaky : plan.flakyBase;
   const missing = plan.requiresEnv.filter((n) => !process.env[n]);

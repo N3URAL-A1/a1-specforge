@@ -238,17 +238,17 @@ const CONTENT_ATTRS = ['text', 'eol', 'crlf', 'working-tree-encoding', 'filter',
  * the real index are never consulted. null when git fails (the caller blocks: unreadable is not unchanged).
  */
 const ATTR_TMP_PREFIX = 'a1-attr-';
-function attrKeyOf(project, rev, paths) {
+function attrKeyOf(project, rev, paths, env = process.env) {
   let dir = null;
   try {
     dir = fs.mkdtempSync(path.join(path.resolve(os.tmpdir()), ATTR_TMP_PREFIX)); // absolute: git resolves GIT_INDEX_FILE after -C
     const idx = path.join(dir, 'index');
     // GIT_INDEX_FILE (not --index-output): git then locks `<idx>.lock` beside the temporary index; --index-output renames the repo-side lock
     // onto it and fails with EXDEV when TMPDIR is on another filesystem than the repository.
-    execFileSync('git', ['-C', project, 'read-tree', rev], { stdio: ['ignore', 'ignore', 'ignore'], maxBuffer: GIT_MAX_BUFFER, shell: false, env: { ...process.env, GIT_INDEX_FILE: idx } });
+    execFileSync('git', ['-C', project, 'read-tree', rev], { stdio: ['ignore', 'ignore', 'ignore'], maxBuffer: GIT_MAX_BUFFER, shell: false, env: { ...env, GIT_INDEX_FILE: idx } });
     // Paths on stdin (NUL-separated): any number of paths, none can be read as an option or a pathspec.
     const out = execFileSync('git', ['-C', project, 'check-attr', '-z', '--stdin', '--cached', ...CONTENT_ATTRS],
-      { encoding: 'latin1', input: Buffer.concat(paths.flatMap((b) => [Buffer.isBuffer(b) ? b : Buffer.from(String(b), 'utf8'), Buffer.from([0])])), stdio: ['pipe', 'pipe', 'ignore'], maxBuffer: ATTR_MAX_BUFFER, shell: false, env: { ...process.env, GIT_INDEX_FILE: idx } });
+      { encoding: 'latin1', input: Buffer.concat(paths.flatMap((b) => [Buffer.isBuffer(b) ? b : Buffer.from(String(b), 'utf8'), Buffer.from([0])])), stdio: ['pipe', 'pipe', 'ignore'], maxBuffer: ATTR_MAX_BUFFER, shell: false, env: { ...env, GIT_INDEX_FILE: idx } });
     const f = out.split('\0');
     const set = [];
     for (let i = 0; i + 2 < f.length; i += 3) if (f[i + 2] !== 'unspecified') set.push(`${pathKeyOf(Buffer.from(f[i], 'latin1'))}\0${f[i + 1]}=${pathKeyOf(Buffer.from(f[i + 2], 'latin1'))}`);
@@ -396,4 +396,4 @@ function configChangeChecks(project, baseSha, entriesAtHead) {
   return { reasons: CONFIG_GUARDS.flatMap((guard) => configChangeCheck(project, baseSha, entriesAtHead, guard, trees).reasons) };
 }
 
-module.exports = { SHA_RE, headReasons, dispositionsUncommitted, configChangeChecks, configFingerprints, configGuardStates, CONFIG_GUARDS, statusPaths, statusEntries, parseStatus, dirtyPathsOf, CONFIG_KIND, CONFIG_RULE, pathKeyOf };
+module.exports = { attrKeyOf, SHA_RE, headReasons, dispositionsUncommitted, configChangeChecks, configFingerprints, configGuardStates, CONFIG_GUARDS, statusPaths, statusEntries, parseStatus, dirtyPathsOf, CONFIG_KIND, CONFIG_RULE, pathKeyOf };
