@@ -7,25 +7,10 @@
 
 const fs = require('fs');
 const path = require('path');
-const { peekVaultRoot, parseFrontmatter, parseNestedFrontmatter } = require('./io.cjs');
+const { peekVaultRoot, parseNestedFrontmatter } = require('./io.cjs');
 const { SLUG_RE, projectSlug } = require('./project-slug.cjs');
 const vb = require('./verify-base.cjs');
-
-const BUG_REPORT_TYPE = 'bug-report';
-const NONEMPTY = (v) => typeof v === 'string' && v.trim() !== '';
-
-/**
- * SEC-6: only a real a1-fix report counts: frontmatter type bug-report with bug_slug and status. Read with the FLAT
- * parser: fix reports live in the vault, where basic-memory re-dumps them with PyYAML (folded scalars, unindented
- * lists) - valid YAML that the strict nested parser (docs/product/ contract, F-017) rejects. The three keys checked
- * here are plain scalars, so the flat parser is sufficient.
- */
-function isFixReportText(text) {
-  if (typeof text !== 'string' || !text.startsWith('---')) return false;
-  let fm = null;
-  try { fm = parseFrontmatter(text).fm; } catch (_e) { return false; }
-  return !!fm && fm.type === BUG_REPORT_TYPE && NONEMPTY(fm.bug_slug) && NONEMPTY(fm.status);
-}
+const { isFixReportText, walk, keyOf, GONE } = require('./bug-report-file.cjs'); // spec 065 wave 1: moved, unchanged
 
 /** The project slug: --slug, else ROADMAP.md `project` AS COMMITTED AT THE BASE, else the directory name. Never the work tree. */
 function baseSlug(opts, baseSha) {
@@ -37,10 +22,6 @@ function baseSlug(opts, baseSha) {
   } catch (_e) { /* no readable roadmap */ }
   return projectSlug({ slug: opts.slug || named || path.basename(opts.project) || '.', project: opts.project });
 }
-
-const keyOf = (st) => `${st.dev}:${st.ino}`;
-const GONE = Object.freeze(['ENOENT', 'ENOTDIR']);
-const MAX_LINK_HOPS = 40;
 
 /** { keys } of every directory that belongs to the checked repository (all work trees and the git dir), or { cause }. */
 function repoKeys(project) {
@@ -56,41 +37,6 @@ function repoKeys(project) {
     }
   }
   return { keys };
-}
-
-/**
- * Walks `p` component by component and follows every link itself, so each directory on the way is checked, not only
- * the final real path: a link inside the repository that points outside again is still the branch's choice.
- * Returns { place: 'inside' } | { place: 'outside', real } (real null: nothing there) | { place: 'unknown', cause }.
- * Directories are compared by device and inode: another spelling, or a bind mount of a repository root, is still the
- * repository. A bind mount of a folder BELOW a root is not recognised.
- */
-function walk(p, keys) {
-  const full = path.resolve(p);
-  let cur = path.parse(full).root;
-  const todo = full.slice(cur.length).split(path.sep);
-  let hops = 0;
-  try {
-    while (todo.length > 0) {
-      const name = todo.shift();
-      if (name === '' || name === '.') continue;
-      const next = path.join(cur, name); // cur holds no link, so '..' is its parent
-      const st = fs.lstatSync(next, { bigint: true });
-      if (st.isSymbolicLink()) {
-        hops += 1;
-        if (hops > MAX_LINK_HOPS) return { place: 'unknown', cause: `more than ${MAX_LINK_HOPS} links in ${full}` };
-        const target = fs.readlinkSync(next);
-        if (path.isAbsolute(target)) cur = path.parse(target).root;
-        todo.unshift(...target.split(path.sep));
-        continue;
-      }
-      if (keys.has(keyOf(st))) return { place: 'inside' };
-      cur = next;
-    }
-  } catch (e) {
-    return GONE.includes(e.code) ? { place: 'outside', real: null } : { place: 'unknown', cause: `${full}: ${e.code}` };
-  }
-  return { place: 'outside', real: cur };
 }
 
 /** A plain file with one name: a second hard link may be a file of the repository. */
