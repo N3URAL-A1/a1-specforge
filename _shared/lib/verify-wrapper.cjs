@@ -221,6 +221,7 @@ function followLink(walk, start) {
   const seen = new Set();
   let done = start.split('/').slice(0, -1);
   let todo = [path.posix.basename(start)];
+  let hops = 0; // counted on its own: the limit holds without the state set
   while (todo.length > 0) {
     const [seg, ...rest] = todo;
     todo = rest;
@@ -236,9 +237,10 @@ function followLink(walk, start) {
     if (link.kind === 'none') { done = [...done, seg]; continue; }
     const state = JSON.stringify([at, todo]);
     if (seen.has(state)) throw refused(start, 'is a symlink that leads back to itself');
-    if (seen.size >= SYMLINK_DEPTH) throw refused(start, `leads through more than ${SYMLINK_DEPTH} symlinks`);
-    if (seen.size > 0) out.add(at); // the first link is the path judged here, listed by its caller
+    if (hops >= SYMLINK_DEPTH) throw refused(start, `leads through more than ${SYMLINK_DEPTH} symlinks`);
+    if (hops > 0) out.add(at); // the first link is the path judged here, listed by its caller
     seen.add(state);
+    hops += 1;
     if (todo.every((s) => s === '' || s === '.')) { out.add(link.target); out.add(link.plain); } // only a last step is an entry itself
     todo = [...link.text.split('/'), ...todo];
   }
