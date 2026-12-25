@@ -442,7 +442,8 @@ const MAX_LOG_BYTES = 8 * 1024 * 1024;
  * The env is the caller's minus the GIT_* repo-location variables (SEC-10): an inherited GIT_DIR / GIT_INDEX_FILE would make git answer
  * for another repository or index, so a tracked log could read as untracked. */
 function gitIn(cwd, args) {
-  const r = spawnSync('git', args, { cwd, shell: false, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, env: envWithoutGitRedirects(process.env) });
+  // core.fsmonitor=false: these reads refresh the index, and the repository config must not start a program from them.
+  const r = spawnSync('git', ['-c', 'core.fsmonitor=false', ...args], { cwd, shell: false, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, env: envWithoutGitRedirects(process.env) });
   return { status: r.status, stdout: r.stdout || '' };
 }
 

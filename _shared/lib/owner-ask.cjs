@@ -19,7 +19,8 @@
 //      The session id (--session, else the session env, else `unknown`) is chosen by owner-text `sessionIdOf` (spec 042) and refused the same way.
 //   4b. class round-limit: `review round` must accept a decision of this repo, scope and kind now (`decisionRefusal` of
 //      review-round.cjs, loaded here only for this class; it reads the gate log, with read-only git calls). Else
-//      `no_decision_pending`, `blocker_not_acceptable` or `untrusted_log`; audit line `refusal`        exit 2
+//      `no_decision_pending`, `blocker_not_acceptable`, `untrusted_log` or `round_check_failed`; audit line `refusal`  exit 2
+//      This is the one require of a module outside the owner set here: only for this class, with read-only git calls only.
 //   5. route probe (owner-route.cjs; the only child processes are its two read-only tmux calls)
 //      dialog -> stdout `route=dialog`, no record, no audit line               exit 3
 //      (FR-018, chosen behaviour: the audit log records questions that went to Oskar and refusals; a route=dialog fallback is
@@ -116,11 +117,18 @@ function validate(flags) {
   return { question: text.cleanText(question), options, recommended };
 }
 
-/** Class round-limit only: why `review round` would not record a decision of these fields now, or null (read only). */
+/**
+ * Class round-limit only: why `review round` would not record a decision of these fields now, or null (read only). A check
+ * that itself fails refuses too. The require below is the one edge the static guard of the a1-owner suite allows.
+ */
 function roundRefusal(v) {
   if (!v.binding) return null;
   const { repo, scope, kind } = v.binding;
-  return require('./review-round.cjs').decisionRefusal(repo, scope, kind, v.recommended);
+  try {
+    return require('./review-round.cjs').decisionRefusal(repo, scope, kind, v.recommended);
+  } catch (e) {
+    return { reason: 'round_check_failed', message: `the round check failed (${(e && e.code) || 'unexpected error'})` };
+  }
 }
 
 function nowMs() {

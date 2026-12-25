@@ -23,7 +23,7 @@ let depth = 0;
 for (const m of ['execFileSync', 'execFile', 'spawnSync', 'spawn', 'execSync', 'exec', 'fork']) {
   const orig = cp[m];
   cp[m] = function wrapped(...args) {
-    if (depth === 0) note({ k: 'spawn', via: m, file: String(args[0]), args: Array.isArray(args[1]) ? args[1].map(String) : [], shell: Boolean(args.find((a) => a && typeof a === 'object' && !Array.isArray(a) && a.shell)) });
+    if (depth === 0) note({ k: 'spawn', step: process.env.A1_NET_SPY_STEP, via: m, file: String(args[0]), args: Array.isArray(args[1]) ? args[1].map(String) : [], shell: Boolean(args.find((a) => a && typeof a === 'object' && !Array.isArray(a) && a.shell)) });
     depth += 1;
     try { return orig.apply(this, args); } finally { depth -= 1; }
   };

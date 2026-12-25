@@ -302,6 +302,7 @@ function cardRefused(label, args, reason, env) {
   assert.strictEqual(r.rc, 2, r.out);
   assert.ok(r.out.includes(reason), r.out);
   assert.ok(!/^(route=|\[owner-question:)/m.test(r.out), r.out);
+  assert.ok(!/^\s+at /m.test(r.out), r.out);
   assert.deepStrictEqual(records(sc.dir), []);
   assert.deepStrictEqual(auditOf(sc.dir).map((a) => [a.event, a.reason]), [['refusal', reason]]);
   return r;
@@ -380,6 +381,79 @@ t('a linked worktree is judged by its own gate log, not by the one of the main c
   const wt2 = addWorktree(main2, 'rl-card-wt2');
   pending(main2);
   cardRefused('rl-card-wt2-q', ASK(wt2), 'no_decision_pending');
+});
+// ---- the check itself fails: exit 2 with a named reason, never a card ----
+const REAL_GIT = process.env.PATH.split(':').map((d) => path.join(d, 'git')).find((f) => fs.existsSync(f));
+/** A directory holding only a `git` that does `act` for the calls matching `pattern` and is the real git else. */
+function fakeGit(label, pattern, act) {
+  const dir = mkWork(label);
+  fs.writeFileSync(path.join(dir, 'git'), `#!/bin/sh\ncase "$*" in ${pattern}) ${act};; esac\nexec '${REAL_GIT}' "$@"\n`, { mode: 0o755 });
+  return dir;
+}
+const GIT_CALLS = [['toplevel', '*--show-toplevel*'], ['untracked', '*"ls-files -o"*'], ['tracked', '*--error-unmatch*']];
+
+t('git missing from PATH refuses the card untrusted_log', () => {
+  const r = newRepo('rl-fail-nogit');
+  pending(r);
+  cardRefused('rl-fail-nogit-q', ASK(r), 'untrusted_log', { ...ORCH, PATH: mkWork('rl-empty-path') });
+});
+t('each of the three git calls with an error exit or killed by a signal refuses the card untrusted_log', () => {
+  const r = newRepo('rl-fail-git');
+  pending(r);
+  assert.strictEqual(cardStored('rl-fail-git-ok', ASK(r)).binding.repo, r);
+  for (const [name, pattern] of GIT_CALLS) {
+    for (const [how, act] of [['exit', 'exit 128'], ['kill', 'kill -KILL $$']]) {
+      const dir = fakeGit(`rl-git-${name}-${how}`, pattern, act);
+      cardRefused(`rl-fail-${name}-${how}`, ASK(r), 'untrusted_log', { ...ORCH, PATH: dir });
+    }
+  }
+});
+t('a gate log that is a link refuses the card untrusted_log', () => {
+  const r = newRepo('rl-fail-link');
+  pending(r);
+  const file = path.join(r, '.a1/phases', SCOPE, 'gate-log.jsonl');
+  const moved = path.join(mkWork('rl-link-target'), 'gate-log.jsonl');
+  fs.renameSync(file, moved);
+  fs.symlinkSync(moved, file);
+  cardRefused('rl-fail-link-q', ASK(r), 'untrusted_log');
+});
+t('an unexpected exception in the check refuses the card round_check_failed, without a stack trace', () => {
+  const r = newRepo('rl-fail-throw');
+  pending(r);
+  const tree = mkWork('rl-throw-tree');
+  fs.cpSync(path.join(process.env.A1_TREE, '_shared'), path.join(tree, '_shared'), { recursive: true });
+  const file = path.join(tree, '_shared/lib/review-round.cjs');
+  const head = 'function decisionRefusal(root, scope, kind, decision) {';
+  const source = fs.readFileSync(file, 'utf8');
+  assert.strictEqual(source.split(head).length, 2, 'the anchor of the planted throw');
+  fs.writeFileSync(file, source.replace(head, () => `${head}\n  throw new TypeError('planted');`));
+  const sc = scene('rl-fail-throw-q');
+  pinPane();
+  const res = spawnSync(process.execPath, [path.join(tree, '_shared/a1-tools.cjs'), 'owner', 'ask', '--class', 'round-limit', ...ASK(r)],
+    { encoding: 'utf8', env: { PATH: process.env.PATH, ...O.ownerEnvForTest({ A1_OWNER_NOW: V.at(0), ...ORCH }) } });
+  const out = `${res.stdout}${res.stderr}`;
+  assert.strictEqual(res.status, 2, out);
+  assert.ok(out.includes('round_check_failed'), out);
+  assert.ok(!/^(route=|\[owner-question:)/m.test(out) && !/^\s+at /m.test(out), out);
+  assert.deepStrictEqual(records(sc.dir), []);
+  assert.deepStrictEqual(auditOf(sc.dir).map((a) => [a.event, a.reason]), [['refusal', 'round_check_failed']]);
+});
+t('a core.fsmonitor program of the repository config is run neither by the card check nor by review round', () => {
+  const r = newRepo('rl-fsmonitor');
+  pending(r);
+  const dir = mkWork('rl-fsmonitor-hook');
+  const marker = path.join(dir, 'ran');
+  const hook = path.join(dir, 'hook.sh');
+  fs.writeFileSync(hook, `#!/bin/sh\necho ran >> '${marker}'\n`, { mode: 0o755 });
+  execFileSync('git', ['-C', r, 'config', 'core.fsmonitor', hook]);
+  const runs = () => (fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8').length : 0);
+  execFileSync('git', ['-C', r, 'ls-files', '-o'], { stdio: 'ignore' });
+  assert.ok(runs() > 0, 'control: a plain ls-files must start the program');
+  const before = runs();
+  cardStored('rl-fsmonitor-q', ASK(r));
+  assert.strictEqual(runs(), before, 'owner ask started the program');
+  assert.strictEqual(round(r, ['--kind', 'plan', '--decision', 'split', '--dialog-unverified', '--phase', SCOPE]).rc, 0);
+  assert.strictEqual(runs(), before, 'review round started the program');
 });
 t('a question of class decision needs no gate log', () => {
   const r = newRepo('rl-card-decision');
