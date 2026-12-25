@@ -67,17 +67,20 @@ function suiteRemovedRecord(project, ids, headSha_) {
 }
 
 /**
- * FR-008: the `wrapper_files` record or null (no effective guard path differs between the merge-base and HEAD). The caller calls it
+ * FR-008: the `wrapper_files` record or null (no effective guard path differs between the merge-base and HEAD). A merge-base that
+ * cannot be judged always gives a record, with `base_unjudged` saying why. The caller calls it
  * only when the base declares a wrapper and the run compares against the base.
  * @param {string} project
  * @param {string} baseSha merge-base commit
  * @param {string} headSha_ HEAD commit
  * @param {{guardPaths: string[], dirs: string[]}} policy wrapperPolicy of the base config (declared guard_paths plus the wrapper dirs)
- * @returns {{paths: string[], fingerprint: string, text: string, dispositioned: boolean}|null} dispositioned: an upheld, committed, not self-reviewed config_change disposition names this fingerprint
- * @throws {VerifyError} wrapper_unavailable (a guarded symlink escapes the project), git_failed
+ * @param {{guardPaths: string[], dirs: string[]}} headPolicy wrapperPolicy of the HEAD config
+ * @returns {{paths: string[], fingerprint: string, text: string, base_unjudged?: string, dispositioned: boolean}|null} dispositioned: an upheld, committed, not self-reviewed config_change disposition names this fingerprint
+ * @throws {VerifyError} wrapper_unavailable (HEAD cannot be judged), git_failed
  */
-function wrapperFilesRecord(project, baseSha, headSha_, policy) {
-  const change = W.wrapperFilesChange(project, baseSha, headSha_, W.effectiveGuardPaths(project, policy, [baseSha, headSha_]));
+function wrapperFilesRecord(project, baseSha, headSha_, policy, headPolicy) {
+  const change = W.judgedFilesChange(project, baseSha, headSha_, policy, headPolicy);
+  if (change !== null && change.base_unjudged) process.stderr.write(`verify: the guarded files cannot be judged at the merge-base: ${change.base_unjudged}. This counts as a wrapper change.\n`);
   return change === null ? null : explainRetired(project, headSha_, { ...change, dispositioned: upheldConfigFingerprints(project, headSha_).has(change.fingerprint) });
 }
 

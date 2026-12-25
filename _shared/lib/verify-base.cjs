@@ -212,6 +212,7 @@ function globalExcludesFile() {
  * stdout of a git call under the pinned env (no global or system config, no replace objects, core.fsmonitor=false,
  * core.hooksPath=/dev/null, core.excludesFile=/dev/null), or null on failure. Export and snapshot tree reads use this.
  * `opts.userExcludes`: set core.excludesFile to the user's global ignore file instead (the status call; see globalExcludesFile).
+ * `opts.maxBuffer` / `opts.overflow`: a smaller output bound, and the value returned for an output above it (never a cut-off one).
  */
 function gitPinned(project, args, opts = {}) {
   const env = verifyGitEnv(project);
@@ -226,8 +227,9 @@ function gitPinned(project, args, opts = {}) {
     Object.assign(env, { GIT_DIR: pins.gitDir, GIT_COMMON_DIR: pins.commonDir, GIT_WORK_TREE: pins.workTree });
     Object.assign(env, { GIT_NO_LAZY_FETCH: '1', GIT_OPTIONAL_LOCKS: '0' });
   }
-  const r = spawnSync('git', ['-C', project, ...args], { shell: false, encoding: opts.encoding || 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: GIT_MAX_BUFFER, env, timeout: ARCHIVE_TIMEOUT_MS });
-  return r.status === 0 ? r.stdout : null;
+  const r = spawnSync('git', ['-C', project, ...args], { shell: false, encoding: opts.encoding || 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: opts.maxBuffer || GIT_MAX_BUFFER, env, timeout: ARCHIVE_TIMEOUT_MS });
+  if (r.error && r.error.code === 'ENOBUFS' && opts.overflow !== undefined) return opts.overflow;
+  return r.status === 0 && !r.error ? r.stdout : null;
 }
 
 const EMPTY_TREE_SHA1 = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';

@@ -709,6 +709,7 @@ function runVerify(opts) {
   W.assertClosed(plan.wrapperPolicy, [...timed.commands, ...headTimed.commands]); // spec 037 FR-004, FR-011: before any spawn, before the lock
   W.assertHullClosed(outer, [...timed.commands, ...headTimed.commands]); // spec 043 FR-015: required and a command without the hull: outer_sandbox_required, nothing started
   if (plan.wrapperPolicy.declared) W.assertSource(project, wrapperSha, plan.wrapperPolicy); // the dirs exist as trees at the export commit, no escaping link, no snapshot entry
+  if (cfgGuard && head) W.assertHeadGuards(project, plan.wrapperPolicy, cfgGuard.head, head); // guard paths the PR adds must be judgeable at HEAD; no disposition lifts that
   // Spec 058 (feature 065): a run with any bare command stops, before the lock, the tmp dir and every spawn, when the test code of a side that
   // will run holds an unguarded destructive pattern (or cannot be scanned). The same call answers the preflight `verify destructive-check`.
   const dgPlan = { project, baseSha, head, live: opts.base === undefined, baseCommands: timed.commands, headCommands: headTimed.commands };
@@ -720,7 +721,7 @@ function runVerify(opts) {
   const firstConfig = cfgGuard !== null && cfgGuard.base === null && cfgGuard.head !== null;
   const configChanged = vd.configChangeRecord(project, sel.change, head, firstConfig);
   const removed = vd.suiteRemovedRecord(project, headSet.removed, head);
-  const wrapperFiles = cfgGuard !== null && sel.compareBase && head ? vd.wrapperFilesRecord(project, baseSha, head, plan.wrapperPolicy) : null;
+  const wrapperFiles = cfgGuard !== null && sel.compareBase && head ? vd.wrapperFilesRecord(project, baseSha, head, plan.wrapperPolicy, W.wrapperPolicy(cfgGuard.head)) : null;
   const extra = [...(configChanged && !configChanged.dispositioned ? [firstConfig ? 'verify_config_first' : 'verify_config_changed'] : []), ...(removed && !removed.dispositioned ? ['suite_removed'] : []),
     ...(wrapperFiles && !wrapperFiles.dispositioned ? ['wrapper_files_changed'] : []),
     ...(outer && outer.bootstrap && !(configChanged && configChanged.dispositioned) ? ['outer_sandbox_bootstrap'] : []),

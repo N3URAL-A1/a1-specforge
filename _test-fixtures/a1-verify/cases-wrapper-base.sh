@@ -1,0 +1,160 @@
+# Sourced by run-tests.sh after cases-wrapper-entries.sh: merge-base and HEAD are judged on their own, listings are limited.
+# Uses wsetup, whead, wdisp, vrun, check, g, js, CMD_A, TOOLS and the ge_ helpers of cases-wrapper-entries.sh.
+# Not named run*.sh on purpose: .a1/verify.json expands `each: _test-fixtures/*/run*.sh`.
+#
+# Red-making changes, each seen red:
+#   judgedFilesChange: an unjudgeable base ends the run          -> 1-5, 8, 9, 9c, 11, 12a-12g, 13b, 14b, 14c, 15
+#   judgedFilesChange: an empty diff returns no change           -> 8
+#   judgedFilesChange: an unjudgeable HEAD is stepped over       -> 6, 6b, 9b, 9d, 9e (and GE21)
+#   judgedFilesChange: the ordinary value is used for this case  -> 13b and most of this file
+#   judgedFilesChange and reachedAtBase: any error is a verdict  -> 10b (the first of the two alone)
+#   runVerify: no assertHeadGuards                               -> 7b
+#   unjudgedBaseText: no head entries and no changed entries     -> 5, 5e, 11, 12b-12e
+#   unjudgedBaseText: no declared list                           -> 12h
+#   unjudgedBaseText: no base binding                            -> 14c, 15
+#   unjudgedBaseText: the base commit id instead of its content  -> 14
+#   unjudgedBaseText: the dispositions file is left out          -> 11
+#   baseBinding: nothing from the base walk                      -> 14c, 15
+#   baseBinding: declared paths instead of the whole tree        -> 15
+#   BUDGET.entries without a limit                               -> 9, 9b
+#   GIT_OUTPUT_MAX_BYTES raised                                  -> 9c, 9d
+
+GB_CFG="{\"wrapper\":{\"dir\":\"bin\",\"argv\":[\"{wrapper_dir}/wrap\"],\"guard_paths\":[\"lib\"]},\"commands\":[$CMD_A]}"
+gb_ok() { mkdir -p "$P/lib"; printf 'w\n' > "$P/lib/w"; }
+gb_abs() { gb_ok; ln -s /nowhere "$P/lib/a"; }
+gb_cycle() { gb_ok; ln -s b "$P/lib/a"; ln -s a "$P/lib/b"; }
+gb_many() { gb_ok; node -e 'const fs = require("fs"); for (let i = 0; i < 2001; i++) fs.symlinkSync("w", process.argv[1] + "/l" + i);' "$P/lib"; }
+gb_setup() { WSETUP_HOOK="$2" wsetup "$1" "${3:-$GB_CFG}"; } # gb_setup <label> <hook for the base> [config]
+gb_commit() { g "$P" add -A; g "$P" commit -q -m "$1"; }
+gb_repair() { find "$P/lib" -type l -delete; gb_commit "remove the links"; }
+gb_review() { (cd "$P" && node "$TOOLS" disposition review "$1" --verdict upheld --reason "fixture: reviewed" --by "$2" >/dev/null 2>&1); g "$P" add -A; g "$P" commit -q --allow-empty -m review; }
+GB_Q='j.verdict+"/"+j.reason+"/"+(j.wrapper_files.base_unjudged?"unjudged":"judged")+"/"+j.wrapper_files.dispositioned'
+GB_RED="fail/wrapper_files_changed/unjudged/false"
+gb_way_back() { # gb_way_back <case number> <what>: red without a disposition, passes with an upheld one
+  vrun "$P" --base main
+  check "GB$1 base unjudged, case $1: red, $2" 1 "$GB_Q" "$GB_RED"
+  wdisp "$(js 'j.wrapper_files.fingerprint')"
+  vrun "$P" --base main
+  check "GB${1}b base unjudged, case ${1}b: an upheld disposition lets it pass, $2" 0 'j.verdict+"/"+j.wrapper_files.dispositioned' "pass/true"
+}
+
+gb_setup gb1 gb_abs; gb_repair; gb_way_back 1 "absolute link"
+gb_setup gb2 gb_cycle; gb_repair; gb_way_back 2 "cycle"
+gb_setup gb3 gb_many; gb_repair; gb_way_back 3 "too many links"
+
+gb_setup gb4 gb_ok; GB_BRANCH="$(g "$P" rev-parse --abbrev-ref HEAD)"
+g "$P" checkout -q main; ln -s /nowhere "$P/lib/a"; gb_commit "bring the link in"
+g "$P" checkout -q -B "$GB_BRANCH"; g "$P" revert --no-edit HEAD >/dev/null
+gb_way_back 4 "revert"
+
+gb_setup gb5 gb_abs; gb_repair; vrun "$P" --base main; GB_FP1="$(js 'j.wrapper_files.fingerprint')"
+printf 'other\n' > "$P/lib/w"; gb_commit "other content"; wdisp "$GB_FP1"; vrun "$P" --base main
+check "GB5 base unjudged, case 5: a disposition for other guarded content does not count" 1 "$GB_Q" "$GB_RED"
+GB_FP2="$(js 'j.wrapper_files.fingerprint')"
+(cd "$P" && node "$TOOLS" disposition add --kind config_change --fingerprint "$GB_FP2" --reason "fixture: open" --by fx >/dev/null 2>&1); gb_commit open; vrun "$P" --base main
+check "GB5b base unjudged, case 5b: an open disposition does not count" 1 "$GB_Q" "$GB_RED"
+gb_review "$GB_FP2" fx; vrun "$P" --base main
+check "GB5c base unjudged, case 5c: a self-reviewed disposition does not count" 1 "$GB_Q" "$GB_RED"
+gb_review "$GB_FP2" reviewer; vrun "$P" --base main
+check "GB5d control: base unjudged, case 5d: the upheld disposition counts" 0 'j.verdict+"/"+j.wrapper_files.dispositioned' "pass/true"
+chmod +x "$P/lib/w"; g "$P" commit -q -am "mode of a guarded file"; vrun "$P" --base main
+check "GB5e base unjudged, case 5e: a later change of a guarded entry makes the approval stale" 1 "$GB_Q" "$GB_RED"
+
+gb_setup gb6 gb_abs; rm "$P/lib/a"; ln -s /elsewhere "$P/lib/a"; gb_commit "still absolute"; vrun "$P" --base main
+check "GB6 base unjudged, case 6: base and HEAD unjudgeable is wrapper_unavailable" 2 'j.error' "wrapper_unavailable"
+wdisp "verify-config:.a1/verify.json:0123456789abcdef"; vrun "$P" --base main
+check "GB6b base unjudged, case 6b: also with a disposition" 2 'j.error' "wrapper_unavailable"
+
+gb_more() { gb_ok; printf 'b\n' > "$P/more"; }
+gb_setup gb7 gb_more; whead "${GB_CFG/'"lib"'/'"lib","more"'}"; vrun "$P" --base main
+check "GB7 control: base unjudged, case 7: added guard paths that can be judged: the config change is reported" 1 'j.reason' "verify_config_changed"
+wdisp "$(js 'j.config_changed.fingerprint')"; rm "$P/more"; ln -s /nowhere "$P/more"; gb_commit "added guard path is an absolute link"; vrun "$P" --base main
+check "GB7b base unjudged, case 7b: an added guard path that cannot be judged at HEAD, despite the upheld disposition" 2 'j.error' "wrapper_unavailable"
+
+gb_linkdir() { mkdir -p "$P/real"; printf 'w\n' > "$P/real/w"; ln -s real "$P/d"; }
+gb_setup gb8 gb_linkdir "${GB_CFG/'"lib"'/'"d/w"'}"; rm "$P/d"; gb_commit "remove the folder link"; vrun "$P" --base main
+check "GB8 base unjudged, case 8: red also when no listed path differs" 1 "$GB_Q+\"/\"+j.wrapper_files.paths.length" "$GB_RED/0"
+
+gb_setup gb11 gb_abs "${GB_CFG/'"lib"'/'"lib",".a1/dispositions.json"'}"; gb_repair; vrun "$P" --base main
+wdisp "$(js 'j.wrapper_files.fingerprint')"; vrun "$P" --base main
+check "GB11 base unjudged, case 11: a guarded dispositions file counts every change, the approval entry too" 1 "$GB_Q" "$GB_RED"
+
+# ---------- module: what the value binds ----------
+gb_judge() { # gb_judge <what: state|fp> <project> <base> <head> <guard paths of base> [guard paths of HEAD]
+  node --max-old-space-size=512 -e '
+    const W = require(process.argv[1] + "/_shared/lib/verify-wrapper.cjs");
+    const [what, project, base, head, guards, headGuards] = process.argv.slice(2);
+    const policy = (list) => ({ guardPaths: list.split(","), dirs: [] });
+    try {
+      const c = W.judgedFilesChange(project, base, head, policy(guards), policy(headGuards || guards));
+      const state = c === null ? "null" : c.base_unjudged ? "unjudged:" + c.base_unjudged.replace(/.*(listed tree entries|bytes).*/s, "$1") : "change";
+      process.stdout.write(what === "fp" && c !== null ? c.fingerprint : state);
+    } catch (e) { process.stdout.write(String(e.reason || e.message)); }' "$REPO_ROOT" "$@" 2>&1
+}
+gb_differs() { if [[ "$2" == verify-config:* && "$3" == verify-config:* && "$2" != "$3" ]]; then ok "$1"; else bad "$1 ($2 / $3)"; fi; }
+gb_head() { g "$D" checkout -q -B "h$1" "$GB_GOOD"; } # gb_head <n>: a fresh line on the repaired head
+
+ge_new gbbind; ge_file lib/w; ge_file more; ge_file free; ge_file impl/x; ge_link ../impl/x lib/t; ge_link /nowhere lib/a; ge_seal; A="$SHA"
+rm "$D/lib/a" "$D/lib/t"; ge_file lib/v; ge_link w lib/l; ge_seal; GB_GOOD="$SHA"
+F1="$(gb_judge fp "$D" "$A" "$GB_GOOD" lib)"
+ge_is "GB12 control: base unjudged, case 12: the same commits give the same value" "$F1" "$(gb_judge fp "$D" "$A" "$GB_GOOD" lib)"
+gb_differs "GB12a base unjudged, case 12a: the guarded paths HEAD declares are bound" "$F1" "$(gb_judge fp "$D" "$A" "$GB_GOOD" lib lib,more)"
+gb_head 1; ge_file lib/new; ge_seal; gb_differs "GB12b base unjudged, case 12b: an added file" "$F1" "$(gb_judge fp "$D" "$A" "$SHA" lib)"
+gb_head 2; rm "$D/lib/v"; ge_seal; gb_differs "GB12c base unjudged, case 12c: a deleted file" "$F1" "$(gb_judge fp "$D" "$A" "$SHA" lib)"
+gb_head 3; mv "$D/lib/v" "$D/lib/u"; ge_seal; gb_differs "GB12d base unjudged, case 12d: a renamed file" "$F1" "$(gb_judge fp "$D" "$A" "$SHA" lib)"
+gb_head 4; chmod +x "$D/lib/w"; ge_seal; gb_differs "GB12e base unjudged, case 12e: a mode" "$F1" "$(gb_judge fp "$D" "$A" "$SHA" lib)"
+gb_head 5; rm "$D/lib/l"; ge_link v lib/l; ge_seal; gb_differs "GB12f base unjudged, case 12f: the target of a link" "$F1" "$(gb_judge fp "$D" "$A" "$SHA" lib)"
+gb_head 6; rm "$D/lib/l"; printf w > "$D/lib/l"; ge_seal; gb_differs "GB12g base unjudged, case 12g: the type of an entry" "$F1" "$(gb_judge fp "$D" "$A" "$SHA" lib)"
+
+gb_head 7; ge_link ../impl/x lib/t; ge_seal
+gb_differs "GB12h base unjudged, case 12h: the declared list alone, with the same entries at HEAD" "$(gb_judge fp "$D" "$A" "$SHA" lib)" "$(gb_judge fp "$D" "$A" "$SHA" lib lib,impl/x)"
+
+g "$D" checkout -q -B j "$A"; rm "$D/lib/a"; ge_seal; J="$SHA"
+ge_is "GB13 control: base unjudged, case 13: the other base can be judged" "change" "$(gb_judge state "$D" "$J" "$GB_GOOD" lib)"
+gb_differs "GB13b base unjudged, case 13b: never the value of a base that can be judged" "$F1" "$(gb_judge fp "$D" "$J" "$GB_GOOD" lib)"
+
+g "$D" checkout -q -B b1 "$A"; ge_file free moved; ge_seal
+ge_is "GB14 control: base unjudged, case 14: a moved base with the same guarded content keeps the value" "$F1" "$(gb_judge fp "$D" "$SHA" "$GB_GOOD" lib)"
+g "$D" checkout -q -B b2 "$A"; ge_file lib/w moved; ge_seal
+gb_differs "GB14b base unjudged, case 14b: guarded content differs at the base" "$F1" "$(gb_judge fp "$D" "$SHA" "$GB_GOOD" lib)"
+g "$D" checkout -q -B b3 "$A"; ge_file impl/x moved; ge_seal
+gb_differs "GB14c base unjudged, case 14c: content behind a link of the base that HEAD no longer has" "$F1" "$(gb_judge fp "$D" "$SHA" "$GB_GOOD" lib)"
+
+ge_new gbwhole; ge_file real/w; ge_file free; ge_link real d; ge_seal; A="$SHA"; rm "$D/d"; ge_file d/w; ge_seal; GB_GOOD="$SHA"
+F1="$(gb_judge fp "$D" "$A" "$GB_GOOD" d/w)"
+g "$D" checkout -q -B b1 "$A"; ge_file real/w moved; ge_seal
+gb_differs "GB15 base unjudged, case 15: content the base walk cannot name binds the whole base tree" "$F1" "$(gb_judge fp "$D" "$SHA" "$GB_GOOD" d/w)"
+
+# ---------- module: listing limits and git failures ----------
+gb_flat() { # gb_flat <count> <name padding>: the id of a tree with that many files of one blob, written without a work tree
+  local blob; blob="$(printf x | g "$D" hash-object -w --stdin)"
+  node -e 'const [n, pad, id] = process.argv.slice(1); for (let i = 0; i < Number(n); i++) process.stdout.write("100644 blob " + id + "\t" + "f".repeat(Number(pad)) + i + "\n");' "$1" "$2" "$blob" | g "$D" mktree
+}
+gb_big() { # gb_big <label> <count> <name padding>: SHA_OK has lib/a; SHA_BIG adds lib/l -> ../deep, deep = 40 folders above the big tree
+  local tree i; ge_new "$1"; ge_file lib/a; ge_seal; SHA_OK="$SHA"
+  tree="$(gb_flat "$2" "$3")"
+  for i in $(seq 1 40); do tree="$(printf '040000 tree %s\td\n' "$tree" | g "$D" mktree)"; done
+  g "$D" read-tree --prefix=deep/ "$tree"
+  g "$D" update-index --add --cacheinfo "120000,$(printf ../deep | g "$D" hash-object -w --stdin),lib/l"
+  SHA_BIG="$(g "$D" commit-tree -p "$SHA_OK" -m big "$(g "$D" write-tree)")"
+}
+gb_big gbentries 100001 1
+ge_is "GB9 base unjudged, case 9: too many listed entries at the base" "unjudged:listed tree entries" "$(gb_judge state "$D" "$SHA_BIG" "$SHA_OK" lib)"
+ge_is "GB9b base unjudged, case 9b: too many listed entries at HEAD" "wrapper_unavailable" "$(gb_judge state "$D" "$SHA_OK" "$SHA_BIG" lib)"
+gb_big gbbytes 90000 150
+ge_is "GB9c base unjudged, case 9c: a listing above the byte limit at the base" "unjudged:bytes" "$(gb_judge state "$D" "$SHA_BIG" "$SHA_OK" lib)"
+ge_is "GB9d base unjudged, case 9d: a listing above the byte limit at HEAD" "wrapper_unavailable" "$(gb_judge state "$D" "$SHA_OK" "$SHA_BIG" lib)"
+gb_big gbprobe 200000 1
+ge_is "GB9e base unjudged, case 9e: 200000 files behind 40 folders end in a refusal with a 512 MB heap" "wrapper_unavailable" "$(gb_judge state "$D" "$SHA_OK" "$SHA_BIG" lib)"
+gb_big gbfits 50000 1
+ge_is "GB9f control: base unjudged, case 9f: a listing below both limits is judged" "change" "$(gb_judge state "$D" "$SHA_OK" "$SHA_BIG" lib)"
+
+ge_new gbfail; ge_file lib/sub/a one; ge_seal; A="$SHA"; ge_file lib/sub/a two; ge_seal
+GB_OBJ="$(g "$D" rev-parse "$A:lib")"; mv "$D/.git/objects/${GB_OBJ:0:2}/${GB_OBJ:2}" "$D/.git/moved-object"
+ge_is "GB10 base unjudged, case 10: a git failure while reading the base is git_failed" "git_failed" "$(gb_judge state "$D" "$A" "$SHA" lib)"
+
+# a git that fails once, on the first listing of the base: a second read would succeed
+ge_new gbonce; ge_file lib/a one; ge_seal; A="$SHA"; ge_file lib/a two; ge_seal
+mkdir -p "$GE/once-bin"; GB_GIT="$(command -v git)"; GB_ONCE="$GE/once-failed"
+printf '#!/bin/sh\nfor a; do if [ "$a" = "%s:" ] && [ ! -e "%s" ]; then : > "%s"; exit 128; fi; done\nexec "%s" "$@"\n' "$A" "$GB_ONCE" "$GB_ONCE" "$GB_GIT" > "$GE/once-bin/git"; chmod +x "$GE/once-bin/git"
+ge_is "GB10b base unjudged, case 10b: one failing git call on the base is git_failed, never a judgement" "git_failed|failed" "$(PATH="$GE/once-bin:$PATH" gb_judge state "$D" "$A" "$SHA" lib)|$([[ -e "$GB_ONCE" ]] && echo failed || echo unused)"

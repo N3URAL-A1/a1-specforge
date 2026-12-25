@@ -159,15 +159,46 @@ function changeEntry(c) {
  */
 function wrapperFilesChange(project, baseSha, headSha, guardPaths) {
   if (!baseSha || !headSha || guardPaths.length === 0) return null;
-  const out = vb.gitPinned(project, ['diff', '--raw', '--no-abbrev', '--no-renames', '-z', baseSha, headSha, '--', ...guardPaths.map((p) => `:(literal)${p}`)]);
-  if (out === null) throw new VerifyError('git_failed', 'cannot diff the wrapper guard_paths between the merge-base and HEAD');
-  const headId = (p) => (vb.gitPinned(project, ['rev-parse', '--verify', `${headSha}:${p}`]) || 'deleted').trim(); // a tree id when a folder took the file's place
-  const changes = rawChanges(out)
-    .map((c) => (c.newMode === '000000' ? { ...c, id: headId(c.path) } : c))
-    .sort((x, y) => (x.path < y.path ? -1 : Number(x.path > y.path)));
+  const changes = changedFiles(project, baseSha, headSha, guardPaths);
   if (changes.length === 0) return null;
   const text = vb.canon({ wrapper_files_changed: changes.map(changeEntry) });
   return { paths: changes.map((c) => c.path), fingerprint: fingerprintOf(vb.CONFIG_RULE, vb.CONFIG_FILE, text), text };
+}
+
+/** The files below the guarded paths that differ between the two commits, sorted. */
+function changedFiles(project, baseSha, headSha, guardPaths) {
+  const out = vb.gitPinned(project, ['diff', '--raw', '--no-abbrev', '--no-renames', '-z', baseSha, headSha, '--', ...guardPaths.map((p) => `:(literal)${p}`)]);
+  if (out === null) throw new VerifyError('git_failed', 'cannot diff the wrapper guard_paths between the merge-base and HEAD');
+  const headId = (p) => (vb.gitPinned(project, ['rev-parse', '--verify', `${headSha}:${p}`]) || 'deleted').trim(); // a tree id when a folder took the file's place
+  return rawChanges(out)
+    .map((c) => (c.newMode === '000000' ? { ...c, id: headId(c.path) } : c))
+    .sort((x, y) => (x.path < y.path ? -1 : Number(x.path > y.path)));
+}
+
+/**
+ * The wrapper change of a run against its merge-base, each commit judged on its own. HEAD that cannot be judged is the error of the
+ * run. A merge-base that cannot be judged (a verdict about its content, never a failing git call) is always a change, also with an
+ * empty diff; `base_unjudged` says why. Otherwise: wrapperFilesChange over the entries of both commits.
+ * @returns {{paths: string[], fingerprint: string, text: string, base_unjudged?: string}|null}
+ * @throws {VerifyError} wrapper_unavailable (HEAD), git_failed
+ */
+function judgedFilesChange(project, baseSha, headSha, policy, headPolicy = policy) {
+  const atHead = effectiveGuardPaths(project, policy, [headSha]);
+  let atBase;
+  try { atBase = effectiveGuardPaths(project, policy, [baseSha]); } catch (e) {
+    if (!(e instanceof VerifyError) || e.reason !== 'wrapper_unavailable') throw e;
+    const headPaths = [...new Set([...atHead, ...effectiveGuardPaths(project, headPolicy, [headSha])])].sort();
+    const changes = changedFiles(project, baseSha, headSha, headPaths);
+    const text = gp.unjudgedBaseText(project, baseSha, headSha, { base: policy, head: headPolicy }, headPaths, changes.map(changeEntry));
+    return { paths: changes.map((c) => c.path), fingerprint: fingerprintOf(vb.CONFIG_RULE, vb.CONFIG_FILE, text), text, base_unjudged: gp.whyUnjudged(e) };
+  }
+  return wrapperFilesChange(project, baseSha, headSha, [...new Set([...atBase, ...atHead])].sort());
+}
+
+/** A HEAD config that names other guarded paths than the judging config: those must be judgeable at HEAD too, or the run ends. */
+function assertHeadGuards(project, policy, headCfg, headSha) {
+  const atHead = wrapperPolicy(headCfg);
+  if (vb.canon(atHead.guardPaths) !== vb.canon(policy.guardPaths)) effectiveGuardPaths(project, atHead, [headSha]);
 }
 
 const MODE_DIR_LOCKED = 0o500;
@@ -548,4 +579,4 @@ function assertHullRan(cmd, r, stderrHead) {
 
 const BOOTSTRAP_SIDE = 'base_skipped_bootstrap';
 
-module.exports = { hullSource, hullChanged, checkKnownGood, exportHull, hullSpec, assertHullClosed, hullEnv, hullScratch, hullArgv, hullCapSecs, readHead, hullTermGraceMs, assertHullRan, BOOTSTRAP_SIDE, wrapperFilesChange, wrapperPolicy, effectiveGuardPaths, anyThroughLink, symlinkTarget, assertSource, bindSource, exportDir, exportFor, exportsDir, DIR_TOKEN, bootstrapFingerprint, assertClosed, assertWrapperRan, parseWrapper, topWrapper, commandWrapper, applyTop, wrapArgv, ARGV_SEPARATOR };
+module.exports = { hullSource, hullChanged, checkKnownGood, exportHull, hullSpec, assertHullClosed, hullEnv, hullScratch, hullArgv, hullCapSecs, readHead, hullTermGraceMs, assertHullRan, BOOTSTRAP_SIDE, wrapperFilesChange, judgedFilesChange, assertHeadGuards, wrapperPolicy, effectiveGuardPaths, anyThroughLink, symlinkTarget, assertSource, bindSource, exportDir, exportFor, exportsDir, DIR_TOKEN, bootstrapFingerprint, assertClosed, assertWrapperRan, parseWrapper, topWrapper, commandWrapper, applyTop, wrapArgv, ARGV_SEPARATOR };
