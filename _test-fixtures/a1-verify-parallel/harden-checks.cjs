@@ -1,6 +1,6 @@
 'use strict';
 // a1-verify-parallel, part 4: hardening of the pool (backlog of wave 19, findings 1 to 4). Black-box through the real runVerify (see scene.cjs).
-// Cases: VP-HARD-STALL and VP-HARD-REFREEZE (finding 1; REFREEZE: a helper keeps stopping the runner, only SIGKILL of runner and suite group ends it), VP-HARD-FIFO (the pid file is a FIFO), VP-HARD-EXIT-STATUS and VP-HARD-EXIT-SIGNAL (finding 2), VP-HARD-ORPHAN (finding 3), VP-HARD-SPAWNERR-FIRST (finding 4).
+// Cases: VP-HARD-STALL and VP-HARD-REFREEZE (finding 1; REFREEZE: a helper keeps stopping the runner, only SIGKILL of runner and suite group ends it), VP-HARD-FIFO, VP-HARD-SYMLINK and VP-HARD-BIGFILE (a pid file the reaper must not trust), VP-HARD-EXIT-STATUS and VP-HARD-EXIT-SIGNAL (finding 2), VP-HARD-ORPHAN (finding 3), VP-HARD-SPAWNERR-FIRST (finding 4).
 // Every stub process of a case carries a token unique to the case in its argv (the base name of its private directory, part of the command id), so a signal
 // to a pid is sent only after `ps` shows the stub script AND that token.
 //
@@ -79,6 +79,7 @@ if (${lingering ? 'true' : 'false'}) {
   const specFile = path.join(log, 'lingering-spec.json'); // a file as stdin: a pipe write needs the event loop, which the sleeps below block
   fs.writeFileSync(specFile, JSON.stringify({ argv: ['node', 'bin/stub.cjs', 'lingering${token}', '${LONG_MS}', 'hang'], cwd: j.cwd, stdoutFile: j.stdoutFile + '.l', stderrFile: j.stderrFile + '.l', timeoutMs: ${LONG_MS} }));
   const runner = cp.spawn(process.execPath, [spec.runnerFile, spec.flag], { stdio: [fs.openSync(specFile, 'r'), 'ignore', 'ignore'] });
+  globalThis.runnerPid = runner.pid;
   fs.appendFileSync(spec.pidFile, runner.pid + '\\n');
   fs.appendFileSync(path.join(log, 'runner.pid'), runner.pid + '\\n');
   for (let i = 0; i < 100 && !fs.existsSync(path.join(log, 'pids.log')) ; i += 1) sleep(100);
@@ -205,25 +206,39 @@ T.test('VP-HARD-SPAWNERR-FIRST: a pool entry with spawnError while the pool live
   T.expect(T.times(r.ev, 'S', 'n0').length === 0, `n0 (plan index 0, outside the pool) started ${T.times(r.ev, 'S', 'n0').length} time(s) although a pool entry had no result`);
 });
 
-T.test('VP-HARD-FIFO: the pid file of a hung pool is a FIFO: the reaper does not block on it, the run ends spawn_failed shortly after the pool limit', () => {
-  const own = libCopy('vp-hard-fifo');
-  const tok = tokenOf(own);
-  // a pool that starts a runner, replaces its pid file by a FIFO and hangs (killed at the pool limit); it prints nothing
-  const tail = "fs.unlinkSync(spec.pidFile); cp.spawnSync('mkfifo', [spec.pidFile]); sleep(600000);";
-  fs.writeFileSync(path.join(own.lib, 'verify-parallel-pool.cjs'), stubPool({ lingering: true, token: tok, answer: '[]', tail, emit: false }));
-  const commands = [{ id: `a${tok}`, ms: 100, timeoutMs: STALL_TIMEOUT_MS }, { id: `b${tok}`, ms: 100, timeoutMs: STALL_TIMEOUT_MS }];
-  const scene = T.mkScene('vp-hard-fifo', { commands, parallel: { workers: 2, pool: commands.map((c) => c.id) } });
-  let r; let elapsed;
-  try {
-    const t0 = Date.now();
-    r = T.run(scene, { lib: own.lib });
-    elapsed = Date.now() - t0;
-  } finally {
-    if (r) sweep(r.log, own.root); // the unreadable pid file leaves the runner to this case: that is the known limit of the reaper
-  }
-  T.expect(r.rc === 2 && r.rec.error === 'spawn_failed', `want exit 2 spawn_failed, got rc=${r.rc} ${JSON.stringify(r.rec).slice(0, 200)}`);
-  T.expect(stubPids(r.log).some((s) => s.id.startsWith('lingering')), 'the stub pool did not start its runner: the case proves nothing');
-  T.expect(elapsed < STALL_BOUND_MS, `the run took ${elapsed} ms, want less than ${STALL_BOUND_MS} ms (a reaper blocked on the FIFO never ends)`);
-});
+/**
+ * A pool that hangs (killed at the pool limit) after it started a runner and made its pid file something the reaper must not trust. The run ends
+ * spawn_failed shortly after the pool limit, and the reaper did NOT use the file: the runner is still alive when the run ends (the case ends it itself).
+ * `tail` is the JS text of the stub pool after the runner started; `globalThis.runnerPid` is the runner's pid.
+ */
+function pidFileCase(label, name, tail) {
+  T.test(label, () => {
+    const own = libCopy(`vp-hard-${name}`);
+    const tok = tokenOf(own);
+    fs.writeFileSync(path.join(own.lib, 'verify-parallel-pool.cjs'), stubPool({ lingering: true, token: tok, answer: '[]', tail, emit: false }));
+    const commands = [{ id: `a${tok}`, ms: 100, timeoutMs: STALL_TIMEOUT_MS }, { id: `b${tok}`, ms: 100, timeoutMs: STALL_TIMEOUT_MS }];
+    const scene = T.mkScene(`vp-hard-${name}`, { commands, parallel: { workers: 2, pool: commands.map((c) => c.id) } });
+    let r; let elapsed; let untouched = false;
+    try {
+      const t0 = Date.now();
+      r = T.run(scene, { lib: own.lib });
+      elapsed = Date.now() - t0;
+      const lingering = stubPids(r.log).filter((s) => s.id.startsWith('lingering'));
+      untouched = lingering.length > 0 && lingering.every((s) => alive(s.pid));
+    } finally {
+      if (r) sweep(r.log, own.root); // a pid file the reaper must not read leaves the runner to this case: that is the known limit of the reaper
+    }
+    T.expect(r.rc === 2 && r.rec.error === 'spawn_failed', `want exit 2 spawn_failed, got rc=${r.rc} ${JSON.stringify(r.rec).slice(0, 200)}`);
+    T.expect(stubPids(r.log).some((s) => s.id.startsWith('lingering')), 'the stub pool did not start its runner: the case proves nothing');
+    T.expect(elapsed < STALL_BOUND_MS, `the run took ${elapsed} ms, want less than ${STALL_BOUND_MS} ms (a reaper blocked on the file never ends)`);
+    T.expect(untouched, 'the reaper used the pid file: the runner and its suite were ended although the file must not be trusted');
+  });
+}
+pidFileCase('VP-HARD-FIFO: the pid file of a hung pool is a FIFO: the reaper does not block on it, the run ends spawn_failed shortly after the pool limit', 'fifo',
+  "fs.unlinkSync(spec.pidFile); cp.spawnSync('mkfifo', [spec.pidFile]); sleep(600000);");
+pidFileCase('VP-HARD-SYMLINK: the pid file is a symlink to a valid pid list: it is not read (O_NOFOLLOW), the runner is not reaped', 'symlink',
+  "const real = spec.pidFile + '.real'; fs.writeFileSync(real, globalThis.runnerPid + '\\n'); fs.unlinkSync(spec.pidFile); fs.symlinkSync(real, spec.pidFile); sleep(600000);");
+pidFileCase('VP-HARD-BIGFILE: the pid file is over 4096 bytes (a valid pid first): it is not read, the runner is not reaped', 'bigfile',
+  "fs.unlinkSync(spec.pidFile); fs.writeFileSync(spec.pidFile, globalThis.runnerPid + '\\n' + ' '.repeat(5000)); sleep(600000);");
 
 T.finish('harden-checks');

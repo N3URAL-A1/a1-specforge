@@ -7,7 +7,7 @@
 #                        (VP-MAX, VP-ORDER-START, VP-ALONE-AFTER, VP-PAIR, VP-SAMECMD, VP-ONCE, VP-POOLDEAD, VP-GATES-FIRST, VP-PATHS-SERIAL)
 #   settle-checks.cjs    the report equals the serial report, base and retry alone, red stays red, kill switches (VP-EQUAL-*, VP-FLAKY-RED, VP-BASERED,
 #                        VP-BASE-ALONE, VP-RETRY-ALONE, VP-REAL-RED-10, VP-KILL-*, VP-ROLLBACK-1LINE, VP-LINES)
-#   harden-checks.cjs    hardening of the pool, backlog of wave 19 (VP-HARD-STALL, VP-HARD-EXIT-STATUS, VP-HARD-EXIT-SIGNAL, VP-HARD-ORPHAN, VP-HARD-SPAWNERR-FIRST, VP-HARD-REFREEZE, VP-HARD-STALL-COLUMNS, VP-HARD-FIFO):
+#   harden-checks.cjs    hardening of the pool, backlog of wave 19 (VP-HARD-STALL, VP-HARD-EXIT-STATUS, VP-HARD-EXIT-SIGNAL, VP-HARD-ORPHAN, VP-HARD-SPAWNERR-FIRST, VP-HARD-REFREEZE, VP-HARD-STALL-COLUMNS, VP-HARD-FIFO, VP-HARD-SYMLINK, VP-HARD-BIGFILE):
 #                        a stopped pool, the pool exit status, an orphaned pool, a spawnError entry of a living pool; they signal only processes they started
 # scene.cjs holds the shared helpers: a git scene with stub commands that write start and end times (no real suite is started), the child that calls
 # runVerify, the timeline maths. The four programs run side by side; the timing cases use long stub times and compare relative durations (VP-HARD-* also check an upper bound, set well above what a loaded host needs), so a loaded host does not turn them red.
@@ -15,7 +15,7 @@
 # Red against the base archive: A1_FX_SHARED=<git archive of the base>/_shared bash run-tests.sh (the tests are the new ones, the tree is the old one):
 # the library files are missing and no report has a `parallel` field, so every case that needs the pool or the field goes red.
 #
-# Mutants: M1..M24 (M1..M15 of the plan step 4, M16/M17 of the review round, M18..M21 of the hardening: M18 no SIGCONT -> VP-HARD-STALL, M19 exit status unchecked -> VP-HARD-EXIT-*, M20 no ppid interval -> VP-HARD-ORPHAN, M21 spawnError of a living pool ignored -> VP-HARD-SPAWNERR-FIRST, M22 no SIGKILL of the suite group -> VP-HARD-REFREEZE, M23 plain sum as pool limit -> VP-HARD-STALL, M24 pid file opened blocking -> VP-HARD-FIFO), one edit each on a copy of _shared, see mutants.cjs for the table (needle, edit, the case that must go red):
+# Mutants: M1..M27 (M1..M15 of the plan step 4, M16/M17 of the review round, M18..M21 of the hardening: M18 no SIGCONT -> VP-HARD-STALL, M19 exit status unchecked -> VP-HARD-EXIT-*, M20 no ppid interval -> VP-HARD-ORPHAN, M21 spawnError of a living pool ignored -> VP-HARD-SPAWNERR-FIRST, M22 no SIGKILL of the suite group -> VP-HARD-REFREEZE, M23 plain sum as pool limit -> VP-HARD-STALL, M24 pid file opened blocking -> VP-HARD-FIFO, M25 ps without -ww -> VP-HARD-STALL-COLUMNS, M26 symlink followed -> VP-HARD-SYMLINK, M27 no file/size check -> VP-HARD-BIGFILE), one edit each on a copy of _shared, see mutants.cjs for the table (needle, edit, the case that must go red):
 #   A1_VP_MUTANTS=1 bash _test-fixtures/a1-verify-parallel/run-tests.sh [M1 M2 ...]      (about 15 minutes for all, not part of the normal run)
 #   M1 head settings -> VP-HEAD-IGNORED | M2 invalid settings parallel -> VP-SET-UNKNOWNID | M3 retry in pool -> VP-RETRY-ALONE | M4 base in pool -> VP-BASE-ALONE
 #   M5 green retry replaces red -> VP-FLAKY-RED | M6 missing result passes -> VP-POOLDEAD | M7 finish order -> VP-EQUAL-GREEN | M8 unnamed joins pool -> VP-NEWSUITE-ALONE

@@ -171,8 +171,8 @@ function reapGroupRunners(pidFile, maxPids) {
   const runners = readRunnerPids(pidFile, maxPids).filter(isGroupRunner);
   if (runners.length === 0) return;
   for (const pid of runners) { signalPid(pid, 'SIGTERM'); signalPid(pid, 'SIGCONT'); }
-  const deadline = Date.now() + REAP_WAIT_MS;
-  while (Date.now() < deadline && runners.some(isGroupRunner)) sleepMs(REAP_POLL_MS);
+  const deadline = performance.now() + REAP_WAIT_MS; // a monotonic clock: a wall clock step must not shorten or stretch the wait
+  while (performance.now() < deadline && runners.some(isGroupRunner)) sleepMs(REAP_POLL_MS);
   for (const pid of runners) killRunnerTree(pid);
 }
 
