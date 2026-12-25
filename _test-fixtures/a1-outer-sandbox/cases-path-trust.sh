@@ -160,7 +160,7 @@ tw_7d
 # tw_8_run <bash snippet after sourcing both files>: a cleared environment; stdout/stderr in $CASE/out, $CASE/err
 tw_8_run() {
   env -i PATH="$OSBX_PATH" HOME="$CASE/home" LANG=C.UTF-8 TW_NODE="$RF_NODE" \
-    bash -c '. "$1"; . "$2"; '"$3" _ "$RF_SHARED/bin/outer-sandbox.sh" "$RF_SHARED/bin/outer-sandbox-report.sh" "$TW_FX" >"$CASE/out" 2>"$CASE/err"
+    bash -c '. "$1"; . "$2"; '"$1" _ "$RF_SHARED/bin/outer-sandbox.sh" "$RF_SHARED/bin/outer-sandbox-report.sh" "$TW_FX" >"$CASE/out" 2>"$CASE/err"
   RC=$?
 }
 tw_8() {
