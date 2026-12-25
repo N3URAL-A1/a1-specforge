@@ -28,6 +28,10 @@ set -u
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO_ROOT="$(cd "$SELF_DIR/../.." && pwd -P)"
 HULL_REL="_shared/bin/outer-sandbox.sh"
+# every file of the hull as the runner exports it (HULL_PATHS of _shared/lib/verify-wrapper.cjs; spec 065 wave 1 added the report helper and its modules)
+HULL_FILES=(_shared/bin/outer-sandbox.sh _shared/bin/outer-sandbox-prefix.sh _shared/bin/rm-guard.sh _shared/bin/outer-sandbox-report.sh _shared/bin/outer-bug-report.cjs
+  _shared/lib/bug-report-file.cjs _shared/lib/bug-report-git.cjs _shared/lib/path-trust.cjs _shared/lib/io-frontmatter.cjs _shared/lib/io-nested-frontmatter.cjs
+  _shared/lib/io-scalar.cjs _shared/lib/fs-safe.cjs _shared/lib/rm-guard.cjs)
 . "$SELF_DIR/../lib/tmp.sh" || exit 2
 
 # runners, relative to the clone
@@ -53,7 +57,7 @@ git -C "$EXP" checkout -q "$(git -C "$REPO_ROOT" rev-parse HEAD)" || { echo "FAI
 # the trusted base: merge-base of HEAD with origin/main of the source repo; the hull files must be the same at both (else refuse)
 MB="$(git -C "$REPO_ROOT" merge-base origin/main HEAD 2>/dev/null)" || MB=""
 if [[ -z "$MB" ]]; then echo "FAIL: no origin/main merge-base in $REPO_ROOT (git fetch origin first)" >&2; exit 2; fi
-if ! git -C "$REPO_ROOT" diff --quiet "$MB" HEAD -- _shared/bin/outer-sandbox.sh _shared/bin/outer-sandbox-prefix.sh _shared/bin/rm-guard.sh; then
+if ! git -C "$REPO_ROOT" diff --quiet "$MB" HEAD -- "${HULL_FILES[@]}"; then
   echo "FAIL: the hull files differ between the merge-base ($MB) and HEAD; this script runs only with the base hull. Run the suites by hand with a known-good hull." >&2; exit 2
 fi
 [[ -f "$EXP/_shared/a1-tools.cjs" ]] || { echo "FAIL: _shared/a1-tools.cjs missing in the clone" >&2; exit 2; }
