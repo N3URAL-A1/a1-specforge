@@ -231,8 +231,14 @@ needs07() { # <workflow> — prints "ok" or "missing: <jobs>" (or "no enforcemen
 assert_eq "R5j2 the enforcement job needs every job with a run-suites.sh --job call" "$(needs07 "$REPO_ROOT/.github/workflows/test.yml")" "ok"
 mkdir -p "$TMP07/wf"
 grep -v '^    needs:' "$REPO_ROOT/.github/workflows/test.yml" > "$TMP07/wf/no-needs.yml"
-assert_eq "R5j3 without the needs line the guard names the fixture jobs" "$(needs07 "$TMP07/wf/no-needs.yml")" "missing: fixtures-xprov fixtures-rest"
-sed 's/^    needs: .*/    needs: [fixtures-xprov]/' "$REPO_ROOT/.github/workflows/test.yml" > "$TMP07/wf/one-needs.yml"
-assert_eq "R5j4 a needs list without one fixture job names it" "$(needs07 "$TMP07/wf/one-needs.yml")" "missing: fixtures-rest"
+assert_eq "R5j3 without the needs line the guard names the fixture jobs" "$(needs07 "$TMP07/wf/no-needs.yml")" "missing: fixtures-xprov fixtures-rest fixtures-rest-b"
+# one needs list per fixture job, each without exactly that job
+one07() { # <needs list> <label> <missing job>
+  sed "s/^    needs: .*/    needs: [$1]/" "$REPO_ROOT/.github/workflows/test.yml" > "$TMP07/wf/one-needs.yml"
+  assert_eq "$2 a needs list without $3 names it" "$(needs07 "$TMP07/wf/one-needs.yml")" "missing: $3"
+}
+one07 "fixtures-rest, fixtures-rest-b" R5j4 fixtures-xprov
+one07 "fixtures-xprov, fixtures-rest-b" R5j4b fixtures-rest
+one07 "fixtures-xprov, fixtures-rest" R5j4c fixtures-rest-b
 
 a1_fx_rm_tree "$TMP07"

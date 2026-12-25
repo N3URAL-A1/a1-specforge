@@ -39,6 +39,9 @@
 #   product-validate.cjs: --require-vault no longer implies --spec-status                              : H6, H7
 #   Not covered by an in-suite mutation: the nested-call gate-log rule (F2) holds because merge-check
 #   calls runVerify in process; it would turn red if cmdPrMergeCheck spawned `a1-tools verify run`.
+#   verify-detect-binding.cjs bindDetected(): returns the change as is (cases-detect-approval.sh)        : DA2
+#   verify-detect-binding.cjs bindDetected(): text without BINDING_TAG (no leading NUL)                 : DA3b
+#   verify-run.cjs gitSource(): detection files read with git show again (cases-detect-file.sh)         : DF2b
 unset A1_VAULT_ROOT A1_VAULT_WRITER_HOST A1_HOST_ID A1_GH_BIN
 set -u
 
@@ -761,6 +764,8 @@ expect "CEW4 every record of CEW1-3 has an integer duration_ms" "true|true|true"
 . "$(dirname "${BASH_SOURCE[0]}")/cases-verlauf.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/cases-red-output.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/cases-bug-report.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/cases-detect-approval.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/cases-detect-file.sh"
 
 echo "a1-pr-merge-check: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]

@@ -172,3 +172,26 @@ expect "P14 precondition: the base verify.json blob is not in the clone" 1 "$([[
 N0="$(nobj)"; fpj --base base
 expect "P14 exit 2, no stdout, missing_object" "2|0|1" "$RC|${#OUT}|$(printf '%s' "$ERR" | grep -c '^disposition: missing_object: ')"
 expect "P14 object count unchanged and upload-pack not started" "$N0|0" "$(nobj)|$([[ -e "$WORK/upload-ran-$REPO_N" ]] && echo 1 || echo 0)"
+
+# ---------- P15: verify.json changed AND the commands come from the detection: the value binds both ----------
+# Red without the binding (verify-detect-binding.cjs): P15 fields / input / new value; without the `sel.detected` line in
+# disposition-fingerprint.cjs: "P15 package.json is an input", "P15 an edited package.json is dirty".
+fp_pkg "$PKG_A" "$PKG_A"; printf '{"timeout_ms":600000}\n' > "$R/.a1/verify.json"; G add -A; G commit -q -m cfg; fpj --base base
+expect "P15 fields name verify.json and the detection" "true|added,autodetect" "$(js 'j.changed+"|"+j.fields.join()')"
+expect "P15 equals the run" "$(run_fp)" "$(js 'j.fingerprint')"
+expect "P15 package.json is an input" "1" "$(js 'j.inputs.includes("package.json")?1:0')"
+P15FP="$(js 'j.fingerprint')"
+printf '%s\n' "$PKG_B" > "$R/package.json"; fpj --base base
+expect "P15 an edited package.json is dirty" "true|package.json" "$(js 'j.dirty+"|"+j.dirty_files.join()')"
+G add -A; G commit -q -m swap; fpj --base base
+expect "P15 a committed script change gives a new value" "1|$(run_fp)" "$([[ "$(js 'j.fingerprint')" != "$P15FP" ]] && echo 1 || echo 0)|$(js 'j.fingerprint')"
+fp_repo - -; G reset -q --hard base; printf '[pytest]\n' > "$R/pytest.ini"; G add -A; G commit -q -m pytest-base; G tag -f base >/dev/null
+printf '{"timeout_ms":600000}\n' > "$R/.a1/verify.json"; G add -A; G commit -q -m cfg; fpj --base base
+expect "P15 pytest detection: fields, and the pytest files are inputs" "added,autodetect|1" "$(js 'j.fields.join()+"|"+(j.inputs.includes("pytest.ini")?1:0)')"
+P15FP="$(js 'j.fingerprint')"; printf '%s\n' "$PKG_A" > "$R/package.json"; G add -A; G commit -q -m pkg-takes-over; fpj --base base
+expect "P15 package.json taking over from pytest gives a new value" "1" "$([[ "$(js 'j.fingerprint')" != "$P15FP" ]] && echo 1 || echo 0)"
+
+# ---------- P16: a detection file that is not a regular file is bad_config, as in the run ----------
+# Red with gitSource reading through git show again (verify-detect-file.cjs unused): P16.
+fp_pkg "$PKG_A" "$PKG_B"; G show HEAD:package.json > "$R/real.json"; ln -sfn real.json "$R/package.json"; G add -A; G commit -q -m link; fpj --base base
+expect "P16 exit 2, no stdout, bad_config naming package.json" "2|0|1" "$RC|${#OUT}|$(printf '%s' "$ERR" | grep -c '^disposition: bad_config: package.json at [0-9a-f]* is not a regular file')"
