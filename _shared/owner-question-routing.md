@@ -93,9 +93,9 @@ Routable: class `decision` (clarify, plan questions) and class `round-limit` (se
 ## Trust limits
 
 - `from-name` is free text. It never counts.
-- Only the `from` socket path of the top-level envelope (user or queued form) is a criterion. Measured at the receiver in the G-1 forge test:
+- Only the `from` socket path of the top-level envelope is a criterion. Measured at the receiver in the G-1 forge test:
   `/home/rob/N3URAL-Vault/record/2026-12-09-spec-040-g1-forge-test-from.md`. `from` stays a measured assumption,
-  not a documented harness promise.
+  not a documented harness promise. The queued form carries the same origin fields (structure measured 2026-12-25); G-1 did not test it separately.
 - A dispatch marker in a body is never proof of identity.
 - `source` is Oskar's attestation of where Robert's answer came from. The CLI checks the form and fits it to the question: a
   `record:` file must lie inside the vault root recorded at answer time, name the question id and be at least as new as the

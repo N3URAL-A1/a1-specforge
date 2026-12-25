@@ -209,6 +209,17 @@ t('queued form: a malformed line, a half last line and the limits hold', () => {
   assert.deepStrictEqual(find(f, null, null, { maxLineBytes: size - 2 }), { ok: false, reason: 'too_large' });
 });
 
+t('a missing, empty or non-string from and a wrong body type are no envelope for envelopeOf itself, in both forms', () => {
+  for (const [name, queuedEntry, userEntry] of Q.badFieldRows(QID)) {
+    assert.strictEqual(R.envelopeOf(queuedEntry), null, `queued: ${name}`);
+    assert.strictEqual(R.envelopeOf(userEntry), null, `user: ${name}`);
+  }
+});
+
+t('a valid user entry with attachment null is still accepted', () => {
+  assert.deepStrictEqual(find(rowFile('q-null', Q.userWithNullAttachment(QID))), { ok: true });
+});
+
 // ---- mutants: one production rule removed in a copy of the reader; the named row must be accepted by the copy ----
 const SOURCE = fs.readFileSync(path.join(process.env.A1_TREE, '_shared/lib/owner-transcript.cjs'), 'utf8');
 const MUTANTS = [
@@ -236,6 +247,26 @@ for (const [label, anchor, replacement, rowName] of MUTANTS) {
     assert.deepStrictEqual(mutant.findAnswer(rowFile('mr', row[1]), { from: OSKAR, qid: QID }), { ok: true });
   });
 }
+
+// these two are only visible at envelopeOf: findAnswer's later from comparison refuses the same rows
+const ENVELOPE_MUTANTS = [
+  ['from type ignored', "typeof origin.from !== 'string' || ", '', 'from a number'],
+  ['empty from accepted', " || origin.from === ''", '', 'from empty'],
+];
+
+for (const [label, anchor, replacement, rowName] of ENVELOPE_MUTANTS) {
+  t(`mutant "${label}": envelopeOf returns an envelope for the row "${rowName}" in both forms`, () => {
+    const [, ...entries] = Q.badFieldRows(QID).find(([name]) => name === rowName);
+    const mutant = mutantReader(label, anchor, replacement);
+    entries.forEach((entry) => assert.notStrictEqual(mutant.envelopeOf(entry), null));
+  });
+}
+
+t('mutant "attachment guard only checks undefined": a null attachment breaks the reader', () => {
+  const mutant = mutantReader('attachment guard', 'isObject(entry.attachment) ?', 'entry.attachment !== undefined ?');
+  const file = rowFile('mn', Q.userWithNullAttachment(QID));
+  assert.throws(() => mutant.findAnswer(file, { from: OSKAR, qid: QID }), TypeError);
+});
 
 // ---- verify level: the two reader refusals keep their own reason ----
 const V = require('./verify-lib.cjs');

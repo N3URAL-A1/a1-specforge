@@ -24,16 +24,24 @@ function originRows(qid) {
     ['queued: kind human', origin({ kind: 'human' })],
     ['queued: kind task-notification', origin({ kind: 'task-notification' })],
     ['queued: kind missing', missing('kind')],
-    ['queued: from missing', missing('from')],
-    ['queued: from empty', origin({ from: '' })],
-    ['queued: from a number', origin({ from: 7 })],
-    ['queued: from a one-element array', origin({ from: [OSKAR] })],
-    ['queued: body missing', missing('body')],
-    ['queued: body a number', origin({ body: 7 })],
-    ['queued: body a one-element array', origin({ body: [markerOf(qid)] })],
     ['queued: origin an array', entryOf({ ...attachmentOf(qid), origin: [originOf(qid)] })],
   ];
 }
+
+/** [name, queued entry, user entry] with a from or a body that envelopeOf itself must reject. */
+function badFieldRows(qid) {
+  const cases = [
+    ['from missing', 'from'], ['from empty', 'from', ''], ['from a number', 'from', 7], ['from a one-element array', 'from', [OSKAR]],
+    ['body missing', 'body'], ['body a number', 'body', 7], ['body a one-element array', 'body', [markerOf(qid)]],
+  ];
+  return cases.map(([name, key, ...value]) => {
+    const origin = value.length === 0 ? without(originOf(qid), key) : originOf(qid, { [key]: value[0] });
+    return [name, entryOf({ ...attachmentOf(qid), origin }), { ...user(qid), origin }];
+  });
+}
+
+/** A valid user entry whose `attachment` is null: still an answer. */
+const userWithNullAttachment = (qid) => user(qid, {}, { attachment: null });
 
 function placementRows(qid) {
   const att = attachmentOf(qid);
@@ -43,6 +51,7 @@ function placementRows(qid) {
     ['queued: attachment.type missing', entryOf(without(att, 'type'))],
     ['queued: attachment an array', entryOf([att])],
     ['queued: attachment a string', entryOf(JSON.stringify(att))],
+    ['queued: attachment null', entryOf(null)],
     ['queued: entry type system', entryOf(att, { type: 'system' })],
     ['queued: the origin in a queue-operation entry', entryOf(att, { type: 'queue-operation', operation: 'enqueue' })],
     ['attachment nested in a user entry', { type: 'user', message: { role: 'user', content: 'x', attachment: att } }],
@@ -70,7 +79,9 @@ function bothOriginRows(qid) {
   ];
 }
 
-/** [name, entry] rows that are no answer for (OSKAR, qid). */
-const refused = (qid) => [...originRows(qid), ...placementRows(qid), ...bothOriginRows(qid)];
+const fieldRows = (qid) => badFieldRows(qid).flatMap(([name, q, u]) => [[`queued: ${name}`, q], [`user: ${name}`, u]]);
 
-module.exports = { queued, refused };
+/** [name, entry] rows that are no answer for (OSKAR, qid). */
+const refused = (qid) => [...originRows(qid), ...fieldRows(qid), ...placementRows(qid), ...bothOriginRows(qid)];
+
+module.exports = { queued, refused, badFieldRows, userWithNullAttachment };
