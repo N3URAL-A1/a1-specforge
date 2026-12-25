@@ -71,7 +71,7 @@ fi
 ## 5.3 Merge check (FR-036, FR-037)
 
 Add `--bug <fix-report-id>` for a test that is red on head AND base and has an a1-fix report (`base_red_unreported` otherwise).
-The report must be a real a1-fix report (frontmatter `type: bug-report`, `bug_slug`, `status`) in the vault or committed at the base.
+The report must be a real a1-fix report (frontmatter `type: bug-report`, `bug_slug`, `status`) in the vault or committed at the base. In the outer sandbox the vault is not visible (a vault inside the repo is never read): 1. put the report on the base as `.a1/fixes/<id>.md` through its own small PR; 2. merge the base into the PR branch and push (the report is read at the merge base); 3. run with `--bug <id>`.
 One `--bug` clears every base-red id; required checks red on head are never compared with the base.
 `head_mismatch` means the local checkout is not the PR head on a clean tree: push or check out the PR head, then run again.
 Four findings block, because a config or a deleted suite can switch checks off. No flag clears any; only a second reviewer does:
@@ -97,11 +97,13 @@ node -e 'const os=require("os");const l=os.loadavg()[1],n=os.cpus().length;conso
 
 Preflight, before the long run (each miss costs a full re-run of 10+ minutes; run only the lines that apply):
 
-- A suite that is red on base and has an a1-fix report: pass `--bug <report-id>` on the first run. The id is the report's file stem `<YYYY-MM-DD>-<bug-slug><suffix>` (vault `project/<slug>/fixes/<id>.md` or `.a1/fixes/<id>.md` committed at base; a report added by the PR branch does not count). With `ci_evidence` configured, also pass `--no-ci-evidence`.
-- A config change (the first PR that adds `.a1/verify.json` reports `verify_config_first` and `suites.config_changed.hint`; every other change `verify_config_changed`) or a `skip_increase` stops the first run: the fingerprint comes from its report. Expect it: add the disposition, have Reinhard review it in the same round, commit and push, run once more.
+- A suite that is red on base and has an a1-fix report: pass `--bug <report-id>` on the first run. The id is the report's file stem `<YYYY-MM-DD>-<bug-slug><suffix>` (vault `project/<slug>/fixes/<id>.md` or `.a1/fixes/<id>.md` committed at base; a report added by the PR branch does not count; in the outer sandbox only the base one: 1. put the report on the base as `.a1/fixes/<id>.md` through its own small PR; 2. merge the base into the PR branch and push (the report is read at the merge base); 3. run with `--bug <id>`.). With `ci_evidence` configured, also pass `--no-ci-evidence`.
+- A config change (the first PR that adds `.a1/verify.json` reports `verify_config_first` and `suites.config_changed.hint`; every other change `verify_config_changed`) or a `skip_increase` stops the first run: the fingerprint comes from its report (for `verify.json` also before it: `a1-tools disposition fingerprint --kind config_change --base <ref>`, `<ref>` = the PR's base branch; the reviewer runs it himself and reads the diff `merge_base..head` of `inputs[]`; the value covers the head content, does not bind the base and is the local suite run's: with `ci_evidence` the merge check may report no config change). Expect it: add the disposition, have Reinhard review it in the same round, commit and push, run once more.
 - Push first, so the head matches (`gh pr view <n> --json headRefOid`).
 - A suite that needs `.git` must tolerate the base run from a `git archive` snapshot (no `.git`); a split suite moves a known base-red case to a new id, so name it in the report.
 - Never redirect stderr into an unset variable (`2>"$TMPDIR/x"`); guard the path first.
+
+A bare run (no hull, `A1_OUTER_SANDBOX` unset) is refused with `destructive_tests_bare` when base or head holds unguarded destructive test code (spec 058). Run `verify destructive-check` in the same environment as `pr merge-check` below; on exit 1 start `pr merge-check` through the hull (ai-harness `testlib/hull-merge-check.sh`), never by setting the variable by hand.
 
 On a host new to this project, run the host check of a1-new-feature `workflows/06-verify.md` Step 0.6 first (owner of that check).
 
@@ -110,6 +112,8 @@ node <repo>/_shared/a1-tools.cjs workflow budget --base "$(git merge-base origin
 if [ "$RC" -ne 0 ]; then echo "STOP: workflow budget exit=$RC (1 = a skill over budget or a raised entry without a budget-raise: trailer, 2 = base not resolvable), no merge"; exit "$RC"; fi
 node <repo>/_shared/a1-tools.cjs test-fidelity --diff-base "$(git merge-base origin/<base> HEAD)" --phase pr-<n>; RC=$?
 if [ "$RC" -ne 0 ]; then echo "STOP: test-fidelity exit=$RC, no merge. Read status: findings -> findings[] (rule, file, line); no_scan -> hint and test_like."; exit "$RC"; fi
+node <repo>/_shared/a1-tools.cjs verify destructive-check --base origin/<base> --pr <n> --phase pr-<n>; RC=$?
+if [ "$RC" -ne 0 ]; then echo "STOP: verify destructive-check exit=$RC, no merge. 1 = unguarded code found, start 'pr merge-check' through the hull; 2 = read the reason in the output."; exit "$RC"; fi
 node <repo>/_shared/a1-tools.cjs pr merge-check --pr <n> --phase pr-<n>; RC=$?
 if [ "$RC" -ne 0 ]; then echo "STOP: pr merge-check exit=$RC, no merge. Read reasons[] on stdout."; exit "$RC"; fi
 ```
@@ -207,40 +211,28 @@ case "$ISSUES" in
 esac
 (cd "<repo_root>" && node <repo>/_shared/a1-tools.cjs feature close --check-only --by "$SPEC_ID" --pr <n> $ISSUES_ARG); RC=$?
 if [ "$RC" -ne 0 ]; then echo "STOP: feature close --check-only exit=$RC, no remote delete, no close-out"; exit "$RC"; fi
-STATE="$(gh pr view <n> --json state --jq .state)"; RC=$?
-if [ "$RC" -ne 0 ]; then echo "STOP: gh pr view exit=$RC, no close-out"; exit "$RC"; fi
-BRANCH="$(gh pr view <n> --json headRefName --jq .headRefName)"; RC=$?
-if [ "$RC" -ne 0 ]; then echo "STOP: gh pr view exit=$RC, no close-out"; exit "$RC"; fi
-OID="$(gh pr view <n> --json headRefOid --jq .headRefOid)"; RC=$?
-if [ "$RC" -ne 0 ]; then echo "STOP: gh pr view exit=$RC, no close-out"; exit "$RC"; fi
-FORK="$(gh pr view <n> --json isCrossRepository --jq .isCrossRepository)"; RC=$?
-if [ "$RC" -ne 0 ]; then echo "STOP: gh pr view exit=$RC, no close-out"; exit "$RC"; fi
-case "$BRANCH" in -*) echo "STOP: bad branch name, no close-out"; exit 2 ;; esac
-git check-ref-format "refs/heads/$BRANCH" >/dev/null; RC=$?
-if [ "$RC" -ne 0 ]; then echo "STOP: bad branch name, no close-out"; exit 2; fi
-REMOTE_OID="$(git -C "<repo_root>" ls-remote --heads origin "refs/heads/$BRANCH" | awk '{print $1}')"
-if [ "$STATE" = MERGED ] && [ -n "$REMOTE_OID" ]; then
-  if [ "$FORK" != false ]; then echo "WARN: PR head is not in this repository (fork), remote delete skipped"
-  elif [ "$REMOTE_OID" != "$OID" ]; then echo "WARN: origin has $BRANCH at $REMOTE_OID but the merged PR head was $OID, remote delete skipped"
-  else
-    git -C "<repo_root>" push --force-with-lease="refs/heads/$BRANCH:$OID" origin --delete "refs/heads/$BRANCH"; RC=$?
-    if [ "$RC" -ne 0 ]; then echo "STOP: remote branch delete exit=$RC, no close-out"; exit "$RC"; fi
-  fi
-fi
+BD="$(cd "<repo_root>" && node <repo>/_shared/a1-tools.cjs pr branch-delete --pr <n> --project "<repo_root>")"; RC=$?
+case "$RC:$BD" in
+  0:*) ;;
+  1:*'"reason":"fork"'*|1:*'"reason":"branch_moved"'*) echo "WARN: remote branch left as it is, close-out goes on: $BD" ;;
+  *) echo "STOP: pr branch-delete exit=$RC $BD, no close-out"; exit "$RC" ;;
+esac
 (cd "<repo_root>" && node <repo>/_shared/a1-tools.cjs feature close --by "$SPEC_ID" --pr <n> $ISSUES_ARG); RC=$?
 if [ "$RC" -ne 0 ]; then echo "STOP: feature close exit=$RC"; exit "$RC"; fi
 ```
 
 The block first runs `feature close --check-only` (the refusals that change nothing: spec file, PR MERGED, branch name, worktree match), so a refusal
 stops the run before the remote delete; a dirty worktree is only found at the worktree exit, after the delete (the delete is of a merged PR's own branch and is
-what `a1-worktree` 03-exit Step 4.5 allows anyway). The remote delete runs only for a MERGED PR from this repository (`isCrossRepository` is `false`) whose
-`headRefOid` equals the tip `ls-remote` shows (a branch that moved after the merge is left, with a WARN) and carries a lease on that tip; `feature close` itself
+what `a1-worktree` 03-exit Step 4.5 allows anyway). The remote delete is one call of the helper `pr branch-delete --pr <n> --project <repo_root>`
+(FR-026): it proves the PR MERGED, from this repository and the branch neither the base nor the default branch, reads the tip, and deletes with a lease on the
+merged `headRefOid`. Exit 0 (`deleted` or `already_gone`) goes on. Exit 1 with reason `fork` or `branch_moved` (a branch that moved after the merge is left) is a WARN
+and the close-out goes on; every other exit stops the run before `feature close`. `feature close` itself
 refuses while the remote branch exists or the PR is not MERGED. It exits the worktree (plain `discard`), advances `merge` and `origin-cleanup`, releases the
 scope, advances `docs/product` to `done` (when it lists the id) and sets the spec `done`; a second call is a no-op. When its output names `reservations_commit_pending` or `product_commit_pending`, commit `.a1/reservations.json` and the `docs/product` paths listed there (review the list first: it holds every changed or untracked docs/product path) on the
 primary checkout's `main` and push it as the finish step of `_shared/push-cadence.md` P3 (protected `main`: chore PR `chore/<spec-id>-finish`, then the
 reset/rebase rule there). `feature close` commits nothing itself. The orchestrator strips all newlines from the spec id before it substitutes it; the block repeats the check (`none` and an unreplaced `<...>` are a SKIP, decided first).
 
-4. `a1-worktree` exit `discard`, then origin cleanup (03-exit Step 4.5 deletes the remote branch). Both need no
+4. `a1-worktree` exit `discard`, then origin cleanup (03-exit Step 4.5 deletes the remote branch through `pr branch-delete`, the one delete path). Both need no
    confirmation when the PR is merged and a plain `discard` (no `--force-discard`) passes: the CLI verifies the
    branch content is on `origin/<base>` and the tree is clean (03-exit Step 4). If it refuses, confirm. Only for callers without a spec id; with one, item 3 (`feature close`) already did this. If `.a1/reservations.json` holds an a1-execute phase claim (Isolation Gate step 1), run `code-scope release --by <that id>` after the merge (that id = the entry whose `paths` equal the merged phase's PLAN.md `code_scope`; in doubt, report instead of releasing) and commit/push it as the P3 finish step.
 5. The caller's remaining stages are done by `feature close` (item 3).

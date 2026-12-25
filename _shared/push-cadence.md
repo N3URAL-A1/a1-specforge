@@ -77,7 +77,7 @@ else a fresh run).
 - A chore PR that touches only `docs/product/**` or `.a1/*` shared state needs
   only the lint/validator for those files (e.g. `product validate`).
 - Exempt from P2: the one-time bootstrap push of a new repo (`a1-new-project`)
-  and `git push origin --delete <branch>` (`a1-worktree` origin cleanup).
+  and the delete of a merged PR's remote branch, which runs only as `pr branch-delete` (the one delete path, `a1-worktree` origin cleanup; no raw delete).
 
 ## P3 — Shared-state pushes, batched per session step
 

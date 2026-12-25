@@ -3,7 +3,7 @@
 // Help text of `pr merge-check` (spec 017 FR-036/FR-037). Kept out of help.cjs (size).
 const { OUTER_SANDBOX_HELP } = require('./help-verify.cjs');
 
-const MERGE_CHECK_HELP = `  a1-tools pr merge-check --pr <n> [--base <ref>] [--bug <fix-report-id>] [--project <dir>] [--slug <project>] [--no-ci-evidence] [--known-good-hull <file>]
+const MERGE_CHECK_HELP = `  a1-tools pr merge-check --pr <n> [--base <ref>] [--bug <fix-report-id>] [--project <dir>] [--slug <project>] [--no-ci-evidence] [--serial-suites] [--known-good-hull <file>]
                   Spec 017-enforced-self-checks. The last check before \`gh pr merge\`. Runs the suites on head and on the
                   merge-base of <ref> (verify run --base --no-cache: a result cache is never trusted), reads \`gh pr checks <n> --required\` (binary
                   seam A1_GH_BIN; an override is announced on stderr and reported as gh_bin: "override"), compares
@@ -18,7 +18,7 @@ const MERGE_CHECK_HELP = `  a1-tools pr merge-check --pr <n> [--base <ref>] [--b
                   unlisted job, a config or path change, a base without the same ci_evidence, --no-ci-evidence or an A1_GH_BIN override
                   fall back to the local run. The shortcut exists only for plans without a counting reporter (every command reporter none): skip_increase,
                   zero_tests, implausible_crash, retry and the --bug path are verdicts of the local run (why: counting_reporter); a base-red suite cleared with --bug
-                  needs --no-ci-evidence (CI red stays ci_check_red). --no-ci-evidence does not parse ci_evidence at all.
+                  needs --no-ci-evidence (CI red stays ci_check_red). --no-ci-evidence does not parse ci_evidence at all. --serial-suites runs the first runs one after the other for this call (spec 059 FR-036; suites.parallel {workers, used, reason} names serial_requested). It applies to the lazy path without the base runner only: on the runner path it has no effect and no suites.parallel field is written. The key "parallel" of .a1/verify.json ({workers: 1..6, pool: [command ids], never_together: [[id, id], ...]}) is read from the BASE commit only, never from the head; settings_missing (no key) and settings_invalid (wrong shape or unknown id) give a serial run, named in suites.parallel.reason; --serial-suites or workers 1 switch it off.
                   The report carries ci_evidence {used, why, checks}.
                   Whenever the CI is no evidence (--no-ci-evidence, or the evidence is not usable; the real-hull cases are named SKIPs in CI, so CI proves nothing
                   about them) the PR must still not have a red CI, with or without --known-good-hull: besides the required checks, ALL checks of the PR head are read
@@ -62,13 +62,24 @@ const MERGE_CHECK_HELP = `  a1-tools pr merge-check --pr <n> [--base <ref>] [--b
                   needs_hull {reason, commands[], hint} (spec 047): a command without a wrapper or per-command hull exited 98 (a sandbox guard refused to run) while the checker has no A1_OUTER_SANDBOX=1; commands[] holds the sorted unique ids and the hint says to start the check through _shared/bin/outer-sandbox.sh (A1_OUTER_GH=1 A1_OUTER_NETWORK=1 bash <a1-specforge>/_shared/bin/outer-sandbox.sh <worktree> --ro-path <a1-specforge> -- node <a1-specforge>/_shared/a1-tools.cjs pr merge-check --pr <n>; own, reviewed code only, because A1_OUTER_GH=1 exposes the gh token to the suites). Exit 1; it is never cleared by --bug, env_red or a disposition, and its ids never appear in suite_red_on_head failed[] or causes, base_red_unreported or bug_unresolved.
                   --bug <id>: a test red on head AND base needs an a1-fix report (frontmatter type: bug-report, bug_slug, status) in the
                   vault (project/<slug>/fixes/<id>.md) or committed at the base (.a1/fixes/<id>.md); a report the branch adds does not count.
+                  A vault on disk is not read when its path (as given or resolved) lies in the checked repository (any work tree or the git dir), when a link on the
+                  way to the report passes through it, or when A1_VAULT_ROOT is unset (repo-local .a1/learnings): only the base counts, .a1/fixes/<id>.md or
+                  .a1/learnings/project/<slug>/fixes/<id>.md. A report file with more than one hard link does not count. A place that cannot be determined
+                  (one stderr line names the cause; git older than 2.36 is such a case) is read from the base only. An explicit A1_VAULT_ROOT into another
+                  clone is the caller's decision. <slug> is --slug, else ROADMAP.md project at the base, else the directory name. The report source is decided
+                  before any suite runs. In the outer sandbox the real vault is not visible: 1. put the report on the base as .a1/fixes/<id>.md through its
+                  own small PR; 2. merge the base into the PR branch and push (the report is read at the merge base); 3. run with --bug <id>.
+                  With --bug the report carries bug {id, slug, source} with source vault, base:.a1/fixes, base:.a1/learnings or null.
                   One --bug clears ALL base-red ids of the run, it is not matched per id. Required checks that are red on head are never
                   compared with the base: a required check red on both sides still blocks.
                   Clearing verify_config_changed / suite_removed / fidelity_config_changed / probes_config_changed: no flag exists. Run \`disposition add --kind config_change
-                  --fingerprint <fp> --reason <why> --by <you>\` (fp = suites.config_changed.fingerprint or suites.suite_removed.fingerprint for verify.json, the
+                  --fingerprint <fp> --reason <why> --by <you>\` (fp = suites.config_changed.fingerprint (before a run: \`disposition fingerprint --kind config_change --base <ref>\`) or suites.suite_removed.fingerprint for verify.json, the
                   fingerprint of the fidelity_config_changed or probes_config_changed reason for those files), have a second reviewer run \`disposition review <fp> --verdict upheld --by <reviewer>\`,
                   commit and push .a1/dispositions.json, run the merge check again. The fingerprint covers the exact head content: change the
                   config again and the verdict no longer matches.
+                  When the merge-base or the head takes its commands from the detection (package.json scripts, pytest files), suites.config_changed also binds the detected commands of both trees
+                  (fields holds autodetect): a later change of a detected command needs a new verdict. This applies only when .a1/verify.json itself changed; approvals of such a change recorded before
+                  this rule no longer match and must be reviewed again. An unreadable package.json at the merge-base is exit 2 bad_config and must be repaired in a PR of its own first.
                   Test-sandbox wrapper (spec 037): when the base .a1/verify.json declares a wrapper every command runs behind it on both sides (see verify run). Exit 2 errors wrapper_missing,
                   wrapper_required, wrapper_unavailable and wrapper_refused stop the check before or at the first command; nothing runs bare. suite_red_on_head may carry the causes
                   wrapper_files_changed (a wrapper file changed: a guard_paths file or a file below the wrapper dir; suites.wrapper_files {paths, fingerprint, dispositioned}; cleared only by a committed, upheld,

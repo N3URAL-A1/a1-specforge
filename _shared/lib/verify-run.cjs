@@ -24,9 +24,13 @@ const affectedLib = require('./verify-affected.cjs');
 const lockLib = require('./verify-lock.cjs');
 const runnerLib = require('./verify-runner-path.cjs');
 const W = require('./verify-wrapper.cjs');
+const vdest = require('./verify-destructive.cjs'); // spec 058: the pre-spawn gate destructive-test-sandbox-gate
+const { bindDetected } = require('./verify-detect-binding.cjs');
 const { redOutput } = require('./verify-red-output.cjs');
+const vp = require('./verify-parallel.cjs'); // spec 059 wave 19: parallel first runs of the lazy path (hook in lazyHeadSide)
 
 const { VerifyError } = vb;
+const detectFile = require('./verify-detect-file.cjs');
 
 const DEFAULT_TIMEOUT_MS = 15 * 60 * 1000;
 const MAX_TIMEOUT_MS = 24 * 60 * 60 * 1000;
@@ -155,12 +159,13 @@ function fsSource(project) {
   return { ref: 'HEAD', has: (n) => fs.existsSync(path.join(project, n)), readJson: (n) => readJsonFile(path.join(project, n), n) };
 }
 
-function gitSource(project, sha) {
+function gitSource(project, sha, onRead = () => {}) {
   return {
     ref: sha,
-    has: (n) => vb.gitPinned(project, ['cat-file', '-e', `${sha}:${n}`]) !== null,
+    has: (n) => { onRead(sha, n); return detectFile.detectionBlob(project, sha, n) !== null; },
     readJson: (n) => {
-      const text = vb.gitPinned(project, ['show', `${sha}:${n}`]);
+      onRead(sha, n);
+      const text = detectFile.detectionText(project, sha, n);
       if (text === null) return null;
       if (Buffer.byteLength(text) > MAX_CONFIG_BYTES) throw new VerifyError('bad_config', `${n} at ${sha.slice(0, 12)} is larger than 1 MiB`);
       try { return JSON.parse(text); } catch (e) { throw new VerifyError('bad_config', `${n} at ${sha.slice(0, 12)} is not valid JSON: ${e.message}`); }
@@ -312,7 +317,7 @@ function isBareRun(cmd, env) {
  * commit in cmd.wrapper.source), created before and removed after every spawn: first run, retry and each following command get
  * their own. The writable snapshot (cwd) never holds the code that confines the payload.
  */
-function runCommand(cmd, cwd, tmp, label, env) {
+function runCommand(cmd, cwd, tmp, label, env, ready = null) { // ready: the raw group-runner result of a first run the pool already did (verify-parallel.cjs)
   const rwDir = cmd.hull ? W.hullScratch(tmp, label) : null; // spec 043 FR-015: the report file of a hull command lives in a scratch dir bound read-write into the hull
   const reportFile = rwDir ? path.join(rwDir, 'report') : path.join(tmp, `report-${label}`);
   const stdoutFile = path.join(tmp, `stdout-${label}`);
@@ -327,7 +332,7 @@ function runCommand(cmd, cwd, tmp, label, env) {
     const inner = W.wrapArgv(cmd.wrapper || null, rep.injectFlags(cmd.kind, cmd.argv, reportFile, cmd.viaScript), ex ? ex.root : undefined); // spec 037 FR-003: the wrapper prefix is added last, after the reporter flags
     const argv = cmd.hull ? W.hullArgv(hx ? { ...cmd, hull: { ...cmd.hull, bin: hx.bin } } : cmd, cwd, ex ? ex.root : null, rwDir, inner) : inner; // spec 043 FR-018: [hull..., --, ...wrapper.argv, --, ...argv]
     noteSpawn(label, cmd.id);
-    r = spawnGroup(argv, cwd, stdoutFile, cmd.timeoutMs, cmd.hull ? W.hullEnv(env, cmd) : env, errFile, cmd.hull ? W.hullTermGraceMs() : 0);
+    r = ready || spawnGroup(argv, cwd, stdoutFile, cmd.timeoutMs, cmd.hull ? W.hullEnv(env, cmd) : env, errFile, cmd.hull ? W.hullTermGraceMs() : 0);
   } finally {
     if (hx) { try { hx.release(); } catch (e) { discardError = discardError || e; } }
     if (ex) { try { ex.release(); } catch (e) { discardError = e; } } // a spawn failure keeps its own error; a failed discard alone is reported below
@@ -335,7 +340,7 @@ function runCommand(cmd, cwd, tmp, label, env) {
   if (discardError) throw new VerifyError('wrapper_unavailable', `cannot remove the wrapper export of command ${JSON.stringify(String(cmd.id).slice(0, 120))} (${discardError.code || discardError.message}); stopping`);
   W.assertHullRan(cmd, r, cmd.hull ? W.readHead(errFile) : ''); // spec 043 FR-017: exit 97 or 99 of the hull, before the wrapper's own mapping; never a retry or a bare run
   W.assertWrapperRan(cmd, r); // spec 037 FR-006: before the generic spawn_failed, and never a retry or a bare run
-  const durationMs = Math.round(Number(process.hrtime.bigint() - t0) / 1e6);
+  const durationMs = typeof r.durationMs === 'number' ? r.durationMs : Math.round(Number(process.hrtime.bigint() - t0) / 1e6);
   // FR-041: a command that cannot start (unknown runner) is an error of the tool, never a verdict.
   if (r.spawnError === true) throw new VerifyError('spawn_failed', `cannot start ${JSON.stringify(cmd.argv.join(' ').slice(0, 200))} (unknown runner or not executable) in ${path.basename(cwd)}`);
   const counts = rep.parseReport(cmd.kind, readCapped(reportFile, false), cmd.kind === 'node-test' ? readCapped(stdoutFile, true) : null, cwd);
@@ -453,7 +458,8 @@ function runHeadSide(project, plan, head, hash, ctx) {
  * @returns {{settled: object[], cache: string, base: object|null, baseMs: number|null, baseRan: string[]}}
  */
 function lazyHeadSide(project, basePlan, headPlan, baseSha, ctx) {
-  const firsts = headPlan.commands.map((c, i) => runCommand(c, ctx.cwd, ctx.tmp, `h${i}`, ctx.env));
+  const par = vp.firstRuns(project, basePlan, headPlan, baseSha, ctx); // spec 059 wave 19: the pool commands' first runs side by side; every other command runs below, alone, as before
+  const firsts = headPlan.commands.map((c, i) => runCommand(c, ctx.cwd, ctx.tmp, `h${i}`, ctx.env, par.raws[i]));
   const finished = firsts.map((raw) => finishCommand(raw, ctx.touches));
   const red = new Set(headPlan.commands.filter((c, i) => finished[i].reason !== null).map((c) => c.id));
   const need = basePlan.commands.filter((c) => red.has(c.id) || c.kind !== 'none');
@@ -466,7 +472,7 @@ function lazyHeadSide(project, basePlan, headPlan, baseSha, ctx) {
     const done = vb.settle(finished[i], retry, base ? (base.ids.get(c.id) || new Set()) : new Set(), headPlan.flakyBase);
     return { ...done, duration_ms: typeof firsts[i].duration_ms === 'number' ? firsts[i].duration_ms : null, retry_duration_ms: retryRaw && typeof retryRaw.duration_ms === 'number' ? retryRaw.duration_ms : null };
   });
-  return { settled, cache: 'off', base, baseMs, baseRan: need.filter((c) => !c.file || vb.gitPinned(project, ['cat-file', '-e', `${baseSha}:${c.file}`]) !== null).map((c) => c.id) };   // same present-at-base rule as the runner path (a file absent at base did not run)
+  return { settled, cache: 'off', parallel: par.info, base, baseMs, baseRan: need.filter((c) => !c.file || vb.gitPinned(project, ['cat-file', '-e', `${baseSha}:${c.file}`]) !== null).map((c) => c.id) };   // same present-at-base rule as the runner path (a file absent at base did not run)
 }
 
 const sideRecord = (ids, res) => ({ requested: ids.length, exit: res.exit, ms: res.ms, lock_wait_ms: res.lockWaitMs, checks_skipped: res.checksSkipped, summary_notes: res.summaryNotes });
@@ -583,36 +589,39 @@ function baseConfigGuard(project, baseSha, headSha_) {
  * Base resolves none (no verify.json, nothing autodetectable): the HEAD set runs, there is nothing to compare against,
  * and the change is forced because the PR itself supplies what judges it.
  * Spec 037: a base without any wrapper and a head that declares one is the bootstrap branch (`bootstrap: true`, base side skipped).
- * @returns {{plan: object, compareBase: boolean, bootstrap?: boolean, change: {fields: string[], fingerprint: string}|null}}
+ * @returns {{plan: object, compareBase: boolean, bootstrap?: boolean, detected?: boolean (value depends on the detection files), change: {fields: string[], fingerprint: string}|null}}
  */
-function selectBasePlan(project, baseSha, headSha_, guard, hostCtx) {
-  const baseSrc = gitSource(project, baseSha);
-  const headSrc = gitSource(project, headSha_);
+function selectBasePlan(project, baseSha, headSha_, guard, hostCtx, onRead) { // onRead(sha, name): every file the detection looks at
+  const baseSrc = gitSource(project, baseSha, onRead);
+  const headSrc = gitSource(project, headSha_, onRead);
   let basePlan = null;
   try { basePlan = resolveCommands(project, guard.base, baseSrc, hostCtx); } catch (e) {
     if (!(e instanceof VerifyError) || e.reason !== 'no_test_command') throw e;
   }
   const baseDeclares = W.wrapperPolicy(guard.base).declared;
   const forced = (commands) => ({ fields: ['commands'], fingerprint: fingerprintOf(vb.CONFIG_RULE, vb.CONFIG_FILE, detectSignature(commands)) });
+  const bind = (resolveHead) => bindDetected(guard.change, { basePlan, resolveHead, signatures: () => [baseSrc, headSrc].map((s) => detectSignature(autodetect(s))), emptySignature: detectSignature([]) });
   if (!baseDeclares && W.wrapperPolicy(guard.head).declared) {
     // spec 037 FR-012, the sole exception to base-only: the base declares no wrapper at all, so the PR supplies it. The base side is
     // not run (it would run bare), the head set runs with the head's wrapper, and the change is forced like any first config.
     const plan = resolveCommands(project, guard.head, headSrc, hostCtx);
-    const change = guard.change || forced(plan.commands);
+    const bound = bind(() => plan);
+    const change = bound.change || forced(plan.commands);
     // the disposition the bootstrap needs covers the content of the head's wrapper files as well (a later swap invalidates it)
-    return { plan, compareBase: false, bootstrap: true, change: { ...change, fingerprint: W.bootstrapFingerprint(project, headSha_, plan.wrapperPolicy, change.fingerprint) } };
+    return { plan, compareBase: false, bootstrap: true, detected: bound.detected, change: { ...change, fingerprint: W.bootstrapFingerprint(project, headSha_, plan.wrapperPolicy, change.fingerprint) } };
   }
   if (basePlan === null) {
     if (baseDeclares) throw new VerifyError('wrapper_missing', 'the merge-base .a1/verify.json declares a wrapper but resolves no command set; the head commands have no base wrapper to run under');
     const plan = resolveCommands(project, guard.head, headSrc, hostCtx);
-    return { plan, compareBase: false, change: guard.change || forced(plan.commands) };
+    const bound = bind(() => plan);
+    return { plan, compareBase: false, detected: bound.detected, change: bound.change || forced(plan.commands) };
   }
   if (guard.change === null && basePlan.source !== 'verify.json') {
     const headAuto = autodetect(headSrc);
     const sig = detectSignature(headAuto);
     if (sig !== detectSignature(autodetect(baseSrc))) return { plan: basePlan, compareBase: true, change: { fields: ['autodetect'], fingerprint: fingerprintOf(vb.CONFIG_RULE, vb.CONFIG_FILE, sig) } };
   }
-  return { plan: basePlan, compareBase: true, change: guard.change };
+  return { plan: basePlan, compareBase: true, ...bind(() => resolveCommands(project, guard.head, headSrc, null)) };
 }
 
 function withReasons(v, extra) {
@@ -659,6 +668,8 @@ const pairs = (commands, key) => commands.flatMap((c) => c[key].map((id) => ({ c
  * @param {{project:string, base?:string, affected?:boolean (run the measured subset, spec 027 FR-006; never with base), timeoutMs?:number, noCache?:boolean, lazyBase?:boolean (merge-check only; needs noCache and base, spec 027 FR-011), runner?:boolean (lazy path only: run suites through the base runner, FR-013), host?:{platform?:string, probeTimeoutMs?:number, spawn?:Function}}} opts host: test injection of the platform / probe;
  *   noCache: never read or write the
  *   sha + command-hash result cache (merge-check sets it: a cache file is writable by the code under test)
+ * Spec 058: `destructiveOnly: true` (the preflight `verify destructive-check`) returns `{ destructive: <gate result> }` right after the gate call, before the
+ *   lock, the tmp dir and every spawn; any earlier assert (wrapper_required, env_missing, ...) still throws, so the preflight and the run share one prelude.
  * @returns {object} the verify_run record; throws VerifyError (exit 2)
  */
 function runVerify(opts) {
@@ -671,7 +682,7 @@ function runVerify(opts) {
   if (opts.base !== undefined && head === null) throw new VerifyError('base_unresolved', '--base needs a git repository with a commit');
   const baseSha = head ? resolveBase(project, opts.base) : null;
   const cfgGuard = opts.base !== undefined ? baseConfigGuard(project, baseSha, head) : null;
-  const hostCtx = { ...(opts.host || {}), cwd: project, memo: new Map() }; // one probe per distinct argv[0] per run
+  const hostCtx = vdest.probeHost(opts, project, runVerify, statusPaths); // one probe per distinct argv[0] per run, after the gate for project files
   const sel = cfgGuard ? selectBasePlan(project, baseSha, head, cfgGuard, hostCtx) : { plan: resolveCommands(project, undefined, undefined, hostCtx), compareBase: false, change: null };
   const plan = sel.plan;
   // spec 043 FR-011: outer_sandbox comes from the merge-base commit only (never the worktree file); a head that adds one is the bootstrap case
@@ -697,6 +708,12 @@ function runVerify(opts) {
   W.assertClosed(plan.wrapperPolicy, [...timed.commands, ...headTimed.commands]); // spec 037 FR-004, FR-011: before any spawn, before the lock
   W.assertHullClosed(outer, [...timed.commands, ...headTimed.commands]); // spec 043 FR-015: required and a command without the hull: outer_sandbox_required, nothing started
   if (plan.wrapperPolicy.declared) W.assertSource(project, wrapperSha, plan.wrapperPolicy); // the dirs exist as trees at the export commit, no escaping link, no snapshot entry
+  // Spec 058 (feature 065): a run with any bare command stops, before the lock, the tmp dir and every spawn, when the test code of a side that
+  // will run holds an unguarded destructive pattern (or cannot be scanned). The same call answers the preflight `verify destructive-check`.
+  const dgPlan = { project, baseSha, head, live: opts.base === undefined, baseCommands: timed.commands, headCommands: headTimed.commands };
+  const destructive = vdest.destructiveGate(dgPlan, sel, process.env, { isBareRun });
+  if (opts.destructiveOnly === true) return { destructive };
+  if (destructive.refuse) throw new VerifyError(destructive.reason, destructive.message.slice(destructive.reason.length + 2)); // the reason prefix of the message is dropped: the callers print `<reason>: <message>`
   // Spec 037 review fix: what the run is judged by is known before the first spawn (it needs only git). A wrapper script is
   // executed from the snapshot of the side it runs on, so a changed one must never act before a disposition covers it.
   const firstConfig = cfgGuard !== null && cfgGuard.base === null && cfgGuard.head !== null;
@@ -727,8 +744,8 @@ function runVerify(opts) {
     let sides;
     if (lazy) {
       const tHead = process.hrtime.bigint();
-      const lz = selectSides(project, timed, headTimed, baseSha, head, { tmp, touches, env: runEnv, envSuite: suiteEnv(runEnv), useRunner: opts.runner === true, lockWaitMs: lock.waitedMs });
-      sides = { base: lz.base, side: lz, baseMs: lz.baseMs, headMs: msSince(tHead) - (lz.baseMs || 0), baseRan: lz.baseRan, runner: lz.runner || null, runnerWaitMs: lz.runnerWaitMs || 0 };
+      const lz = selectSides(project, timed, headTimed, baseSha, head, { tmp, touches, env: runEnv, envSuite: suiteEnv(runEnv), useRunner: opts.runner === true, lockWaitMs: lock.waitedMs, serialSuites: opts.serialSuites === true });
+      sides = { base: lz.base, side: lz, baseMs: lz.baseMs, headMs: msSince(tHead) - (lz.baseMs || 0), baseRan: lz.baseRan, runner: lz.runner || null, runnerWaitMs: lz.runnerWaitMs || 0, parallel: lz.parallel || null };
     } else {
       sides = eagerSides(project, timed, headTimed, { compareBase: sel.compareBase, baseSha, baseHash, head, hash, withBase: opts.base !== undefined }, { tmp, touches, noCache, env: runEnv });
     }
@@ -749,7 +766,7 @@ function runVerify(opts) {
       cache: { head: side.cache, base: base ? base.cache : (lazy ? 'off' : 'none') }, ...(configChanged ? { config_changed: configChanged } : {}), ...(removed ? { suite_removed: removed } : {}), ...(wrapperFiles ? { wrapper_files: wrapperFiles } : {}),
       ...(outer ? { outer_sandbox: outer } : {}), ...(sel.bootstrap === true ? { base_side: W.BOOTSTRAP_SIDE, base_pass_count: 0 } : {}), commands: settled,
       ...(lazy ? { base_run: { mode: 'lazy', ran: sides.baseRan, of: timed.commands.length } } : {}),
-      ...(sides.runner ? { runner_source: sides.runner.fallback === null ? 'base' : 'none', runner: sides.runner } : {}),
+      ...(sides.runner ? { runner_source: sides.runner.fallback === null ? 'base' : 'none', runner: sides.runner } : {}), ...(sides.parallel ? { parallel: sides.parallel } : {}),
       lock: lock.mode, lock_wait_ms: lock.waitedMs + (sides.runnerWaitMs || 0),
       duration_ms: { head: headMs, base: baseMs, total: msSince(tTotal) },
     };
@@ -762,4 +779,4 @@ function runVerify(opts) {
 
 if (require.main === module && process.argv[2] === GROUP_RUNNER_FLAG) groupRunnerMain();
 
-module.exports = { VerifyError, resolveBase, runCommand, resolveCommands, gitSource, expandEach, runVerify, commandReason, isSourcePath, statusPaths, MAX_TIMEOUT_MS };
+module.exports = { VerifyError, resolveBase, runCommand, resolveCommands, gitSource, expandEach, runVerify, commandReason, isSourcePath, statusPaths, isBareRun, destructiveGate: vdest.destructiveGate, baseConfigGuard, selectBasePlan, MAX_TIMEOUT_MS };

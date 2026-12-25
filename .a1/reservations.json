@@ -3,23 +3,13 @@
     {
       "type": "code_scope",
       "paths": [
-        "_shared/lib/destructive-scan.cjs",
-        "_shared/lib/verify-destructive.cjs",
-        "_shared/lib/verify-run.cjs",
-        "_shared/lib/verify-cli.cjs",
-        "_shared/lib/help-verify.cjs",
-        "_shared/lib/pr-merge-check.cjs",
-        "_shared/gates-registry.md",
-        "skills/a1-pr-review/workflows/05-merge.md",
-        "skills/a1-verify/SKILL.md",
-        "_test-fixtures/a1-pr-merge-check/check-destructive-scan.cjs",
-        "_test-fixtures/a1-pr-merge-check/cases-destructive-gate.sh",
-        "_test-fixtures/a1-pr-merge-check/cases-destructive-doc.sh",
-        "_test-fixtures/a1-pr-merge-check/cases-needs-hull.sh",
-        ".a1/phases/058-destructive-test-sandbox-gate/"
+        "skills/a1-new-project/SKILL.md",
+        "skills/a1-new-project/workflows/01-bootstrap.md",
+        "skills/a1-new-project/scripts/github-remote.cjs",
+        "_test-fixtures/a1-ci-audit/parts/63-bootstrap-remote.sh"
       ],
-      "by": "065-destructive-test-sandbox-gate",
-      "at": "2026-12-19T23:03:09.543Z",
+      "by": "024-new-project-github-remote",
+      "at": "2026-12-23T18:37:27.477Z",
       "stage": "started"
     },
     {
@@ -62,22 +52,19 @@
         "_test-fixtures/product-modules/run-files.sh",
         "skills/a1-worktree/SKILL.md",
         "bin/check-plugin-paths.cjs",
-        "_test-fixtures/a1-gates-lint/cases-plugin-paths.sh"
+        "_test-fixtures/a1-gates-lint/cases-plugin-paths.sh",
+        "_shared/lib/verify-parallel.cjs",
+        "_shared/lib/verify-parallel-pool.cjs",
+        "_shared/lib/verify-run.cjs",
+        "_test-fixtures/a1-verify-parallel/",
+        "_shared/lib/pr-merge-check.cjs",
+        "skills/a1-pr-review/workflows/05-merge.md",
+        "_test-fixtures/a1-pr-review/",
+        "skills/a1-new-feature/SKILL.md",
+        "_shared/push-cadence.md"
       ],
       "by": "066-merge-queue-relief",
-      "at": "2026-12-23T00:33:26.367Z",
-      "stage": "started"
-    },
-    {
-      "type": "code_scope",
-      "paths": [
-        "skills/a1-new-project/SKILL.md",
-        "skills/a1-new-project/workflows/01-bootstrap.md",
-        "skills/a1-new-project/scripts/github-remote.cjs",
-        "_test-fixtures/a1-ci-audit/parts/63-bootstrap-remote.sh"
-      ],
-      "by": "024-new-project-github-remote",
-      "at": "2026-12-23T18:37:27.477Z",
+      "at": "2026-12-24T21:09:11.879Z",
       "stage": "started"
     }
   ]

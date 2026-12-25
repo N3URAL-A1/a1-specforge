@@ -96,6 +96,19 @@
 #   disposition-store.cjs ISO_TIMESTAMP_RE: prefix `YYYY-MM-DDT` only                              : R5f3 (6)
 #   disposition-stale.cjs staleReport(): entry keys fingerprint before kind                         : S1
 #   help-disposition.cjs: "A retired entry is refused" removed / verify-config rule / scan_failed    : R9e / R9d / R9d
+#   `disposition fingerprint` (cases-fingerprint.sh), measured red 2026-12-24 on `git archive` copies, one product change each:
+#   disposition-fingerprint.cjs: assertTopLevel() not called                                      : P11
+#   disposition-fingerprint.cjs: dirty from `git status` on verify.json instead of dirtyFiles()   : P2, P12, P13
+#   disposition-fingerprint.cjs dirtyFiles(): raw work-tree bytes not compared                    : P4, P12, P13
+#   disposition-fingerprint.cjs dirtyFiles(): index entry not compared with HEAD                  : P12
+#   disposition-fingerprint.cjs changeAndInputs(): inputs only verify.json                        : P13
+#   disposition-fingerprint.cjs changeAndInputs(): wrapper files not added for a bootstrap        : P13
+#   disposition-fingerprint.cjs cmdFingerprint(): lazy fetch not switched off                     : P14
+#   disposition-fingerprint.cjs assertPresent(): missing object not refused                       : P14
+#   disposition-fingerprint.cjs chosenPlan(): guard.change === null condition dropped             : P13
+#   disposition-fingerprint.cjs: plain configChange plus bootstrap fingerprint instead of the run : P13
+#   Same day, first round: head side read from the work tree (P4, P6b, P8), base ref tip instead of merge-base (P5b),
+#   --kind check removed (P9).
 #   (A mutant that removed an env wrapper around the other git calls of `stale` survived: those calls are read-only plumbing, so the wrapper was dropped.)
 # Spec 045 requirement index (FR-017: every requirement has at least one named case; the check at the end of this file reads these
 # lines and greps each id as a quoted case label in the five case files / the a1-intent suite, so a renamed or deleted case is red):
@@ -376,6 +389,10 @@ expect "H8 kind config_change with a rule of another kind is refused: exit 2" 2 
 # ---------- spec 045 (Wave 3): `disposition stale` ----------
 # shellcheck source=cases-stale.sh
 . "$(dirname "${BASH_SOURCE[0]}")/cases-stale.sh"
+
+# ---------- `disposition fingerprint` ----------
+# shellcheck source=cases-fingerprint.sh
+. "$(dirname "${BASH_SOURCE[0]}")/cases-fingerprint.sh"
 
 # ---------- spec 045 (Wave 4, FR-017): every requirement has a named case (index in the header) ----------
 X_FILES=("$REPO_ROOT"/_test-fixtures/a1-disposition/cases-*.sh "$REPO_ROOT"/_test-fixtures/a1-disposition/run-tests.sh \

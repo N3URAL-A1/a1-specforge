@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fixture: merge-queue relief (spec 059, roadmap 066). Wave 1 holds the branch-delete guard (`pr branch-delete`) and the lint rule
-# `branch_delete_chained`; later waves add the lane classifier, the merge-check lane, the regeneration and the carry-over.
+# `branch_delete_chained`; wave 12 (guard-lease-checks.cjs) holds the lease push of `pr branch-delete` and the skill-text pins BL-SKILL-*; later waves add the lane classifier, the merge-check lane, the regeneration and the carry-over.
 #
 # Each *-checks.cjs file of this directory is a self-contained node test; this runner executes them in LC_ALL=C order and counts
 # their PASS / FAIL / SKIP lines. lane-lib.cjs is a helper, not a check file. At least one check file must exist (a runner that finds
