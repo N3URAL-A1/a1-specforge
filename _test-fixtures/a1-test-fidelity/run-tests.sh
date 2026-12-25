@@ -46,7 +46,7 @@
 #   test-fidelity.cjs scan(): test_globs ignored                                -> T1b
 #   test-fidelity.cjs scanFile(): langOf() returns 'js' for every extension    -> T1b, T5a (bash heredoc lexed as JS)
 #   test-fidelity.cjs changedFiles(): `split('\0')` -> `split('\n')`           -> T2 (and every case whose names are plain: all pass-through cases)
-#   test-fidelity.cjs readSource(): symlink check removed                       -> T3
+#   test-fidelity.cjs readSource(): regular-file check changed                     -> T3 (and cases-regular-file.sh)
 #   test-fidelity.cjs readSource(): size cap removed                            -> X4
 #   test-fidelity.cjs parseArgs(): missing --diff-base defaults to a ref        -> U1a
 #   test-fidelity.cjs parseArgs(): leading "-" in the ref accepted              -> U1e
@@ -396,9 +396,9 @@ printf 'it.skip("y", () => {});\n' > "$R/tests/nl"$'\n'"name.test.ts"
 head_commit; run_tf
 expect "T2 names with a space and with a newline: exit 1" 1 "$RC"; expect "T2 two findings (count)" 2 "$(fcount skipped-test)"
 expect "T2 file names come back exact" "my tests/a b.test.ts|tests/nl"$'\n'"name.test.ts" "$(js "j.findings.map(f=>f.file).sort().join('|')")"
-# T3  RED: readSource() follows symlinks.
+# T3  RED: readSource() reads anything but a regular file.
 new_repo; printf 'it.skip("x", () => {});\n' > "$R/lib/target.txt"; ln -s ../lib/target.txt "$R/tests/link.test.ts"; head_commit; run_tf
-expect "T3 symlinked test file is not followed: exit 0" 0 "$RC"
+expect "T3 test file read as a regular file only: exit 2, no report" "2|" "$RC|$OUT"
 # T4  A deleted test is not scanned and not an error.
 new_repo; printf 'it.skip("x", () => {});\n' > "$R/tests/gone.test.ts"; G add -A; G commit -q -m old >/dev/null; G tag -f base >/dev/null
 G rm -q tests/gone.test.ts; printf '// c\n' >> "$R/lib/audit.ts"; head_commit; run_tf
@@ -793,6 +793,7 @@ expect "CI13ax defineConfig from @playwright/test is read" 0 "$RC"
 . "$(dirname "${BASH_SOURCE[0]}")/cases-status.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/cases-shell-forms.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/cases-retired.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/cases-regular-file.sh"
 
 echo "a1-test-fidelity: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]

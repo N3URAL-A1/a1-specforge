@@ -3,6 +3,7 @@
 // Help text of `test-fidelity` (spec 017 FR-019). Kept out of help.cjs (size).
 const FIDELITY_HELP = `  a1-tools test-fidelity --diff-base <ref> [--project <dir>]
                   Spec 017-enforced-self-checks. Scans test files added or modified between <ref> and HEAD.
+                  Type changes are scanned too, but not counted as scanned.
                   Rules: mock-of-subject (a test mocks the changed module or a DB wrapper), skipped-test
                   (.skip, xit, skipIf, pytest skip), early-return-guard (a test body starts with
                   "if (!db) return"). Strings and comments are ignored. Repo-level CI rules: test-not-in-ci
@@ -16,6 +17,7 @@ const FIDELITY_HELP = `  a1-tools test-fidelity --diff-base <ref> [--project <di
                   test_globs to .a1/fidelity.json", test_like up to 20 paths), and ci_jobs {test file: [workflow job ids]}
                   (informational, never changes ok, status or exit). Default globs include test-*.sh and *_test.sh.
                   The gate-log line carries scanned (files checked).
-                  Exit 0 clean or not_applicable, 1 findings or no_scan, 2 usage, git failure or bad config.`;
+                  Exit 0 clean or not_applicable, 1 findings or no_scan, 2 usage, git failure, bad config or a test file
+                  that cannot be read as a regular file.`;
 
 module.exports = { FIDELITY_HELP };

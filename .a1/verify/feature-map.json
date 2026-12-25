@@ -1114,6 +1114,7 @@
         "_shared/lib/verify-base.cjs",
         "_shared/lib/verify-check.cjs",
         "_shared/lib/verify-cli.cjs",
+        "_shared/lib/verify-config-file.cjs",
         "_shared/lib/destructive-calls.cjs",
         "_shared/lib/destructive-scan.cjs",
         "_shared/lib/destructive-text.cjs",

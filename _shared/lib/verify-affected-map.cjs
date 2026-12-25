@@ -14,11 +14,11 @@ const { emitExit } = require('./emit-exit.cjs');
 const { gitRaw } = require('./verify-check.cjs');
 const { VerifyError, resolveCommands } = require('./verify-run.cjs');
 const { validateAffectedConfig, selectorMatches } = require('./verify-affected.cjs');
+const { configTextOnDisk } = require('./verify-config-file.cjs');
 
 const KNOWN_FLAGS = { traces: 'string', check: 'bool', 'list-ids': 'bool', 'allow-red': 'string', project: 'string' };
 const MAX_ARG_LENGTH = 4096;
 const MAX_TRACE_BYTES = 32 * 1024 * 1024;
-const MAX_CONFIG_BYTES = 1024 * 1024;
 const MAX_DISK_FILES = 500000;
 const PX = 'pending:';
 
@@ -259,15 +259,8 @@ function trackedFiles(project) {
 }
 
 function readConfig(project) {
-  const file = path.join(project, '.a1', 'verify.json');
-  let text;
-  try {
-    if (fs.statSync(file).size > MAX_CONFIG_BYTES) throw new VerifyError('bad_config', '.a1/verify.json is larger than 1 MiB');
-    text = fs.readFileSync(file, 'utf8');
-  } catch (e) {
-    if (e instanceof VerifyError) throw e;
-    throw new VerifyError('bad_config', `.a1/verify.json unreadable: ${e.code || e.message}`);
-  }
+  const text = configTextOnDisk(project);
+  if (text === null) throw new VerifyError('bad_config', '.a1/verify.json unreadable: ENOENT');
   try { return JSON.parse(text); } catch (e) { throw new VerifyError('bad_config', `.a1/verify.json is not valid JSON: ${e.message}`); }
 }
 

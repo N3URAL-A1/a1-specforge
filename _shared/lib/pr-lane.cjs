@@ -32,6 +32,7 @@ const { repoStateSuspect } = require('./pr-lane-repo-check.cjs');
 const { compareProblem } = require('./pr-lane-compare.cjs');
 const { parseCiEvidence } = require('./pr-ci-evidence.cjs');
 const { canon } = require('./verify-base.cjs');
+const { configTextAt, attrPairs } = require('./verify-config-file.cjs');
 
 const PR_LANE_ENABLED = true;
 const PR_LANE_BASES = Object.freeze(['main']);
@@ -39,7 +40,7 @@ const PR_LANE_REPOS = Object.freeze(['N3URAL-A1/a1-specforge', 'N3URAL-A1/ai-har
 
 const KNOWN_FLAGS = { pr: 'string', repo: 'string', 'repo-dir': 'string' };
 const NO_CI_EVIDENCE_FLAG = 'no-ci-evidence';
-const CI_CONFIG_FILE = '.a1/verify.json';
+const CI_CONFIG_FILE = '.a1/verify.json'; // for the notice only; the read itself is configTextAt
 const CI_CONFIGURED = 'configured';
 const CI_NOT_CONFIGURED = 'not_configured';
 const NO_HINT_REASONS = Object.freeze(['ref_unresolved', 'diff_unreadable']); // the diff step could not read what it judges
@@ -132,10 +133,12 @@ function storeProblem(ctx, pr, tip) {
 
 /** The canonical `ci_evidence` value of the committed `.a1/verify.json` of one commit, or null (no file, not JSON, no or an invalid key). */
 function readCiEvidence(ctx, sha) {
-  const r = diff.gitRun(ctx, ['cat-file', 'blob', `${sha}:${CI_CONFIG_FILE}`]);
-  if (!r.ok) return null;
+  const git = (args) => { const r = diff.gitRun(ctx, args); return r.ok ? r.stdout.toString('utf8') : null; };
+  const attrs = (name) => { const out = git(['check-attr', `--source=${sha}`, '-z', 'working-tree-encoding', 'filter', 'ident', '--', name]); return out === null ? null : attrPairs(out); };
   try {
-    const cfg = JSON.parse(r.stdout.toString('utf8'));
+    const text = configTextAt(null, sha, '', git, attrs);
+    if (text === null) return null;
+    const cfg = JSON.parse(text);
     return parseCiEvidence(cfg) === null ? null : canon(cfg.ci_evidence);
   } catch (_e) {
     process.stderr.write(`pr lane: ${CI_CONFIG_FILE} is not usable, ci_evidence is ${CI_NOT_CONFIGURED}\n`); // never its content: it is PR-controlled

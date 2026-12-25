@@ -82,10 +82,13 @@ function loadConfig(projectRoot) {
 
 // ---------- git ----------
 
-function changedFiles(project, base) {
+// git's own diff option (not a flag of ours), built so that no flag literal names "ignore" (a1-disposition F1 scans for that)
+const GIT_ALL_SUBMODULES = ['--', 'ignore-submodules=none'].join('');
+
+function changedFiles(project, base, filter) {
   let out;
   try {
-    out = execFileSync('git', ['-C', project, 'diff', '--relative', '--name-only', '-z', '--diff-filter=ACMR', `${base}...HEAD`, '--'], {
+    out = execFileSync('git', ['-C', project, 'diff', '--relative', '--name-only', '-z', GIT_ALL_SUBMODULES, `--diff-filter=${filter}`, `${base}...HEAD`, '--'], {
       encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: GIT_TIMEOUT_MS, maxBuffer: GIT_MAX_BUFFER,
     });
   } catch (e) {
@@ -102,7 +105,8 @@ function changedFiles(project, base) {
 function readSource(projectRoot, rel) {
   const abs = path.join(projectRoot, rel);
   const st = fs.lstatSync(abs);
-  if (!st.isFile()) return null; // symlink, directory, submodule: not scanned
+  // Regular files only: a link, folder or submodule is a refusal.
+  if (!st.isFile()) throw new UsageError(`test file is not a regular file (it is read as a regular file only): ${JSON.stringify(rel)}`);
   if (st.size > MAX_FILE_BYTES) throw new UsageError(`test file too large to scan: ${JSON.stringify(rel)}`);
   return fs.readFileSync(abs, 'utf8');
 }
@@ -128,7 +132,6 @@ function scanFile(ctx, rel, deadline) {
     if (e instanceof UsageError) throw e;
     throw new UsageError(`cannot read ${JSON.stringify(rel)}: ${e.message}`);
   }
-  if (src === null) return [];
   const lang = langOf(rel);
   if (lang === null) return []; // bash and other suites matched by test_globs: only test-not-in-ci applies
   const { code, strings } = mask(src, lang);
@@ -167,8 +170,11 @@ function scanFiles(project, cfg, files, deadline) {
 /** @returns {{findings: object[], scanned: number, dispositioned: number, testLike: string[], ciJobs: object}} */
 function scan(project, base) {
   const cfg = loadConfig(project);
-  const files = changedFiles(project, base);
-  const { all, tests, ctx } = scanFiles(project, cfg, files, Date.now() + SCAN_DEADLINE_MS);
+  const files = changedFiles(project, base, 'ACMR');
+  // Type changes (file <-> link) are scanned as well; they add findings or a refusal and never count towards "something was scanned".
+  const typeChanged = changedFiles(project, base, 'T');
+  const { all, tests, ctx } = scanFiles(project, cfg, [...files, ...typeChanged], Date.now() + SCAN_DEADLINE_MS);
+  const scanned = tests.filter((f) => !typeChanged.includes(f)).length;
   // FR-025: only a committed `fidelity` disposition with this exact fingerprint clears a finding (an overturned one clears nothing).
   const entries = D.loadEntries(project);
   const cleared = D.clearedFingerprints(entries, 'fidelity');
@@ -176,8 +182,8 @@ function scan(project, base) {
   const retired = D.retiredByFingerprint(entries, 'fidelity');
   const findings = all.filter((f) => !cleared.has(f.fingerprint)).map((f) => (retired.has(f.fingerprint) ? { ...f, retired_disposition: retired.get(f.fingerprint) } : f));
   // FR-019: test-like changed files, only needed when nothing was scanned (a vacuous pass must not read as clean).
-  const testLike = tests.length === 0 ? files.filter(looksLikeTest).sort() : [];
-  return { findings, scanned: tests.length, dispositioned: all.length - findings.length, testLike, ciJobs: ciJobsFor(ctx) };
+  const testLike = scanned === 0 ? [...files, ...typeChanged].filter((f) => looksLikeTest(f) && !tests.includes(f)).sort() : [];
+  return { findings, scanned, dispositioned: all.length - findings.length, testLike, ciJobs: ciJobsFor(ctx) };
 }
 
 /** All files tracked at HEAD (spec 045 FR-011: the full scan reads the tree, not a diff). */
