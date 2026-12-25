@@ -19,7 +19,8 @@
 #   BUDGET.entries without a limit                               -> 9, 9b
 #   GIT_OUTPUT_MAX_BYTES raised                                  -> 9c, 9d
 
-GB_CFG="{\"wrapper\":{\"dir\":\"bin\",\"argv\":[\"{wrapper_dir}/wrap\"],\"guard_paths\":[\"lib\"]},\"commands\":[$CMD_A]}"
+gb_cfg() { printf '{"wrapper":{"dir":"bin","argv":["{wrapper_dir}/wrap"],"guard_paths":[%s]},"commands":[%s]}' "$1" "$CMD_A"; } # gb_cfg <guard_paths items>
+GB_CFG="$(gb_cfg '"lib"')"
 gb_ok() { mkdir -p "$P/lib"; printf 'w\n' > "$P/lib/w"; }
 gb_abs() { gb_ok; ln -s /nowhere "$P/lib/a"; }
 gb_cycle() { gb_ok; ln -s b "$P/lib/a"; ln -s a "$P/lib/b"; }
@@ -66,16 +67,16 @@ wdisp "verify-config:.a1/verify.json:0123456789abcdef"; vrun "$P" --base main
 check "GB6b base unjudged, case 6b: also with a disposition" 2 'j.error' "wrapper_unavailable"
 
 gb_more() { gb_ok; printf 'b\n' > "$P/more"; }
-gb_setup gb7 gb_more; whead "${GB_CFG/'"lib"'/'"lib","more"'}"; vrun "$P" --base main
+gb_setup gb7 gb_more; whead "$(gb_cfg '"lib","more"')"; vrun "$P" --base main
 check "GB7 control: base unjudged, case 7: added guard paths that can be judged: the config change is reported" 1 'j.reason' "verify_config_changed"
 wdisp "$(js 'j.config_changed.fingerprint')"; rm "$P/more"; ln -s /nowhere "$P/more"; gb_commit "added guard path is an absolute link"; vrun "$P" --base main
 check "GB7b base unjudged, case 7b: an added guard path that cannot be judged at HEAD, despite the upheld disposition" 2 'j.error' "wrapper_unavailable"
 
 gb_linkdir() { mkdir -p "$P/real"; printf 'w\n' > "$P/real/w"; ln -s real "$P/d"; }
-gb_setup gb8 gb_linkdir "${GB_CFG/'"lib"'/'"d/w"'}"; rm "$P/d"; gb_commit "remove the folder link"; vrun "$P" --base main
+gb_setup gb8 gb_linkdir "$(gb_cfg '"d/w"')"; rm "$P/d"; gb_commit "remove the folder link"; vrun "$P" --base main
 check "GB8 base unjudged, case 8: red also when no listed path differs" 1 "$GB_Q+\"/\"+j.wrapper_files.paths.length" "$GB_RED/0"
 
-gb_setup gb11 gb_abs "${GB_CFG/'"lib"'/'"lib",".a1/dispositions.json"'}"; gb_repair; vrun "$P" --base main
+gb_setup gb11 gb_abs "$(gb_cfg '"lib",".a1/dispositions.json"')"; gb_repair; vrun "$P" --base main
 wdisp "$(js 'j.wrapper_files.fingerprint')"; vrun "$P" --base main
 check "GB11 base unjudged, case 11: a guarded dispositions file counts every change, the approval entry too" 1 "$GB_Q" "$GB_RED"
 
