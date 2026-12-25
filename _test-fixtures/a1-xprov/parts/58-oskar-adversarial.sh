@@ -47,6 +47,7 @@ assert_eq "X1 the fixture origin is restored" "$(git -C "$REPO58" config --get r
 # --- X3: byte pins (FR-017). sha256 of the base commit's files (git show of the merge base 7e33164); a change to one of them is a plan violation. ---
 # Updated by spec 042 (wave 0, FR-002): _shared/lib/owner-ask.cjs calls the shared session id helper of owner-text.cjs; its pin is the bytes after that change. Every other line is the base.
 # Updated by bug 2026-12-22-review-round-limit-self-passable: owner-ask.cjs accepts class round-limit (--scope, fields from owner-round-class.cjs); the dialog-only refusal is unchanged (mutant T7a below). Its pin is the bytes after that change.
+# Updated by bug 2026-12-25-round-limit-card-without-decision: owner-ask.cjs refuses a round-limit card while review round would not record a decision; the dialog-only refusal is unchanged (mutant T7a below). Its pin is the bytes after that change.
 # Updated by backlog 2 (2026-12-16): _shared/lib/owner-audit.cjs gains the event `clear_gate` (the audit line of `owner clear-gate`); the pin is the bytes after that one-word change in EVENTS.
 # Updated by spec 061-agent-blocked-stop-rule (2026-12-22): agents/a1-rene-requirement-engineer.md ends with the rule "Blocked: stop and report"; its pin is the base file plus that section.
 # Updated by spec 062-plugin-path-resolution (2026-12-22): 03-clarify.md names the agents with the plugin prefix and uses <project_root>; Rene carries the Paths line.
@@ -59,7 +60,7 @@ PINS58="3487a06f4b20eac83a5e4e779e1a9f40a0ac2ee011a4a7a73f9d8c84b562150f hooks/h
 d5534746e9756eb67793137e12b6e804304cac9c9cc01d65aaee00c1aec0c861 agents/a1-rene-requirement-engineer.md
 7518c7f71b3fb3996dbebeba2b7e0871273defab801eb84320fc7dcaae4a77d3 _shared/lib/xprov-hook-rules.cjs
 a281424c0e28472e8d756b85c073cc169f25deb71c291e216225985a3ef3c4c3 _shared/lib/xprov-consent-marker.cjs
-8a983ba372522b3b0ddf22f0067f97ca49de36fa9ffff970c1d3004f8613e911 _shared/lib/owner-ask.cjs
+c0b5275be71bdf74af87e604481ca28b84a29d0eb1b1ab7feea2e36177ffe8b9 _shared/lib/owner-ask.cjs
 c2d34d2316c43d792231fc8c771edc5f15f7a413c5367a47e096086cd47d3cac _shared/lib/owner-audit.cjs"
 while read -r want58 file58; do
   xp_pin58 "$REPO_ROOT/$file58" "$want58" && ok "X3 $file58 equals its pinned sha256" || bad "X3 $file58 differs from its pinned sha256 ($want58)"

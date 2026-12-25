@@ -287,6 +287,263 @@ t('the dialog line of an aiserver host without a pin records round_route pin_mis
   assert.strictEqual(r.rc, 0, r.out + r.err);
   assert.strictEqual(logOf(r5, SCOPE).pop().round_route, 'pin_missing');
 });
+// ---- no card while no decision is pending (bug 2026-12-25-round-limit-card-without-decision) ----
+const planRound = (r, blockers) => round(r, ['--kind', 'plan', '--blockers', String(blockers), '--majors', '0', '--phase', SCOPE]);
+const auditOf = (dir) => {
+  const f = path.join(dir, 'owner-audit.jsonl');
+  return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
+};
+
+/** `owner ask` is refused with `reason`: exit 2, no route line, no record, exactly one audit line `refusal`. */
+function cardRefused(label, args, reason, env) {
+  const sc = scene(label);
+  pinPane();
+  const r = ask(args, env);
+  assert.strictEqual(r.rc, 2, r.out);
+  assert.ok(r.out.includes(reason), r.out);
+  assert.ok(!/^(route=|\[owner-question:)/m.test(r.out), r.out);
+  assert.ok(!/^\s+at /m.test(r.out), r.out);
+  assert.deepStrictEqual(records(sc.dir), []);
+  assert.deepStrictEqual(auditOf(sc.dir).map((a) => [a.event, a.reason]), [['refusal', reason]]);
+  return r;
+}
+function cardStored(label, args) {
+  scene(label);
+  pinPane();
+  const r = ask(args);
+  assert.strictEqual(r.rc, 0, r.out);
+  return S.readQuestion(r.out.match(/\[owner-question:([0-9a-f]{32})\]/)[1]).record;
+}
+
+t('card refused no_decision_pending without a gate log, on the orchestrator route and on the dialog route', () => {
+  const r = newRepo('rl-card-0');
+  cardRefused('rl-card-0q', ASK(r), 'no_decision_pending');
+  cardRefused('rl-card-0d', ASK(r), 'no_decision_pending', { A1_HOST_ID: 'fixture-host' });
+  assert.ok(!fs.existsSync(path.join(r, '.a1')), 'the check wrote into the repository');
+});
+t('card refused after one booked round, stored after two; the check writes no line and takes no gate-log lock', () => {
+  const r = newRepo('rl-card-12');
+  assert.strictEqual(planRound(r, 1).rc, 0);
+  cardRefused('rl-card-1q', ASK(r), 'no_decision_pending');
+  assert.strictEqual(planRound(r, 1).rc, 1);
+  const file = path.join(r, '.a1/phases', SCOPE, 'gate-log.jsonl');
+  const before = fs.readFileSync(file, 'utf8');
+  const lock = path.join(r, '.git', 'a1-gate-log.lock.d');
+  fs.mkdirSync(lock); // another call holds the lock: a check that wants it cannot read
+  assert.strictEqual(cardStored('rl-card-2q', ASK(r)).binding.repo, r);
+  assert.ok(fs.existsSync(lock), 'the lock of the other call is gone');
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), before);
+});
+t('card refused after a pass ended the streak and after a recorded decision', () => {
+  const passed = newRepo('rl-card-pass');
+  assert.deepStrictEqual([planRound(passed, 1).rc, planRound(passed, 0).rc, planRound(passed, 1).rc], [0, 0, 0]);
+  cardRefused('rl-card-pass-q', ASK(passed), 'no_decision_pending');
+  const decided = newRepo('rl-card-dec');
+  pending(decided);
+  assert.strictEqual(round(decided, ['--kind', 'plan', '--decision', 'split', '--dialog-unverified', '--phase', SCOPE]).rc, 0);
+  cardRefused('rl-card-dec-q', ASK(decided), 'no_decision_pending');
+});
+t('two rounds of another scope or another kind do not count', () => {
+  const r = newRepo('rl-card-other');
+  pending(r);
+  cardRefused('rl-card-scope', ASK(r, { scope: 'other-phase' }), 'no_decision_pending');
+  cardRefused('rl-card-kind', ASK(r, { kind: 'pr' }), 'no_decision_pending');
+});
+t('a gate log whose chain does not verify refuses the card untrusted_log', () => {
+  const r = newRepo('rl-card-broken');
+  pending(r);
+  const file = path.join(r, '.a1/phases', SCOPE, 'gate-log.jsonl');
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('"round_blockers":1', '"round_blockers":2'));
+  cardRefused('rl-card-broken-q', ASK(r), 'untrusted_log');
+});
+t('pr accept with an open BLOCKER is refused blocker_not_acceptable; simplify and accept without a BLOCKER are stored', () => {
+  const blocked = newRepo('rl-card-blocker');
+  pendingPr(blocked, 'pr-3', true);
+  const over = { scope: 'pr-3', kind: 'pr' };
+  cardRefused('rl-card-blocker-a', ASK(blocked, { ...over, recommended: 'accept' }), 'blocker_not_acceptable');
+  assert.strictEqual(cardStored('rl-card-blocker-s', ASK(blocked, { ...over, recommended: 'simplify' })).recommended, 'simplify');
+  const majors = newRepo('rl-card-majors');
+  pendingPr(majors, 'pr-4', false);
+  assert.strictEqual(cardStored('rl-card-majors-a', ASK(majors, { scope: 'pr-4', kind: 'pr', recommended: 'accept' })).recommended, 'accept');
+});
+t('a linked worktree is judged by its own gate log, not by the one of the main checkout', () => {
+  const addWorktree = (main, label) => {
+    const wt = path.join(mkWork(label), 'wt');
+    execFileSync('git', ['-C', main, ...GIT_ID, 'worktree', 'add', '-q', '--detach', wt]);
+    return fs.realpathSync(wt);
+  };
+  const main = newRepo('rl-card-main');
+  const wt = addWorktree(main, 'rl-card-wt');
+  pending(wt);
+  cardRefused('rl-card-main-q', ASK(main), 'no_decision_pending');
+  assert.strictEqual(cardStored('rl-card-wt-q', ASK(wt)).binding.repo, wt);
+  const main2 = newRepo('rl-card-main2');
+  const wt2 = addWorktree(main2, 'rl-card-wt2');
+  pending(main2);
+  cardRefused('rl-card-wt2-q', ASK(wt2), 'no_decision_pending');
+});
+// ---- the check itself fails: exit 2 with a named reason, never a card ----
+const REAL_GIT = process.env.PATH.split(':').map((d) => path.join(d, 'git')).find((f) => fs.existsSync(f));
+/** A directory holding only a `git` that does `act` for the calls matching `pattern` and is the real git else. */
+function fakeGit(label, pattern, act) {
+  const dir = mkWork(label);
+  fs.writeFileSync(path.join(dir, 'git'), `#!/bin/sh\ncase "$*" in ${pattern}) ${act};; esac\nexec '${REAL_GIT}' "$@"\n`, { mode: 0o755 });
+  return dir;
+}
+const GIT_CALLS = [['toplevel', '*--show-toplevel*'], ['untracked', '*"ls-files -o"*'], ['tracked', '*--error-unmatch*']];
+
+t('git missing from PATH refuses the card untrusted_log', () => {
+  const r = newRepo('rl-fail-nogit');
+  pending(r);
+  cardRefused('rl-fail-nogit-q', ASK(r), 'untrusted_log', { ...ORCH, PATH: mkWork('rl-empty-path') });
+});
+t('each of the three git calls with an error exit or killed by a signal refuses the card untrusted_log', () => {
+  const r = newRepo('rl-fail-git');
+  pending(r);
+  assert.strictEqual(cardStored('rl-fail-git-ok', ASK(r)).binding.repo, r);
+  for (const [name, pattern] of GIT_CALLS) {
+    for (const [how, act] of [['exit', 'exit 128'], ['kill', 'kill -KILL $$']]) {
+      const dir = fakeGit(`rl-git-${name}-${how}`, pattern, act);
+      cardRefused(`rl-fail-${name}-${how}`, ASK(r), 'untrusted_log', { ...ORCH, PATH: dir });
+    }
+  }
+});
+t('a gate log that is a link refuses the card untrusted_log', () => {
+  const r = newRepo('rl-fail-link');
+  pending(r);
+  const file = path.join(r, '.a1/phases', SCOPE, 'gate-log.jsonl');
+  const moved = path.join(mkWork('rl-link-target'), 'gate-log.jsonl');
+  fs.renameSync(file, moved);
+  fs.symlinkSync(moved, file);
+  cardRefused('rl-fail-link-q', ASK(r), 'untrusted_log');
+});
+t('an unexpected exception in the check refuses the card round_check_failed, without a stack trace', () => {
+  const r = newRepo('rl-fail-throw');
+  pending(r);
+  const tree = mkWork('rl-throw-tree');
+  fs.cpSync(path.join(process.env.A1_TREE, '_shared'), path.join(tree, '_shared'), { recursive: true });
+  const file = path.join(tree, '_shared/lib/review-round.cjs');
+  const head = 'function decisionRefusal(root, scope, kind, decision) {';
+  const source = fs.readFileSync(file, 'utf8');
+  assert.strictEqual(source.split(head).length, 2, 'the anchor of the planted throw');
+  fs.writeFileSync(file, source.replace(head, () => `${head}\n  throw new TypeError('planted');`));
+  const sc = scene('rl-fail-throw-q');
+  pinPane();
+  const res = spawnSync(process.execPath, [path.join(tree, '_shared/a1-tools.cjs'), 'owner', 'ask', '--class', 'round-limit', ...ASK(r)],
+    { encoding: 'utf8', env: { PATH: process.env.PATH, ...O.ownerEnvForTest({ A1_OWNER_NOW: V.at(0), ...ORCH }) } });
+  const out = `${res.stdout}${res.stderr}`;
+  assert.strictEqual(res.status, 2, out);
+  assert.ok(out.includes('round_check_failed'), out);
+  assert.ok(!/^(route=|\[owner-question:)/m.test(out) && !/^\s+at /m.test(out), out);
+  assert.deepStrictEqual(records(sc.dir), []);
+  assert.deepStrictEqual(auditOf(sc.dir).map((a) => [a.event, a.reason]), [['refusal', 'round_check_failed']]);
+});
+t('a core.fsmonitor program of the repository config is run neither by the card check nor by review round', () => {
+  const r = newRepo('rl-fsmonitor');
+  pending(r);
+  const dir = mkWork('rl-fsmonitor-hook');
+  const marker = path.join(dir, 'ran');
+  const hook = path.join(dir, 'hook.sh');
+  fs.writeFileSync(hook, `#!/bin/sh\necho ran >> '${marker}'\n`, { mode: 0o755 });
+  execFileSync('git', ['-C', r, 'config', 'core.fsmonitor', hook]);
+  const runs = () => (fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8').length : 0);
+  execFileSync('git', ['-C', r, 'ls-files', '-o'], { stdio: 'ignore' });
+  assert.ok(runs() > 0, 'control: a plain ls-files must start the program');
+  const before = runs();
+  cardStored('rl-fsmonitor-q', ASK(r));
+  assert.strictEqual(runs(), before, 'owner ask started the program');
+  assert.strictEqual(round(r, ['--kind', 'plan', '--decision', 'split', '--dialog-unverified', '--phase', SCOPE]).rc, 0);
+  assert.strictEqual(runs(), before, 'review round started the program');
+});
+// ---- the evidence read uses only local objects ----
+/** A scratch repository with a sparse index that holds one directory entry. */
+function sparseRepo(label) {
+  const repo = newRepo(label);
+  fs.mkdirSync(path.join(repo, 'in'));
+  fs.mkdirSync(path.join(repo, 'out', 'sub'), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'in', 'a'), 'a\n');
+  fs.writeFileSync(path.join(repo, 'out', 'sub', 'b'), 'b\n');
+  execFileSync('git', ['-C', repo, ...GIT_ID, 'add', 'in', 'out']);
+  execFileSync('git', ['-C', repo, ...GIT_ID, 'commit', '-q', '-m', 'files']);
+  execFileSync('git', ['-C', repo, 'sparse-checkout', 'init', '--cone', '--sparse-index']);
+  execFileSync('git', ['-C', repo, 'sparse-checkout', 'set', 'in']);
+  assert.ok(/^040000 /m.test(execFileSync('git', ['-C', repo, 'ls-files', '--sparse', '-s'], { encoding: 'utf8' })), 'no sparse entry in the index');
+  return repo;
+}
+/** Takes the tree of that entry away and names a marker program as the way to get it. runs() counts its starts. */
+function dropObject(repo, label) {
+  const dir = mkWork(label);
+  const marker = path.join(dir, 'ran');
+  const hook = path.join(dir, 'marker.sh');
+  fs.writeFileSync(hook, `#!/bin/sh\necho ran >> '${marker}'\nexit 1\n`, { mode: 0o755 });
+  const tree = execFileSync('git', ['-C', repo, 'rev-parse', 'HEAD:out'], { encoding: 'utf8' }).trim();
+  for (const [k, v] of [['core.repositoryformatversion', '1'], ['extensions.partialClone', 'origin'], ['remote.origin.url', 'ssh://example.invalid/x'],
+    ['remote.origin.promisor', 'true'], ['remote.origin.partialclonefilter', 'tree:0'], ['core.sshCommand', hook]]) execFileSync('git', ['-C', repo, 'config', k, v]);
+  fs.renameSync(path.join(repo, '.git/objects', tree.slice(0, 2), tree.slice(2)), path.join(dir, 'kept-object'));
+  const runs = () => (fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8').length : 0);
+  spawnSync('git', ['-C', repo, 'ls-files', '--error-unmatch', '--', ':(icase).a1/phases/phase-x/gate-log.jsonl'], { stdio: 'ignore' });
+  assert.ok(runs() > 0, 'control: a plain read must start the marker program');
+  const before = runs();
+  return { hook, untouched: () => { assert.strictEqual(runs(), before, 'a helper program was started'); assert.deepStrictEqual(processesIn(repo, dir), []); } };
+}
+/** Processes that work in `repo` or name `dir` on their command line. */
+const processesIn = (repo, dir) => fs.readdirSync('/proc').filter((n) => /^\d+$/.test(n) && Number(n) !== process.pid).filter((pid) => {
+  try { return fs.readlinkSync(`/proc/${pid}/cwd`).startsWith(repo) || fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes(dir); } catch (_e) { return false; }
+});
+/** The caller's environment as it is, and with the opposite values set. */
+const callerEnvs = (hook) => [{}, { GIT_NO_LAZY_FETCH: '0', GIT_ALLOW_PROTOCOL: 'ssh:file', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.fsmonitor', GIT_CONFIG_VALUE_0: hook }];
+const roundLines = (repo) => logOf(repo, SCOPE).filter((r) => 'round_blockers' in r || 'round_decision' in r);
+
+t('a missing object refuses the card untrusted_log and starts no helper program', () => {
+  const r = sparseRepo('rl-local-card');
+  pending(r);
+  const gone = dropObject(r, 'rl-local-card-hook');
+  for (const [i, env] of callerEnvs(gone.hook).entries()) {
+    cardRefused(`rl-local-card-${i}`, ASK(r), 'untrusted_log', { ...ORCH, ...env });
+    gone.untouched();
+  }
+});
+for (const [name, booked, args] of [
+  ['booking a round', 1, ['--kind', 'plan', '--blockers', '1', '--majors', '0', '--phase', SCOPE]],
+  ['the decision', 2, ['--kind', 'plan', '--decision', 'split', '--dialog-unverified', '--phase', SCOPE]],
+]) {
+  t(`a missing object refuses ${name} of review round untrusted_log, records nothing and starts no helper program`, () => {
+    const r = sparseRepo(`rl-local-${booked}`);
+    for (let i = 0; i < booked; i++) round(r, ['--kind', 'plan', '--blockers', '1', '--majors', '0', '--phase', SCOPE]);
+    const lines = roundLines(r);
+    assert.strictEqual(lines.length, booked);
+    const gone = dropObject(r, `rl-local-${booked}-hook`);
+    for (const env of callerEnvs(gone.hook)) {
+      const res = round(r, args, env);
+      assert.strictEqual(res.rc, 2, res.out + res.err);
+      assert.strictEqual(res.json.reason, 'untrusted_log', res.out + res.err);
+      assert.deepStrictEqual(roundLines(r), lines);
+      gone.untouched();
+    }
+  });
+}
+
+t('plan rounds of an older chain in a pr scope give no card; plan in a phase scope and pr in a pr scope do', () => {
+  const r = newRepo('rl-kind-scope');
+  pending(r, 'phase-old');
+  fs.mkdirSync(path.join(r, '.a1/phases/pr-1'), { recursive: true });
+  fs.copyFileSync(path.join(r, '.a1/phases/phase-old/gate-log.jsonl'), path.join(r, '.a1/phases/pr-1/gate-log.jsonl'));
+  cardRefused('rl-kind-scope-q', ASK(r, { scope: 'pr-1' }), 'kind_scope_mismatch');
+  const call = round(r, ['--kind', 'plan', '--decision', 'split', '--dialog-unverified', '--phase', 'pr-1']);
+  assert.deepStrictEqual([call.rc, call.json.reason], [2, 'kind_scope_mismatch'], call.out);
+  assert.strictEqual(cardStored('rl-kind-scope-phase', ASK(r, { scope: 'phase-old' })).binding.scope, 'phase-old');
+  const p = newRepo('rl-kind-scope-pr');
+  pendingPr(p, 'pr-3', false);
+  assert.strictEqual(cardStored('rl-kind-scope-pr-q', ASK(p, { scope: 'pr-3', kind: 'pr' })).binding.kind, 'pr');
+});
+t('a question of class decision needs no gate log', () => {
+  const r = newRepo('rl-card-decision');
+  scene('rl-card-decision-q');
+  pinPane();
+  const res = O.outside(['ask', '--question', 'q', '--option', 'a', '--option', 'b', '--recommended', 'a', '--repo', r], { A1_OWNER_NOW: V.at(0), ...ORCH });
+  assert.strictEqual(res.rc, 0, res.out);
+});
+
 t('end to end: owner ask, answer inside the orchestrator tree, review round --qid from outside', () => {
   const r4 = newRepo('rl-e2e');
   pending(r4);

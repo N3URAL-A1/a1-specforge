@@ -123,4 +123,4 @@ function runDecision(flags, scope, kind, deps) {
   return emitExit(0, `${JSON.stringify({ ...res, proof: proof.proof, scope, scope_first_seen: deps.firstSeen(records), next })}\n`, '');
 }
 
-module.exports = { isDecisionCall, runDecision, isBeforeCutoff, isCountedDecision, PROOF_VERIFIED, PROOF_DIALOG, ROUND_PROOF_REQUIRED_FROM };
+module.exports = { WHY, isDecisionCall, runDecision, isBeforeCutoff, isCountedDecision, PROOF_VERIFIED, PROOF_DIALOG, ROUND_PROOF_REQUIRED_FROM };
