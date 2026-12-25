@@ -9,7 +9,8 @@
 // Order: every local check, then gh; the commit that will leave is scanned before the repo is created,
 // and the push names exactly that commit id. Nothing is ever deleted.
 // Remaining risk: a pre-push hook (also the one git-lfs installs) runs after the last check.
-// The gh behaviour (lookup answer, repo create, credential helper) was never verified against GitHub.
+// The gh behaviour (lookup answer, repo create, credential helper) was run once against GitHub (2026-12-25: private
+// repo of an organisation, HTTPS remote, no workflow file in the push); the tests use a fake gh.
 
 const fs = require('fs');
 const path = require('path');

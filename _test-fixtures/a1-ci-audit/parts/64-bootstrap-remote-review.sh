@@ -24,7 +24,7 @@
 #   name / email not compared .................................................. I2f(name) / I1 I2f(mail, author, committer)
 #   author / committer line not compared ....................................... I2f(author) / I1 I2f(committer)
 #   root not quoted in the reset command ....................................... I2c I2d I2e
-# Part 63 case S8b reuses a commit of another identity and now stops with committer_differs; it was not changed here.
+# Part 63 case S8b commits with the configured identity, so that it reaches the secret scan.
 
 # --- Review round 1: L = git-lfs, F = programs of the project git config, I = committer, H = host and account ---
 # --- L1: a custom LFS server in the project's git config or in a root .lfsconfig ---

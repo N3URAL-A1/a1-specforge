@@ -39,3 +39,15 @@ Measured: part 50 helpers plus parts 63 and 64 in the outer sandbox, 654 passed,
 Differs from the spec text: create takes --host (FR-003); new reasons committer_differs and host_mismatch, more refused key families and .lfsconfig (FR-004); the repeat push is git -C <root> push origin <commit>:refs/heads/main (FR-007 AC3); more file names (FR-005).
 
 Remaining: a pre-push hook (also the git-lfs one) runs after the last check; not tested against GitHub.
+
+## Review rounds 2 and 3, 2026-12-24
+
+Round 2 had one MAJOR: a reused scaffold commit could carry another identity than the one shown. Fixed in 0045659 (cases I2 to I4, S8b in 81e095d). Round 3: no BLOCKER, no MAJOR by both reviewers.
+
+## Run against GitHub, 2026-12-25
+
+One run on a throwaway project, confirmed by the owner before it: check exit 0; create exit 0 with a private repository in the organisation. Read back from GitHub: private, branch main, the pushed commit id equals the local one, exactly the 3 scaffold files, author and committer as shown by check, no token in the remote URL, 0 workflow runs. A second create stops with origin_exists.
+
+Not covered by this run: a public repository, a personal account as owner, an SSH remote, a push that contains a workflow file, a failed create or push.
+
+Open, all MINOR: the confirmed name and email are not passed to create; an old address in a Signed-off-by line survives the printed repair command; handcrafted commit headers; a git name stored in Latin-1 is refused with an unclear text; the repair text does not name a hook as the cause.
