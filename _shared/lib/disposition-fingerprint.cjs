@@ -88,6 +88,7 @@ function changeAndInputs(vb, project, mergeBase, head) {
     more.push(...reads.map(([, name]) => name));
     if (sel.change !== null) more.push(...sel.plan.commands.filter((c) => c.file).map((c) => c.file));
   }
+  else if (sel.detected) more.push(...reads.map(([, name]) => name)); // verify.json changed and the detection is bound into the value
   if (sel.bootstrap) more.push(...require('./verify-wrapper.cjs').effectiveGuardPaths(project, sel.plan.wrapperPolicy, [head]));
   const rest = [...new Set(more)].filter((n) => n !== vb.CONFIG_FILE).sort();
   return { change: sel.change, inputs: [vb.CONFIG_FILE, ...rest] };
