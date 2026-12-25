@@ -9,17 +9,17 @@
     "a1-execute": 1065,
     "a1-fix": 1202,
     "a1-modernize": 1063,
-    "a1-new-feature": 2371,
+    "a1-new-feature": 2370,
     "a1-new-project": 725,
     "a1-phantom": 279,
     "a1-plan": 426,
-    "a1-pr-review": 1062,
+    "a1-pr-review": 1050,
     "a1-progress": 315,
     "a1-quick": 295,
     "a1-reconcile": 679,
     "a1-roadmap": 719,
     "a1-ux-studio": 1364,
     "a1-verify": 96,
-    "a1-worktree": 642
+    "a1-worktree": 620
   }
 }

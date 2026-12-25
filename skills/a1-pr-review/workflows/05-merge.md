@@ -211,40 +211,28 @@ case "$ISSUES" in
 esac
 (cd "<repo_root>" && node <repo>/_shared/a1-tools.cjs feature close --check-only --by "$SPEC_ID" --pr <n> $ISSUES_ARG); RC=$?
 if [ "$RC" -ne 0 ]; then echo "STOP: feature close --check-only exit=$RC, no remote delete, no close-out"; exit "$RC"; fi
-STATE="$(gh pr view <n> --json state --jq .state)"; RC=$?
-if [ "$RC" -ne 0 ]; then echo "STOP: gh pr view exit=$RC, no close-out"; exit "$RC"; fi
-BRANCH="$(gh pr view <n> --json headRefName --jq .headRefName)"; RC=$?
-if [ "$RC" -ne 0 ]; then echo "STOP: gh pr view exit=$RC, no close-out"; exit "$RC"; fi
-OID="$(gh pr view <n> --json headRefOid --jq .headRefOid)"; RC=$?
-if [ "$RC" -ne 0 ]; then echo "STOP: gh pr view exit=$RC, no close-out"; exit "$RC"; fi
-FORK="$(gh pr view <n> --json isCrossRepository --jq .isCrossRepository)"; RC=$?
-if [ "$RC" -ne 0 ]; then echo "STOP: gh pr view exit=$RC, no close-out"; exit "$RC"; fi
-case "$BRANCH" in -*) echo "STOP: bad branch name, no close-out"; exit 2 ;; esac
-git check-ref-format "refs/heads/$BRANCH" >/dev/null; RC=$?
-if [ "$RC" -ne 0 ]; then echo "STOP: bad branch name, no close-out"; exit 2; fi
-REMOTE_OID="$(git -C "<repo_root>" ls-remote --heads origin "refs/heads/$BRANCH" | awk '{print $1}')"
-if [ "$STATE" = MERGED ] && [ -n "$REMOTE_OID" ]; then
-  if [ "$FORK" != false ]; then echo "WARN: PR head is not in this repository (fork), remote delete skipped"
-  elif [ "$REMOTE_OID" != "$OID" ]; then echo "WARN: origin has $BRANCH at $REMOTE_OID but the merged PR head was $OID, remote delete skipped"
-  else
-    git -C "<repo_root>" push --force-with-lease="refs/heads/$BRANCH:$OID" origin --delete "refs/heads/$BRANCH"; RC=$?
-    if [ "$RC" -ne 0 ]; then echo "STOP: remote branch delete exit=$RC, no close-out"; exit "$RC"; fi
-  fi
-fi
+BD="$(cd "<repo_root>" && node <repo>/_shared/a1-tools.cjs pr branch-delete --pr <n> --project "<repo_root>")"; RC=$?
+case "$RC:$BD" in
+  0:*) ;;
+  1:*'"reason":"fork"'*|1:*'"reason":"branch_moved"'*) echo "WARN: remote branch left as it is, close-out goes on: $BD" ;;
+  *) echo "STOP: pr branch-delete exit=$RC $BD, no close-out"; exit "$RC" ;;
+esac
 (cd "<repo_root>" && node <repo>/_shared/a1-tools.cjs feature close --by "$SPEC_ID" --pr <n> $ISSUES_ARG); RC=$?
 if [ "$RC" -ne 0 ]; then echo "STOP: feature close exit=$RC"; exit "$RC"; fi
 ```
 
 The block first runs `feature close --check-only` (the refusals that change nothing: spec file, PR MERGED, branch name, worktree match), so a refusal
 stops the run before the remote delete; a dirty worktree is only found at the worktree exit, after the delete (the delete is of a merged PR's own branch and is
-what `a1-worktree` 03-exit Step 4.5 allows anyway). The remote delete runs only for a MERGED PR from this repository (`isCrossRepository` is `false`) whose
-`headRefOid` equals the tip `ls-remote` shows (a branch that moved after the merge is left, with a WARN) and carries a lease on that tip; `feature close` itself
+what `a1-worktree` 03-exit Step 4.5 allows anyway). The remote delete is one call of the helper `pr branch-delete --pr <n> --project <repo_root>`
+(FR-026): it proves the PR MERGED, from this repository and the branch neither the base nor the default branch, reads the tip, and deletes with a lease on the
+merged `headRefOid`. Exit 0 (`deleted` or `already_gone`) goes on. Exit 1 with reason `fork` or `branch_moved` (a branch that moved after the merge is left) is a WARN
+and the close-out goes on; every other exit stops the run before `feature close`. `feature close` itself
 refuses while the remote branch exists or the PR is not MERGED. It exits the worktree (plain `discard`), advances `merge` and `origin-cleanup`, releases the
 scope, advances `docs/product` to `done` (when it lists the id) and sets the spec `done`; a second call is a no-op. When its output names `reservations_commit_pending` or `product_commit_pending`, commit `.a1/reservations.json` and the `docs/product` paths listed there (review the list first: it holds every changed or untracked docs/product path) on the
 primary checkout's `main` and push it as the finish step of `_shared/push-cadence.md` P3 (protected `main`: chore PR `chore/<spec-id>-finish`, then the
 reset/rebase rule there). `feature close` commits nothing itself. The orchestrator strips all newlines from the spec id before it substitutes it; the block repeats the check (`none` and an unreplaced `<...>` are a SKIP, decided first).
 
-4. `a1-worktree` exit `discard`, then origin cleanup (03-exit Step 4.5 deletes the remote branch). Both need no
+4. `a1-worktree` exit `discard`, then origin cleanup (03-exit Step 4.5 deletes the remote branch through `pr branch-delete`, the one delete path). Both need no
    confirmation when the PR is merged and a plain `discard` (no `--force-discard`) passes: the CLI verifies the
    branch content is on `origin/<base>` and the tree is clean (03-exit Step 4). If it refuses, confirm. Only for callers without a spec id; with one, item 3 (`feature close`) already did this. If `.a1/reservations.json` holds an a1-execute phase claim (Isolation Gate step 1), run `code-scope release --by <that id>` after the merge (that id = the entry whose `paths` equal the merged phase's PLAN.md `code_scope`; in doubt, report instead of releasing) and commit/push it as the P3 finish step.
 5. The caller's remaining stages are done by `feature close` (item 3).
