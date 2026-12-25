@@ -7,6 +7,9 @@
 #   the F block placed before the G block      -> the order case (DCMFGRP)
 #   the "<"* arm removed from the F `case`     -> CB2 (the placeholder run calls the stub)
 #   the run record block back to PHASE='<phase_name>' -> FLR (the quote breaks out and runs the substitution)
+# Spec 059 wave 12 (FR-026): the remote delete is ONE call of `pr branch-delete --pr <n> --project <repo_root>` (the helper proves MERGED, reads the
+# tip and deletes with the lease); the block runs no gh and no git of its own. Exit 1 with reason fork or branch_moved is a WARN and the close-out goes
+# on, every other non-zero exit is a STOP before `feature close` (CB3a branch_moved mapped to STOP -> red).
 
 FB="$(bj 'b.find(x=>/feature close/.test(x)&&!/prose_required/.test(x))')"
 if printf '%s' "$FB" | grep -qF 'feature close --by "$SPEC_ID" --pr <n>' && printf '%s' "$FB" | grep -qF 'RC=$?' \
@@ -20,20 +23,19 @@ cat > "$CBT/repo/_shared/a1-tools.cjs" <<'STUB'
 const a = process.argv.slice(2);
 require("fs").appendFileSync(process.env.CB_LOG, a.join(" ") + "\n");
 if (process.env.CB_CHECK_RC && a.includes("--check-only")) process.exit(Number(process.env.CB_CHECK_RC));
+if (a[0] === "pr" && a[1] === "branch-delete") {
+  if (process.env.CB_BD_OUT) process.stdout.write(process.env.CB_BD_OUT + "\n");
+  process.exit(Number(process.env.CB_BD_RC || 0));
+}
 STUB
 cat > "$CBT/bin/gh" <<'STUB'
 #!/bin/sh
-case "$*" in
-  *headRefName*) echo "${CB_BRANCH:-MERGED}" ;;
-  *headRefOid*) echo deadbeef ;;
-  *isCrossRepository*) echo "${CB_FORK:-false}" ;;
-  *) echo MERGED ;;
-esac
+echo "gh $*" >> "$CB_GITLOG"
+echo MERGED
 STUB
 cat > "$CBT/bin/git" <<'STUB'
 #!/bin/sh
-echo "$*" >> "$CB_GITLOG"
-case "$*" in *ls-remote*) [ -n "$CB_LS" ] && echo "${CB_LS_OID:-deadbeef} refs/heads/x" ;; esac
+echo "git $*" >> "$CB_GITLOG"
 exit 0
 STUB
 chmod +x "$CBT/bin/gh" "$CBT/bin/git"
@@ -47,13 +49,13 @@ rc="$(cb_run "")"
 if [ "$rc" = "0" ] && grep -q 'SKIP: feature close' "$CBT/out" && [ ! -s "$CBT/log" ]; then pass_case "CB2a unreplaced <caller_spec_id>: SKIP printed, the stub never ran"
 else fail_case "CB2a rc=$rc log=$(cat "$CBT/log") out=$(cat "$CBT/out")"; fi
 rc="$(cb_run fx-spec)"
-if [ "$rc" = "0" ] && [ "$(wc -l < "$CBT/log")" = "2" ] && [ "$(sed -n 1p "$CBT/log")" = "feature close --check-only --by fx-spec --pr 7" ] && [ "$(sed -n 2p "$CBT/log")" = "feature close --by fx-spec --pr 7" ]; then pass_case "CB2b spec id fx-spec: two stub lines, 'feature close --check-only --by fx-spec --pr 7' first, then 'feature close --by fx-spec --pr 7'"
+if [ "$rc" = "0" ] && [ "$(wc -l < "$CBT/log")" = "3" ] && [ "$(sed -n 1p "$CBT/log")" = "feature close --check-only --by fx-spec --pr 7" ] && [ "$(sed -n 2p "$CBT/log")" = "pr branch-delete --pr 7 --project $CBT/rr" ] && [ "$(sed -n 3p "$CBT/log")" = "feature close --by fx-spec --pr 7" ]; then pass_case "CB2b spec id fx-spec: three stub lines in order, 'feature close --check-only --by fx-spec --pr 7', 'pr branch-delete --pr 7 --project <repo_root>', then 'feature close --by fx-spec --pr 7'"
 else fail_case "CB2b rc=$rc log=$(cat "$CBT/log") out=$(cat "$CBT/out")"; fi
-if grep -q ' ls-remote --heads origin refs/heads/MERGED$' "$CBT/gitlog" && ! grep -q 'push' "$CBT/gitlog"; then pass_case "CB2c an empty ls-remote (branch already gone) runs no push --delete"
-else fail_case "CB2c git calls: $(cat "$CBT/gitlog")"; fi
-CB_LS=1 cb_run fx-spec >/dev/null
-if grep -q ' push --force-with-lease=refs/heads/MERGED:deadbeef origin --delete refs/heads/MERGED$' "$CBT/gitlog" && [ "$(sed -n 2p "$CBT/log")" = "feature close --by fx-spec --pr 7" ]; then pass_case "CB2e a MERGED PR whose remote branch still exists at the PR head: git push with a lease on that tip --delete, then feature close"
-else fail_case "CB2e git calls: $(tr '\n' '|' < "$CBT/gitlog") log=$(cat "$CBT/log")"; fi
+if [ ! -s "$CBT/gitlog" ]; then pass_case "CB2c the block runs no gh and no git of its own (the one delete call is the helper's; an already gone branch is the helper's exit 0)"
+else fail_case "CB2c gh/git calls: $(cat "$CBT/gitlog")"; fi
+rc="$(CB_BD_OUT='{"ok":true,"state":"MERGED","result":"deleted"}' cb_run fx-spec)"
+if [ "$rc" = "0" ] && [ ! -s "$CBT/gitlog" ] && [ "$(sed -n 2p "$CBT/log")" = "pr branch-delete --pr 7 --project $CBT/rr" ] && [ "$(sed -n 3p "$CBT/log")" = "feature close --by fx-spec --pr 7" ]; then pass_case "CB2e helper exit 0 (deleted): the helper call, then feature close; no gh and no git call, no raw push in the block"
+else fail_case "CB2e rc=$rc gh/git calls: $(tr '\n' '|' < "$CBT/gitlog") log=$(cat "$CBT/log") out=$(cat "$CBT/out")"; fi
 rc="$(cb_run '$(touch PWNED)')"
 if [ -z "$(find "$CBT" -name PWNED)" ] && [ "$rc" = "2" ] && [ ! -s "$CBT/log" ] && grep -q 'STOP: bad spec id' "$CBT/out"; then pass_case "CB2d a \$(touch PWNED) spec id is not executed (no PWNED file, STOP bad spec id, the stub never ran)"
 else fail_case "CB2d rc=$rc found=$(find "$CBT" -name PWNED) log=$(cat "$CBT/log") out=$(cat "$CBT/out")"; fi
@@ -63,20 +65,27 @@ rc="$(rr_run "x'\$(touch PWNED)'")"
 if [ -z "$(find "$RRT" -name PWNED)" ] && [ "$rc" = "2" ] && [ "$(wc -l < "$RRT/log")" = "1" ] && grep -q 'STOP: bad phase name' "$RRT/out"; then pass_case "FLR a phase value x'\$(touch PWNED)' ends with STOP bad phase name, runs no substitution and writes no PWNED file"
 else fail_case "FLR rc=$rc found=$(find "$RRT" -name PWNED) log=$(cat "$RRT/log") out=$(cat "$RRT/out")"; fi
 
-# CB3 (SEC-4): the remote delete needs the remote tip to equal the PR headRefOid, the PR to come from this repository, and runs
-# only after the --check-only pass. Measured red against the pre-fix block: the stub saw a push in CB3a, CB3b and CB3c.
-CB_LS=1 CB_LS_OID=cafebabe cb_run fx-spec >/dev/null
-if ! grep -q ' push ' "$CBT/gitlog" && grep -q 'WARN: origin has' "$CBT/out"; then pass_case "CB3a a remote tip that differs from the PR headRefOid: no push, WARN, remote delete skipped"
-else fail_case "CB3a git calls: $(tr '\n' '|' < "$CBT/gitlog") out=$(cat "$CBT/out")"; fi
-CB_LS=1 CB_FORK=true cb_run fx-spec >/dev/null
-if ! grep -q ' push ' "$CBT/gitlog" && grep -q 'WARN: PR head is not in this repository' "$CBT/out"; then pass_case "CB3b a cross-repository PR: no push, WARN"
-else fail_case "CB3b git calls: $(tr '\n' '|' < "$CBT/gitlog") out=$(cat "$CBT/out")"; fi
-CB_LS=1 CB_CHECK_RC=1 cb_run fx-spec >/dev/null; rc=$(CB_LS=1 CB_CHECK_RC=1 cb_run fx-spec)
-if [ "$rc" = "1" ] && ! grep -q ' push ' "$CBT/gitlog" && [ "$(wc -l < "$CBT/log")" = "1" ] && grep -q 'STOP: feature close --check-only exit=1' "$CBT/out"; then pass_case "CB3c a refusing --check-only (exit 1): STOP, no push, the real feature close never ran"
+# CB3 (SEC-4, wave 12): the remote delete is the helper call, after the --check-only pass; a moved tip and a fork head are a WARN, every other
+# refusal a STOP. The tip, fork and MERGED checks live in the helper (BL-* cases of a1-merge-lane).
+BD_MOVED='{"ok":false,"state":"MERGED","result":"refused","reason":"branch_moved"}'
+rc="$(CB_BD_RC=1 CB_BD_OUT="$BD_MOVED" cb_run fx-spec)"
+if [ "$rc" = "0" ] && [ ! -s "$CBT/gitlog" ] && grep -q 'WARN: remote branch left' "$CBT/out" && [ "$(sed -n 3p "$CBT/log")" = "feature close --by fx-spec --pr 7" ]; then pass_case "CB3a helper exit 1 branch_moved (the tip moved, nothing deleted): WARN, no git call, the close-out goes on"
+else fail_case "CB3a rc=$rc gh/git calls: $(tr '\n' '|' < "$CBT/gitlog") log=$(cat "$CBT/log") out=$(cat "$CBT/out")"; fi
+rc="$(CB_BD_RC=1 CB_BD_OUT='{"ok":false,"state":"MERGED","result":"refused","reason":"fork"}' cb_run fx-spec)"
+if [ "$rc" = "0" ] && [ ! -s "$CBT/gitlog" ] && grep -q 'WARN: remote branch left' "$CBT/out" && [ "$(sed -n 3p "$CBT/log")" = "feature close --by fx-spec --pr 7" ]; then pass_case "CB3b helper exit 1 fork (a cross-repository PR): WARN, no git call, the close-out goes on"
+else fail_case "CB3b rc=$rc gh/git calls: $(tr '\n' '|' < "$CBT/gitlog") log=$(cat "$CBT/log") out=$(cat "$CBT/out")"; fi
+rc="$(CB_CHECK_RC=1 cb_run fx-spec)"
+if [ "$rc" = "1" ] && [ ! -s "$CBT/gitlog" ] && [ "$(wc -l < "$CBT/log")" = "1" ] && ! grep -q 'branch-delete' "$CBT/log" && grep -q 'STOP: feature close --check-only exit=1' "$CBT/out"; then pass_case "CB3c a refusing --check-only (exit 1): STOP, the helper never ran, the real feature close never ran"
 else fail_case "CB3c rc=$rc git calls: $(tr '\n' '|' < "$CBT/gitlog") log=$(cat "$CBT/log") out=$(cat "$CBT/out")"; fi
-rc="$(CB_LS=1 CB_BRANCH=-x cb_run fx-spec)"
-if [ "$rc" = "2" ] && ! grep -q ' push ' "$CBT/gitlog" && grep -q 'STOP: bad branch name' "$CBT/out"; then pass_case "CB3d a PR head branch named -x: STOP bad branch name, no push"
-else fail_case "CB3d rc=$rc out=$(cat "$CBT/out")"; fi
+rc="$(CB_BD_RC=2 CB_BD_OUT='{"ok":false,"result":"unverifiable","reason":"branch_name_invalid"}' cb_run fx-spec)"
+if [ "$rc" = "2" ] && [ "$(wc -l < "$CBT/log")" = "2" ] && grep -q 'STOP: pr branch-delete exit=2' "$CBT/out"; then pass_case "CB3d helper exit 2 (a bad branch name): STOP, the real feature close never ran"
+else fail_case "CB3d rc=$rc log=$(cat "$CBT/log") out=$(cat "$CBT/out")"; fi
+rc="$(CB_BD_RC=1 CB_BD_OUT='{"ok":false,"state":"OPEN","result":"refused","reason":"not_merged"}' cb_run fx-spec)"
+if [ "$rc" = "1" ] && [ "$(wc -l < "$CBT/log")" = "2" ] && grep -q 'STOP: pr branch-delete exit=1' "$CBT/out"; then pass_case "CB3e helper exit 1 with another reason (not_merged): STOP before feature close"
+else fail_case "CB3e rc=$rc log=$(cat "$CBT/log") out=$(cat "$CBT/out")"; fi
+rc="$(CB_BD_RC=77 cb_run fx-spec)"
+if [ "$rc" = "77" ] && [ "$(wc -l < "$CBT/log")" = "2" ] && grep -q 'STOP: pr branch-delete exit=77' "$CBT/out"; then pass_case "CB3f helper exit 77 (an intent child): STOP, exit code passed on, feature close never ran"
+else fail_case "CB3f rc=$rc log=$(cat "$CBT/log") out=$(cat "$CBT/out")"; fi
 
 # CB4 (SEC-2): a spec id of more than one line (a newline after a harmless first line) ends with STOP before anything runs; the
 # call lines use "$SPEC_ID", never the raw placeholder. Measured red against the pre-fix block: the touch ran.
@@ -117,5 +126,5 @@ for v in 'a,' ',a' 'a,,b' 'a,_b' 'a,-b' '-a' '_a'; do
   else fail_case "CB5a F block issue tags '$v' rc=$rc log=$(cat "$CBT/log")"; fi
 done
 rc="$(cb_tags 'a-,b_,c9')"
-if [ "$rc" = "0" ] && [ "$(sed -n 1p "$CBT/log")" = "feature close --check-only --by fx-spec --pr 7 --issues a-,b_,c9" ] && [ "$(sed -n 2p "$CBT/log")" = "feature close --by fx-spec --pr 7 --issues a-,b_,c9" ]; then pass_case "CB5b F block issue tags a-,b_,c9: passed to both calls"
+if [ "$rc" = "0" ] && [ "$(sed -n 1p "$CBT/log")" = "feature close --check-only --by fx-spec --pr 7 --issues a-,b_,c9" ] && [ "$(sed -n 3p "$CBT/log")" = "feature close --by fx-spec --pr 7 --issues a-,b_,c9" ]; then pass_case "CB5b F block issue tags a-,b_,c9: passed to both calls"
 else fail_case "CB5b rc=$rc log=$(cat "$CBT/log")"; fi
