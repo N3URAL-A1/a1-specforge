@@ -443,7 +443,9 @@ const MAX_LOG_BYTES = 8 * 1024 * 1024;
  * for another repository or index, so a tracked log could read as untracked. */
 function gitIn(cwd, args) {
   // core.fsmonitor=false: these reads refresh the index, and the repository config must not start a program from them.
-  const r = spawnSync('git', ['-c', 'core.fsmonitor=false', ...args], { cwd, shell: false, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, env: envWithoutGitRedirects(process.env) });
+  // They use only local objects: GIT_NO_LAZY_FETCH=1 and an empty GIT_ALLOW_PROTOCOL, set last so they win over the caller's.
+  const env = { ...envWithoutGitRedirects(process.env), GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' };
+  const r = spawnSync('git', ['-c', 'core.fsmonitor=false', ...args], { cwd, shell: false, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, env });
   return { status: r.status, stdout: r.stdout || '' };
 }
 

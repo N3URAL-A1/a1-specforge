@@ -19,8 +19,8 @@
 //      The session id (--session, else the session env, else `unknown`) is chosen by owner-text `sessionIdOf` (spec 042) and refused the same way.
 //   4b. class round-limit: `review round` must accept a decision of this repo, scope and kind now (`decisionRefusal` of
 //      review-round.cjs, loaded here only for this class; it reads the gate log, with read-only git calls). Else
-//      `no_decision_pending`, `blocker_not_acceptable`, `untrusted_log` or `round_check_failed`; audit line `refusal`  exit 2
-//      This is the one require of a module outside the owner set here: only for this class, with read-only git calls only.
+//      `no_decision_pending`, `blocker_not_acceptable`, `kind_scope_mismatch`, `untrusted_log` or
+//      `round_check_failed`; audit line `refusal`                             exit 2
 //   5. route probe (owner-route.cjs; the only child processes are its two read-only tmux calls)
 //      dialog -> stdout `route=dialog`, no record, no audit line               exit 3
 //      (FR-018, chosen behaviour: the audit log records questions that went to Oskar and refusals; a route=dialog fallback is

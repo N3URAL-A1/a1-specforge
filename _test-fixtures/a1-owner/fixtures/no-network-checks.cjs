@@ -11,14 +11,16 @@
 //   B. Require graph of each module in a fresh process (Module._load hook): no network module anywhere in the graph, and
 //      child_process only where the static closure reaches owner-route or owner-proctree.
 //   C. Behaviour: every owner subcommand runs as its own process with fixtures/net-spy.cjs preloaded. The spy log holds 0 network
-//      attempts and only tmux has-session / list-panes spawns (no shell). The spy is shown to log when it should.
+//      attempts, the tmux has-session / list-panes spawns (no shell) and the pinned git calls of the round-limit card cases, with
+//      their time limit and git variables; no card case changes a file of its repository. The spy is shown to log when it should.
 //   D. `unshare -rn` (SC-006): when the sandbox allows it, the same battery runs without a network interface and gives the
-//      same exit codes and an empty spy log. When it does not, an INFO line says so with the error; no PASS line is printed
+//      same exit codes, no network attempt and no child process outside the list. When it does not, an INFO line says so with the error; no PASS line is printed
 //      for SC-006 and STATUS records "static require-graph evidence only".
 const { assert, t, done, fs, path, requireGraph, mkWork } = require('./test-lib.cjs');
 const { spawnSync } = require('child_process');
 const O = require('./orch-lib.cjs');
 const B = require('./no-network-battery.cjs');
+const R = require('./round-repos.cjs');
 
 const REPO = process.env.A1_REPO_ROOT;
 const TREE = process.env.A1_TREE;
@@ -75,6 +77,7 @@ function scan(file, source) {
     v.push(`forbidden require ${spec}`);
   }
   if (file === 'owner-ask.cjs') v.push(...edgeProblems(src));
+  if (/\brequire\b(?!\s*\()/.test(src)) v.push('require used other than as a direct call');
   for (const [re, name] of FORBIDDEN_TOKENS) if (re.test(src)) v.push(`forbidden: ${name}`);
   for (const sub of TMUX_OTHER) if (src.includes(`'${sub}'`) || src.includes(`"${sub}"`) || src.includes(`\`${sub}`)) v.push(`tmux subcommand ${sub}`);
   const cpDestructure = src.match(/const\s*\{([^}]*)\}\s*=\s*require\(\s*['"](?:node:)?child_process['"]\s*\)/);
@@ -138,6 +141,8 @@ t('static scan control: the one edge is green, every other shape of it is report
     ['without the class guard', 'owner-ask.cjs', EDGE_FN.replace('  if (!v.binding) return null;\n', '')],
     ['the module without .cjs', 'owner-ask.cjs', EDGE_FN.replace('review-round.cjs', 'review-round')],
     ['another foreign module', 'owner-ask.cjs', EDGE_FN.replace('review-round.cjs', 'gate-log.cjs')],
+    ['require under another name', 'owner-ask.cjs', `const load = require;\nload('./gate-log.cjs');\n${EDGE_FN}`],
+    ['require passed on', 'owner-ask.cjs', `${EDGE_FN}loadAll(require);\n`],
   ];
   for (const [name, file, source] of red) assert.notDeepStrictEqual(scan(file, source), [], name);
 });
@@ -185,56 +190,52 @@ t('require graph control: the hook sees a network module a module pulls in (the 
 const LOADED_BY = `
 const M = require('module'); const path = require('path'); const o = M._load; const asked = new Set();
 M._load = function (r) { asked.add(r); return o.apply(this, arguments); };
-const [lib, repo, scope] = process.argv.slice(1);
-require(path.join(lib, 'review-round.cjs')).decisionRefusal(repo, scope, 'plan', 'split');
+const [lib, repo, scope, kind, decision] = process.argv.slice(1);
+require(path.join(lib, 'review-round.cjs')).decisionRefusal(repo, scope, kind, decision);
 console.log(JSON.stringify({ local: Object.keys(require.cache).map((f) => path.relative(lib, f)).sort(), asked: [...asked] }));
 `;
 
-/** Differences between ROUND_CLOSURE and what review-round.cjs of `libDir` loads while it judges `repo`, network modules included. */
-function closureProblems(libDir, repo) {
-  const r = spawnSync(process.execPath, ['-e', LOADED_BY, fs.realpathSync(libDir), repo, B.ROUND_SCOPE], { encoding: 'utf8' });
+/** Differences between ROUND_CLOSURE and what review-round.cjs of `libDir` loads while it judges one card case. */
+function closureOf(libDir, repos, c) {
+  const r = spawnSync(process.execPath, ['-e', LOADED_BY, fs.realpathSync(libDir), repos[c.repo], c.scope, c.kind, c.recommended], { encoding: 'utf8' });
   assert.strictEqual(r.status, 0, r.stderr);
   const { local, asked } = JSON.parse(r.stdout.trim().split('\n').pop());
   return [
-    ...local.filter((f) => !ROUND_CLOSURE.includes(f)).map((f) => `more than listed: ${f}`),
-    ...ROUND_CLOSURE.filter((f) => !local.includes(f)).map((f) => `listed but not loaded: ${f}`),
-    ...asked.map((s) => s.replace(/^node:/, '')).filter((s) => NET_MODULES.includes(s)).map((s) => `network module ${s}`),
+    ...local.filter((f) => !ROUND_CLOSURE.includes(f)).map((f) => `${c.name}: more than listed: ${f}`),
+    ...ROUND_CLOSURE.filter((f) => !local.includes(f)).map((f) => `${c.name}: listed but not loaded: ${f}`),
+    ...asked.map((s) => s.replace(/^node:/, '')).filter((s) => NET_MODULES.includes(s)).map((s) => `${c.name}: network module ${s}`),
   ];
 }
+const closureProblems = (libDir, repos) => R.CARDS.flatMap((c) => closureOf(libDir, repos, c));
 
-/** A repository with a gate log of `rounds` plan rounds without a pass. */
-function loggedRepo(label, rounds) {
-  const repo = fs.realpathSync(mkWork(label));
-  const git = (...args) => spawnSync('git', ['-c', 'user.name=fx', '-c', 'user.email=fx@example.invalid', ...args], { cwd: repo, encoding: 'utf8' });
-  assert.strictEqual(git('init', '-q').status, 0);
-  assert.strictEqual(git('commit', '-q', '--allow-empty', '-m', 'base').status, 0);
-  for (let i = 0; i < rounds; i++) {
-    spawnSync(process.execPath, [path.join(TREE, '_shared/a1-tools.cjs'), 'review', 'round', '--kind', 'plan', '--blockers', '1', '--majors', '0', '--phase', B.ROUND_SCOPE], { cwd: repo, encoding: 'utf8' });
-  }
-  assert.ok(fs.existsSync(path.join(repo, '.a1/phases', B.ROUND_SCOPE, 'gate-log.jsonl')), 'no gate log was written');
-  return repo;
-}
-t('the one edge loads exactly the listed local modules and no network module, for a card that is stored and one that is refused', () => {
-  for (const rounds of [2, 1]) assert.deepStrictEqual(closureProblems(LIB, loggedRepo(`closure-${rounds}`, rounds)), []);
+t('the one edge loads exactly the listed local modules and no network module, in every card case', () => {
+  assert.deepStrictEqual(closureProblems(LIB, R.cardRepos()), []);
 });
 
 // ---- C. behaviour under the spy ----
-// The exact git calls of one card check, measured: the evidence read of the gate log (gate-log.cjs).
-const LOG_REL = `.a1/phases/${B.ROUND_SCOPE}/gate-log.jsonl`;
-const GIT_CALLS = [['rev-parse', '--show-toplevel'], ['ls-files', '-o', '-z', '--', LOG_REL], ['ls-files', '--error-unmatch', '--', `:(icase)${LOG_REL}`]]
-  .map((args) => ({ via: 'spawnSync', args: ['-c', 'core.fsmonitor=false', ...args], shell: false }));
+// The exact git calls of one card check, measured: the evidence read of the gate log (gate-log.cjs), with its time limit and
+// with the two variables that it sets and no other GIT_* variable of the caller.
+function gitCalls(c) {
+  const log = `.a1/phases/${c.scope}/gate-log.jsonl`;
+  const calls = [['rev-parse', '--show-toplevel'], ['ls-files', '-o', '-z', '--', log], ['ls-files', '--error-unmatch', '--', `:(icase)${log}`]];
+  return c.reads ? calls.map((args) => ({
+    via: 'spawnSync', args: ['-c', 'core.fsmonitor=false', ...args], shell: false,
+    timeout: 10000, gitEnv: ['GIT_ALLOW_PROTOCOL', 'GIT_NO_LAZY_FETCH'], fixed: ['1', ''],
+  })) : [];
+}
 const isGit = (r) => /(^|\/)git$/.test(r.file);
 const isTmuxRead = (r) => r.via === 'execFileSync' && r.shell === false && /(^|\/)tmux$/.test(r.file) && TMUX_READ_ONLY.includes(firstSub(r.args)) && !r.args.includes('send-keys');
 
-/** Violations of the spy log of a run with the two round steps: [] when clean. */
-function behaviourProblems(rows) {
+/** Violations of a run with the card cases, from its spy log and from the repository lists of its steps: [] when clean. */
+function behaviourProblems(rows, steps) {
   const spawns = rows.filter((r) => r.k === 'spawn');
-  const roundGit = (step) => spawns.filter((r) => r.step === step && isGit(r)).map((r) => ({ via: r.via, args: r.args, shell: r.shell }));
-  const allowedGit = (r) => Object.values(B.ROUND_STEPS).includes(r.step) && isGit(r);
+  const seen = (name) => spawns.filter((r) => r.step === name && isGit(r)).map(({ via, args, shell, timeout, gitEnv, fixed }) => ({ via, args, shell, timeout, gitEnv, fixed }));
+  const allowedGit = (r) => R.CARDS.some((c) => c.name === r.step) && isGit(r);
   return [
     ...rows.filter((r) => r.k === 'net').map((r) => `network: ${r.what}`),
-    ...Object.values(B.ROUND_STEPS).filter((step) => JSON.stringify(roundGit(step)) !== JSON.stringify(GIT_CALLS)).map((step) => `git calls of ${step}: ${JSON.stringify(roundGit(step))}`),
+    ...R.CARDS.filter((c) => JSON.stringify(seen(c.name)) !== JSON.stringify(gitCalls(c))).map((c) => `git calls of ${c.name}: ${JSON.stringify(seen(c.name))}`),
     ...spawns.filter((r) => !allowedGit(r) && !isTmuxRead(r)).map((r) => `child process outside the list: ${JSON.stringify(r)}`),
+    ...steps.filter((x) => x.changed !== undefined && x.changed.length > 0).map((x) => `repository changed by ${x.name}: ${x.changed.join(', ')}`),
   ];
 }
 const readSpy = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
@@ -264,7 +265,7 @@ t('the spy sees a connection attempt, a DNS lookup, fetch and a child process (t
 });
 t('the battery ran every subcommand to a defined end: no crash, and ask, verify and the in-pane answer succeeded', () => {
   const { res } = directRun();
-  const others = res.filter((r) => r.name !== B.ROUND_STEPS.refused);
+  const others = res.filter((r) => !R.CARDS.some((c) => c.name === r.name));
   for (const r of others) assert.ok([0, 1, 3, 4, 5].includes(r.rc), `${r.name}: exit ${r.rc} ${r.out.slice(0, 160)}`);
   const by = (n) => res.find((r) => r.name === n);
   assert.strictEqual(by('verify (seeded record)').rc, 0);
@@ -272,16 +273,19 @@ t('the battery ran every subcommand to a defined end: no crash, and ask, verify 
   assert.strictEqual(by('verify the in-pane answer').rc, 0);
   assert.strictEqual(by('ask consent kind (dialog only)').rc, 4);
   assert.strictEqual(by('answer outside the pane tree').rc, 5);
-  assert.ok(by(B.ROUND_STEPS.stored).rc === 0 && by(B.ROUND_STEPS.stored).out.startsWith('route=oskar'), by(B.ROUND_STEPS.stored).out);
-  assert.ok(by(B.ROUND_STEPS.refused).rc === 2 && by(B.ROUND_STEPS.refused).out.includes('no_decision_pending'), by(B.ROUND_STEPS.refused).out);
+  for (const c of R.CARDS) {
+    const r = by(c.name);
+    if (c.refusal === null) assert.ok(r.rc === 0 && r.out.startsWith('route=oskar'), `${c.name}: ${r.out}`);
+    else assert.ok(r.rc === 2 && r.out.includes(c.refusal), `${c.name}: ${r.out}`);
+  }
 });
 t('SC-006 behaviour: 0 network attempts (connect, listen, dgram, dns, fetch, WebSocket) over the whole battery', () => {
   const { log } = directRun();
   assert.deepStrictEqual(readSpy(log).filter((r) => r.k === 'net'), []);
 });
-t('FR-016 behaviour: tmux has-session and list-panes without a shell; git only in the two round-limit steps, with exactly the measured calls', () => {
+t('FR-016 behaviour: tmux has-session and list-panes without a shell; git only in the round-limit card cases, with exactly the measured calls, and no repository file changed', () => {
   const rows = readSpy(directRun().log);
-  assert.deepStrictEqual(behaviourProblems(rows), []);
+  assert.deepStrictEqual(behaviourProblems(rows, directRun().res), []);
   const tmux = rows.filter((r) => r.k === 'spawn' && !isGit(r));
   assert.ok(tmux.length >= 3, `too few probes seen: ${tmux.length}`);
   assert.ok(tmux.some((r) => firstSub(r.args) === 'has-session') && tmux.some((r) => firstSub(r.args) === 'list-panes'), 'both probes should have run');
@@ -304,11 +308,12 @@ function guardOn(tree) {
   const before = process.env.A1_NET_SPY_LOG;
   process.env.A1_NET_SPY_LOG = log;
   let rows;
-  try { B.runRound(path.join(tree, '_shared/a1-tools.cjs')); rows = readSpy(log); } finally { process.env.A1_NET_SPY_LOG = before; }
+  let steps;
+  try { steps = B.runRound(path.join(tree, '_shared/a1-tools.cjs')); rows = readSpy(log); } finally { process.env.A1_NET_SPY_LOG = before; }
   const parts = {
     static: fs.readdirSync(libDir).filter((n) => /^owner-.*\.cjs$/.test(n)).flatMap((n) => scan(n, read(n))),
-    closure: closureProblems(libDir, loggedRepo('net-guard-closure', 2)),
-    behaviour: behaviourProblems(rows),
+    closure: closureProblems(libDir, R.cardRepos()),
+    behaviour: behaviourProblems(rows, steps),
   };
   return Object.keys(parts).filter((k) => parts[k].length > 0);
 }
@@ -323,13 +328,22 @@ function copyWith(file, anchor, next) {
   return tree;
 }
 const CALL = "return require('./review-round.cjs').decisionRefusal(";
+const ANCHOR = '    const res = evaluateDecision(historyFrom(trustedRecords(';
+const NET_CALL = "try { require('net').connect(9, '127.0.0.1').on('error', () => {}).destroy(); } catch (_e) { /* control */ }";
 const CONTROLS = [
   ['the unchanged copy', null, '', '', []],
   ['a git call for another class', 'owner-ask.cjs', '  const blocked = roundRefusal(v);',
     "  if (!v.binding) require('child_process').spawnSync('git', ['--version']);\n  const blocked = roundRefusal(v);", ['static', 'behaviour']],
   ['one more git subcommand', 'gate-log.cjs', "  if (tracked.status !== 1) return 'tracked by git';", "  gitIn(root, ['status']);\n  if (tracked.status !== 1) return 'tracked by git';", ['behaviour']],
-  ['the git call through a shell', 'gate-log.cjs', "{ cwd, shell: false, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, env:", "{ cwd, shell: true, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, env:", ['behaviour']],
-  ['a network call', 'review-round.cjs', '    const res = evaluateDecision(historyFrom(trustedRecords(', "    try { require('net').connect(9, '127.0.0.1').on('error', () => {}).destroy(); } catch (_e) { /* control */ }\n    const res = evaluateDecision(historyFrom(trustedRecords(", ['closure', 'behaviour']],
+  ['the git call through a shell', 'gate-log.cjs', "{ cwd, shell: false, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, env }", "{ cwd, shell: true, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, env }", ['behaviour']],
+  ['the git call without the time limit', 'gate-log.cjs', "{ cwd, shell: false, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, env }", "{ cwd, shell: false, encoding: 'utf8', env }", ['behaviour']],
+  ['the git call without the filtered environment', 'gate-log.cjs', "const env = { ...envWithoutGitRedirects(process.env), GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' };", "const env = { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' };", ['behaviour']],
+  ['the git call without GIT_NO_LAZY_FETCH', 'gate-log.cjs', "const env = { ...envWithoutGitRedirects(process.env), GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' };", "const env = { ...envWithoutGitRedirects(process.env), GIT_ALLOW_PROTOCOL: '' };", ['behaviour']],
+  ['the git call without GIT_ALLOW_PROTOCOL', 'gate-log.cjs', "const env = { ...envWithoutGitRedirects(process.env), GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' };", "const env = { ...envWithoutGitRedirects(process.env), GIT_NO_LAZY_FETCH: '1' };", ['behaviour']],
+  ['a git call for kind pr only', 'review-round.cjs', ANCHOR, `    if (kind === 'pr') require('child_process').spawnSync('git', ['status'], { cwd: root });\n${ANCHOR}`, ['behaviour']],
+  ['a network call for a log that does not verify only', 'review-round.cjs', '    return { reason: e.reason, message: e.message };', `    if (e.reason === 'untrusted_log') ${NET_CALL}\n    return { reason: e.reason, message: e.message };`, ['closure', 'behaviour']],
+  ['a file written by roundRefusal', 'owner-ask.cjs', CALL, `require('fs').writeFileSync(\`\${repo}/planted\`, 'x');\n    ${CALL}`, ['behaviour']],
+  ['a network call', 'review-round.cjs', ANCHOR, `    ${NET_CALL}\n${ANCHOR}`, ['closure', 'behaviour']],
   ['a second foreign module', 'owner-ask.cjs', CALL, `require('./gate-log.cjs');\n    ${CALL}`, ['static']],
   ['one more dependency of review-round.cjs', 'review-round.cjs', "const GATE = 'review-round-limit';", "require('./status-constants.cjs');\nconst GATE = 'review-round-limit';", ['closure']],
 ];
@@ -349,7 +363,7 @@ if (!unshareWorks) {
     const r = spawnSync('unshare', ['-rn', process.execPath, '-e', "const s=require('net').connect(9,'192.0.2.1');s.on('error',e=>{console.log(e.code);process.exit(0)});setTimeout(()=>{console.log('NO_ERROR');process.exit(0)},3000)"], { encoding: 'utf8' });
     assert.ok(/ENETUNREACH|EADDRNOTAVAIL|ENETDOWN/.test(r.stdout), `${r.stdout}${r.stderr}`);
   });
-  t('SC-006: the battery (without the in-pane steps, whose pane lives outside the namespace) under `unshare -rn` gives the direct run\'s exit codes and an empty spy log', () => {
+  t('SC-006: the battery (without the in-pane steps, whose pane lives outside the namespace) under `unshare -rn` gives the direct run\'s exit codes, no network attempt and no child process outside the list', () => {
     const log = spyLog('net-spy-ns');
     const r = spawnSync('unshare', ['-rn', process.execPath, path.join(__dirname, 'no-network-battery.cjs'), '--no-pane'], { encoding: 'utf8', env: { ...process.env, A1_NET_SPY_LOG: log } });
     assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`.slice(0, 400));
@@ -359,7 +373,7 @@ if (!unshareWorks) {
     const off = inNs.filter((x, i) => x.rc !== want[i].rc).map((x) => `${x.name}: ${x.out.trim().slice(0, 200)}`);
     assert.deepStrictEqual(off, [], `exit codes differ in the namespace: ${off.join(' || ').replace(/\n/g, ' ')}`);
     assert.ok(inNs.length >= 10, `battery too small: ${inNs.length}`);
-    assert.deepStrictEqual(behaviourProblems(readSpy(log)), []);
+    assert.deepStrictEqual(behaviourProblems(readSpy(log), inNs), []);
     assert.ok(readSpy(log).some((x) => x.k === 'spawn' && /tmux$/.test(x.file)), 'the in-namespace battery ran no tmux probe: the run is not comparable');
   });
 }

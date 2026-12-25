@@ -277,12 +277,18 @@ function trustedRecords(root, scope) {
   return trusted.chain.records;
 }
 
+/** A plan round or decision has no place in a pr-<n> scope. */
+function assertKindFitsScope(kind, scope) {
+  if (kind === 'plan' && PR_SCOPE_RE.test(scope)) throw new UsageError('kind_scope_mismatch', `--kind plan does not belong in the pr scope ${scope}; use --kind pr`);
+}
+
 /**
  * Would a `decision` of this root, scope and kind be accepted now? null, or { reason, message } of the refusal: the rule of
  * the decision call on the same chain, read only (`owner ask --class round-limit` asks before it stores a card).
  */
 function decisionRefusal(root, scope, kind, decision) {
   try {
+    assertKindFitsScope(kind, scope);
     const res = evaluateDecision(historyFrom(trustedRecords(root, scope), kind), kind, decision);
     return res.ok ? null : { reason: res.reason, message: proofLib.WHY[res.reason] };
   } catch (e) {
@@ -350,7 +356,7 @@ function run(rest) {
   if (!KINDS.includes(flags.kind)) throw new UsageError('kind_invalid', '--kind must be plan or pr');
   const kind = flags.kind;
   if (flags.findings !== undefined) return runFindings(flags, scope);
-  if (kind === 'plan' && PR_SCOPE_RE.test(scope)) throw new UsageError('kind_scope_mismatch', `--kind plan does not belong in the pr scope ${scope}; use --kind pr`);
+  assertKindFitsScope(kind, scope);
   if (proofLib.isDecisionCall(flags)) {
     return proofLib.runDecision(flags, scope, kind, { UsageError, readChain, historyFrom, evaluateDecision, firstSeen, next: NEXT.decided });
   }

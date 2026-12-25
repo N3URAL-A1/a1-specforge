@@ -60,7 +60,7 @@ PINS58="3487a06f4b20eac83a5e4e779e1a9f40a0ac2ee011a4a7a73f9d8c84b562150f hooks/h
 d5534746e9756eb67793137e12b6e804304cac9c9cc01d65aaee00c1aec0c861 agents/a1-rene-requirement-engineer.md
 7518c7f71b3fb3996dbebeba2b7e0871273defab801eb84320fc7dcaae4a77d3 _shared/lib/xprov-hook-rules.cjs
 a281424c0e28472e8d756b85c073cc169f25deb71c291e216225985a3ef3c4c3 _shared/lib/xprov-consent-marker.cjs
-7996bef907a5d94a392c2a68c6188f3448487922e181d678cbd68faad677d4e3 _shared/lib/owner-ask.cjs
+c0b5275be71bdf74af87e604481ca28b84a29d0eb1b1ab7feea2e36177ffe8b9 _shared/lib/owner-ask.cjs
 c2d34d2316c43d792231fc8c771edc5f15f7a413c5367a47e096086cd47d3cac _shared/lib/owner-audit.cjs"
 while read -r want58 file58; do
   xp_pin58 "$REPO_ROOT/$file58" "$want58" && ok "X3 $file58 equals its pinned sha256" || bad "X3 $file58 differs from its pinned sha256 ($want58)"

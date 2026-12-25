@@ -455,6 +455,87 @@ t('a core.fsmonitor program of the repository config is run neither by the card 
   assert.strictEqual(round(r, ['--kind', 'plan', '--decision', 'split', '--dialog-unverified', '--phase', SCOPE]).rc, 0);
   assert.strictEqual(runs(), before, 'review round started the program');
 });
+// ---- the evidence read uses only local objects ----
+/** A scratch repository with a sparse index that holds one directory entry. */
+function sparseRepo(label) {
+  const repo = newRepo(label);
+  fs.mkdirSync(path.join(repo, 'in'));
+  fs.mkdirSync(path.join(repo, 'out', 'sub'), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'in', 'a'), 'a\n');
+  fs.writeFileSync(path.join(repo, 'out', 'sub', 'b'), 'b\n');
+  execFileSync('git', ['-C', repo, ...GIT_ID, 'add', 'in', 'out']);
+  execFileSync('git', ['-C', repo, ...GIT_ID, 'commit', '-q', '-m', 'files']);
+  execFileSync('git', ['-C', repo, 'sparse-checkout', 'init', '--cone', '--sparse-index']);
+  execFileSync('git', ['-C', repo, 'sparse-checkout', 'set', 'in']);
+  assert.ok(/^040000 /m.test(execFileSync('git', ['-C', repo, 'ls-files', '--sparse', '-s'], { encoding: 'utf8' })), 'no sparse entry in the index');
+  return repo;
+}
+/** Takes the tree of that entry away and names a marker program as the way to get it. runs() counts its starts. */
+function dropObject(repo, label) {
+  const dir = mkWork(label);
+  const marker = path.join(dir, 'ran');
+  const hook = path.join(dir, 'marker.sh');
+  fs.writeFileSync(hook, `#!/bin/sh\necho ran >> '${marker}'\nexit 1\n`, { mode: 0o755 });
+  const tree = execFileSync('git', ['-C', repo, 'rev-parse', 'HEAD:out'], { encoding: 'utf8' }).trim();
+  for (const [k, v] of [['core.repositoryformatversion', '1'], ['extensions.partialClone', 'origin'], ['remote.origin.url', 'ssh://example.invalid/x'],
+    ['remote.origin.promisor', 'true'], ['remote.origin.partialclonefilter', 'tree:0'], ['core.sshCommand', hook]]) execFileSync('git', ['-C', repo, 'config', k, v]);
+  fs.renameSync(path.join(repo, '.git/objects', tree.slice(0, 2), tree.slice(2)), path.join(dir, 'kept-object'));
+  const runs = () => (fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8').length : 0);
+  spawnSync('git', ['-C', repo, 'ls-files', '--error-unmatch', '--', ':(icase).a1/phases/phase-x/gate-log.jsonl'], { stdio: 'ignore' });
+  assert.ok(runs() > 0, 'control: a plain read must start the marker program');
+  const before = runs();
+  return { hook, untouched: () => { assert.strictEqual(runs(), before, 'a helper program was started'); assert.deepStrictEqual(processesIn(repo, dir), []); } };
+}
+/** Processes that work in `repo` or name `dir` on their command line. */
+const processesIn = (repo, dir) => fs.readdirSync('/proc').filter((n) => /^\d+$/.test(n) && Number(n) !== process.pid).filter((pid) => {
+  try { return fs.readlinkSync(`/proc/${pid}/cwd`).startsWith(repo) || fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes(dir); } catch (_e) { return false; }
+});
+/** The caller's environment as it is, and with the opposite values set. */
+const callerEnvs = (hook) => [{}, { GIT_NO_LAZY_FETCH: '0', GIT_ALLOW_PROTOCOL: 'ssh:file', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.fsmonitor', GIT_CONFIG_VALUE_0: hook }];
+const roundLines = (repo) => logOf(repo, SCOPE).filter((r) => 'round_blockers' in r || 'round_decision' in r);
+
+t('a missing object refuses the card untrusted_log and starts no helper program', () => {
+  const r = sparseRepo('rl-local-card');
+  pending(r);
+  const gone = dropObject(r, 'rl-local-card-hook');
+  for (const [i, env] of callerEnvs(gone.hook).entries()) {
+    cardRefused(`rl-local-card-${i}`, ASK(r), 'untrusted_log', { ...ORCH, ...env });
+    gone.untouched();
+  }
+});
+for (const [name, booked, args] of [
+  ['booking a round', 1, ['--kind', 'plan', '--blockers', '1', '--majors', '0', '--phase', SCOPE]],
+  ['the decision', 2, ['--kind', 'plan', '--decision', 'split', '--dialog-unverified', '--phase', SCOPE]],
+]) {
+  t(`a missing object refuses ${name} of review round untrusted_log, records nothing and starts no helper program`, () => {
+    const r = sparseRepo(`rl-local-${booked}`);
+    for (let i = 0; i < booked; i++) round(r, ['--kind', 'plan', '--blockers', '1', '--majors', '0', '--phase', SCOPE]);
+    const lines = roundLines(r);
+    assert.strictEqual(lines.length, booked);
+    const gone = dropObject(r, `rl-local-${booked}-hook`);
+    for (const env of callerEnvs(gone.hook)) {
+      const res = round(r, args, env);
+      assert.strictEqual(res.rc, 2, res.out + res.err);
+      assert.strictEqual(res.json.reason, 'untrusted_log', res.out + res.err);
+      assert.deepStrictEqual(roundLines(r), lines);
+      gone.untouched();
+    }
+  });
+}
+
+t('plan rounds of an older chain in a pr scope give no card; plan in a phase scope and pr in a pr scope do', () => {
+  const r = newRepo('rl-kind-scope');
+  pending(r, 'phase-old');
+  fs.mkdirSync(path.join(r, '.a1/phases/pr-1'), { recursive: true });
+  fs.copyFileSync(path.join(r, '.a1/phases/phase-old/gate-log.jsonl'), path.join(r, '.a1/phases/pr-1/gate-log.jsonl'));
+  cardRefused('rl-kind-scope-q', ASK(r, { scope: 'pr-1' }), 'kind_scope_mismatch');
+  const call = round(r, ['--kind', 'plan', '--decision', 'split', '--dialog-unverified', '--phase', 'pr-1']);
+  assert.deepStrictEqual([call.rc, call.json.reason], [2, 'kind_scope_mismatch'], call.out);
+  assert.strictEqual(cardStored('rl-kind-scope-phase', ASK(r, { scope: 'phase-old' })).binding.scope, 'phase-old');
+  const p = newRepo('rl-kind-scope-pr');
+  pendingPr(p, 'pr-3', false);
+  assert.strictEqual(cardStored('rl-kind-scope-pr-q', ASK(p, { scope: 'pr-3', kind: 'pr' })).binding.kind, 'pr');
+});
 t('a question of class decision needs no gate log', () => {
   const r = newRepo('rl-card-decision');
   scene('rl-card-decision-q');

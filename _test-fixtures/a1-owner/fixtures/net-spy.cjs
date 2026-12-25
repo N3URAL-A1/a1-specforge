@@ -18,12 +18,26 @@ for (const m of ['lookup', 'resolve', 'resolve4', 'resolve6', 'reverse']) dns[m]
 if (typeof globalThis.fetch === 'function') globalThis.fetch = refuse('fetch');
 if (typeof globalThis.WebSocket === 'function') globalThis.WebSocket = refuse('WebSocket');
 
+// For a git call also the time limit, the names of the GIT_* variables handed on and the values of the two the evidence read sets.
+function gitDetail(file, opts) {
+  if (!/(^|\/)git$/.test(file)) return {};
+  const env = opts.env || process.env;
+  return {
+    timeout: opts.timeout === undefined ? null : opts.timeout,
+    gitEnv: Object.keys(env).filter((k) => k.startsWith('GIT_')).sort(),
+    fixed: [env.GIT_NO_LAZY_FETCH === undefined ? null : env.GIT_NO_LAZY_FETCH, env.GIT_ALLOW_PROTOCOL === undefined ? null : env.GIT_ALLOW_PROTOCOL],
+  };
+}
+
 const cp = require('child_process');
 let depth = 0;
 for (const m of ['execFileSync', 'execFile', 'spawnSync', 'spawn', 'execSync', 'exec', 'fork']) {
   const orig = cp[m];
   cp[m] = function wrapped(...args) {
-    if (depth === 0) note({ k: 'spawn', step: process.env.A1_NET_SPY_STEP, via: m, file: String(args[0]), args: Array.isArray(args[1]) ? args[1].map(String) : [], shell: Boolean(args.find((a) => a && typeof a === 'object' && !Array.isArray(a) && a.shell)) });
+    if (depth === 0) {
+      const opts = args.find((a) => a && typeof a === 'object' && !Array.isArray(a)) || {};
+      note({ k: 'spawn', step: process.env.A1_NET_SPY_STEP, via: m, file: String(args[0]), args: Array.isArray(args[1]) ? args[1].map(String) : [], shell: Boolean(opts.shell), ...gitDetail(String(args[0]), opts) });
+    }
     depth += 1;
     try { return orig.apply(this, args); } finally { depth -= 1; }
   };
