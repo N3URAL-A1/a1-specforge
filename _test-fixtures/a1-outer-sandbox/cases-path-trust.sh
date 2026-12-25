@@ -7,7 +7,10 @@
 # PT-4   775 with the private group is ok        PT-5  a second member in getent group is refused          PT-6  another account with this primary group is refused
 # PT-7   a link is refused, mid-chain and last   PT-8  another owner is refused, root is accepted          PT-9  the contents of a folder are not checked
 # PT-10  missing, outside `from`; osbx_unsafe_mode of the hull gives the old answers
+# PT-8c  judgeStat with literal stat results (no file, so it also runs inside the hull): owner root accepted, a foreign owner refused
 # TW-6   a module of the fixed list is a link: 97, node did not start (marker)       TW-7  a module, or its folder, writable by others: 97, no marker
+#        (each refusal names the file and the cause; TW-6d and TW-7d: the shared folder itself)
+# TW-8   a missing argument or a missing OSBX_NODE is 97 and does not abort the calling shell
 #
 # Mutant arms: group rule reduced to the own primary group -> PT-6   second-member check removed -> PT-5   the check before node removed -> TW-6, TW-7
 
@@ -22,6 +25,7 @@ pt_run() { node "$RF_DRIVER" "$RF_SHARED" chain "$1" "$2" "$CASE/hostbin:/usr/bi
 pt_refused() { # <label> <reason> <component>
   check "$1: $2 at $3" "$(rf_json 'j.ok === false && j.reason === process.argv[3] && j.component === process.argv[4]' "$2" "$3" 2>/dev/null; echo $?)" "out: $(head -c 300 "$CASE/out")" "err: $(head -c 200 "$CASE/err")"
 }
+pt_judge() { node "$RF_DRIVER" "$RF_SHARED" judge "$1" "$2" "$3" > "$CASE/out" 2>"$CASE/err"; RC=$?; }   # <stat uid> <stat mode, octal> <caller uid>
 pt_ok() { check "$1" "$(rf_json 'j.ok === true'; echo $?)" "out: $(head -c 300 "$CASE/out")" "err: $(head -c 200 "$CASE/err")"; }
 
 pt_1_2() {
@@ -75,6 +79,8 @@ pt_7_to_10() {
   else
     skp "PT-8b control: /usr does not belong to uid 0 here (user namespace of the hull); root is accepted by judgeStat, shown outside the hull"
   fi
+  pt_judge 0 40755 "$((RF_UID + 1))"; check "PT-8c judgeStat accepts the owner root (uid 0, mode 40755) for a caller that is not root" "$(rf_json 'j.why === null'; echo $?)" "out: $(head -c 200 "$CASE/out")"
+  pt_judge 12345 40755 "$RF_UID"; check "PT-8d judgeStat refuses another owner (uid 12345) with tool_path_owner" "$(rf_json 'j.why === "tool_path_owner"'; echo $?)" "out: $(head -c 200 "$CASE/out")"
   chmod 777 "$P/a/b/c" || exit 2
   pt_run "$P" "$P/a/b/c"; pt_refused "PT-9 the target folder itself is judged" tool_path_writable "$P/a/b/c"
   pt_run "$P" "$P/a/b"; pt_ok "PT-9b the contents of a folder are not checked: a writable child below the target does not count"
@@ -111,8 +117,9 @@ tw_run() {
     bash -c '. "$1"; . "$2"; OSBX_NODE=$TW_NODE; if [ -n "$STUB_FOREIGN_PATH" ]; then OSBX_FIXED_PATH=$STUB_STAT_DIR; fi; osbx_report_run "$3" "$4"' _ "$RF_SHARED/bin/outer-sandbox.sh" "$RF_SHARED/bin/outer-sandbox-report.sh" "$TW_FX" "$TW_MARK" >"$CASE/out" 2>"$CASE/err"
   RC=$?
 }
-tw_refused() { # <label>: exit 97, the file is named, node did not start
+tw_refused() { # <label> <file name in the message> <cause text in the message>: exit 97, node did not start, the message names the file and the cause
   check "$1: exit 97 and node did not start (no marker)" "$([[ "$RC" -eq 97 && ! -e "$TW_MARK" ]]; echo $?)" "rc=$RC marker: $(ls "$TW_MARK" 2>&1 | head -c 100)" "err: $(head -c 300 "$CASE/err")"
+  check "$1: stderr names $2 and says: $3" "$(grep -qF -- "$2" "$CASE/err" && grep -qF -- "$3" "$CASE/err"; echo $?)" "err: $(head -c 300 "$CASE/err")"
 }
 
 tw_6() {
@@ -120,26 +127,57 @@ tw_6() {
   tw_run
   check "TW-6a control: every module is a plain file of the caller: node starts (the marker is written), exit 0" "$([[ "$RC" -eq 0 && "$(cat "$TW_MARK" 2>/dev/null)" = started ]]; echo $?)" "rc=$RC err: $(head -c 300 "$CASE/err")"
   mv "$TW_FX/lib/path-trust.cjs" "$CASE/fx/elsewhere.cjs" && ln -s "$CASE/fx/elsewhere.cjs" "$TW_FX/lib/path-trust.cjs" || exit 2
-  tw_run; tw_refused "TW-6 a module of the fixed list is a link"
-  check "TW-6b stderr names the module" "$(grep -q 'path-trust.cjs' "$CASE/err"; echo $?)" "err: $(head -c 300 "$CASE/err")"
-  tw_scene tw6c; tw_run "$TW_FX/lib/io-scalar.cjs"
-  tw_refused "TW-6c a module of another owner (the stat stub reports uid 99999)"
+  tw_run; tw_refused "TW-6 a module of the fixed list is a link" path-trust.cjs "regular file or a symlink"
+  tw_scene tw6c; tw_run "$TW_FX/lib/not-a-module.cjs"
+  check "TW-6c control: the stat stub is active but names another path: every module is accepted, node starts" "$([[ "$RC" -eq 0 && -e "$TW_MARK" ]]; echo $?)" "rc=$RC err: $(head -c 300 "$CASE/err")"
+  tw_run "$TW_FX/lib/io-scalar.cjs"
+  tw_refused "TW-6c a module of another owner (the stat stub reports uid 99999)" io-scalar.cjs "belongs to another user"
+  tw_scene tw6d; mv "$TW_FX" "$CASE/fx/real-shared" && ln -s "$CASE/fx/real-shared" "$TW_FX" || exit 2
+  tw_run; tw_refused "TW-6d the shared folder itself is a link" "$TW_FX" "is a symlink"
 }
 tw_6
 
 tw_7() {
   tw_scene tw7
   chmod 666 "$TW_FX/lib/io-scalar.cjs" || exit 2
-  tw_run; tw_refused "TW-7 a module writable by others (666)"
+  tw_run; tw_refused "TW-7 a module writable by others (666)" io-scalar.cjs "writable by other users"
   tw_scene tw7b; chmod 777 "$TW_FX/lib" || exit 2
-  tw_run; tw_refused "TW-7b the folder of the modules is writable by others (777)"
+  tw_run; tw_refused "TW-7b the folder of the modules is writable by others (777)" bug-report-file.cjs "directory that is writable"
   tw_scene tw7c; chmod 664 "$TW_FX/lib/io-scalar.cjs" || exit 2
   tw_run
   check "TW-7c control: a group-writable module of the own primary group (664, umask 002) is accepted, node starts" "$([[ "$RC" -eq 0 && -e "$TW_MARK" ]]; echo $?)" "rc=$RC err: $(head -c 300 "$CASE/err")"
 }
 tw_7
 
+tw_7d() {
+  tw_scene tw7d; chmod 777 "$TW_FX" || exit 2
+  tw_run; tw_refused "TW-7d the shared folder itself is writable by others (777)" "$TW_FX" "writable by other users"
+  tw_scene tw7e; tw_run "$TW_FX"
+  tw_refused "TW-7e the shared folder itself belongs to another user (the stat stub reports uid 99999)" "$TW_FX" "belongs to another user"
+}
+tw_7d
+
+# tw_8_run <bash snippet after sourcing both files>: a cleared environment; stdout/stderr in $CASE/out, $CASE/err
+tw_8_run() {
+  env -i PATH="$OSBX_PATH" HOME="$CASE/home" LANG=C.UTF-8 TW_NODE="$RF_NODE" \
+    bash -c '. "$1"; . "$2"; '"$3" _ "$RF_SHARED/bin/outer-sandbox.sh" "$RF_SHARED/bin/outer-sandbox-report.sh" "$TW_FX" >"$CASE/out" 2>"$CASE/err"
+  RC=$?
+}
+tw_8() {
+  tw_scene tw8
+  tw_8_run 'unset OSBX_NODE; osbx_report_run "$3"; echo "after=$?"'
+  check "TW-8 OSBX_NODE is not set: the function returns 97 and the calling shell goes on" "$(grep -qx 'after=97' "$CASE/out"; echo $?)" "rc=$RC out: $(head -c 200 "$CASE/out")" "err: $(head -c 200 "$CASE/err")"
+  tw_8_run 'osbx_report_run; echo "after=$?"'
+  check "TW-8b osbx_report_run without the shared folder: 97, the shell goes on" "$(grep -qx 'after=97' "$CASE/out"; echo $?)" "rc=$RC out: $(head -c 200 "$CASE/out")" "err: $(head -c 200 "$CASE/err")"
+  tw_8_run 'osbx_report_check; echo "after=$?"'
+  check "TW-8c osbx_report_check without the shared folder: 97, the shell goes on" "$(grep -qx 'after=97' "$CASE/out"; echo $?)" "rc=$RC out: $(head -c 200 "$CASE/out")" "err: $(head -c 200 "$CASE/err")"
+  tw_8_run 'osbx_report_one; echo "after=$?"'
+  check "TW-8d osbx_report_one without a file: 97, the shell goes on" "$(grep -qx 'after=97' "$CASE/out"; echo $?)" "rc=$RC out: $(head -c 200 "$CASE/out")" "err: $(head -c 200 "$CASE/err")"
+}
+tw_8
+
 rf_mutant "group rule reduced to the own primary group" pt_6 PT-6 lib/path-trust.cjs 'identity.privateGroup === true && st.gid === identity.gid' 'st.gid === identity.gid'
 rf_mutant "second-member check removed" pt_5 PT-5 lib/path-trust.cjs 'members.every((m) => m === own.name)' 'true'
 rf_mutant "the .cjs check before node removed (link)" tw_6 TW-6 bin/outer-sandbox-report.sh '  osbx_report_check "$root" || return' '  :'
 rf_mutant "the .cjs check before node removed (writable)" tw_7 TW-7 bin/outer-sandbox-report.sh '  osbx_report_check "$root" || return' '  :'
+rf_mutant "the check of the shared folder removed" tw_7d TW-7d bin/outer-sandbox-report.sh '  osbx_report_dir "$root" || return' '  :'

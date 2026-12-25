@@ -12,10 +12,20 @@
 # BF-10  A1_VAULT_ROOT unset, empty, relative: 97                           BF-11 root inside the work tree, another work tree, the git dir: 97
 # BF-12  invalid ids: 97, also without a slug                               BF-13 no slug: 4, never the folder name; the roadmap of the head does not count
 # BF-14  roadmap present but unreadable by git: 97, not 4
+# BF-15  the report path, not only the root, is checked against the repository: a main work tree at project/<slug>, a linked work tree there,
+#        a work tree at the fixes folder (each with the report inside): 97 vault_in_repo
+# BF-16  an unexpected error (EIO on fstat, read, close) is a refusal: 97, cause report_read or internal, detail the code only, no stack, no host path
+# BF-17  an empty value of any option, a --repo that is no directory: 97 usage
+# BF-18  --repo a subfolder of a repository whose roadmap is at the root: the roadmap is found (ls-tree --full-tree)
+# BF-19  the judge on the OPEN file: a 666 file refused by readReport alone; a file made writable between the chain check and the open: 97
+# BF-20  --config-ref selects the roadmap of that commit, an unknown ref is 97 base_commit   BF-21 unsafe slug: 97   BF-22 unknown or repeated option: 97 usage
+# BF-23  a repository without a merge-base: 97 base_commit
 #
 # Mutant arms (a copy of _shared/bin and _shared/lib with one change; the named label must go red):
 #   O_NOFOLLOW removed -> BF-3b                 link count ignored -> BF-5               group rule reduced to the own primary group -> PT-6 (cases-path-trust.sh)
 #   second-member check removed -> PT-5         work tree list reduced to the project -> BF-11b
+#   second walk (the full report path) removed -> BF-15, BF-15c            ls-tree without --full-tree -> BF-18
+#   judge removed in readReport -> BF-19        judge argument removed in the helper -> BF-19b      catch-all of main removed -> BF-16c
 #   "no slug" answered with 97 -> BF-13         "no slug" answered with 3 -> BF-13
 #   the .cjs check before node removed -> TW-6, TW-7 (cases-path-trust.sh); one closure entry removed -> TW-5 (verify-hull-twin.cjs)
 
@@ -72,10 +82,11 @@ rf_put() {
 
 # rf_check <helper args...>: the helper on $CASE/wt (RF_REPO), a cleared environment; vault $CASE/vault unless RF_VAULT is set ("-": not passed). stdout $CASE/out, stderr $CASE/err, RC
 rf_check() {
-  local v=()
+  local v=() entry=("$RF_SHARED/bin/outer-bug-report.cjs")
+  if [[ -n "${RF_FAULT:-}" ]]; then entry=("$RF_DRIVER" "$RF_SHARED" fault-main "$RF_FAULT"); fi
   [[ "${RF_VAULT-$CASE/vault}" = - ]] || v=("A1_VAULT_ROOT=${RF_VAULT-$CASE/vault}")
   timeout 60 env -i PATH=/usr/bin:/bin HOME="$CASE/home" LANG=C.UTF-8 A1_OUTER_HOST_PATH="$CASE/hostbin:/usr/bin:/bin" ${v[@]+"${v[@]}"} ${RF_ENV[@]+"${RF_ENV[@]}"} \
-    "$RF_NODE" "$RF_SHARED/bin/outer-bug-report.cjs" check --repo "${RF_REPO-$CASE/wt}" --id "${RF_IDARG-$RF_ID}" "$@" >"$CASE/out" 2>"$CASE/err"
+    "$RF_NODE" "${entry[@]}" check --repo "${RF_REPO-$CASE/wt}" --id "${RF_IDARG-$RF_ID}" "$@" >"$CASE/out" 2>"$CASE/err"
   RC=$?
 }
 # rf_json <js expression on j> [arg1 [arg2]]: true when the expression holds for the JSON in $CASE/out (process.argv[3] and [4] are the args)
@@ -85,7 +96,7 @@ rf_refused() { grep -q '"error":"bug_report_refused"' "$CASE/err" && grep -q "\"
 rf_refusal() { # <label> <cause>: exit 97 with the cause
   check "$1: exit 97, bug_report_refused, cause $2" "$([[ "$RC" -eq 97 ]] && rf_refused "$2"; echo $?)" "rc=$RC out: $(head -c 200 "$CASE/out")" "err: $(head -c 300 "$CASE/err")"
 }
-rf_read() { timeout 20 node "$RF_DRIVER" "$RF_SHARED" read "$1" > "$CASE/out" 2>"$CASE/err"; RC=$?; }
+rf_read() { timeout 20 node "$RF_DRIVER" "$RF_SHARED" read "$1" "$CASE/hostbin:/usr/bin:/bin" ${2:+"$2"} > "$CASE/out" 2>"$CASE/err"; RC=$?; }
 
 rf_bf1() {
   rf_scene bf1; rf_put "$CASE/vault"
@@ -243,6 +254,111 @@ rf_bf14() {
 }
 rf_bf14
 
+rf_bf15() {
+  rf_scene bf15   # the main work tree itself lies at <vault>/project/<slug>, with the report committed in it
+  mkdir -p "$CASE/vault/project" && mv "$CASE/wt" "$CASE/vault/project/demo" || exit 2
+  RF_REPO="$CASE/vault/project/demo"; rf_put "$CASE/vault"
+  git -C "$RF_REPO" add -A && git -C "$RF_REPO" -c commit.gpgsign=false -c user.name=t -c user.email=t@t commit -q -m report || exit 2
+  rf_check --slug demo
+  rf_refusal "BF-15 the main work tree lies at project/<slug> of the vault and holds the report" vault_in_repo
+  rf_scene bf15b   # a linked work tree of the checked repository lies there
+  rf_g worktree add -q -b other "$CASE/vault/project/demo" || exit 2
+  rf_put "$CASE/vault"
+  rf_check --slug demo
+  rf_refusal "BF-15b a linked work tree lies at project/<slug> and holds the report" vault_in_repo
+  rf_scene bf15c   # a linked work tree at the fixes folder
+  mkdir -p "$CASE/vault/project/demo" && rf_g worktree add -q -b other2 "$CASE/vault/project/demo/fixes" || exit 2
+  rf_put "$CASE/vault"
+  rf_check --slug demo
+  rf_refusal "BF-15c a linked work tree at the fixes folder holds the report" vault_in_repo
+}
+rf_bf15
+
+rf_bf16() {
+  rf_scene bf16; rf_put "$CASE/vault"
+  RF_FAULT=read-eio rf_check --slug demo
+  rf_refusal "BF-16 a read error (EIO) is a refusal" report_read
+  check "BF-16a the detail is the error code only" "$(grep -q '"detail":"EIO"' "$CASE/err"; echo $?)" "err: $(head -c 300 "$CASE/err")"
+  RF_FAULT=fstat-eio rf_check --slug demo
+  rf_refusal "BF-16b an fstat error (EIO) is a refusal" report_read
+  RF_FAULT=close-eio rf_check --slug demo
+  rf_refusal "BF-16c an error that no check names (EIO on close) is a refusal with the cause internal" internal
+  check "BF-16d it carries the code, no stack and no host path" "$(grep -q '"detail":"EIO"' "$CASE/err" && ! grep -q '    at ' "$CASE/err" && ! grep -qF "$CASE" "$CASE/err"; echo $?)" "err: $(head -c 400 "$CASE/err")"
+  rf_read "$RF_FILE" read-eio
+  check "BF-16e readReport alone answers report_read with the code instead of throwing" "$(rf_json 'j.ok === false && j.reason === "report_read" && j.detail === "EIO"'; echo $?)" "rc=$RC out: $(head -c 200 "$CASE/out")" "err: $(head -c 200 "$CASE/err")"
+}
+rf_bf16
+
+rf_bf17() {
+  rf_scene bf17; rf_put "$CASE/vault"
+  RF_REPO= rf_check --slug demo;                     rf_refusal "BF-17 an empty --repo" usage
+  rf_check --slug "";                                rf_refusal "BF-17b an empty --slug" usage
+  rf_check --slug demo --config-ref "";              rf_refusal "BF-17c an empty --config-ref" usage
+  RF_IDARG= rf_check --slug demo;                    rf_refusal "BF-17d an empty --id" usage
+  RF_REPO="$CASE/nowhere" rf_check --slug demo;      rf_refusal "BF-17e a --repo that does not exist" usage
+  RF_REPO="$RF_FILE" rf_check --slug demo;           rf_refusal "BF-17f a --repo that is a file" usage
+}
+rf_bf17
+
+rf_bf18() {
+  rf_scene bf18; rf_put "$CASE/vault"
+  mkdir -p "$CASE/wt/sub" && printf 'neutral\n' > "$CASE/wt/sub/note.txt" && rf_g add -A && rf_g commit -q -m sub || exit 2
+  RF_REPO="$CASE/wt/sub"; rf_check
+  check_rc "BF-18 --repo a subfolder, the roadmap is at the root of the repository: found, exit 0" 0
+  check "BF-18a the slug comes from the roadmap at the root" "$(rf_json 'j.status === "found" && j.slug === "demo"'; echo $?)" "out: $(head -c 200 "$CASE/out")" "err: $(head -c 200 "$CASE/err")"
+}
+rf_bf18
+
+rf_bf19() {
+  rf_scene bf19; rf_put "$CASE/vault"; chmod 666 "$RF_FILE" || exit 2
+  rf_read "$RF_FILE"
+  check "BF-19 readReport alone refuses a 666 file by the judge on the open file" "$(rf_json 'j.ok === false && j.reason === "tool_path_writable"'; echo $?)" "out: $(head -c 200 "$CASE/out")"
+  rf_scene bf19b; rf_put "$CASE/vault"
+  RF_FAULT=swap-writable rf_check --slug demo
+  rf_refusal "BF-19b the file is made writable between the chain check and the open: the judge on the open file refuses" tool_path_writable
+}
+rf_bf19
+
+rf_bf20() {
+  local sha
+  rf_scene bf20; rf_put "$CASE/vault"; rf_put "$CASE/vault" other
+  rf_g checkout -q -b feature && printf -- '---\nproject: other\n---\n# Roadmap\n' > "$CASE/wt/docs/product/ROADMAP.md" && rf_g commit -q -am "another project" || exit 2
+  sha="$(rf_g rev-parse HEAD)"
+  rf_check
+  check "BF-20 without --config-ref the merge-base decides: project demo" "$(rf_json 'j.status === "found" && j.slug === "demo"'; echo $?)" "rc=$RC out: $(head -c 200 "$CASE/out")" "err: $(head -c 200 "$CASE/err")"
+  rf_check --config-ref "$sha"
+  check "BF-20a --config-ref selects the roadmap of that commit: project other" "$(rf_json 'j.status === "found" && j.slug === "other"'; echo $?)" "rc=$RC out: $(head -c 200 "$CASE/out")" "err: $(head -c 200 "$CASE/err")"
+  rf_check --config-ref 0123456789012345678901234567890123456789
+  rf_refusal "BF-20b an unknown --config-ref" base_commit
+}
+rf_bf20
+
+rf_bf21() {
+  local slug
+  rf_scene bf21; rf_put "$CASE/vault"
+  for slug in ../x a/b .hidden; do
+    rf_check --slug "$slug"
+    rf_refusal "BF-21 the unsafe slug $(printf '%q' "$slug")" bug_report_slug
+  done
+}
+rf_bf21
+
+rf_bf22() {
+  rf_scene bf22; rf_put "$CASE/vault"
+  rf_check --bogus x;                          rf_refusal "BF-22 an unknown option" usage
+  rf_check --slug demo --slug demo;            rf_refusal "BF-22b a repeated option" usage
+  rf_check --slug;                             rf_refusal "BF-22c an option without a value" usage
+}
+rf_bf22
+
+rf_bf23() {
+  rf_scene bf23; rf_put "$CASE/vault"
+  rf_g checkout -q --orphan lonely && rf_g commit -q -m "no common history" || exit 2
+  rf_check
+  rf_refusal "BF-23 HEAD and the default branch share no commit: no merge-base" base_commit
+}
+rf_bf23
+
 # ---- mutant helper: a copy of _shared/bin and _shared/lib with one change; the case function runs against the copy ----
 RF_MUT_N=0
 # rf_mutant <name> <case fn> <label that must go red> <file below _shared> <anchor> <replacement>: the anchor must occur exactly once
@@ -264,3 +380,9 @@ rf_mutant "link count ignored" rf_bf5 BF-5 lib/bug-report-file.cjs 'if (st.nlink
 rf_mutant "work tree list reduced to the project" rf_bf11 BF-11b lib/bug-report-git.cjs '[repo, workTree, gitDir, commonDir, ...main, ...trees]' '[repo]'
 rf_mutant "no slug answered with 97" rf_bf13 BF-13 bin/outer-bug-report.cjs "answer(EXIT.noSlug, { status: 'no_slug' })" "answer(EXIT.refused, { status: 'no_slug' })"
 rf_mutant "no slug answered with 3" rf_bf13 BF-13 bin/outer-bug-report.cjs "answer(EXIT.noSlug, { status: 'no_slug' })" "answer(EXIT.none, { status: 'no_slug' })"
+rf_mutant "second walk (full report path) removed" rf_bf15 BF-15 lib/bug-report-file.cjs 'const full = walk(file, keys);' "const full = { place: 'outside' };"
+rf_mutant "second walk (full report path) removed (fixes folder)" rf_bf15 BF-15c lib/bug-report-file.cjs 'const full = walk(file, keys);' "const full = { place: 'outside' };"
+rf_mutant "ls-tree without --full-tree" rf_bf18 BF-18 lib/bug-report-git.cjs "'--full-tree', " ''
+rf_mutant "judge removed in readReport" rf_bf19 BF-19 lib/bug-report-file.cjs "typeof opts.judge === 'function' ? opts.judge(st) : null" 'null'
+rf_mutant "judge argument removed in the helper" rf_bf19 BF-19b bin/outer-bug-report.cjs 'readReport(file, { judge: (st) => judgeStat(st, identity) })' 'readReport(file, {})'
+rf_mutant "catch-all of main removed" rf_bf16 BF-16c bin/outer-bug-report.cjs "e instanceof Refused ? e : new Refused('internal', errorCode(e))" 'e'

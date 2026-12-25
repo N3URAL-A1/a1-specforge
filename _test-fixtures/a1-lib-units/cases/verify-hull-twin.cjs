@@ -161,6 +161,11 @@ const LIST_RE = /const HULL_PATHS = Object\.freeze\(\[[\s\S]*?\]\);/;
 check('TW-4 the base names of the hull files are unique (the export is flat)', new Set(baseNames(ALL_HULL)).size === ALL_HULL.length);
 {
   eq('TW-5 the modules the helper really loads are exactly the .cjs files of the new list', closure, NEW_HULL.filter((rel) => rel.endsWith('.cjs')).sort());
+  // the REAL closure: a child node loads the helper and lists the modules it holds in require.cache (the source scan above stays as an addition)
+  const loaded = spawnSync(process.execPath, ['-e', 'require(process.argv[1]); console.log(Object.keys(require.cache).join("\\n"))', path.join(REPO, HELPER)], { encoding: 'utf8', cwd: WORK });
+  const real = loaded.stdout.split('\n').filter((f) => f.startsWith(`${fs.realpathSync(REPO)}${path.sep}`)).map((f) => path.relative(fs.realpathSync(REPO), f).split(path.sep).join('/')).sort();
+  check('TW-5e the child node that loaded the helper answered', loaded.status === 0 && real.length > 0, `status ${loaded.status} ${loaded.stderr.slice(0, 200)}`);
+  eq('TW-5f the modules the helper really holds in require.cache are exactly the .cjs files of the new list', real, NEW_HULL.filter((rel) => rel.endsWith('.cjs')).sort());
   const listed = spawnSync('bash', ['-c', '. "$1"; printf "%s\\n" "${OSBX_REPORT_MODULES[@]}"', '_', path.join(REPO, REPORT_SH)], { encoding: 'utf8' });
   eq('TW-5c the shell list OSBX_REPORT_MODULES is the same closure', listed.stdout.split('\n').filter((l) => l !== '').map((l) => `_shared/${l}`).sort(), closure);
   // mutant: one closure entry removed from HULL_PATHS of a copy of the runner: its export no longer carries the closure
