@@ -150,6 +150,26 @@ t('a transcript without the peer envelope is refused peer_mismatch', () => {
   fs.writeFileSync(file, '{"type":"user","message":{"content":"[owner-answer] yes"}}\n');
   refused(repo, QID(q.qid, ['--transcript', file]), 'peer_mismatch', q.qid);
 });
+const queuedTranscript = (qid, from) => {
+  const file = path.join(mkWork('rl-queued'), 't.jsonl');
+  const entry = JSON.parse(fs.readFileSync(path.join(__dirname, 'transcripts', 'queued-valid.jsonl'), 'utf8'));
+  const origin = { ...entry.attachment.origin, from, body: `[owner-answer:${qid}]` };
+  fs.writeFileSync(file, `${JSON.stringify({ ...entry, attachment: { ...entry.attachment, origin } })}\n`);
+  return file;
+};
+t('a queued envelope from another sender is refused peer_mismatch', () => {
+  const q = seed('rl-queued-other', repo);
+  refused(repo, QID(q.qid, ['--transcript', queuedTranscript(q.qid, 'oskar-8')]), 'peer_mismatch', q.qid);
+});
+t('a queued envelope of the pinned Oskar records the decision', () => {
+  const r2 = newRepo('rl-queued-ok');
+  pending(r2);
+  const q = seed('rl-queued-ok-q', r2, { choice: 'split' });
+  const r = round(r2, QID(q.qid, ['--transcript', queuedTranscript(q.qid, 'oskar-9')]));
+  assert.strictEqual(r.rc, 0, r.out + r.err);
+  assert.deepStrictEqual([r.json.decision, r.json.proof], ['split', 'owner-verified']);
+  assert.strictEqual(stateOf(q.qid), 'used');
+});
 t('--qid together with --dialog-unverified or counts is mixed_call; --transcript needs --qid', () => {
   const q = seed('rl-mixed', repo);
   refused(repo, QID(q.qid, ['--dialog-unverified']), 'mixed_call', q.qid);

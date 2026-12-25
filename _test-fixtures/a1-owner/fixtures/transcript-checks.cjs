@@ -177,6 +177,66 @@ t('empty lines cost no allocation: many of them around a valid envelope give ok 
   assert.ok(calls <= 2, `${calls} concat calls`);
 });
 
+// ---- the queued form: a peer message stored as type "attachment" (a message that arrived during a turn) ----
+const Q = require('./transcript-queued-rows.cjs');
+const rowFile = (label, entry) => writeLines(label, [JSON.stringify(entry)]);
+
+t('queued form: from equals the pinned id and the body carries [owner-answer:<qid>]', () => {
+  assert.deepStrictEqual(find(fx('queued-valid.jsonl')), { ok: true });
+  assert.deepStrictEqual(find(rowFile('q-ok', Q.queued(QID))), { ok: true });
+  assert.deepStrictEqual(R.envelopeOf(Q.queued(QID)), { from: OSKAR, body: `[owner-answer:${QID}]` });
+});
+
+t('queued form and origin placement: every row is refused no_envelope', () => {
+  Q.refused(QID).forEach(([name, entry], i) => assert.deepStrictEqual(find(rowFile(`qr-${i}`, entry)), { ok: false, reason: 'no_envelope' }, name));
+});
+
+t('both forms in one file: a wrong entry of one form does not hide or spoil the right entry of the other', () => {
+  const lines = (a, b) => [JSON.stringify(a), JSON.stringify(b)];
+  assert.deepStrictEqual(find(writeLines('qm1', lines(Q.queued(QID, { from: OLD }), peerEntry()))), { ok: true });
+  assert.deepStrictEqual(find(writeLines('qm2', lines(peerEntry({ from: OLD }), Q.queued(QID)))), { ok: true });
+  assert.deepStrictEqual(find(writeLines('qm3', lines(peerEntry({ from: OLD }), Q.queued(QID, { from: OLD })))), { ok: false, reason: 'no_envelope' });
+});
+
+t('queued form: a malformed line, a half last line and the limits hold', () => {
+  const ok = JSON.stringify(Q.queued(QID));
+  assert.deepStrictEqual(find(writeRaw('qh1', `${ok}\n{broken\n`)), { ok: false, reason: 'malformed' });
+  assert.deepStrictEqual(find(writeRaw('qh2', `${ok}\n${ok.slice(0, 40)}`)), { ok: true });
+  assert.deepStrictEqual(find(writeRaw('qh3', ok)), { ok: false, reason: 'no_envelope' });
+  const f = writeLines('qh4', [ok]);
+  const size = fs.statSync(f).size;
+  assert.deepStrictEqual(find(f, null, null, { maxBytes: size - 1 }), { ok: false, reason: 'too_large' });
+  assert.deepStrictEqual(find(f, null, null, { maxLineBytes: size - 2 }), { ok: false, reason: 'too_large' });
+});
+
+// ---- mutants: one production rule removed in a copy of the reader; the named row must be accepted by the copy ----
+const SOURCE = fs.readFileSync(path.join(process.env.A1_TREE, '_shared/lib/owner-transcript.cjs'), 'utf8');
+const MUTANTS = [
+  ['from not compared', 'env !== null && env.from === want.from && env.body.includes(marker)', 'env !== null && env.body.includes(marker)', 'queued: other from'],
+  ['attachment.type ignored', " || att.type !== 'queued_command'", '', 'queued: other attachment.type'],
+  ['kind ignored', " || origin.kind !== 'peer'", '', 'queued: kind human'],
+  ['body type ignored', " || typeof origin.body !== 'string'", '', 'queued: body a one-element array'],
+  ['both-origins rule removed', 'if (entry.origin !== undefined && att.origin !== undefined) return null;', '', 'queued: both origins, both matching'],
+  ['prompt read instead of origin', 'return att.origin;', 'return { ...att.origin, body: att.prompt };', 'queued: marker only in prompt'],
+  ['top-level origin accepted for an attachment entry', 'return att.origin;', 'return att.origin || entry.origin;', 'queued: top-level origin without attachment.origin'],
+];
+
+function mutantReader(label, anchor, replacement) {
+  assert.strictEqual(SOURCE.split(anchor).length - 1, 1, `anchor of mutant "${label}" must occur exactly once`);
+  const file = path.join(scratch('mut'), 'owner-transcript-mutant.cjs');
+  fs.writeFileSync(file, SOURCE.replace(anchor, () => replacement));
+  return require(file);
+}
+
+for (const [label, anchor, replacement, rowName] of MUTANTS) {
+  t(`mutant "${label}": the row "${rowName}" goes red`, () => {
+    const row = Q.refused(QID).find(([name]) => name === rowName);
+    assert.ok(row, `no row ${rowName}`);
+    const mutant = mutantReader(label, anchor, replacement);
+    assert.deepStrictEqual(mutant.findAnswer(rowFile('mr', row[1]), { from: OSKAR, qid: QID }), { ok: true });
+  });
+}
+
 // ---- verify level: the two reader refusals keep their own reason ----
 const V = require('./verify-lib.cjs');
 
@@ -197,6 +257,26 @@ t('verify: a transcript line over the line cap is transcript_too_large, not peer
 
 t('verify: a malformed transcript line is transcript_malformed, not peer_mismatch', () => {
   refusedAtVerify('tr-v-bad', '{broken\n', 'transcript_malformed');
+});
+
+t('verify: a queued answer of the pinned Oskar is verified', () => {
+  const sc = V.seed('tr-v-q', { pinId: OSKAR, answer: { oskar_id: OSKAR } });
+  const tr = path.join(sc.work, 'transcript.jsonl');
+  fs.writeFileSync(tr, `${JSON.stringify(Q.queued(sc.q.qid))}\n`);
+  const r = V.verify([sc.q.qid, '--transcript', tr]);
+  assert.strictEqual(r.rc, 0, `${r.out}${r.err}`);
+  assert.strictEqual(r.out, 'verified\ndecision=no\n');
+});
+
+t('verify: every refused queued or placement row is peer_mismatch and the question stays open', () => {
+  const sc = V.seed('tr-v-qr', { pinId: OSKAR, answer: { oskar_id: OSKAR } });
+  const tr = path.join(sc.work, 'transcript.jsonl');
+  for (const [name, entry] of Q.refused(sc.q.qid)) {
+    fs.writeFileSync(tr, `${JSON.stringify(entry)}\n`);
+    const r = V.verify([sc.q.qid, '--transcript', tr]);
+    assert.deepStrictEqual([r.rc, r.out], [1, 'peer_mismatch\n'], name);
+    assert.strictEqual(V.readJson(V.qPath(sc.dir, sc.q.qid)).state, 'open', name);
+  }
 });
 
 done();
