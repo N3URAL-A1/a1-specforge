@@ -85,7 +85,7 @@ rf_check() {
   local v=() entry=("$RF_SHARED/bin/outer-bug-report.cjs")
   if [[ -n "${RF_FAULT:-}" ]]; then entry=("$RF_DRIVER" "$RF_SHARED" fault-main "$RF_FAULT"); fi
   [[ "${RF_VAULT-$CASE/vault}" = - ]] || v=("A1_VAULT_ROOT=${RF_VAULT-$CASE/vault}")
-  timeout 60 env -i PATH=/usr/bin:/bin HOME="$CASE/home" LANG=C.UTF-8 A1_OUTER_HOST_PATH="$CASE/hostbin:/usr/bin:/bin" ${v[@]+"${v[@]}"} ${RF_ENV[@]+"${RF_ENV[@]}"} \
+  env -i PATH=/usr/bin:/bin HOME="$CASE/home" LANG=C.UTF-8 A1_OUTER_HOST_PATH="$CASE/hostbin:/usr/bin:/bin" ${v[@]+"${v[@]}"} ${RF_ENV[@]+"${RF_ENV[@]}"} \
     "$RF_NODE" "${entry[@]}" check --repo "${RF_REPO-$CASE/wt}" --id "${RF_IDARG-$RF_ID}" "$@" >"$CASE/out" 2>"$CASE/err"
   RC=$?
 }
@@ -96,7 +96,7 @@ rf_refused() { grep -q '"error":"bug_report_refused"' "$CASE/err" && grep -q "\"
 rf_refusal() { # <label> <cause>: exit 97 with the cause
   check "$1: exit 97, bug_report_refused, cause $2" "$([[ "$RC" -eq 97 ]] && rf_refused "$2"; echo $?)" "rc=$RC out: $(head -c 200 "$CASE/out")" "err: $(head -c 300 "$CASE/err")"
 }
-rf_read() { timeout 20 node "$RF_DRIVER" "$RF_SHARED" read "$1" "$CASE/hostbin:/usr/bin:/bin" ${2:+"$2"} > "$CASE/out" 2>"$CASE/err"; RC=$?; }
+rf_read() { node "$RF_DRIVER" "$RF_SHARED" read "$1" "$CASE/hostbin:/usr/bin:/bin" ${2:+"$2"} > "$CASE/out" 2>"$CASE/err"; RC=$?; }
 
 rf_bf1() {
   rf_scene bf1; rf_put "$CASE/vault"

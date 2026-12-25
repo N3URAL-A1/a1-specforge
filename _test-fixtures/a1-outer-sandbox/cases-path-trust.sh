@@ -74,7 +74,7 @@ pt_7_to_10() {
   ln -s "$P/a/b/c/leaf.txt" "$P/a/b/last" || exit 2
   pt_run "$P" "$P/a/b/last"; pt_refused "PT-7b the last component is a link" tool_path_link "$P/a/b/last"
   pt_run "$P" "$P/a/b" "$((RF_UID + 1))"; pt_refused "PT-8 an owner that is neither the caller nor root (the caller is a different uid)" tool_path_owner "$P"
-  if [ "$(stat -c %u /usr)" = 0 ]; then
+  if [ "$(ls -ldn /usr | awk '{print $3}')" = 0 ]; then
     pt_run /usr /usr/bin "$((RF_UID + 1))"; pt_ok "PT-8b control: folders of root pass for any caller"
   else
     skp "PT-8b control: /usr does not belong to uid 0 here (user namespace of the hull); root is accepted by judgeStat, shown outside the hull"

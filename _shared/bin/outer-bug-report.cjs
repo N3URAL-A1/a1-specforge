@@ -38,12 +38,12 @@ class Refused extends Error {
   constructor(cause, detail) { super(cause); this.cause = cause; this.detail = detail; }
 }
 
-function answer(code, body) {
+function reply(code, body) {
   process.stdout.write(`${JSON.stringify(body)}\n`);
   return code;
 }
 
-function parseArgs(argv) {
+function parseOptions(argv) {
   if (argv[0] !== 'check') throw new Refused('usage', 'the only command is check');
   const opts = {};
   for (let i = 1; i < argv.length; i += 2) {
@@ -77,7 +77,7 @@ function hostPathOf() {
 }
 
 /** @returns {string|null} the slug, null when there is none (no --slug and no roadmap project at the merge-base) */
-function slugOf(opts, hostPath) {
+function reportSlug(opts, hostPath) {
   if (opts.slug !== undefined) {
     if (!SAFE_NAME_RE.test(opts.slug)) throw new Refused('bug_report_slug', 'the slug is not a safe name');
     return opts.slug.toLowerCase();
@@ -111,30 +111,30 @@ function reportPlace(hostPath, repo, slug, id) {
   return at.real === null ? null : { root: at.real, file: at.file };
 }
 
-function check(opts) {
+function checkReport(opts) {
   const id = reportId(opts.id);
   const hostPath = hostPathOf();
-  const slug = slugOf(opts, hostPath);
-  if (slug === null) return answer(EXIT.noSlug, { status: 'no_slug' });
+  const slug = reportSlug(opts, hostPath);
+  if (slug === null) return reply(EXIT.noSlug, { status: 'no_slug' });
   const place = reportPlace(hostPath, opts.repo, slug, id);
-  if (place === null) return answer(EXIT.none, { status: 'not_found' });
+  if (place === null) return reply(EXIT.none, { status: 'not_found' });
   const { root, file } = place;
   const getent = makeGetent(hostPath);
   const chain = checkChain(file, { from: root, getent });
-  if (!chain.ok && chain.reason === 'tool_path_missing') return answer(EXIT.none, { status: 'not_found' });
+  if (!chain.ok && chain.reason === 'tool_path_missing') return reply(EXIT.none, { status: 'not_found' });
   if (!chain.ok) throw new Refused(chain.reason, chain.component);
   const identity = callerIdentity(getent, process.getuid());
   const read = readReport(file, { judge: (st) => judgeStat(st, identity) });
-  if (!read.ok && read.reason === 'report_missing') return answer(EXIT.none, { status: 'not_found' });
+  if (!read.ok && read.reason === 'report_missing') return reply(EXIT.none, { status: 'not_found' });
   if (!read.ok) throw new Refused(read.reason, read.detail || file);
   if (!isFixReportText(read.text)) throw new Refused('report_type', 'the file is not an a1-fix report');
-  return answer(EXIT.found, { status: 'found', id, slug });
+  return reply(EXIT.found, { status: 'found', id, slug });
 }
 
 function main(argv) {
   if (argv.length === 1 && (argv[0] === '--help' || argv[0] === '-h')) { process.stdout.write(USAGE); return EXIT.found; }
   try {
-    return check(parseArgs(argv));
+    return checkReport(parseOptions(argv));
   } catch (e) {
     const refusal = e instanceof Refused ? e : new Refused('internal', errorCode(e));
     const detail = String(refusal.detail === undefined ? '' : refusal.detail).replace(/[\x00-\x1f\x7f]/g, '?').slice(0, 300);

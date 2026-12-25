@@ -98,13 +98,13 @@ function checkChain(target, opts) {
   // the group facts are looked up only when a component is group-writable
   const identity = { uid, get gid() { return who().gid; }, get privateGroup() { return who().privateGroup; } };
   for (let i = 0; i < chain.length; i += 1) {
-    const refuse = (reason) => ({ ok: false, reason, component: chain[i] });
+    const unfit = (reason) => ({ ok: false, reason, component: chain[i] });
     let st;
-    try { st = fs.lstatSync(chain[i]); } catch (e) { return refuse(GONE.includes(e.code) ? 'tool_path_missing' : 'tool_path_type'); }
-    if (st.isSymbolicLink()) return refuse('tool_path_link');
-    if (i < chain.length - 1 && !st.isDirectory()) return refuse('tool_path_type');
+    try { st = fs.lstatSync(chain[i]); } catch (e) { return unfit(GONE.includes(e.code) ? 'tool_path_missing' : 'tool_path_type'); }
+    if (st.isSymbolicLink()) return unfit('tool_path_link');
+    if (i < chain.length - 1 && !st.isDirectory()) return unfit('tool_path_type');
     const why = judgeStat(st, identity);
-    if (why !== null) return refuse(why);
+    if (why !== null) return unfit(why);
   }
   return { ok: true };
 }
