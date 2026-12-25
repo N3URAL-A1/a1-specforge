@@ -377,8 +377,8 @@ rf_mutant() {
 rf_mutant "O_NOFOLLOW removed" rf_bf3 BF-3b lib/bug-report-file.cjs 'fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK' 'fs.constants.O_RDONLY | fs.constants.O_NONBLOCK'
 rf_mutant "link count ignored" rf_bf5 BF-5 lib/bug-report-file.cjs 'if (st.nlink !== 1)' 'if (false)'
 rf_mutant "work tree list reduced to the project" rf_bf11 BF-11b lib/bug-report-git.cjs '[repo, workTree, gitDir, commonDir, ...main, ...trees]' '[repo]'
-rf_mutant "no slug answered with 97" rf_bf13 BF-13 bin/outer-bug-report.cjs "answer(EXIT.noSlug, { status: 'no_slug' })" "answer(EXIT.refused, { status: 'no_slug' })"
-rf_mutant "no slug answered with 3" rf_bf13 BF-13 bin/outer-bug-report.cjs "answer(EXIT.noSlug, { status: 'no_slug' })" "answer(EXIT.none, { status: 'no_slug' })"
+rf_mutant "no slug answered with 97" rf_bf13 BF-13 bin/outer-bug-report.cjs "reply(EXIT.noSlug, { status: 'no_slug' })" "reply(EXIT.refused, { status: 'no_slug' })"
+rf_mutant "no slug answered with 3" rf_bf13 BF-13 bin/outer-bug-report.cjs "reply(EXIT.noSlug, { status: 'no_slug' })" "reply(EXIT.none, { status: 'no_slug' })"
 rf_mutant "second walk (full report path) removed" rf_bf15 BF-15 lib/bug-report-file.cjs 'const full = walk(file, keys);' "const full = { place: 'outside' };"
 rf_mutant "second walk (full report path) removed (fixes folder)" rf_bf15 BF-15c lib/bug-report-file.cjs 'const full = walk(file, keys);' "const full = { place: 'outside' };"
 rf_mutant "ls-tree without --full-tree" rf_bf18 BF-18 lib/bug-report-git.cjs "'--full-tree', " ''
