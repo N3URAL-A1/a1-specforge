@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-25T12:44:36.071Z",
+  "generated": "2026-12-25T16:07:25.813Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -335,11 +335,11 @@
       "id": "024-new-project-github-remote",
       "milestone": "continuous",
       "title": "GitHub remote in a1-new-project bootstrap",
-      "status": "in-flight",
-      "stage": "started",
+      "status": "done",
+      "stage": "done",
       "depends_on": [],
       "started": "2026-12-23",
-      "finished": null,
+      "finished": "2026-12-25",
       "spec_path": "project/a1-specforge/spec/064-new-project-github-remote.md",
       "plan_path": "project/a1-specforge/plans/064-new-project-github-remote-wave-plan.md"
     },
