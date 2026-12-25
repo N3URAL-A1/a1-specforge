@@ -1,7 +1,7 @@
 'use strict';
-// Mutant arms of a1-verify-parallel (spec 059 wave 19, plan step 4: the seventeen mutants M1..M17). NOT part of the normal run (it starts the three
-// check programs once per mutant, about 15 minutes in all). Run it by hand:
-//   A1_VP_MUTANTS=1 bash _test-fixtures/a1-verify-parallel/run-tests.sh            # all seventeen
+// Mutant arms of a1-verify-parallel (spec 059 wave 19, plan step 4: the mutants M1..M27; M18..M27 belong to the wave 19 hardening). NOT part of the normal run (it starts one
+// check program once per mutant, about 15 minutes in all). Run it by hand:
+//   A1_VP_MUTANTS=1 bash _test-fixtures/a1-verify-parallel/run-tests.sh            # all of them
 //   A1_VP_MUTANTS=1 bash _test-fixtures/a1-verify-parallel/run-tests.sh M1 M10     # some
 // Each arm copies the tree under test (A1_FX_SHARED, default this checkout's _shared) into a private directory, applies ONE edit to the copy
 // (the needle must occur exactly once, else the arm FAILs and nothing is skipped silently), runs the named check program against the copy and
@@ -38,6 +38,16 @@ const MUTANTS = [
   { id: 'M15', name: 'the bare path uses the pool', part: 'pool-checks', file: PJ, needle: "if (!input.hull) return serial('not_in_hull');", repl: '', kills: ['VP-PATHS-SERIAL (bare run'] },
   { id: 'M16', name: 'serialSuites not passed on to runVerify', part: 'settle-checks', file: 'pr-merge-check.cjs', needle: ', serialSuites: opts.serialSuites === true });', repl: ' });', kills: ['VP-KILL-CLI:'] },
   { id: 'M17', name: '`parallel` dropped from suites', part: 'settle-checks', file: 'pr-merge-check.cjs', needle: '...(record.parallel ? { parallel: record.parallel } : {}),', repl: '', kills: ['VP-KILL-CLI:'] },
+  { id: 'M18', name: 'a frozen group runner gets no SIGCONT', part: 'harden-checks', file: PJ, needle: "signalPid(pid, 'SIGCONT');", repl: '', kills: ['VP-HARD-STALL:'] },
+  { id: 'M19', name: 'the pool exit status is not checked', part: 'harden-checks', file: PJ, needle: 'const clean = r.status === 0 && !r.signal && !r.error;', repl: 'const clean = true;', kills: ['VP-HARD-EXIT-STATUS:', 'VP-HARD-EXIT-SIGNAL:'] },
+  { id: 'M20', name: 'the pool looks for its parent only at a job start or end', part: 'harden-checks', file: 'verify-parallel-pool.cjs', needle: 'const ORPHAN_CHECK_MS = 500;', repl: 'const ORPHAN_CHECK_MS = 600000;', kills: ['VP-HARD-ORPHAN:'] },
+  { id: 'M21', name: 'a spawnError entry of a living pool does not stop the run', part: 'harden-checks', file: PJ, needle: 'if (lost !== undefined) throw', repl: 'if (pool.died !== null && lost !== undefined) throw', kills: ['VP-HARD-SPAWNERR-FIRST:'] },
+  { id: 'M22', name: 'no SIGKILL of the suite group (only the runner)', part: 'harden-checks', file: PJ, needle: "for (const g of groups) signalPid(-g, 'SIGKILL');", repl: '', kills: ['VP-HARD-REFREEZE:'] },
+  { id: 'M23', name: 'the pool limit is the plain sum of all limits', part: 'harden-checks', file: PJ, needle: 'const serializes = relevantNever.length > 0 || ids.size !== jobs.length;', repl: 'const serializes = true;', kills: ['VP-HARD-STALL:'] },
+  { id: 'M24', name: 'the pid file is opened blocking (a FIFO hangs the reaper)', part: 'harden-checks', file: PJ, needle: 'fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK', repl: 'fs.constants.O_RDONLY', kills: ['VP-HARD-FIFO:'] },
+  { id: 'M25', name: '`ps` without -ww (COLUMNS cuts the args, the identity check never matches)', part: 'harden-checks', file: PJ, needle: "['-ww', '-o', 'args=',", repl: "['-o', 'args=',", kills: ['VP-HARD-STALL-COLUMNS:'] },
+  { id: 'M26', name: 'the pid file is opened following a symlink', part: 'harden-checks', file: PJ, needle: 'fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK', repl: 'fs.constants.O_RDONLY | fs.constants.O_NONBLOCK', kills: ['VP-HARD-SYMLINK:'] },
+  { id: 'M27', name: 'the pid file is read without the regular-file and size check', part: 'harden-checks', file: PJ, needle: 'if (!st.isFile() || st.size > MAX_PID_FILE_BYTES) return [];', repl: '', kills: ['VP-HARD-BIGFILE:'] },
 ];
 
 function apply(m, copy) {
