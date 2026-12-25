@@ -30,6 +30,7 @@ const { redOutput } = require('./verify-red-output.cjs');
 const vp = require('./verify-parallel.cjs'); // spec 059 wave 19: parallel first runs of the lazy path (hook in lazyHeadSide)
 
 const { VerifyError } = vb;
+const detectFile = require('./verify-detect-file.cjs');
 
 const DEFAULT_TIMEOUT_MS = 15 * 60 * 1000;
 const MAX_TIMEOUT_MS = 24 * 60 * 60 * 1000;
@@ -161,10 +162,10 @@ function fsSource(project) {
 function gitSource(project, sha, onRead = () => {}) {
   return {
     ref: sha,
-    has: (n) => { onRead(sha, n); return vb.gitPinned(project, ['cat-file', '-e', `${sha}:${n}`]) !== null; },
+    has: (n) => { onRead(sha, n); return detectFile.detectionBlob(project, sha, n) !== null; },
     readJson: (n) => {
       onRead(sha, n);
-      const text = vb.gitPinned(project, ['show', `${sha}:${n}`]);
+      const text = detectFile.detectionText(project, sha, n);
       if (text === null) return null;
       if (Buffer.byteLength(text) > MAX_CONFIG_BYTES) throw new VerifyError('bad_config', `${n} at ${sha.slice(0, 12)} is larger than 1 MiB`);
       try { return JSON.parse(text); } catch (e) { throw new VerifyError('bad_config', `${n} at ${sha.slice(0, 12)} is not valid JSON: ${e.message}`); }
