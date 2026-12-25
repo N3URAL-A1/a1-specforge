@@ -27,7 +27,7 @@ gb_cycle() { gb_ok; ln -s b "$P/lib/a"; ln -s a "$P/lib/b"; }
 gb_many() { gb_ok; node -e 'const fs = require("fs"); for (let i = 0; i < 2001; i++) fs.symlinkSync("w", process.argv[1] + "/l" + i);' "$P/lib"; }
 gb_setup() { WSETUP_HOOK="$2" wsetup "$1" "${3:-$GB_CFG}"; } # gb_setup <label> <hook for the base> [config]
 gb_commit() { g "$P" add -A; g "$P" commit -q -m "$1"; }
-gb_repair() { find "$P/lib" -type l -delete; gb_commit "remove the links"; }
+gb_repair() { g "$P" rm -q -- $(g "$P" ls-files -s -- lib | awk '$1 == "120000" { print $4 }'); gb_commit "remove the links"; } # the tracked links only
 gb_review() { (cd "$P" && node "$TOOLS" disposition review "$1" --verdict upheld --reason "fixture: reviewed" --by "$2" >/dev/null 2>&1); g "$P" add -A; g "$P" commit -q --allow-empty -m review; }
 GB_Q='j.verdict+"/"+j.reason+"/"+(j.wrapper_files.base_unjudged?"unjudged":"judged")+"/"+j.wrapper_files.dispositioned'
 GB_RED="fail/wrapper_files_changed/unjudged/false"
