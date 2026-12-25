@@ -58,7 +58,8 @@ Free text from Oskar counts only as `other`; it is never mapped to an option aut
 The stop of gate `review-round-limit` has its own question class, bound to the repository root, the `--phase` scope and the kind of
 `review round`. The options are fixed (`simplify`, `split`, `accept`) and the first sentence of the question is built from the binding;
 `--question` only adds context. The whole question holds 300 characters, the fixed sentence included, so keep the context under
-150 characters (summarize the open findings); a longer one is a usage error that names the exact limit. Run it from the work tree of the stop:
+150 characters (summarize the open findings); a longer one is a usage error that names the exact limit. Run it from the work tree of the stop.
+The card is refused while no decision is pending (`no_decision_pending`), so book the round with `review round` first:
 
 `node <repo>/_shared/a1-tools.cjs owner ask --class round-limit --scope <scope> --kind <plan|pr> --recommended <simplify|split|accept> --question "<open findings>" --session "$CLAUDE_CODE_SESSION_ID"`
 

@@ -287,6 +287,108 @@ t('the dialog line of an aiserver host without a pin records round_route pin_mis
   assert.strictEqual(r.rc, 0, r.out + r.err);
   assert.strictEqual(logOf(r5, SCOPE).pop().round_route, 'pin_missing');
 });
+// ---- no card while no decision is pending (bug 2026-12-25-round-limit-card-without-decision) ----
+const planRound = (r, blockers) => round(r, ['--kind', 'plan', '--blockers', String(blockers), '--majors', '0', '--phase', SCOPE]);
+const auditOf = (dir) => {
+  const f = path.join(dir, 'owner-audit.jsonl');
+  return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
+};
+
+/** `owner ask` is refused with `reason`: exit 2, no route line, no record, exactly one audit line `refusal`. */
+function cardRefused(label, args, reason, env) {
+  const sc = scene(label);
+  pinPane();
+  const r = ask(args, env);
+  assert.strictEqual(r.rc, 2, r.out);
+  assert.ok(r.out.includes(reason), r.out);
+  assert.ok(!/^(route=|\[owner-question:)/m.test(r.out), r.out);
+  assert.deepStrictEqual(records(sc.dir), []);
+  assert.deepStrictEqual(auditOf(sc.dir).map((a) => [a.event, a.reason]), [['refusal', reason]]);
+  return r;
+}
+function cardStored(label, args) {
+  scene(label);
+  pinPane();
+  const r = ask(args);
+  assert.strictEqual(r.rc, 0, r.out);
+  return S.readQuestion(r.out.match(/\[owner-question:([0-9a-f]{32})\]/)[1]).record;
+}
+
+t('card refused no_decision_pending without a gate log, on the orchestrator route and on the dialog route', () => {
+  const r = newRepo('rl-card-0');
+  cardRefused('rl-card-0q', ASK(r), 'no_decision_pending');
+  cardRefused('rl-card-0d', ASK(r), 'no_decision_pending', { A1_HOST_ID: 'fixture-host' });
+  assert.ok(!fs.existsSync(path.join(r, '.a1')), 'the check wrote into the repository');
+});
+t('card refused after one booked round, stored after two; the check writes no line and takes no gate-log lock', () => {
+  const r = newRepo('rl-card-12');
+  assert.strictEqual(planRound(r, 1).rc, 0);
+  cardRefused('rl-card-1q', ASK(r), 'no_decision_pending');
+  assert.strictEqual(planRound(r, 1).rc, 1);
+  const file = path.join(r, '.a1/phases', SCOPE, 'gate-log.jsonl');
+  const before = fs.readFileSync(file, 'utf8');
+  const lock = path.join(r, '.git', 'a1-gate-log.lock.d');
+  fs.mkdirSync(lock); // another call holds the lock: a check that wants it cannot read
+  assert.strictEqual(cardStored('rl-card-2q', ASK(r)).binding.repo, r);
+  assert.ok(fs.existsSync(lock), 'the lock of the other call is gone');
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), before);
+});
+t('card refused after a pass ended the streak and after a recorded decision', () => {
+  const passed = newRepo('rl-card-pass');
+  assert.deepStrictEqual([planRound(passed, 1).rc, planRound(passed, 0).rc, planRound(passed, 1).rc], [0, 0, 0]);
+  cardRefused('rl-card-pass-q', ASK(passed), 'no_decision_pending');
+  const decided = newRepo('rl-card-dec');
+  pending(decided);
+  assert.strictEqual(round(decided, ['--kind', 'plan', '--decision', 'split', '--dialog-unverified', '--phase', SCOPE]).rc, 0);
+  cardRefused('rl-card-dec-q', ASK(decided), 'no_decision_pending');
+});
+t('two rounds of another scope or another kind do not count', () => {
+  const r = newRepo('rl-card-other');
+  pending(r);
+  cardRefused('rl-card-scope', ASK(r, { scope: 'other-phase' }), 'no_decision_pending');
+  cardRefused('rl-card-kind', ASK(r, { kind: 'pr' }), 'no_decision_pending');
+});
+t('a gate log whose chain does not verify refuses the card untrusted_log', () => {
+  const r = newRepo('rl-card-broken');
+  pending(r);
+  const file = path.join(r, '.a1/phases', SCOPE, 'gate-log.jsonl');
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('"round_blockers":1', '"round_blockers":2'));
+  cardRefused('rl-card-broken-q', ASK(r), 'untrusted_log');
+});
+t('pr accept with an open BLOCKER is refused blocker_not_acceptable; simplify and accept without a BLOCKER are stored', () => {
+  const blocked = newRepo('rl-card-blocker');
+  pendingPr(blocked, 'pr-3', true);
+  const over = { scope: 'pr-3', kind: 'pr' };
+  cardRefused('rl-card-blocker-a', ASK(blocked, { ...over, recommended: 'accept' }), 'blocker_not_acceptable');
+  assert.strictEqual(cardStored('rl-card-blocker-s', ASK(blocked, { ...over, recommended: 'simplify' })).recommended, 'simplify');
+  const majors = newRepo('rl-card-majors');
+  pendingPr(majors, 'pr-4', false);
+  assert.strictEqual(cardStored('rl-card-majors-a', ASK(majors, { scope: 'pr-4', kind: 'pr', recommended: 'accept' })).recommended, 'accept');
+});
+t('a linked worktree is judged by its own gate log, not by the one of the main checkout', () => {
+  const addWorktree = (main, label) => {
+    const wt = path.join(mkWork(label), 'wt');
+    execFileSync('git', ['-C', main, ...GIT_ID, 'worktree', 'add', '-q', '--detach', wt]);
+    return fs.realpathSync(wt);
+  };
+  const main = newRepo('rl-card-main');
+  const wt = addWorktree(main, 'rl-card-wt');
+  pending(wt);
+  cardRefused('rl-card-main-q', ASK(main), 'no_decision_pending');
+  assert.strictEqual(cardStored('rl-card-wt-q', ASK(wt)).binding.repo, wt);
+  const main2 = newRepo('rl-card-main2');
+  const wt2 = addWorktree(main2, 'rl-card-wt2');
+  pending(main2);
+  cardRefused('rl-card-wt2-q', ASK(wt2), 'no_decision_pending');
+});
+t('a question of class decision needs no gate log', () => {
+  const r = newRepo('rl-card-decision');
+  scene('rl-card-decision-q');
+  pinPane();
+  const res = O.outside(['ask', '--question', 'q', '--option', 'a', '--option', 'b', '--recommended', 'a', '--repo', r], { A1_OWNER_NOW: V.at(0), ...ORCH });
+  assert.strictEqual(res.rc, 0, res.out);
+});
+
 t('end to end: owner ask, answer inside the orchestrator tree, review round --qid from outside', () => {
   const r4 = newRepo('rl-e2e');
   pending(r4);

@@ -50,6 +50,8 @@ function scan(file, source) {
     if (spec === 'child_process') { if (!mayBeSpawn) v.push(`child_process in ${file}`); continue; }
     if (ALLOWED_BUILTINS.includes(spec)) continue;
     if (spec === './xprov-consent-question.cjs' && file === 'owner-ask.cjs') continue;
+    // bug 2026-12-25-round-limit-card-without-decision: the card of class round-limit asks review round's own rule (read only, lazy).
+    if (spec === './review-round.cjs' && file === 'owner-ask.cjs') continue;
     if (ALLOWED_RELATIVE.some((re) => re.test(spec))) continue;
     v.push(`forbidden require ${spec}`);
   }
@@ -100,6 +102,12 @@ const PLANTED = [
 for (const [name, line] of PLANTED) {
   t(`static scan control: a planted ${name} is reported`, () => assert.notDeepStrictEqual(scan('owner-text.cjs', `'use strict';\n${line}\n`), []));
 }
+t('static scan control: review-round.cjs is allowed for owner-ask.cjs only', () => {
+  const line = "require('./review-round.cjs');\n";
+  assert.deepStrictEqual(scan('owner-ask.cjs', line), []);
+  assert.notDeepStrictEqual(scan('owner-text.cjs', line), []);
+  assert.notDeepStrictEqual(scan('owner-ask.cjs', "require('./gate-log.cjs');\n"), []);
+});
 t('static scan control: child_process other than { execFileSync } is reported in a spawn module', () => {
   assert.notDeepStrictEqual(scan('owner-route.cjs', "const { execFileSync, spawn } = require('child_process');\nexecFileSync(bin, ['has-session']);\n"), []);
   assert.notDeepStrictEqual(scan('owner-route.cjs', "const { execFileSync } = require('child_process');\nexecFileSync('sh', ['has-session']);\n"), []);
