@@ -2,11 +2,13 @@
 # (verify-config-file.cjs). Uses newproj, seal, cfg, stub, vrun, check, js, g, ok, bad. Not named run*.sh on purpose.
 #
 # Red-making changes (re-inserted in a throwaway copy):
-#   product change undone (every reader back to git show / a following stat) -> CF1-CF9, CF4b, CF12b, CF14*, CF15-CF18
-#   verify-config-file.cjs: entryId() mode check off, failing lookup reads as empty,
-#     lstatOrNull() follows links (measured together)                    -> CF1-CF9, CF4b, CF12b, CF14c, CF14d, CF15-CF18
-#   committedConfigDigest() / baseSettings() / verifyConfigAt() back to git show -> CF16 / CF17 / CF18
-#   CF10-CF13, CF14, CF14b are controls (behaviour of regular files and absent entries).
+#   entryId(): mode check removed, failing lookup reads as empty; configTextOnDisk(): type checks removed
+#                                                                        -> CF1-CF9, CF4b, CF12b, CF14c, CF14d, CF15-CF18
+#   shared reader not used in committedConfigDigest() / baseSettings() / verifyConfigAt()  -> CF16 / CF17 / CF18
+#   readProjectConfig(): a null config accepted                          -> CF19
+#   attribute check of the commit reader removed                         -> CF20, CF20b, CF23
+#   attribute check of the worktree reader removed                       -> CF22
+#   CF10-CF13, CF14, CF14b, CF21, CF24 are controls.
 
 cf_commit() { g "$P" add -A; g "$P" commit -q -m "$1"; }
 cf_pkg() { printf '{"scripts":{"test":"node -e 0"}}\n' > "$P/package.json"; }
@@ -21,9 +23,9 @@ CF_CFG='{"commands":[{"id":"unit","argv":["true"]}]}'
 CF_NEW='{"commands":[{"id":"other","argv":["true"]}]}'
 
 # committed entries
-newproj cf1; cfg "$CF_CFG"; seal; printf '%s\n' "$CF_NEW" > "$P/.a1/$CF_CFG"; cf_link .a1/verify.json "$CF_CFG"; cf_commit head
+newproj cf1; cfg "$CF_CFG"; seal; printf '%s\n' "$CF_NEW" > "$P/.a1/real.json"; cf_link .a1/verify.json real.json; cf_commit head
 cf_refused "CF1 head, --base: read as a regular file only" --base main
-newproj cf2; cf_pkg; seal; printf '%s\n' "$CF_NEW" > "$P/.a1/null"; cf_link .a1/verify.json null; cf_commit head
+newproj cf2; cf_pkg; seal; printf '%s\n' "$CF_NEW" > "$P/.a1/real.json"; cf_link .a1/verify.json real.json; cf_commit head
 cf_refused "CF2 head, none on the base: read as a regular file only" --base main
 newproj cf3; cfg '{"commands":[{"id":"unit","argv":["true"]}],"flaky_base":["a"]}'; seal; mv "$P/.a1/verify.json" "$P/.a1/real.json"; cf_link .a1/verify.json real.json; cf_commit head
 cf_refused "CF3 head, regular on the base: read as a regular file only" --base main
@@ -88,3 +90,40 @@ CF_FP="$(node -e 'console.log(require(process.argv[1]).configChange(JSON.parse(p
 cf_commit head
 OUT="$(cd "$P" && node "$TOOLS" disposition stale --base main --project "$P" 2>"$WORK/err")"; RC=$?
 check "CF18 disposition stale: a refused entry is unevaluated" 0 'j.entries[0].status+"/"+j.entries[0].reason' "unevaluated/needs_verify_run"
+
+newproj cf19; cfg "$CF_CFG"; seal; cfg null
+OUT="$(cd "$P" && node "$TOOLS" verify map check --project "$P" 2>"$WORK/err")"; RC=$?
+check "CF19 a config that is the literal null is not 'no config'" 2 'j.error+"/"+j.message' "bad_config/.a1/verify.json must be an object"
+
+# content attributes: the head commits one, the uncommitted .gitattributes is empty, so only the commit reader can refuse
+cf_attr() { printf '%s\n' "$1" > "$P/.gitattributes"; }
+cf_at() { # <label> [vrun args...]: refused by the commit reader
+  local label="$1"; shift
+  vrun "$P" "$@"
+  if [[ "$RC" -eq 2 && "$(printf '%s%s' "$OUT" "$ERR" | grep -cE 'bad_config.*\.a1/verify\.json at [0-9a-f]{12} has the attribute')" -ge 1 ]]; then ok "$label"; else bad "$label (rc=$RC out=$OUT err=$ERR)"; fi
+}
+cf_n=0
+for cf_a in working-tree-encoding=UTF-8 filter=any ident; do
+  cf_n=$((cf_n + 1))
+  newproj "cf20$cf_n"; cfg "$CF_CFG"; seal; cf_attr ".a1/verify.json $cf_a"; cf_commit head; cf_attr ""
+  cf_at "CF20 $cf_a on the head commit: refused with --base" --base main
+  newproj "cf20b$cf_n"; cfg "$CF_CFG"; cf_attr ".a1/verify.json $cf_a"; seal; cf_attr ""; cf_commit head
+  cf_at "CF20b $cf_a on the base commit: refused with --base" --base main
+done
+cf_n=0
+for cf_a in ".a1/verify.json eol=crlf" ".a1/verify.json text" ".a1/verify.json -filter -ident" "README.md ident"; do
+  cf_n=$((cf_n + 1))
+  newproj "cf21$cf_n"; cfg "$CF_CFG"; seal; cf_attr "$cf_a"; cf_commit head
+  cf_pass "CF21 allowed: $cf_a" unit --base main
+done
+
+newproj cf22; cfg "$CF_CFG"; seal; cf_attr ".a1/verify.json ident"
+vrun "$P"
+if [[ "$RC" -eq 2 && "$(printf '%s%s' "$OUT" "$ERR" | grep -c 'bad_config.*\.a1/verify\.json in the worktree has the attribute')" -ge 1 && "$(printf '%s%s' "$OUT" "$ERR" | grep -cF "$WORK")" -eq 0 ]]; then ok "CF22 worktree: refused without --base, no host path in the text"; else bad "CF22 (rc=$RC out=$OUT err=$ERR)"; fi
+
+newproj cf23; cfg "$CF_CFG"; seal
+CF_GOT="$(node -e 'const m=require(process.argv[1]);try{m.configTextAt(process.argv[2],process.argv[3],"",undefined,()=>null);console.log("read")}catch(e){console.log(e.reason)}' "$REPO_ROOT/_shared/lib/verify-config-file.cjs" "$P" "$(g "$P" rev-parse HEAD)")"
+cf_is "CF23 a failing attribute lookup is git_failed" "git_failed" "$CF_GOT"
+mkdir -p "$WORK/cf24/.a1"; printf '%s\n' "$CF_CFG" > "$WORK/cf24/.a1/verify.json"; printf '.a1/verify.json ident\n' > "$WORK/cf24/.gitattributes"
+CF_GOT="$(GIT_CEILING_DIRECTORIES="$WORK" node -e 'process.stdout.write(require(process.argv[1]).configTextOnDisk(process.argv[2]).trim())' "$REPO_ROOT/_shared/lib/verify-config-file.cjs" "$WORK/cf24" 2>&1)"
+cf_is "CF24 outside a repository there is no attribute to refuse" "$CF_CFG" "$CF_GOT"

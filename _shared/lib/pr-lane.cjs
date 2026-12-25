@@ -32,7 +32,7 @@ const { repoStateSuspect } = require('./pr-lane-repo-check.cjs');
 const { compareProblem } = require('./pr-lane-compare.cjs');
 const { parseCiEvidence } = require('./pr-ci-evidence.cjs');
 const { canon } = require('./verify-base.cjs');
-const { configTextAt } = require('./verify-config-file.cjs');
+const { configTextAt, attrPairs } = require('./verify-config-file.cjs');
 
 const PR_LANE_ENABLED = true;
 const PR_LANE_BASES = Object.freeze(['main']);
@@ -134,8 +134,9 @@ function storeProblem(ctx, pr, tip) {
 /** The canonical `ci_evidence` value of the committed `.a1/verify.json` of one commit, or null (no file, not JSON, no or an invalid key). */
 function readCiEvidence(ctx, sha) {
   const git = (args) => { const r = diff.gitRun(ctx, args); return r.ok ? r.stdout.toString('utf8') : null; };
+  const attrs = (name) => { const out = git(['check-attr', `--source=${sha}`, '-z', 'working-tree-encoding', 'filter', 'ident', '--', name]); return out === null ? null : attrPairs(out); };
   try {
-    const text = configTextAt(null, sha, '', git);
+    const text = configTextAt(null, sha, '', git, attrs);
     if (text === null) return null;
     const cfg = JSON.parse(text);
     return parseCiEvidence(cfg) === null ? null : canon(cfg.ci_evidence);

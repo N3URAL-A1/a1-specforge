@@ -20,7 +20,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { VerifyError } = require('./verify-base.cjs');
 const { MAX_TIMEOUT_MS } = require('./verify-run.cjs');
-const { configOnDisk } = require('./verify-config-file.cjs');
+const { configTextOnDisk } = require('./verify-config-file.cjs');
 
 const SCHEMA_VERSION = 1;
 const DEFAULT_MAP_PATH = '.a1/verify/feature-map.json';
@@ -154,8 +154,11 @@ function readFeatureConfig(cfg) {
 
 /** Parsed `.a1/verify.json` of a project (null = none); size-capped; malformed content throws `bad_config`. */
 function readProjectConfig(project) {
-  const cfg = configOnDisk(project);
-  if (cfg !== null && !isObj(cfg)) throw new VerifyError('bad_config', '.a1/verify.json must be an object');
+  const text = configTextOnDisk(project);
+  if (text === null) return null;
+  let cfg;
+  try { cfg = JSON.parse(text); } catch (e) { throw new VerifyError('bad_config', `.a1/verify.json is not valid JSON: ${e.message}`); }
+  if (!isObj(cfg)) throw new VerifyError('bad_config', '.a1/verify.json must be an object');
   return cfg;
 }
 

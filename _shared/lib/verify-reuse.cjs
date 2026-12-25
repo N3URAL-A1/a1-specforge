@@ -13,7 +13,8 @@
 //      the newest `<R>-full.json` among the last 50 commits.        reasons: head_moved, code_changed_after_run, report_sha_mismatch
 //   2. Project: record.project_prefix == `git rev-parse --show-prefix` of P (the file name carries the same key).
 //                                                                       reason: project_mismatch
-//   3. Command set: record.config_digest == sha256 of `git show H:<prefix>.a1/verify.json` ('none' when H has none).
+//   3. Command set: record.config_digest == sha256 of the committed H:<prefix>.a1/verify.json, read by the shared reader
+//      (verify-config-file.cjs); 'none' when H has none, null (matches no record) when it cannot be read as a regular file.
 //      The run records the digest of the bytes it actually read, so a run made with an uncommitted edit differs from
 //      the committed file; a record without a digest is refused too.   reason: config_mismatch
 //   4. Clean tree: tree_clean was true at run time (before and after; verify-base dirtyPaths counts

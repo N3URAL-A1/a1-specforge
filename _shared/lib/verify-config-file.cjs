@@ -1,16 +1,22 @@
 'use strict';
 
 // `.a1/verify.json` of a commit and of the worktree, read as a regular file only: `.a1` has to be a real folder and the file a
-// regular file. Absent is null; every other entry is bad_config; a failing git call is git_failed, never "absent".
+// regular file without the attributes working-tree-encoding, filter or ident. Absent is null; everything else is bad_config; a
+// failing git call is git_failed, never "absent".
 
 const fs = require('fs');
 const path = require('path');
+const { spawnSync } = require('child_process');
 const vb = require('./verify-base.cjs');
+const { attrKeyOf } = require('./pr-merge-guards.cjs');
 
 const CONFIG_DIR = path.posix.dirname(vb.CONFIG_FILE);
 const TREE_MODES = Object.freeze(['040000']);
 const REGULAR_MODES = Object.freeze(['100644', '100755']);
 const MAX_DISK_BYTES = 1024 * 1024;
+const REFUSED_ATTRS = Object.freeze(['working-tree-encoding', 'filter', 'ident']); // eol, crlf and text only change line ends
+const ATTR_TIMEOUT_MS = 20000;
+const OPEN_FLAGS = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK;
 
 const refuse = (message) => new vb.VerifyError('bad_config', message);
 
@@ -31,16 +37,45 @@ function entryId(git, rev, name, modes, kind) {
   return oid;
 }
 
+/** [name, value] pairs of a `check-attr -z` output (path, name, value). */
+function attrPairs(out) {
+  const f = out.split('\0');
+  const pairs = [];
+  for (let i = 0; i + 2 < f.length; i += 3) pairs.push([f[i + 1], f[i + 2]]);
+  return pairs;
+}
+
+function assertPlainAttrs(pairs, what) {
+  const hit = pairs.find(([name, value]) => REFUSED_ATTRS.includes(name) && value !== 'unspecified' && value !== 'unset');
+  if (hit !== undefined) throw refuse(`${what} has the attribute ${hit[0]}; ${vb.CONFIG_FILE} is read as a regular file only`);
+}
+
+/** The attributes of `name` (from the tree root) as the commit `rev` sets them; null when git fails. */
+function commitAttrs(project, rev, name) {
+  const top = vb.gitPinned(project, ['rev-parse', '--show-toplevel']);
+  if (top === null) return null;
+  const root = top.replace(/\n$/, '');
+  const key = attrKeyOf(root, rev, [name], vb.verifyGitEnv(root)); // pinned: this read can run after a suite did
+  if (typeof key !== 'string') return null;
+  return key.split('\n').filter((line) => line !== '').map((line) => line.slice(line.indexOf('\0') + 1).split('='));
+}
+
 /**
  * The text of `<prefix>.a1/verify.json` in the commit `rev`; null when absent. `prefix` is '' or a folder ending in '/', looked up
  * from the tree root like `git show <rev>:<path>`.
  * @param {(args: string[]) => string|null} [git] runner of one git call (stdout, null on failure)
+ * @param {(name: string) => Array<[string, string]>|null} [attrsOf] attribute pairs of `name` in `rev`, null on failure
  */
-function configTextAt(project, rev, prefix = '', git = (args) => vb.gitPinned(project, args)) {
+function configTextAt(project, rev, prefix = '', git = (args) => vb.gitPinned(project, args), attrsOf = (name) => commitAttrs(project, rev, name)) {
   if (entryId(git, rev, `${prefix}${CONFIG_DIR}`, TREE_MODES, 'real folder') === null) return null;
   const name = `${prefix}${vb.CONFIG_FILE}`;
   const oid = entryId(git, rev, name, REGULAR_MODES, 'regular file');
-  return oid === null ? null : gitOut(git, ['cat-file', 'blob', oid], `${name} at ${rev.slice(0, 12)}`);
+  if (oid === null) return null;
+  const what = `${name} at ${rev.slice(0, 12)}`;
+  const attrs = attrsOf(name);
+  if (attrs === null) throw new vb.VerifyError('git_failed', `cannot read ${what}: the attribute lookup failed`);
+  assertPlainAttrs(attrs, what);
+  return gitOut(git, ['cat-file', 'blob', oid], what);
 }
 
 function lstatOrNull(file, what) {
@@ -50,17 +85,46 @@ function lstatOrNull(file, what) {
   }
 }
 
+// git's own words for "no repository here" and for a repository it cannot read; there is nothing to look up then, and the
+// checks of the run that need git (tree status, destructive scan) refuse such a repository under their own reasons.
+const NO_ATTR_SOURCE = /^fatal: (not a git repository|invalid gitfile format|.*index file (corrupt|smaller than expected))/m;
+
+/** The same refusal for the attributes that apply in the worktree (one git call). */
+function assertPlainWorktreeAttrs(project, what) {
+  const env = { ...vb.verifyGitEnv(project), LC_ALL: 'C' };
+  const r = spawnSync('git', ['-C', project, 'check-attr', '-z', ...REFUSED_ATTRS, '--', vb.CONFIG_FILE], { shell: false, encoding: 'utf8', env, timeout: ATTR_TIMEOUT_MS });
+  if (r.status === 0) return assertPlainAttrs(attrPairs(r.stdout), what);
+  if (r.status === 128 && NO_ATTR_SOURCE.test(r.stderr)) return undefined;
+  throw new vb.VerifyError('git_failed', `cannot read ${what}: the attribute lookup failed`);
+}
+
+/** Bytes of the regular file behind `file`, checked and read on one descriptor; null when absent. */
+function readRegular(file, what) {
+  const unreadable = () => refuse(`${what} is not a readable regular file under 1 MiB`);
+  let fd;
+  try { fd = fs.openSync(file, OPEN_FLAGS); } catch (e) {
+    if (e.code === 'ENOENT') return null;
+    throw unreadable();
+  }
+  try {
+    const st = fs.fstatSync(fd);
+    if (!st.isFile() || st.size > MAX_DISK_BYTES) throw unreadable();
+    return fs.readFileSync(fd, 'utf8');
+  } catch (e) {
+    throw e instanceof vb.VerifyError ? e : unreadable();
+  } finally { fs.closeSync(fd); }
+}
+
 /** The text of `.a1/verify.json` in the worktree `project`; null when absent. A link is refused, also one that leads nowhere. */
 function configTextOnDisk(project) {
-  const where = `in the worktree ${project}`;
+  const where = 'in the worktree';
   const dir = lstatOrNull(path.join(project, CONFIG_DIR), `${CONFIG_DIR} ${where}`);
   if (dir === null) return null;
   if (!dir.isDirectory()) throw refuse(`${CONFIG_DIR} ${where} is not a real folder; ${vb.CONFIG_FILE} is read as a regular file only`);
-  const file = path.join(project, vb.CONFIG_FILE);
-  const st = lstatOrNull(file, `${vb.CONFIG_FILE} ${where}`);
-  if (st === null) return null;
-  if (!st.isFile() || st.size > MAX_DISK_BYTES) throw refuse(`${vb.CONFIG_FILE} ${where} is not a readable regular file under 1 MiB`);
-  try { return fs.readFileSync(file, 'utf8'); } catch (e) { throw refuse(`${vb.CONFIG_FILE} ${where} unreadable: ${e.code || e.message}`); }
+  const what = `${vb.CONFIG_FILE} ${where}`;
+  const text = readRegular(path.join(project, vb.CONFIG_FILE), what);
+  if (text !== null) assertPlainWorktreeAttrs(project, what);
+  return text;
 }
 
 /** The parsed worktree config; null when absent; bad_config when it is not JSON. */
@@ -70,4 +134,4 @@ function configOnDisk(project) {
   try { return JSON.parse(text); } catch (e) { throw refuse(`${vb.CONFIG_FILE} is not valid JSON: ${e.message}`); }
 }
 
-module.exports = { configTextAt, configTextOnDisk, configOnDisk };
+module.exports = { attrPairs, configTextAt, configTextOnDisk, configOnDisk };
