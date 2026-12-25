@@ -190,3 +190,8 @@ printf '{"timeout_ms":600000}\n' > "$R/.a1/verify.json"; G add -A; G commit -q -
 expect "P15 pytest detection: fields, and the pytest files are inputs" "added,autodetect|1" "$(js 'j.fields.join()+"|"+(j.inputs.includes("pytest.ini")?1:0)')"
 P15FP="$(js 'j.fingerprint')"; printf '%s\n' "$PKG_A" > "$R/package.json"; G add -A; G commit -q -m pkg-takes-over; fpj --base base
 expect "P15 package.json taking over from pytest gives a new value" "1" "$([[ "$(js 'j.fingerprint')" != "$P15FP" ]] && echo 1 || echo 0)"
+
+# ---------- P16: a detection file that is not a regular file is bad_config, as in the run ----------
+# Red with gitSource reading through git show again (verify-detect-file.cjs unused): P16.
+fp_pkg "$PKG_A" "$PKG_B"; G show HEAD:package.json > "$R/real.json"; ln -sfn real.json "$R/package.json"; G add -A; G commit -q -m link; fpj --base base
+expect "P16 exit 2, no stdout, bad_config naming package.json" "2|0|1" "$RC|${#OUT}|$(printf '%s' "$ERR" | grep -c '^disposition: bad_config: package.json at [0-9a-f]* is not a regular file')"
