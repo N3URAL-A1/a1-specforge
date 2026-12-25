@@ -48,7 +48,7 @@ function parseArgs(argv) {
   const opts = {};
   for (let i = 1; i < argv.length; i += 2) {
     if (!OPTIONS.includes(argv[i]) || i + 1 >= argv.length || argv[i + 1].startsWith('--')) throw new Refused('usage', `bad option ${JSON.stringify(String(argv[i]).slice(0, 40))}`);
-    if (argv[i + 1] === '') throw new Refused('usage', `${argv[i]} is empty`);
+    if (argv[i + 1] === '' && argv[i] !== '--id') throw new Refused('usage', `${argv[i]} is empty`); // an empty --id is refused as an invalid id (97 bug_report_id), also without a slug
     const key = argv[i].slice(2);
     if (opts[key] !== undefined) throw new Refused('usage', `${argv[i]} twice`);
     opts[key] = argv[i + 1];

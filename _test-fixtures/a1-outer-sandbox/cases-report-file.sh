@@ -15,7 +15,7 @@
 # BF-15  the report path, not only the root, is checked against the repository: a main work tree at project/<slug>, a linked work tree there,
 #        a work tree at the fixes folder (each with the report inside): 97 vault_in_repo
 # BF-16  an unexpected error (EIO on fstat, read, close) is a refusal: 97, cause report_read or internal, detail the code only, no stack, no host path
-# BF-17  an empty value of any option, a --repo that is no directory: 97 usage
+# BF-17  an empty value of any option except --id (BF-12), a --repo that is no directory: 97 usage
 # BF-18  --repo a subfolder of a repository whose roadmap is at the root: the roadmap is found (ls-tree --full-tree)
 # BF-19  the judge on the OPEN file: a 666 file refused by readReport alone; a file made writable between the chain check and the open: 97
 # BF-20  --config-ref selects the roadmap of that commit, an unknown ref is 97 base_commit   BF-21 unsafe slug: 97   BF-22 unknown or repeated option: 97 usage
@@ -294,7 +294,6 @@ rf_bf17() {
   RF_REPO= rf_check --slug demo;                     rf_refusal "BF-17 an empty --repo" usage
   rf_check --slug "";                                rf_refusal "BF-17b an empty --slug" usage
   rf_check --slug demo --config-ref "";              rf_refusal "BF-17c an empty --config-ref" usage
-  RF_IDARG= rf_check --slug demo;                    rf_refusal "BF-17d an empty --id" usage
   RF_REPO="$CASE/nowhere" rf_check --slug demo;      rf_refusal "BF-17e a --repo that does not exist" usage
   RF_REPO="$RF_FILE" rf_check --slug demo;           rf_refusal "BF-17f a --repo that is a file" usage
 }
