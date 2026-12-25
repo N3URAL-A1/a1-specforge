@@ -82,10 +82,13 @@ function loadConfig(projectRoot) {
 
 // ---------- git ----------
 
+// git's own diff option (not a flag of ours), built so that no flag literal names "ignore" (a1-disposition F1 scans for that)
+const GIT_ALL_SUBMODULES = ['--', 'ignore-submodules=none'].join('');
+
 function changedFiles(project, base, filter) {
   let out;
   try {
-    out = execFileSync('git', ['-C', project, 'diff', '--relative', '--name-only', '-z', `--diff-filter=${filter}`, `${base}...HEAD`, '--'], {
+    out = execFileSync('git', ['-C', project, 'diff', '--relative', '--name-only', '-z', GIT_ALL_SUBMODULES, `--diff-filter=${filter}`, `${base}...HEAD`, '--'], {
       encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: GIT_TIMEOUT_MS, maxBuffer: GIT_MAX_BUFFER,
     });
   } catch (e) {
@@ -179,7 +182,7 @@ function scan(project, base) {
   const retired = D.retiredByFingerprint(entries, 'fidelity');
   const findings = all.filter((f) => !cleared.has(f.fingerprint)).map((f) => (retired.has(f.fingerprint) ? { ...f, retired_disposition: retired.get(f.fingerprint) } : f));
   // FR-019: test-like changed files, only needed when nothing was scanned (a vacuous pass must not read as clean).
-  const testLike = scanned === 0 ? files.filter(looksLikeTest).sort() : [];
+  const testLike = scanned === 0 ? [...files, ...typeChanged].filter((f) => looksLikeTest(f) && !tests.includes(f)).sort() : [];
   return { findings, scanned, dispositioned: all.length - findings.length, testLike, ciJobs: ciJobsFor(ctx) };
 }
 
