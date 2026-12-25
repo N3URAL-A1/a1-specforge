@@ -16,6 +16,7 @@
 //   M7 a push before checkMerged                  -> BG-NODELETE-OPEN / -CLOSED (guard-checks.cjs, the recording git shim sees the push)
 //   M8 no tip read after a push that exited 0     -> BL-POSTPUSH
 //   M9 `--all` dropped from the push URL read     -> BL-LEASE-ARGV, BL-PUSHURL MULTI_GOOD_FIRST
+//   M10 ssh userinfo not checked                  -> BL-PUSHURL PERCENT_SSH, DASH_USER_SSH
 
 const fs = require('fs');
 const path = require('path');
@@ -51,6 +52,7 @@ const MUTANTS = [
   { id: 'M7', name: 'a push before checkMerged', part: GUARD_PART, file: HELPER, needle: '  const pr = readPr(opts.pr, opts.project);\n  checkMerged(pr);', repl: "  const pr = readPr(opts.pr, opts.project);\n  gitCall(['push', 'origin', '--delete', `refs/heads/${pr.head}`], opts.project);\n  checkMerged(pr);", kills: ['BG-NODELETE-OPEN', 'BG-NODELETE-CLOSED'] },
   { id: 'M8', name: 'no tip read after a push that exited 0', part: LEASE_PART, file: HELPER, needle: "  if (after === pr.headOid) throw unverifiable('delete_failed', pr.state); // still there at the merged head: outcome unknown\n", repl: '', kills: ['BL-POSTPUSH the push exits 0 but GitHub still shows'] },
   { id: 'M9', name: 'only the first push URL asked for (no --all)', part: LEASE_PART, file: HELPER, needle: "'--push', '--all', 'origin'", repl: "'--push', 'origin'", kills: ['BL-LEASE-ARGV the push URL read comes first', 'BL-PUSHURL MULTI_GOOD_FIRST:'] },
+  { id: 'M10', name: 'the ssh userinfo is not checked (only the host after the last @)', part: LEASE_PART, file: HELPER, needle: "(user !== null && scheme === 'ssh' && !USER_RE.test(user))", repl: 'false', kills: ['BL-PUSHURL PERCENT_SSH:', 'BL-PUSHURL DASH_USER_SSH:'] },
 ];
 const CONTROL = { id: 'M0', name: 'control: the unedited copy', part: LEASE_PART, file: null, kills: ['BL-RACE the branch moves after the tip read', 'BL-PUSHURL OWNER:', 'BL-FAIL multiline:', 'BL-SKILL-NORAW no raw remote delete', 'BL-SKILL-STAGE'], green: true };
 const CONTROL_GUARD = { ...CONTROL, id: 'M0g', name: 'control: the unedited copy, guard-checks', part: GUARD_PART, kills: ['BG-NODELETE-OPEN', 'BG-GONE-PRE'] };

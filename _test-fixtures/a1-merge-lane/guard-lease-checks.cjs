@@ -15,6 +15,7 @@
 const fs = require('fs');
 const path = require('path');
 const cp = require('child_process');
+const { badUrls, OK_URLS } = require('./guard-lease-urls.cjs');
 const { ROOT, newRepo, git, cli, stubGh, gitShim, REAL_GIT, t, summary, oneJsonLine, assert } = require('./lane-lib.cjs');
 
 const BRANCH = 'feature/lease-x';
@@ -160,17 +161,7 @@ for (const [name, err] of [['multiline', MULTI], ['silent', undefined], ['gone-t
 }
 
 // ---- BL-PUSHURL ----------------------------------------------------------------------------------------------------------------
-const BAD_URLS = {
-  OWNER: 'https://github.com/other/widgets.git', REPO: 'https://github.com/acme/other.git', SCP: 'git@github.com:evil/widgets.git',
-  HOST: 'https://evil.example/acme/widgets.git', EMPTY: '', GARBAGE: 'not a url', ONESEG: '/widgets.git',
-  THREESEG: 'https://github.com/acme/widgets/extra.git', FORKHOST: 'ssh://git@evil.example:22/acme/widgets',
-  SCPSLASH: 'git@evil.example:/acme/widgets.git', FILEURL: 'file:///x/acme/widgets', RELATIVE: '../x/acme/widgets',
-  LOCALPATH: '/srv/mirror/acme/widgets.git', // a plain local path passes only under A1_BRANCH_DELETE_LOCAL_OK=1 (BL-PUSHURL-LOCAL)
-  MULTI_GOOD_FIRST: [GOOD_URL, 'https://github.com/evil/widgets.git'], MULTI_GOOD_LAST: ['https://github.com/evil/widgets.git', GOOD_URL],
-  MULTI_TWICE: [GOOD_URL, GOOD_URL],
-  FILEHOST: 'file://github.com/acme/widgets', SCPUSER: 'evil.example:x@github.com:acme/widgets', FOOSCHEME: 'foo://github.com/acme/widgets', HTTP: 'http://github.com/acme/widgets',
-  HASH: 'https://evil.example#@github.com/acme/widgets', DOTDOT: 'https://github.com/acme/../widgets', QUERY: 'https://github.com/acme/widgets?x@',
-};
+const BAD_URLS = badUrls(GOOD_URL);
 for (const [name, url] of Object.entries(BAD_URLS)) {
   const { r, gh, sh } = run(`url-${name}`, { url });
   t(`BL-PUSHURL ${name}: repo_invalid, exit 2, 0 push calls, 0 gh delete calls`, () => {
@@ -202,7 +193,7 @@ for (const [name, url] of Object.entries(BAD_URLS)) {
     });
   }
 }
-for (const [name, url] of [['https', GOOD_URL], ['scp', 'git@github.com:acme/widgets.git'], ['scp-slash', 'git@github.com:/acme/widgets.git'], ['ssh-case', 'ssh://git@github.com/Acme/Widgets'], ['userinfo', 'https://u:tok@github.com/acme/widgets.git/']]) {
+for (const [name, url] of OK_URLS) {
   const { r, sh } = run(`url-ok-${name}`, { url });
   t(`BL-PUSHURL-OK ${name}: the push URL of the PR repository passes, one push`, () => {
     assert.strictEqual(r.code, EXIT_OK, `exit ${r.code}: ${r.out}`);

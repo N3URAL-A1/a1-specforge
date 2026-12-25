@@ -134,7 +134,7 @@ const LEAN_HELP = `  a1-tools pr review-record --head <sha> --verdict <pass|fail
                   \`gh pr view\` (state, mergedAt, mergeCommit, isCrossRepository, head branch and head commit, base branch,
                   url), \`gh repo view\` (default branch; its repository must be the one in the PR url) and the branch tip
                   (\`gh api repos/<r>/git/ref/heads/<b>\`) through the A1_GH_BIN seam, checks that the push URL of origin
-                  (\`git remote get-url --push --all origin\`: exactly one URL, https, ssh:// or scp-like; a local path passes only under
+                  (\`git remote get-url --push --all origin\`: exactly one URL, https, ssh:// or scp-like, no brackets, no second '@', an ssh user that is a plain name, no port but 443 or 22; a local path passes only under
                   A1_BRANCH_DELETE_LOCAL_OK=1, tests only, never set it in a skill run) is the repository of the PR url, then makes
                   exactly one call from
                   --project (FR-032, FR-026: the one delete path of every skill): \`git push

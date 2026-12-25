@@ -41,7 +41,9 @@ const REPO_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const DOTS_ONLY_RE = /^\.+$/;
 const PR_URL_RE = /^https:\/\/([^/\s]+)\/([^/\s]+)\/([^/\s]+)\/pull\/[0-9]+$/;
 const URL_FORM_RE = /^([A-Za-z][A-Za-z0-9+.-]*):\/\/([^/]*)(\/.*)$/;
-const SCP_FORM_RE = /^(?:[^@/\s:]+@)?([^:/\s]+):(?!\/\/)(.+)$/;
+const SCP_FORM_RE = /^(?:([^@/\s:]+)@)?([^@:/\s]+):(?!\/\/)(.+)$/; // user and host never hold '@': a second '@' is no match
+const USER_RE = /^[A-Za-z0-9._][A-Za-z0-9._-]*$/; // an ssh or scp-like user name, as git reads it; no percent-encoding, no password, no leading '-'
+const DEFAULT_PORT = Object.freeze({ https: '443', ssh: '22' });
 const ALLOWED_SCHEMES = new Set(['https', 'ssh']);
 const HOST_RE = /^[a-z0-9.-]+$/;
 const SEGMENT_RE = /^[A-Za-z0-9_.-]+$/;
@@ -155,8 +157,24 @@ function gitCall(args, cwd) {
   return { status: r.error ? null : r.status, stdout: r.stdout || '' };
 }
 
+/** The lower-case host of the authority of a `scheme://` url, or null. The userinfo is checked, not dropped (git reads ssh authorities its own way):
+ *  no brackets anywhere, at most one '@', never an empty userinfo; an ssh user must be a plain name (USER_RE), an https userinfo may be percent-encoded;
+ *  no port or only the default one of the scheme (443, 22). */
+function authorityHost(scheme, auth) {
+  if (/[[\]]/.test(auth)) return null;
+  const parts = auth.split('@');
+  if (parts.length > 2) return null;
+  const user = parts.length === 2 ? parts[0] : null;
+  if (user === '' || (user !== null && scheme === 'ssh' && !USER_RE.test(user))) return null;
+  const m = /^([^:]*)(?::([0-9]*))?$/.exec(parts[parts.length - 1]);
+  if (m === null || (m[2] !== undefined && m[2] !== DEFAULT_PORT[scheme])) return null;
+  const host = m[1].toLowerCase();
+  return HOST_RE.test(host) ? host : null;
+}
+
 /** `{host, slug, local}` of a remote url: https or ssh:// (no other scheme), scp-like (`host:/o/r` too) or an absolute local path (host ''); null when it names no host/owner/repo.
- *  Refused anywhere: whitespace, '#', '?', a backslash, a second '@' in the authority, a '.' or '..' path segment, a segment outside [A-Za-z0-9_.-]. */
+ *  Refused anywhere: whitespace, '#', '?', a backslash, a '.' or '..' path segment, a segment outside [A-Za-z0-9_.-].
+ *  Refused in the authority: see authorityHost; scp-like: a user that is not a plain name, a second '@', a bracket (the host must match HOST_RE). */
 function parseRemoteUrl(raw) {
   const text = raw.trim().replace(/\/+$/, '').replace(/\.git$/, '');
   if (/[\s#?\\]/.test(text)) return null;
@@ -165,14 +183,14 @@ function parseRemoteUrl(raw) {
   if (u !== null && !ALLOWED_SCHEMES.has(u[1].toLowerCase())) return null;
   const remote = u !== null || scp !== null;
   if (!remote && !LOCAL_PATH_RE.test(text)) return null;
-  const auth = u !== null ? u[2] : (scp !== null ? scp[1] : '');
-  if ((auth.match(/@/g) || []).length > 1) return null;
-  const host = auth.replace(/^.*@/, '').replace(/:[0-9]*$/, '').toLowerCase();
-  if (remote && !HOST_RE.test(host)) return null;
-  const segs = (u !== null ? u[3] : (scp !== null ? scp[2] : text)).split('/').filter((x) => x !== '');
+  let host = '';
+  if (u !== null) host = authorityHost(u[1].toLowerCase(), u[2]);
+  else if (scp !== null) host = (scp[1] === undefined || USER_RE.test(scp[1])) && HOST_RE.test(scp[2].toLowerCase()) ? scp[2].toLowerCase() : null;
+  if (host === null) return null;
+  const segs = (u !== null ? u[3] : (scp !== null ? scp[3] : text)).split('/').filter((x) => x !== '');
   if (segs.some((x) => x === '.' || x === '..' || !SEGMENT_RE.test(x))) return null;
   if (segs.length < 2 || (remote && segs.length !== 2)) return null;
-  return { host: remote ? host : '', local: !remote, slug: segs.slice(-2).join('/').toLowerCase() };
+  return { host, local: !remote, slug: segs.slice(-2).join('/').toLowerCase() };
 }
 
 /** The ONE push URL of origin (all of them are asked for) must be the repository of the PR url: the one delete goes there. Else exit 2 `repo_invalid`, no push. A local path passes only under ${LOCAL_OK_ENV}=1 (the tests' bare remote). */
