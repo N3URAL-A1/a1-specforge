@@ -3,11 +3,23 @@
 # Not named run*.sh on purpose: .a1/verify.json expands `each: _test-fixtures/*/run*.sh`.
 #
 # Red-making changes, each seen red:
-#   verify-wrapper.cjs of 55bc782 (run before the change)      -> 1, 1b, 2, 3, 4, 5, 5b, 6, 7, 8, 9, 10, 20, 21
-#   followLink: an unjudgeable link is stepped over            -> 5c, 8b (and WE3)
-#   followLink: no SYMLINK_DEPTH check                          -> 7
-#   followLink: no check of the state set                       -> 6b
-#   judgeEntry: links below a folder not judged                -> 5, 5b, 5c
+#   verify-wrapper.cjs of 55bc782 (run before the change)      -> 1, 1b, 2, 3, 4, 5, 5b, 5c, 6, 6b, 7, 8, 9, 10, 20, 21
+#   the code of 86b311c (run before the change)                -> 30, 31, 32, 33, 35, 36, 37, 38, 39, 40, 41b, 41c, 42, 43
+# One rule of verify-guard-paths.cjs removed:
+#   followLink: an unjudgeable link is stepped over            -> 5c (and WE3)
+#   followLink: no SYMLINK_DEPTH check                         -> 7
+#   followLink: no check of the state set                      -> 6b
+#   judgeEntry: links below a folder not judged                -> 5, 5b, 5c, 31, 32, 34, 39
+#   classifyLink: no LINK_TEXT_MAX_BYTES check                 -> 30
+#   BUDGET.segments / .links / .git without a limit            -> 31 / 32 / 33
+#   effectiveGuardPaths: no plain form added                   -> 35, 36, 37
+#   exactText accepts any bytes                                -> 38, 39
+#   judgeEntry: a link name that is not UTF-8 is not refused   -> 39
+#   showPrefix trims all blanks                                -> 40
+#   stepUp: what ".." leaves need not be a folder              -> 41b, 41c
+# One rule of wrapperFilesChange (verify-wrapper.cjs) removed:
+#   no mode in any entry                                       -> 42, 43, 45
+#   a link's mode alone does not mark the entry                -> 45
 
 GE="$WORK/ge"; mkdir -p "$GE"
 ge_is() { if [[ "$2" == "$3" ]]; then ok "$1"; else bad "$1 (expected '$2', got '$3')"; fi; }

@@ -2,8 +2,13 @@
 # Uses new_pr, mc, ce, ci_pr helpers (mw_files, MW_OK), why, ran, js, expect, g, WORK, REPO_ROOT.
 # Not named run*.sh on purpose: .a1/verify.json expands `each: _test-fixtures/*/run*.sh`.
 #
-# Red-making changes, each seen red: verify-wrapper.cjs and pr-ci-evidence.cjs of 55bc782 (run before the change) -> EN1..EN6;
-# only the `paths.some(...)` part of pathsChanged removed -> EN4, EN5, EN6.
+# Red-making changes, each seen red:
+#   verify-wrapper.cjs and pr-ci-evidence.cjs of 55bc782 (run before the change) -> EN1..EN6
+#   the code of 86b311c (run before the change)                                  -> EN8, EN9
+#   pathsChanged: no anyThroughLink call                                         -> EN4, EN5, EN6, EN8
+#   pathsChanged: the diff takes the paths as written only                       -> EN9
+#   throughLink: links below a folder not looked for                             -> EN8
+#   anyThroughLink: a failure counts as unchanged                                -> EN10
 
 EN_WRAP='{"dir":"wd","argv":["{wrapper_dir}/wrap"],"guard_paths":["bin-l/lim.sh"]}'
 en_files() { # $1 = project: wrapper dir, a real folder tools and a link bin-l to it
