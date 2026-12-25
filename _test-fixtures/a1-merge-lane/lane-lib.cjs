@@ -114,4 +114,38 @@ function oneJsonLine(text) {
   return JSON.parse(lines[0]);
 }
 
-module.exports = { ROOT, TOOLS, newRepo, git, cli, stubGh, t, summary, oneJsonLine, assert };
+const REAL_GIT = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+const SHIM_SEP = '\u001f';
+const SHIM_SCRIPT = [
+  '#!/bin/bash',
+  'd="$(cd "$(dirname "$0")" && pwd)"',
+  'printf \'%s\\x1f\' "$(pwd -P)" "$@" >> "$d/git.log"; printf \'\\n\' >> "$d/git.log"',
+  'case "$1:$2" in',
+  '  remote:get-url) if [[ " $* " == *" --all "* ]]; then cat "$d/pushurl"; else head -n1 "$d/pushurl"; fi; exit "$(cat "$d/urlrc")" ;;',
+  '  push:*) [ -f "$d/push.err" ] && cat "$d/push.err" >&2; [ -f "$d/push.big" ] && head -c 9437184 /dev/zero | tr "\\0" x >&2; exit "$(cat "$d/push.rc")" ;;',
+  'esac',
+  `exec ${REAL_GIT} "$@"`,
+  '',
+].join('\n');
+
+/**
+ * A recording git in <scratch>/git-<label> to put in front of PATH (envPath). It answers `remote get-url` with o.url (a string or an array of lines)
+ * and `push` with exit o.pushRc (default 0) and stderr o.pushErr (o.pushBig: 9 MiB of stderr, above the output limit); everything else is the real git.
+ * calls() holds only `remote` and `push` calls (the facade runs git too); pushes() the push argv arrays; pwds() the working directory of each push.
+ */
+function gitShim(repo, label, o) {
+  const dir = path.join(path.dirname(repo), `git-${label}`);
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, 'git'), SHIM_SCRIPT, { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, 'pushurl'), `${[].concat(o.url).join('\n')}\n`);
+  fs.writeFileSync(path.join(dir, 'urlrc'), String(o.urlRc || 0));
+  fs.writeFileSync(path.join(dir, 'push.rc'), String(o.pushRc === undefined ? 0 : o.pushRc));
+  if (o.pushErr !== undefined) fs.writeFileSync(path.join(dir, 'push.err'), o.pushErr);
+  if (o.pushBig) fs.writeFileSync(path.join(dir, 'push.big'), '1');
+  const log = path.join(dir, 'git.log');
+  const all = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter((l) => l !== '').map((l) => l.split(SHIM_SEP).slice(0, -1)) : []);
+  const calls = () => all().filter((c) => c[1] === 'remote' || c[1] === 'push').map((c) => c.slice(1));
+  return { dir, envPath: `${dir}${path.delimiter}${process.env.PATH}`, calls, pushes: () => calls().filter((c) => c[0] === 'push'), pwds: () => all().filter((c) => c[1] === 'push').map((c) => c[0]) };
+}
+
+module.exports = { ROOT, TOOLS, newRepo, git, cli, stubGh, gitShim, REAL_GIT, t, summary, oneJsonLine, assert };

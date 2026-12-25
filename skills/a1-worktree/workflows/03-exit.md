@@ -101,7 +101,7 @@ The PR-merged condition stays with the caller:
 1. The PR is merged: `gh pr view <n> --json state,mergedAt` shows MERGED.
 2. Run `worktree exit <id> --mode discard` WITHOUT `--force-discard`. Exit 0 means the content is on the base and the tree was clean.
 
-Exit 0 after a merged PR: Step 4.5 deletes the remote branch WITHOUT asking (owner decision, same day).
+Exit 0 after a merged PR: Step 4.5 deletes the remote branch through `pr branch-delete` WITHOUT asking (owner decision, same day).
 Exit 1 (refused): the unmerged-commits hard rule below applies in full (confirmation required before
 `--force-discard`, which also deletes modified and untracked files via `worktree remove --force`).
 
@@ -118,49 +118,32 @@ merged to `main` (e.g. after `a1-new-feature` Phase 6 merges and the worktree
 is being torn down). Never run it for plain `keep` or an unmerged `handoff` —
 those modes intentionally preserve the branch.
 
-1. **Check the remote branch actually exists** before attempting deletion —
-   this makes the "already gone" case a no-op instead of an error. `<project_root>` here is the `repo_root` of this registry entry, as `worktree status <id>` prints it (Step 3; it still prints after exit), never the current directory and never the a1-specforge install:
+One call deletes the remote branch: the helper `pr branch-delete` (spec 059 FR-026, FR-032), the only delete path of a skill. It proves with GitHub
+that the PR is MERGED and from this repository, refuses the base and the default branch, reads the branch tip and deletes with a lease on the merged head.
+No question comes first at all (this step never asks), and an already gone branch is a success, so no existence check comes first either. `<project_root>` here is the `repo_root` of this registry entry, as `worktree status <id>` prints it (Step 3; it still prints after exit), never the current directory and never the a1-specforge install:
 
-   ```bash
-   git -C <project_root> ls-remote --heads origin <branch>
-   ```
+```bash
+node <repo>/_shared/a1-tools.cjs pr branch-delete --pr <n> --project <project_root>
+```
 
-   Empty output → remote branch is already gone. Treat this as **success**,
-   skip straight to reporting (no error, no retry).
+`<n>` is the merged PR of the branch. Read the exit code and the one JSON line (enums only):
 
-2. **If present, ask for explicit confirmation before deleting the remote
-   branch** — same "never force without confirmation" rule as local discard.
-   Exception: when the PR is merged and the plain `discard` of Step 4 passed, skip the question and go to 3.
+- Exit 0, `deleted` or `already_gone`: success. Report it.
+- Exit 1, reason `fork` or `branch_moved`: the branch stays on the remote (a fork head, or new commits after the merge). Report it; do not retry and do not force.
+- Exit 2, `delete_failed`: the outcome is unknown (the delete call failed, or GitHub still shows the branch). Look at the remote before a retry; do not fall back to a hand-made delete.
+- Any other exit 1 (`not_merged`, `merge_unproven`, `protected_branch`) or exit 2 (`repo_invalid`, `gh_failed`, ...): nothing was deleted. Report the reason; do not retry silently and do not fall back to a hand-made delete.
+- Exit 77: an intent child never deletes a remote branch (owner-side only). Report that and stop.
 
-   > "Also delete the remote branch `origin/<branch>`? This cannot be undone
-   > locally by anyone still tracking it. (yes/no)"
-
-3. On yes, delete it:
-
-   ```bash
-   git -C <project_root> push origin --delete <branch>
-   ```
-
-   - Exit 0 → remote branch removed. Report success.
-   - Non-zero exit but the error text matches "remote ref does not exist" /
-     "unable to delete '<branch>': remote ref does not exist" → treat as
-     **success** (race: someone else deleted it between the check and the
-     push). Do not surface this as a failure.
-   - Any other non-zero exit (auth failure, network, protected branch) →
-     report the actual git error to the user; do NOT retry silently, do NOT
-     fall back to `--force`.
-
-4. On no → skip remote deletion, tell the user the local cleanup is done but
-   `origin/<branch>` still exists, and note they can re-run this step later.
+No merged PR (the branch was never merged, or `<n>` is unknown): this step does not delete. Say that `origin/<branch>` may still exist and was left,
+and that the user can delete it by hand or open a PR for the new commits.
 
 ## Step 5 — Confirm to user
 
 - `keep`: > "Worktree removed. Branch `<branch>` is kept."
 - `discard` (origin cleanup ran): > "Worktree, local branch, and remote
   branch `origin/<branch>` are all gone." (or, if the remote was already
-  gone / user declined: "Worktree and local branch `<branch>` are gone.
-  Remote branch `origin/<branch>` was already deleted." / "... still exists
-  — re-run origin cleanup later if you want it removed.")
+  gone / left on the remote (fork, branch_moved, no merged PR): "Worktree and local branch `<branch>` are gone.
+  Remote branch `origin/<branch>` was already deleted." / "... is left on the remote; the user can delete it by hand.")
 - `handoff`: > "Worktree stays at `<path>`. Status `handoff` — ready for
   `a1-pr-review`."
 
@@ -172,11 +155,9 @@ those modes intentionally preserve the branch.
   Exception: a merged PR whose plain `discard` passed (the CLI checked content on
   `origin/<base>` and a clean tree, Step 4) needs no `--force-discard` and no confirmation.
   `--force-discard` would delete uncommitted work.
-- Never delete a branch outside the CLI (local) or without explicit
-  confirmation (remote; exception: merged PR and a passing plain `discard`, Step 4).
+- Never delete a branch outside the CLI (local). A remote branch goes only through `pr branch-delete` (Step 4.5), after a merged PR.
   Registry must stay consistent.
-- Never run `git push origin --delete <branch>` without the Step 4.5
-  confirmation step (or a merged PR and a passing plain `discard`, Step 4). Treat "remote ref does not exist" as success, never as
+- Never delete a remote branch by a raw git or `gh api` call, and never one without a merged PR. `already_gone` is a success, never
   an error to retry or force through.
 - After `handoff`, this skill is done. Do not call `a1-pr-review` directly —
   inform the user and let them invoke it.
