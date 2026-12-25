@@ -76,7 +76,7 @@ function baseCommit(hostPath, repo, configRef) {
  * @returns {{text: string|null} | {cause: string}}
  */
 function roadmapAt(hostPath, repo, sha) {
-  const tree = runGit(hostPath, repo, ['ls-tree', '-z', sha, '--', ROADMAP_PATH]);
+  const tree = runGit(hostPath, repo, ['ls-tree', '-z', '--full-tree', sha, '--', ROADMAP_PATH]);
   if (tree.status !== 0) return { cause: 'git could not list the roadmap' };
   if (tree.out === '') return { text: null };
   if (!REGULAR_FILE_MODES.includes(tree.out.split(' ')[0])) return { cause: 'the roadmap at the base is not a regular file' };

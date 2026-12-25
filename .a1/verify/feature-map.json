@@ -462,13 +462,13 @@
         "_shared/lib/path-trust.cjs"
       ],
       "reach": [
-        "node",
-        "_shared/bin/outer-bug-report.cjs",
-        "--help"
+        "bash",
+        "-c",
+        "A1_VAULT_ROOT=\"$PWD/.a1/verify/fixtures/ci-repo\" node _shared/bin/outer-bug-report.cjs check --repo . --id x --slug demo 2>&1"
       ],
       "expect": {
-        "exit": 0,
-        "stdout": "Usage: outer-bug-report\\.cjs check"
+        "exit": 97,
+        "stdout": "\"cause\":\"vault_in_repo\""
       },
       "timeout_ms": 30000
     },
@@ -1127,6 +1127,7 @@
       "kind": "cli",
       "paths": [
         "_shared/bin/outer-sandbox-prefix.sh",
+        "_shared/bin/outer-sandbox-report.sh",
         "_shared/bin/outer-sandbox.sh",
         "_shared/bin/rm-guard.sh",
         "_shared/lib/help-merge-check.cjs",

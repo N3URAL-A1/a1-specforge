@@ -4,6 +4,7 @@
 // (_shared/bin/outer-bug-report.cjs, spec 065 FR-027).
 //   isFixReportText, walk, keyOf, GONE  moved here unchanged from pr-bug-report.cjs (spec 065 wave 1)
 //   readReport                          new: one open without following links, judged by fstat, read from the same descriptor
+//   walkBelow                           new: walk a root AND the full path of a file below it against the keys of a repository
 
 const fs = require('fs');
 const path = require('path');
@@ -66,6 +67,26 @@ function walk(p, keys) {
   return { place: 'outside', real: cur };
 }
 
+/**
+ * Containment on the FULL path, not on the root only: a checked repository (or one of its work trees) may lie below the root, for
+ * example at project/<slug> or at its fixes folder, and would then supply its own report. Walks `root`, then the file at `parts` below
+ * its real path, against the same keys.
+ * Returns { place: 'inside' } | { place: 'unknown', cause } | { place: 'outside', real, file } (real null: there is no such root;
+ * file: the path of the report below the real root).
+ */
+function walkBelow(root, parts, keys) {
+  const at = walk(root, keys);
+  if (at.place !== 'outside' || at.real === null) return at;
+  const file = path.join(at.real, ...parts);
+  const full = walk(file, keys);
+  return full.place === 'outside' ? { place: 'outside', real: at.real, file } : full;
+}
+
+/** The error code only (EIO, EACCES, ...): never a message, which may name a host path. */
+function errorCode(e) {
+  return e && typeof e.code === 'string' && /^[A-Z0-9_]{1,40}$/.test(e.code) ? e.code : 'unknown';
+}
+
 function readAll(fd, size) {
   const buf = Buffer.alloc(size);
   let got = 0;
@@ -83,26 +104,28 @@ function readAll(fd, size) {
  * @param {string} file
  * @param {{judge?: (st: fs.Stats) => (string|null), maxBytes?: number}} [opts] judge: the owner and mode rule (a reason or null)
  * @returns {{ok: true, text: string, size: number} | {ok: false, reason: string, detail?: string}}
- *   reasons: report_missing, report_link, report_open, report_not_regular, report_hard_links, report_too_large, or the reason of judge
+ *   reasons: report_missing, report_link, report_open, report_read (fstat or read failed, detail: the error code), report_not_regular,
+ *   report_hard_links, report_too_large, or the reason of judge
  */
 function readReport(file, opts = {}) {
   const max = opts.maxBytes === undefined ? MAX_REPORT_BYTES : opts.maxBytes;
   let fd;
   try { fd = fs.openSync(file, OPEN_FLAGS); } catch (e) {
     if (GONE.includes(e.code)) return { ok: false, reason: 'report_missing' };
-    return { ok: false, reason: e.code === 'ELOOP' ? 'report_link' : 'report_open', detail: e.code };
+    return { ok: false, reason: e.code === 'ELOOP' ? 'report_link' : 'report_open', detail: errorCode(e) };
   }
   try {
-    const st = fs.fstatSync(fd);
+    let st;
+    try { st = fs.fstatSync(fd); } catch (e) { return { ok: false, reason: 'report_read', detail: errorCode(e) }; }
     if (!st.isFile()) return { ok: false, reason: 'report_not_regular' };
     if (st.nlink !== 1) return { ok: false, reason: 'report_hard_links' };
     const why = typeof opts.judge === 'function' ? opts.judge(st) : null;
     if (why) return { ok: false, reason: why };
     if (st.size > max) return { ok: false, reason: 'report_too_large' };
-    return { ok: true, text: readAll(fd, st.size), size: st.size };
+    try { return { ok: true, text: readAll(fd, st.size), size: st.size }; } catch (e) { return { ok: false, reason: 'report_read', detail: errorCode(e) }; }
   } finally {
     fs.closeSync(fd);
   }
 }
 
-module.exports = { isFixReportText, walk, keyOf, GONE, readReport, MAX_REPORT_BYTES };
+module.exports = { isFixReportText, walk, walkBelow, errorCode, keyOf, GONE, readReport, MAX_REPORT_BYTES };

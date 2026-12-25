@@ -12,12 +12,17 @@
 // The slug is --slug, else the project of docs/product/ROADMAP.md at the merge-base (or --config-ref); never the head, the work tree or the
 // folder name. All git calls run in a new environment (fixed PATH plus the pins of outer-sandbox.sh).
 //
+// The repository keys are kept: the root AND the full path of the report are walked against them (a work tree below the root, at project/<slug>
+// or at its fixes folder, would supply its own report). Any error that is not a named refusal (EIO and the like) is a refusal too: cause
+// internal, detail the error code only (never a stack or a host path).
+//
 // Exit: 0 found (stdout JSON), 3 not there, 4 no slug, 97 refused (stderr JSON { error: "bug_report_refused", cause, detail }).
 // Setup: A1_OUTER_HOST_PATH (absolute directories only) replaces the fixed PATH /usr/bin:/bin; it is a test seam and unset in every real use.
 
+const fs = require('fs');
 const path = require('path');
 const { checkChain, judgeStat, callerIdentity, makeGetent, FIXED_HOST_PATH } = require('../lib/path-trust.cjs');
-const { isFixReportText, walk, readReport } = require('../lib/bug-report-file.cjs');
+const { isFixReportText, walkBelow, readReport, errorCode } = require('../lib/bug-report-file.cjs');
 const { repoKeys, baseCommit, roadmapAt } = require('../lib/bug-report-git.cjs');
 const { parseNestedFrontmatter } = require('../lib/io-nested-frontmatter.cjs');
 
@@ -43,12 +48,18 @@ function parseArgs(argv) {
   const opts = {};
   for (let i = 1; i < argv.length; i += 2) {
     if (!OPTIONS.includes(argv[i]) || i + 1 >= argv.length || argv[i + 1].startsWith('--')) throw new Refused('usage', `bad option ${JSON.stringify(String(argv[i]).slice(0, 40))}`);
+    if (argv[i + 1] === '') throw new Refused('usage', `${argv[i]} is empty`);
     const key = argv[i].slice(2);
     if (opts[key] !== undefined) throw new Refused('usage', `${argv[i]} twice`);
     opts[key] = argv[i + 1];
   }
   if (opts.repo === undefined || opts.id === undefined) throw new Refused('usage', '--repo and --id are required');
+  if (!isDirectory(opts.repo)) throw new Refused('usage', '--repo is not an existing directory');
   return opts;
+}
+
+function isDirectory(p) {
+  try { return fs.statSync(p).isDirectory(); } catch (_e) { return false; }
 }
 
 /** The id as the file stem: an optional .md goes, the rest follows BUG_RE, and a postmortem is not the fix report. */
@@ -83,17 +94,21 @@ function slugOf(opts, hostPath) {
   } catch (_e) { return null; } // a roadmap without a readable project names no slug
 }
 
-/** The canonical vault root: set, absolute, and outside every work tree and the git dir of the repository. null: no such folder. */
-function vaultRoot(hostPath, repo) {
+/**
+ * The report file below the vault root: the root is set and absolute, and neither the root nor any component of the report path is a work
+ * tree or the git dir of the repository. null: there is no root folder.
+ * @returns {{root: string, file: string}|null}
+ */
+function reportPlace(hostPath, repo, slug, id) {
   const root = process.env.A1_VAULT_ROOT;
   if (root === undefined || root === '') throw new Refused('vault_root', 'A1_VAULT_ROOT is not set');
   if (!path.isAbsolute(root)) throw new Refused('vault_root', 'A1_VAULT_ROOT is not an absolute path');
   const places = repoKeys(hostPath, repo);
   if (places.cause) throw new Refused('repo_places', places.cause);
-  const at = walk(root, places.keys);
-  if (at.place === 'inside') throw new Refused('vault_in_repo', 'A1_VAULT_ROOT lies inside the checked repository');
+  const at = walkBelow(root, ['project', slug, 'fixes', `${id}.md`], places.keys);
+  if (at.place === 'inside') throw new Refused('vault_in_repo', 'the vault root or the report path lies inside the checked repository');
   if (at.place === 'unknown') throw new Refused('vault_place', at.cause.replace(/[\x00-\x1f\x7f]/g, '?'));
-  return at.real;
+  return at.real === null ? null : { root: at.real, file: at.file };
 }
 
 function check(opts) {
@@ -101,9 +116,9 @@ function check(opts) {
   const hostPath = hostPathOf();
   const slug = slugOf(opts, hostPath);
   if (slug === null) return answer(EXIT.noSlug, { status: 'no_slug' });
-  const root = vaultRoot(hostPath, opts.repo);
-  if (root === null) return answer(EXIT.none, { status: 'not_found' });
-  const file = path.join(root, 'project', slug, 'fixes', `${id}.md`);
+  const place = reportPlace(hostPath, opts.repo, slug, id);
+  if (place === null) return answer(EXIT.none, { status: 'not_found' });
+  const { root, file } = place;
   const getent = makeGetent(hostPath);
   const chain = checkChain(file, { from: root, getent });
   if (!chain.ok && chain.reason === 'tool_path_missing') return answer(EXIT.none, { status: 'not_found' });
@@ -121,9 +136,9 @@ function main(argv) {
   try {
     return check(parseArgs(argv));
   } catch (e) {
-    if (!(e instanceof Refused)) throw e;
-    const detail = String(e.detail === undefined ? '' : e.detail).replace(/[\x00-\x1f\x7f]/g, '?').slice(0, 300);
-    process.stderr.write(`${JSON.stringify({ error: 'bug_report_refused', cause: e.cause, detail })}\n`);
+    const refusal = e instanceof Refused ? e : new Refused('internal', errorCode(e));
+    const detail = String(refusal.detail === undefined ? '' : refusal.detail).replace(/[\x00-\x1f\x7f]/g, '?').slice(0, 300);
+    process.stderr.write(`${JSON.stringify({ error: 'bug_report_refused', cause: refusal.cause, detail })}\n`);
     return EXIT.refused;
   }
 }
