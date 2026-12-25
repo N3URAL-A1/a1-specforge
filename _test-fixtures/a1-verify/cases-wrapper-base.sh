@@ -18,6 +18,13 @@
 #   baseBinding: declared paths instead of the whole tree        -> 15
 #   BUDGET.entries without a limit                               -> 9, 9b
 #   GIT_OUTPUT_MAX_BYTES raised                                  -> 9c, 9d
+#   covers: no guarded entry counts                              -> 20, 20c, 21, 21c, 22, 22c
+#   covers: only the file itself counts                          -> 21, 21c
+#   judgedFilesChange: the whole base tree is called content     -> 19
+#   listRecords: a listing may end inside an entry               -> 16
+#   listTree: a deep listing keeps every entry                   -> 9f, 17
+#   judgedFilesChange: an exactly named base is called whole     -> 18
+#   wrapperFilesRecord: the blocked case counts as approved      -> 20b, 21b, 22b (and 11)
 
 gb_cfg() { printf '{"wrapper":{"dir":"bin","argv":["{wrapper_dir}/wrap"],"guard_paths":[%s]},"commands":[%s]}' "$1" "$CMD_A"; } # gb_cfg <guard_paths items>
 GB_CFG="$(gb_cfg '"lib"')"
@@ -79,6 +86,32 @@ check "GB8 base unjudged, case 8: red also when no listed path differs" 1 "$GB_Q
 gb_setup gb11 gb_abs "$(gb_cfg '"lib",".a1/dispositions.json"')"; gb_repair; vrun "$P" --base main
 wdisp "$(js 'j.wrapper_files.fingerprint')"; vrun "$P" --base main
 check "GB11 base unjudged, case 11: a guarded dispositions file counts every change, the approval entry too" 1 "$GB_Q" "$GB_RED"
+
+# ---------- what the message of the run says about an approval ----------
+gb_says() { # gb_says <label>: the last run's message as none|this_base|content, one word per ending it holds
+  local out=""
+  [[ "$ERR" == *"No approval is possible: a guarded path covers .a1/dispositions.json"*"no way through an approval"* ]] && out="$out none"
+  [[ "$ERR" == *"only for this state of the base branch"*"issued again after every change"* ]] && out="$out this_base"
+  [[ "$ERR" == *"approval for exactly this content lets the run pass"* ]] && out="$out content"
+  [[ "$ERR" != *"lets the run pass"* ]] || out="$out hint"
+  ge_is "$1" "$2" "${out# }"
+}
+gb_setup gb18 gb_abs; gb_repair; vrun "$P" --base main
+gb_says "GB18 base unjudged, case 18: content named exactly" "content hint"
+gb_setup gb19 gb_many; gb_repair; vrun "$P" --base main
+gb_says "GB19 base unjudged, case 19: the whole base tree is bound" "this_base hint"
+
+gb_blocked() { # gb_blocked <case> <guard_paths items> <what>: red with a committed upheld disposition, the message gives no approval hint
+  gb_setup "gb$1" "${4:-gb_abs}" "$(gb_cfg "$2")"; g "$P" rm -q lib/a; gb_commit "remove the link"; vrun "$P" --base main
+  gb_says "GB$1 base unjudged, case $1: no approval is possible, $3" "none"
+  wdisp "$(js 'j.wrapper_files.fingerprint')"; vrun "$P" --base main
+  check "GB${1}b base unjudged, case ${1}b: red with an upheld disposition, $3" 1 "$GB_Q" "$GB_RED"
+  gb_says "GB${1}c base unjudged, case ${1}c: still no approval hint, $3" "none"
+}
+gb_to_store() { gb_abs; ln -s ../.a1/dispositions.json "$P/lib/d"; }
+gb_blocked 20 '"lib",".a1/dispositions.json"' "the file itself"
+gb_blocked 21 '"lib",".a1/"' "a folder above it"
+gb_blocked 22 '"lib"' "a link to it" gb_to_store
 
 # ---------- module: what the value binds ----------
 gb_judge() { # gb_judge <what: state|fp> <project> <base> <head> <guard paths of base> [guard paths of HEAD]
@@ -153,6 +186,17 @@ ge_is "GB9f control: base unjudged, case 9f: a listing below both limits is judg
 ge_new gbfail; ge_file lib/sub/a one; ge_seal; A="$SHA"; ge_file lib/sub/a two; ge_seal
 GB_OBJ="$(g "$D" rev-parse "$A:lib")"; mv "$D/.git/objects/${GB_OBJ:0:2}/${GB_OBJ:2}" "$D/.git/moved-object"
 ge_is "GB10 base unjudged, case 10: a git failure while reading the base is git_failed" "git_failed" "$(gb_judge state "$D" "$A" "$SHA" lib)"
+
+# a git that ends a listing early and still exits 0
+ge_new gbcut; ge_file lib/a one; ge_seal; A="$SHA"; ge_file lib/a two; ge_seal
+mkdir -p "$GE/cut-bin"; GB_GIT="$(command -v git)"
+printf '#!/bin/sh\ncase " $* " in *" ls-tree "*) "%s" "$@" | head -c 30; exit 0;; esac\nexec "%s" "$@"\n' "$GB_GIT" "$GB_GIT" > "$GE/cut-bin/git"; chmod +x "$GE/cut-bin/git"
+ge_is "GB16 base unjudged, case 16: a cut-off listing is git_failed, never a shorter list" "git_failed" "$(PATH="$GE/cut-bin:$PATH" gb_judge state "$D" "$A" "$SHA" lib)"
+
+# only the links of a deep listing are kept: 3100 folders without a link cost no further git read
+ge_new gbdeep; GB_BLOB="$(printf x | g "$D" hash-object -w --stdin)"
+node -e 'for (let i = 0; i < 3100; i++) process.stdout.write("100644 " + process.argv[1] + "\tlib/d" + i + "/f" + i + "\n");' "$GB_BLOB" | g "$D" update-index --add --index-info; g "$D" commit -q -m c; A="$(g "$D" rev-parse HEAD)"
+ge_is "GB17 base unjudged, case 17: a folder with many folders and no link is judged" "null" "$(gb_judge state "$D" "$A" "$A" lib)"
 
 # a git that fails once, on the first listing of the base: a second read would succeed
 ge_new gbonce; ge_file lib/a one; ge_seal; A="$SHA"; ge_file lib/a two; ge_seal

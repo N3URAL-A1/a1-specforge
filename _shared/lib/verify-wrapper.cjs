@@ -17,7 +17,7 @@ const vb = require('./verify-base.cjs');
 const rmGuard = require('./rm-guard.cjs');
 const { splitNul } = require('./verify-check.cjs');
 const gp = require('./verify-guard-paths.cjs');
-const { fingerprintOf } = require('./disposition-store.cjs');
+const { fingerprintOf, FILE_GIT } = require('./disposition-store.cjs');
 
 const { VerifyError } = vb;
 
@@ -178,8 +178,8 @@ function changedFiles(project, baseSha, headSha, guardPaths) {
 /**
  * The wrapper change of a run against its merge-base, each commit judged on its own. HEAD that cannot be judged is the error of the
  * run. A merge-base that cannot be judged (a verdict about its content, never a failing git call) is always a change, also with an
- * empty diff; `base_unjudged` says why. Otherwise: wrapperFilesChange over the entries of both commits.
- * @returns {{paths: string[], fingerprint: string, text: string, base_unjudged?: string}|null}
+ * empty diff; `base_unjudged` says why, `approval` what an approval can do then. Otherwise: wrapperFilesChange over the entries of both commits.
+ * @returns {{paths: string[], fingerprint: string, text: string, base_unjudged?: string, approval?: ('none'|'this_base'|'content')}|null}
  * @throws {VerifyError} wrapper_unavailable (HEAD), git_failed
  */
 function judgedFilesChange(project, baseSha, headSha, policy, headPolicy = policy) {
@@ -189,8 +189,9 @@ function judgedFilesChange(project, baseSha, headSha, policy, headPolicy = polic
     if (!(e instanceof VerifyError) || e.reason !== 'wrapper_unavailable') throw e;
     const headPaths = [...new Set([...atHead, ...effectiveGuardPaths(project, headPolicy, [headSha])])].sort();
     const changes = changedFiles(project, baseSha, headSha, headPaths);
-    const text = gp.unjudgedBaseText(project, baseSha, headSha, { base: policy, head: headPolicy }, headPaths, changes.map(changeEntry));
-    return { paths: changes.map((c) => c.path), fingerprint: fingerprintOf(vb.CONFIG_RULE, vb.CONFIG_FILE, text), text, base_unjudged: gp.whyUnjudged(e) };
+    const { text, wholeBase } = gp.unjudgedBaseText(project, baseSha, headSha, { base: policy, head: headPolicy }, headPaths, changes.map(changeEntry));
+    const approval = gp.covers(headPaths, FILE_GIT) ? 'none' : (wholeBase ? 'this_base' : 'content'); // for the message of the run only
+    return { paths: changes.map((c) => c.path), fingerprint: fingerprintOf(vb.CONFIG_RULE, vb.CONFIG_FILE, text), text, base_unjudged: gp.whyUnjudged(e), approval };
   }
   return wrapperFilesChange(project, baseSha, headSha, [...new Set([...atBase, ...atHead])].sort());
 }

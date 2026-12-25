@@ -12,6 +12,13 @@ const { VerifyError } = vb;
 
 const FIRST_CONFIG_HINT = 'commit an upheld config_change disposition for config_changed.fingerprint (05-merge.md 5.3)';
 
+/** What the message of a run says about an approval when the merge-base cannot be judged (`approval` of judgedFilesChange). */
+const UNJUDGED_APPROVAL = Object.freeze({
+  content: 'A reviewed config_change approval for exactly this content lets the run pass.',
+  this_base: 'A reviewed config_change approval lets the run pass, but only for this state of the base branch: it has to be issued again after every change on it.',
+  none: 'No approval is possible: a guarded path covers .a1/dispositions.json, so committing the approval would change a guarded file. This state has no way through an approval.',
+});
+
 /** Fingerprints of the committed `skip_increase` dispositions; an unreadable store is a config error (exit 2). */
 function skipIncreaseDispositions(project) {
   try { return clearedFingerprints(loadEntries(project), 'skip_increase'); } catch (e) {
@@ -79,9 +86,11 @@ function suiteRemovedRecord(project, ids, headSha_) {
  * @throws {VerifyError} wrapper_unavailable (HEAD cannot be judged), git_failed
  */
 function wrapperFilesRecord(project, baseSha, headSha_, policy, headPolicy) {
-  const change = W.judgedFilesChange(project, baseSha, headSha_, policy, headPolicy);
-  if (change !== null && change.base_unjudged) process.stderr.write(`verify: the guarded files cannot be judged at the merge-base: ${change.base_unjudged}. This counts as a wrapper change.\n`);
-  return change === null ? null : explainRetired(project, headSha_, { ...change, dispositioned: upheldConfigFingerprints(project, headSha_).has(change.fingerprint) });
+  const judged = W.judgedFilesChange(project, baseSha, headSha_, policy, headPolicy);
+  if (judged === null) return null;
+  const { approval, ...change } = judged;
+  if (approval) process.stderr.write(`verify: the guarded files cannot be judged at the merge-base: ${change.base_unjudged}. This counts as a wrapper change. ${UNJUDGED_APPROVAL[approval]}\n`);
+  return explainRetired(project, headSha_, { ...change, dispositioned: upheldConfigFingerprints(project, headSha_).has(change.fingerprint) });
 }
 
 module.exports = { FIRST_CONFIG_HINT, skipIncreaseDispositions, skipIncreaseRetired, upheldConfigFingerprints, configChangeRecord, suiteRemovedRecord, wrapperFilesRecord };

@@ -311,8 +311,9 @@ function baseBinding(project, sha, policy, headPaths, prefix) {
 /**
  * The merge-base cannot be judged while HEAD can: that is always a change of the wrapper files. The value binds the guarded paths
  * HEAD declares, every guarded entry at HEAD (`headPaths`), the changed files (`changed`: their entries) and the guarded content at
- * the base; its own key keeps it apart from every other change. Nothing is left out.
+ * the base; its own key keeps it apart from every other change. Nothing is left out. `wholeBase`: the whole base tree is bound.
  * @param {{base: object, head: object}} policies wrapperPolicy of the judging config and of the HEAD config
+ * @returns {{text: string, wholeBase: boolean}}
  */
 function unjudgedBaseText(project, baseSha, headSha, policies, headPaths, changed) {
   const prefix = showPrefix(project);
@@ -320,7 +321,12 @@ function unjudgedBaseText(project, baseSha, headSha, policies, headPaths, change
   const head = headPaths.map((p) => entryOf(read, headSha, p, prefix));
   const declared = { guard_paths: policies.head.guardPaths, dirs: policies.head.dirs };
   const base = baseBinding(project, baseSha, policies.base, headPaths, prefix);
-  return vb.canon({ wrapper_files_base_unjudged: { declared, head, changed, base } });
+  return { text: vb.canon({ wrapper_files_base_unjudged: { declared, head, changed, base } }), wholeBase: base.whole_tree !== undefined };
+}
+
+/** Does a guarded entry (a path of the effective list of HEAD) hold `rel`: the file itself or a folder above it? */
+function covers(paths, rel) {
+  return paths.map(plainPath).some((p) => p === '.' || p === rel || rel.startsWith(`${p}/`));
 }
 
 /** Why a commit cannot be judged, bounded; a message of the judge names paths and limits, never file contents. */
@@ -360,4 +366,4 @@ function bootstrapFingerprint(project, headSha, policy, configFingerprint) {
   return fingerprintOf(vb.CONFIG_RULE, vb.CONFIG_FILE, vb.canon({ bootstrap_config: configFingerprint, wrapper_files: entries }));
 }
 
-module.exports = { SYMLINK_MODE, quote, showPrefix, openRead, lookupEntry, symlinkTarget, effectiveGuardPaths, anyThroughLink, bootstrapFingerprint, unjudgedBaseText, whyUnjudged };
+module.exports = { SYMLINK_MODE, quote, showPrefix, openRead, lookupEntry, symlinkTarget, effectiveGuardPaths, anyThroughLink, bootstrapFingerprint, unjudgedBaseText, whyUnjudged, covers };
