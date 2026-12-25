@@ -131,12 +131,12 @@ function wrapperPolicy(cfg) {
   return { declared, destructive: cfg.destructive_tests === true, guardPaths: [...new Set(guards)].sort(), dirs: [...new Set(dirs)].sort(), wrappers: argvs };
 }
 
-/** One `git diff --raw -z` result as `{oldMode, newMode, id, path}`; id 'deleted' when HEAD has no entry. */
+/** One `git diff --raw -z` result as `{oldMode, newMode, id, path}`; id is all zeros when HEAD has no file there. */
 function rawChanges(out) {
   const parts = splitNul(out);
   return parts.filter((_x, i) => i % 2 === 0).map((meta, i) => {
     const [oldMode, newMode, , id] = meta.slice(1).split(' ');
-    return { oldMode, newMode, id: /^0+$/.test(id) ? 'deleted' : id, path: parts[2 * i + 1] };
+    return { oldMode, newMode, id, path: parts[2 * i + 1] };
   });
 }
 
@@ -161,7 +161,10 @@ function wrapperFilesChange(project, baseSha, headSha, guardPaths) {
   if (!baseSha || !headSha || guardPaths.length === 0) return null;
   const out = vb.gitPinned(project, ['diff', '--raw', '--no-abbrev', '--no-renames', '-z', baseSha, headSha, '--', ...guardPaths.map((p) => `:(literal)${p}`)]);
   if (out === null) throw new VerifyError('git_failed', 'cannot diff the wrapper guard_paths between the merge-base and HEAD');
-  const changes = rawChanges(out).sort((x, y) => (x.path < y.path ? -1 : Number(x.path > y.path)));
+  const headId = (p) => (vb.gitPinned(project, ['rev-parse', '--verify', `${headSha}:${p}`]) || 'deleted').trim(); // a tree id when a folder took the file's place
+  const changes = rawChanges(out)
+    .map((c) => (c.newMode === '000000' ? { ...c, id: headId(c.path) } : c))
+    .sort((x, y) => (x.path < y.path ? -1 : Number(x.path > y.path)));
   if (changes.length === 0) return null;
   const text = vb.canon({ wrapper_files_changed: changes.map(changeEntry) });
   return { paths: changes.map((c) => c.path), fingerprint: fingerprintOf(vb.CONFIG_RULE, vb.CONFIG_FILE, text), text };

@@ -151,6 +151,8 @@ ge_new mode-exec; ge_file w.sh one; ge_seal; A="$SHA"; ge_file w.sh two; ge_seal
 F1="$(ge_cfp "$D" "$A" "$H1" w.sh)"
 [[ "$F1" != "$(ge_cfp "$D" "$A" "$SHA" w.sh)" ]] && ok "GE43 entries used, case 43" || bad "GE43 entries used, case 43: $F1"
 ge_is "GE43b control: entries used, case 43b" "verify-config:.a1/verify.json:06d5f1df840d7609" "$F1"
+ge_new to-folder; ge_file w.sh one; ge_seal; A="$SHA"; rm "$D/w.sh"; ge_file w.sh/in two; ge_seal
+ge_is "GE44 control: entries used, case 44" "verify-config:.a1/verify.json:e8e6c2880aef4712" "$(ge_cfp "$D" "$A" "$SHA" w.sh)"
 
 # ---------- through verify run --base ----------
 ge_wrap_files() { mkdir -p "$P/wd" "$P/tools"; printf '#!/usr/bin/env bash\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n' > "$P/wd/w.sh"; chmod +x "$P/wd/w.sh"; printf 'L=1\n' > "$P/tools/lim.sh"; ln -s tools "$P/bin-l"; }
