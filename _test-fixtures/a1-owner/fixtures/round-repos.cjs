@@ -64,20 +64,30 @@ function brokenRepo(label) {
   return repo;
 }
 
+/** Two plan rounds, their log also in the place of the pr scope (an older chain). */
+function planInPrRepo(label) {
+  const repo = planRepo(label, 2);
+  const dir = path.join(repo, '.a1/phases', PR_SCOPE);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.copyFileSync(path.join(repo, '.a1/phases', PLAN_SCOPE, 'gate-log.jsonl'), path.join(dir, 'gate-log.jsonl'));
+  return repo;
+}
+
 /**
- * The card cases: which repository, what is asked, how the card ends (null = stored, else the refusal) and whether the gate
- * log is read with git.
+ * The card cases: which repository, the scope and what is asked, how the card ends (null = stored, else the refusal) and
+ * whether the gate log is read with git.
  */
 const CARDS = Object.freeze([
-  ['plan stored', 'plan2', 'plan', 'split', null],
-  ['plan refused', 'plan1', 'plan', 'split', 'no_decision_pending'],
-  ['pr stored', 'pr2', 'pr', 'simplify', null],
-  ['pr refused', 'pr1', 'pr', 'split', 'no_decision_pending'],
-  ['pr accept with an open BLOCKER', 'pr2', 'pr', 'accept', 'blocker_not_acceptable'],
-  ['no log', 'none', 'plan', 'split', 'no_decision_pending'],
-  ['a log that does not verify', 'broken', 'plan', 'split', 'untrusted_log'],
-].map(([name, repo, kind, recommended, refusal]) => Object.freeze({
-  name: `round card (${name})`, repo, kind, scope: kind === 'pr' ? PR_SCOPE : PLAN_SCOPE, recommended, refusal, reads: repo !== 'none',
+  ['plan stored', 'plan2', 'plan', PLAN_SCOPE, 'split', null, true],
+  ['plan refused', 'plan1', 'plan', PLAN_SCOPE, 'split', 'no_decision_pending', true],
+  ['pr stored', 'pr2', 'pr', PR_SCOPE, 'simplify', null, true],
+  ['pr refused', 'pr1', 'pr', PR_SCOPE, 'split', 'no_decision_pending', true],
+  ['pr accept with an open BLOCKER', 'pr2', 'pr', PR_SCOPE, 'accept', 'blocker_not_acceptable', true],
+  ['no log', 'none', 'plan', PLAN_SCOPE, 'split', 'no_decision_pending', false],
+  ['a log that does not verify', 'broken', 'plan', PLAN_SCOPE, 'split', 'untrusted_log', true],
+  ['plan in a pr scope', 'planInPr', 'plan', PR_SCOPE, 'split', 'kind_scope_mismatch', false],
+].map(([name, repo, kind, scope, recommended, refusal, reads]) => Object.freeze({
+  name: `round card (${name})`, repo, kind, scope, recommended, refusal, reads,
 })));
 
 let built = null;
@@ -86,7 +96,7 @@ function cardRepos() {
   if (built === null) {
     built = Object.freeze({
       plan2: planRepo('net-plan-2', 2), plan1: planRepo('net-plan-1', 1), pr2: prRepo('net-pr-2', 2), pr1: prRepo('net-pr-1', 1),
-      none: newRepo('net-no-log'), broken: brokenRepo('net-broken'),
+      none: newRepo('net-no-log'), broken: brokenRepo('net-broken'), planInPr: planInPrRepo('net-plan-in-pr'),
     });
   }
   return built;

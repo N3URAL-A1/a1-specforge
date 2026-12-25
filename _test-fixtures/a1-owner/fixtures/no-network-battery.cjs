@@ -56,17 +56,20 @@ function snapshot(root, rel = '') {
   }).sort();
 }
 
-/** Every card case with the CLI `tools`; `changed` lists what differs in the repository afterwards. */
+const storedCards = () => fs.readdirSync(process.env.A1_OWNER_STATE_DIR).filter((n) => n.startsWith('q-')).length;
+
+/** Every card case with the CLI `tools`; `changed` lists what differs in the repository afterwards, `added` counts new records. */
 function roundSteps(tools, repos) {
   pinPane();
   return R.CARDS.map((c) => {
     const repo = repos[c.repo];
     const before = snapshot(repo);
+    const records = storedCards();
     const r = cli(['ask', '--class', 'round-limit', '--scope', c.scope, '--kind', c.kind, '--recommended', c.recommended, '--repo', repo],
       { ...CALLER_GIT, A1_HOST_ID: 'aiserver', A1_NET_SPY_STEP: c.name }, tools, withoutGit());
     const after = snapshot(repo);
     const changed = [...after.filter((l) => !before.includes(l)), ...before.filter((l) => !after.includes(l))];
-    return { name: c.name, ...r, changed };
+    return { name: c.name, ...r, changed, added: storedCards() - records };
   });
 }
 

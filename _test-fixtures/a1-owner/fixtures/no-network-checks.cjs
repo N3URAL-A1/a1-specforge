@@ -1,12 +1,13 @@
 'use strict';
 // No network and no stray child process in the owner commands (spec 040 FR-016, SC-006, wave 6).
 //
+//   The guard finds accidental or careless new edges; it does not aim to find code written to hide from it.
 //   One exception, one edge: owner-ask.cjs requires review-round.cjs, once, in the function that runs only for class round-limit
 //   (bug 2026-12-25-round-limit-card-without-decision); what that module loads and which git calls it makes are pinned in B and C.
 //   A. Static scan of every _shared/lib/owner-*.cjs: only fs, path, os, crypto, the owner modules and three xprov modules are
 //      required, by literal specifier; child_process only in owner-route and owner-proctree, only `execFileSync`, with the
 //      tmux binary and the subcommands has-session and list-panes (read-only), never send-keys, a shell or another subcommand;
-//      no fetch, WebSocket, XMLHttpRequest, dynamic import, eval, process.binding. The scanner is run on planted sources first
+//      no fetch, WebSocket, XMLHttpRequest, dynamic import, eval, process.binding, getBuiltinModule. The scanner is run on planted sources first
 //      (a scanner that cannot go red proves nothing).
 //   B. Require graph of each module in a fresh process (Module._load hook): no network module anywhere in the graph, and
 //      child_process only where the static closure reaches owner-route or owner-proctree.
@@ -35,7 +36,7 @@ const TMUX_OTHER = ['send-keys', 'send-prefix', 'run-shell', 'if-shell', 'new-se
   'paste-buffer', 'load-buffer', 'set-buffer', 'display-message', 'display-popup', 'command-prompt', 'confirm-before', 'bind-key', 'copy-mode'];
 const FORBIDDEN_TOKENS = [
   [/\bfetch\s*\(/, 'fetch'], [/\bWebSocket\b/, 'WebSocket'], [/\bXMLHttpRequest\b/, 'XMLHttpRequest'], [/\bEventSource\b/, 'EventSource'],
-  [/process\.binding/, 'process.binding'], [/\bimport\s*\(/, 'dynamic import'], [/\beval\s*\(/, 'eval'], [/new\s+Function\b/, 'new Function'],
+  [/process\.binding/, 'process.binding'], [/getBuiltinModule/, 'getBuiltinModule'], [/\bimport\s*\(/, 'dynamic import'], [/\beval\s*\(/, 'eval'], [/new\s+Function\b/, 'new Function'],
   [/(?<![.\w])(execSync|execFile|exec|spawn|spawnSync|fork)\s*\(|\.(execSync|execFile|spawn|spawnSync|fork)\s*\(/, 'child process other than execFileSync'], [/\bshell\s*:/, 'shell option'],
   [/\.connect\s*\(|\.createConnection\s*\(|\.createServer\s*\(/, 'socket call'], [/\/bin\/(ba)?sh\b|\bsh\s+-c\b/, 'shell binary'],
 ];
@@ -119,7 +120,7 @@ const PLANTED = [
   ['dynamic import', "await import('http')"], ['non-literal require', 'require(name)'], ['unknown module', "require('left-pad')"],
   ['child_process in a non-spawn module', "const { execFileSync } = require('child_process');"], ['spawn', "const cp = require('child_process'); cp.spawn('tmux', [])"], ['cp.execSync method', 'cp.execSync(cmd)'], ['bare exec call', 'exec(cmd)'],
   ['execSync with a shell string', "execSync('tmux send-keys x')"], ['shell option', "const o = { shell: true };"], ['send-keys literal', "const a = ['send-keys', '-t', 'x'];"],
-  ['kill-server literal', "const a = ['kill-server'];"], ['process.binding', "process.binding('tcp_wrap')"], ['eval', 'eval(code)'], ['.connect call', 'sock.connect(80)'],
+  ['kill-server literal', "const a = ['kill-server'];"], ['process.binding', "process.binding('tcp_wrap')"], ['getBuiltinModule', "process.getBuiltinModule('net');"], ['eval', 'eval(code)'], ['.connect call', 'sock.connect(80)'],
   ['sh -c', "const c = 'sh -c ls';"], ['an xprov module outside the allowlist', "require('./xprov-consent-marker.cjs')"],
 ];
 for (const [name, line] of PLANTED) {
@@ -277,6 +278,7 @@ t('the battery ran every subcommand to a defined end: no crash, and ask, verify 
     const r = by(c.name);
     if (c.refusal === null) assert.ok(r.rc === 0 && r.out.startsWith('route=oskar'), `${c.name}: ${r.out}`);
     else assert.ok(r.rc === 2 && r.out.includes(c.refusal), `${c.name}: ${r.out}`);
+    assert.strictEqual(r.added, c.refusal === null ? 1 : 0, `${c.name}: records stored`);
   }
 });
 t('SC-006 behaviour: 0 network attempts (connect, listen, dgram, dns, fetch, WebSocket) over the whole battery', () => {
@@ -346,6 +348,10 @@ const CONTROLS = [
   ['a network call', 'review-round.cjs', ANCHOR, `    ${NET_CALL}\n${ANCHOR}`, ['closure', 'behaviour']],
   ['a second foreign module', 'owner-ask.cjs', CALL, `require('./gate-log.cjs');\n    ${CALL}`, ['static']],
   ['one more dependency of review-round.cjs', 'review-round.cjs', "const GATE = 'review-round-limit';", "require('./status-constants.cjs');\nconst GATE = 'review-round-limit';", ['closure']],
+  ['getBuiltinModule behind a condition that is never true', 'owner-ask.cjs', '  const blocked = roundRefusal(v);',
+    "  if (process.pid < 0) process.getBuiltinModule('net');\n  const blocked = roundRefusal(v);", ['static']],
+  ['a git call only on the kind and scope refusal', 'review-round.cjs', '    return { reason: e.reason, message: e.message };',
+    "    if (e.reason === 'kind_scope_mismatch') require('child_process').spawnSync('git', ['status'], { cwd: root });\n    return { reason: e.reason, message: e.message };", ['behaviour']],
 ];
 for (const [name, file, anchor, next, red] of CONTROLS) {
   t(`guard control: ${name} -> ${red.length ? `red in ${red.join(' and ')}` : 'green'}`, () => assert.deepStrictEqual(guardOn(copyWith(file, anchor, next)), red));
