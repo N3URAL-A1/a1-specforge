@@ -1,6 +1,7 @@
 'use strict';
 // A red command keeps the masked end of its stdout and stderr in the verify record (bug verify-red-output-discarded).
 // Never for a green command. Masking: intent-redact patterns plus the exact values of secret-named variables of the command env.
+// Named limits: a token split by a real newline (or across stdout and stderr) is not matched, and neither is one glued to an ANSI colour code.
 const fs = require('node:fs');
 const redactLib = require('./intent-redact.cjs');
 
@@ -13,14 +14,22 @@ const SECRET_MIN_LEN = 8;
 const FAIL_SCAN_BYTES = 4 * 1024 * 1024;
 const FAIL_MAX_LINES = 40;
 const FAIL_MAX_BYTES = 4 * 1024;
+const REPORT_TAIL_LINES = 10;
+const REPORT_TAIL_BYTES = 2 * 1024;
+// Control characters but newline and tab, DEL, C1, bidi controls and the Unicode line separators: a report shows '?' for them.
+const UNPRINTABLE_RE = /[\u{0}-\u{8}\u{B}-\u{1F}\u{7F}-\u{9F}\u{61C}\u{200E}\u{200F}\u{2028}\u{2029}\u{202A}-\u{202E}\u{2066}-\u{2069}]/gu;
 const FAIL_LINE_RE = /(^|[\s[(])(FAIL|FAILED|not ok|ERROR|Error)\b/;
 const NO_FOLLOW = fs.constants.O_NOFOLLOW || 0;
 const NON_BLOCK = fs.constants.O_NONBLOCK || 0;
 
+const printable = (text) => text.replace(UNPRINTABLE_RE, '?');
+/** A secret as it can appear in the filtered text: as given and with LF line ends. */
+const spellings = (v) => [v, v.replace(/\r\n/g, '\n')].filter((x) => x.length >= SECRET_MIN_LEN);
+
 /** Exact-value masks for the secret-named variables of the env the command received. */
 function envSecrets(env) {
   const values = Object.entries(env || {}).filter(([k, v]) => SECRET_NAME_RE.test(k) && !NOT_SECRET_NAMES.has(k) && typeof v === 'string' && v.length >= SECRET_MIN_LEN).map(([, v]) => v);
-  return redactLib.knownSecrets({}, values);
+  return redactLib.knownSecrets({}, values.flatMap(spellings));
 }
 
 /**
@@ -81,7 +90,22 @@ function redOutput(r, stdoutFile, errFile, env) {
   const err = errFile ? redTail(errFile, secrets) : { text: '', cut: false };
   if (out.text === '' && err.text === '') return {};
   const fails = [failLines(stdoutFile, secrets), errFile ? failLines(errFile, secrets) : ''].filter((x) => x !== '').join('\n');
-  return { output_tail: { stdout: out.text, stderr: err.text, cut: out.cut || err.cut, ...(fails === '' ? {} : { fail_lines: fails }) } };
+  const joined = redactLib.redact(fails, secrets); // a key on one stream and its value on the other match only after the join
+  return { output_tail: { stdout: out.text, stderr: err.text, cut: out.cut || err.cut, ...(joined === '' ? {} : { fail_lines: joined }) } };
 }
 
-module.exports = { redOutput, redTail, failLines, envSecrets };
+/**
+ * What a report shows of a kept (already masked) output_tail: its fail_lines (source "named"), else the last 10 lines of each stream,
+ * 2 KiB in all, the end kept (source "tail": plain output, not a named failure). Unprintable characters become '?'.
+ * {} without a tail, so a record that kept no output gets no new key.
+ */
+function redNames(tail) {
+  if (!tail) return {};
+  if (tail.fail_lines) return { fail_lines: printable(tail.fail_lines), fail_lines_source: 'named' };
+  const last = [tail.stdout, tail.stderr].filter((t) => t).map((t) => t.replace(/\n+$/, '').split('\n').slice(-REPORT_TAIL_LINES).join('\n')).join('\n');
+  if (last === '') return {};
+  const text = Buffer.from(printable(redactLib.redact(last)), 'utf8').subarray(-REPORT_TAIL_BYTES).toString('utf8').replace(/^\u{FFFD}+/u, '');
+  return { fail_lines: text, fail_lines_source: 'tail' };
+}
+
+module.exports = { redOutput, redTail, failLines, envSecrets, redNames };
