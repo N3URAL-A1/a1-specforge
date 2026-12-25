@@ -49,6 +49,9 @@ ge_is "GE5c entries used, case 5c" "wrapper_unavailable" "$(ge_list "$D" "$SHA" 
 ge_new cycle; ge_link b a; ge_link a b; ge_seal
 ge_is "GE6 entries used, case 6" "wrapper_unavailable" "$(ge_list "$D" "$SHA" a)"
 
+GE6M="$(node -e 'const W = require(process.argv[1] + "/_shared/lib/verify-wrapper.cjs"); try { W.effectiveGuardPaths(process.argv[2], { guardPaths: ["a"], dirs: [] }, [process.argv[3]]); } catch (e) { process.stdout.write(e.message); }' "$REPO_ROOT" "$D" "$SHA" 2>&1)"
+ge_is "GE6b entries used, case 6b" 'the guarded file "a" is a symlink that leads back to itself' "$GE6M"
+
 ge_new deep; ge_file f; ge_link f l1; for n in 2 3 4 5 6; do ge_link "l$((n - 1))" "l$n"; done; ge_seal
 ge_is "GE7 entries used, case 7" "wrapper_unavailable" "$(ge_list "$D" "$SHA" l6)"
 ge_is "GE7b control: entries used, case 7b" '["f","l1","l2","l3","l4","l5"]' "$(ge_list "$D" "$SHA" l5)"

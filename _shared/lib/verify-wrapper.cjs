@@ -190,7 +190,7 @@ function reachedThroughLink(project, shas, rel) {
 /**
  * Classifies the entry `rel` at `sha`: `{kind: 'none'}` (not a symlink or absent), `{kind: 'target', target, text}` (target
  * project-relative, text exactly as stored) or `{kind: 'bad', why}` (absolute, empty, escaping the project or unreadable target).
- * The exact text counts; `plain` (the text without a final line break) is refused and listed too.
+ * The exact text counts. `plain` (the text without a final line break) is refused and listed as well: on purpose the stricter side.
  */
 function classifyLink(project, sha, rel, prefix) {
   const e = treeEntry(project, sha, rel, prefix);
