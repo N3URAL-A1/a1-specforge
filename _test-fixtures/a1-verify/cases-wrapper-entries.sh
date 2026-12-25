@@ -2,7 +2,12 @@
 # Uses wsetup, wstubs-free helpers, whead, wcommit_head and the suite helpers (vrun, check, ok, bad, g, WORK, REPO_ROOT, P).
 # Not named run*.sh on purpose: .a1/verify.json expands `each: _test-fixtures/*/run*.sh`.
 #
-# Red-making change: verify-wrapper.cjs of 55bc782 -> every case that is not marked control (measured before the change; 5c added later, not run red).
+# Red-making changes, each seen red:
+#   verify-wrapper.cjs of 55bc782 (run before the change)      -> 1, 1b, 2, 3, 4, 5, 5b, 6, 7, 8, 9, 10, 20, 21
+#   followLink: an unjudgeable link is stepped over            -> 5c, 8b (and WE3)
+#   followLink: no SYMLINK_DEPTH check                          -> 7
+#   followLink: no check of the state set                       -> 6b
+#   judgeEntry: links below a folder not judged                -> 5, 5b, 5c
 
 GE="$WORK/ge"; mkdir -p "$GE"
 ge_is() { if [[ "$2" == "$3" ]]; then ok "$1"; else bad "$1 (expected '$2', got '$3')"; fi; }
