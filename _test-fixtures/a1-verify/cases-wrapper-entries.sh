@@ -2,7 +2,7 @@
 # Uses wsetup, wstubs-free helpers, whead, wcommit_head and the suite helpers (vrun, check, ok, bad, g, WORK, REPO_ROOT, P).
 # Not named run*.sh on purpose: .a1/verify.json expands `each: _test-fixtures/*/run*.sh`.
 #
-# Red-making change (measured): verify-wrapper.cjs of 55bc782 -> every case that is not marked control.
+# Red-making change: verify-wrapper.cjs of 55bc782 -> every case that is not marked control (measured before the change; 5c added later, not run red).
 
 GE="$WORK/ge"; mkdir -p "$GE"
 ge_is() { if [[ "$2" == "$3" ]]; then ok "$1"; else bad "$1 (expected '$2', got '$3')"; fi; }
