@@ -1,2 +1,3 @@
 Anonymised minimal shapes of Claude Code transcript entries (measured 2026-12-09 on real transcripts: a peer message is a TOP-LEVEL entry with type "user" and an `origin` object {kind:"peer", from, name, body}). No real content.
+Second form (queued, a message that arrived during a turn): type "attachment", attachment {type:"queued_command", prompt, commandMode, origin, isMeta}, origin {kind, from, name, body, fromMode, msg_id}; file queued-valid.jsonl.
 Ids: oskar=bridge:session_FIXTURE-OSKAR qid=0123456789abcdef0123456789abcdef

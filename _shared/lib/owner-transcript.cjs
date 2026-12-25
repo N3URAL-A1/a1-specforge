@@ -7,16 +7,21 @@
 //     reason: bad_lookup | unreadable | too_large | malformed | no_envelope
 //   envelopeOf(entry) -> { from, body } | null
 //
-// What a transcript carries (measured 2026-12-09 on real Claude Code transcripts, anonymised copies in
-// _test-fixtures/a1-owner/fixtures/transcripts/): a message from another session is a TOP-LEVEL JSONL entry with
-// `type: "user"` and a structured `origin` object `{ kind: "peer", from, name, body, ... }`. The same message also appears
-// as TEXT (`<cross-session-message from=... from-name=...>`) inside `message.content` and inside queue entries.
+// What a transcript carries (measured on real Claude Code transcripts, anonymised copies in
+// _test-fixtures/a1-owner/fixtures/transcripts/): a message from another session is a TOP-LEVEL JSONL entry in one of
+// two forms, each with a structured origin object `{ kind: "peer", from, name, body, ... }`:
+//   - user form: `type: "user"`, the object is `origin`;
+//   - queued form (the message arrived during a turn): `type: "attachment"`, `attachment.type: "queued_command"`, the
+//     object is `attachment.origin`.
+// The same message also appears as TEXT (`<cross-session-message from=... from-name=...>`) inside `message.content`,
+// `attachment.prompt` and queue entries.
 //
 // Rules (gate G-1, record 2026-12-09-spec-040-g1-forge-test-from):
-//   - Only the structured top-level `origin` of a top-level `user` entry is an envelope. Text that merely looks like an
-//     envelope (in a body, in message.content, in a tool result, in a nested block) is never one. The harness masks
+//   - Only the structured origin object of one of the two forms is an envelope; an entry that carries both `origin` and
+//     `attachment.origin` is none. Text that merely looks like an envelope (in a body, in message.content, in
+//     attachment.prompt, in a tool result, in a nested block) is never one. The harness masks
 //     embedded envelope tags; this reader does not depend on that: it never looks into text for a tag.
-//   - The only identity criterion is `origin.from` (the sender socket path or bridge id) equal to the pinned id.
+//   - The only identity criterion is the origin's `from` (the sender socket path or bridge id) equal to the pinned id.
 //     The display name (`origin.name`, `from-name` in the text form) is NEVER read (FR-013).
 //   - The body must carry the marker `[owner-answer:<qid>]` (exact, closing bracket included).
 //   - Never a regular expression over the raw file: the file is read in bounded chunks, split into lines on 0x0A, and
@@ -54,10 +59,22 @@ const F = fs.constants;
 const fail = (reason) => ({ ok: false, reason });
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-/** { from, body } of a top-level peer entry with a structural origin, else null. The display name is not touched. */
+/**
+ * The origin that the shape of an entry names, else null: `origin` of a `user` entry, or `attachment.origin` of an
+ * `attachment` entry of type `queued_command`. An entry with a top-level AND a nested origin names none.
+ */
+function originOf(entry) {
+  if (!isObject(entry)) return null;
+  const att = isObject(entry.attachment) ? entry.attachment : {};
+  if (entry.origin !== undefined && att.origin !== undefined) return null;
+  if (entry.type === 'user') return entry.origin;
+  if (entry.type !== 'attachment' || att.type !== 'queued_command') return null;
+  return att.origin;
+}
+
+/** { from, body } of a peer entry with a structural origin, else null. The display name is not touched. */
 function envelopeOf(entry) {
-  if (!isObject(entry) || entry.type !== 'user') return null;
-  const origin = entry.origin;
+  const origin = originOf(entry);
   if (!isObject(origin) || origin.kind !== 'peer') return null;
   if (typeof origin.from !== 'string' || origin.from === '' || typeof origin.body !== 'string') return null;
   return { from: origin.from, body: origin.body };
@@ -130,7 +147,7 @@ function limitsOf(opts) {
 }
 
 /**
- * ok only when some top-level entry is a structural peer envelope with `origin.from === from` whose body holds
+ * ok only when some top-level entry is a structural peer envelope with `from === want.from` whose body holds
  * `[owner-answer:<qid>]` AND every newline-terminated line of the file is a JSON object. opts: see limitsOf.
  */
 function findAnswer(file, want, opts) {

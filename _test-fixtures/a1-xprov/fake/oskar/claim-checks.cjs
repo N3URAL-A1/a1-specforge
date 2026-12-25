@@ -117,8 +117,8 @@ function answer(qid, o) {
   const argv = ['answer', qid, '--choice', choice, '--source', x.source || `delegation:${REC_REL}`, '--reason', x.reason || 'a large architecture decision, so the check is worth it'];
   return inPane(argv, x.env);
 }
-function transcript(qid, from, name) {
-  const f = path.join(scratch('tr'), name || 'transcript.jsonl'); const tpl = fs.readFileSync(path.join(fake, 'oskar', 'transcripts', 'top-level-envelope.jsonl.tpl'), 'utf8');
+function transcript(qid, from, name, template) {
+  const f = path.join(scratch('tr'), name || 'transcript.jsonl'); const tpl = fs.readFileSync(path.join(fake, 'oskar', 'transcripts', template || 'top-level-envelope.jsonl.tpl'), 'utf8');
   fs.writeFileSync(f, tpl.split('@@QID@@').join(qid).split('@@OSKAR@@').join(from || OSKAR), { mode: 0o600 }); return f;
 }
 function claimArgs(phase, qid, tr, o) { return ['xprov', 'consent', 'request', '--phase', phase, ...(o && o.doc ? ['--doc', o.doc] : []), '--spec-size', (o && o.size) || 'L', '--via-oskar', qid, ...(tr === null ? [] : ['--transcript', tr])]; }
@@ -205,6 +205,11 @@ t('claim: a transcript from another sender is peer_mismatch; a transcript that i
   const f = flow(); refusedNothing(f, 'peer_mismatch', { tr: transcript(f.qid, 'someone-else') });
   const link = path.join(scratch('lnk'), 'tr.jsonl'); fs.symlinkSync(f.tr, link); refusedNothing(f, 'peer_mismatch', { tr: link });
   refusedNothing(f, 'peer_mismatch', { tr: path.join(scratch('none'), 'missing.jsonl') }); assert.strictEqual(qState(f.qid), 'open');
+});
+t('claim: a queued answer (stored as an attachment entry) is claimed; the same form from another sender is peer_mismatch and nothing is written', () => {
+  const f = flow(); const queued = (from) => transcript(f.qid, from, 'queued.jsonl', 'queued-envelope.jsonl.tpl');
+  refusedNothing(f, 'peer_mismatch', { tr: queued('someone-else') }); assert.strictEqual(qState(f.qid), 'open');
+  const r = claim(f, { tr: queued(OSKAR) }); assert.strictEqual(r.rc, 0, `${r.out} ${r.err}`); assert.strictEqual(qState(f.qid), 'used');
 });
 t('claim: a broken transcript is transcript_malformed, a line over the cap transcript_too_large; nothing written, the question stays open', () => {
   const f = flow(); const good = fs.readFileSync(f.tr, 'utf8');
