@@ -51,3 +51,23 @@ osbx_report_run() {
   [ -n "${OSBX_NODE-}" ] || { echo "outer-sandbox: OSBX_NODE is not set; refusing to run" >&2; return 97; }
   "$OSBX_NODE" "$root/bin/outer-bug-report.cjs" "$@"
 }
+
+# osbx_report_help_text: the part of --help that names --bug-report (spec 065 FR-026..FR-029); printed by osbx_help of outer-sandbox-prefix.sh once this file is loaded.
+osbx_report_help_text() {
+  cat <<'HELP'
+
+Fix report (spec 065): outer-sandbox.sh <worktree> --bug-report <id> [--bug-slug <slug>] ... -- <command...>
+--bug-report <id> (at most once) names the fix report project/<slug>/fixes/<id>.md below A1_VAULT_ROOT of the caller. A host helper reads and checks it BEFORE
+the command starts (the vault root outside every work tree, no link on the way, the owner and write rules, at most 256 KB, type bug-report) and reduces it to an
+extract: id, slug, type, bug_slug, status, red_ids (a frontmatter block list of at most 200 ids, each at most 300 printable ASCII characters) and the SHA-256 of the
+report. Never a byte of the body, no vault path and no other report reaches the command. The extract is the one read-only file /run/a1-bug-report.json and
+A1_OUTER_BUG_REPORT=/run/a1-bug-report.json is set inside; both exist only with the option. The SHA-256 is repeated on stderr as: outer-sandbox: bug_report_sha256 <hex>.
+--bug-slug <slug> (only with --bug-report) names the project; without it the slug is the project of docs/product/ROADMAP.md at the merge-base, never the head, the
+worktree or its folder name. Only this command line names the id and the slug: not the PR, a config or a variable.
+Refused with exit 97 before anything starts, no run without the report follows: bug_report_id (an id that is empty, has a slash, ends in .postmortem, a second
+--bug-report, --bug-slug alone), bug_report_slug (no slug), bug_report_refused with the cause hull_in_worktree (the hull or its module folder _shared/lib lies inside the
+checked worktree), helper_missing (an exported hull without the helper and its modules) or the cause named by the helper (report missing, a link, a second hard link,
+a wrong type, no red_ids, an inline or empty list, a status of duplicate, wont-fix or cant-reproduce, a bug_slug or status that is not one word). --rw-path must not
+overlap the folder _shared/lib of the hull, with or without the option.
+HELP
+}
