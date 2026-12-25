@@ -6,33 +6,43 @@
 # lie below the case dir; every fixture report is neutral text with two dummy tokens.
 #
 # A0     no option: the complete bwrap argument list, the environment of bwrap and the payload equal those of the BASE hull (outside the worktree and inside it);
-#        the base files come from git (a named SKIP where the base commit is not in the checkout)
+#        the base files come from git (a named SKIP where the base commit is not in the checkout: in a shallow clone A0 proves NOTHING)
 # RH-1   a good start: the argument list, the variable, the extract (ids only, mode 0400), the SHA-256 on stderr; RH-1f an optional .md names the same report
-# RH-2   ids that are refused with 97 bug_report_id by the hull itself: ../x, a/b, empty, x.postmortem, x.postmortem.md, .md, -x, a b, a newline
+# RH-2   ids that are refused with 97 bug_report_id by the hull itself: ../x, a/b, empty, x.postmortem, x.postmortem.md, .md, x.md.md (one .md only), -x, a b, a newline
 # RH-3   a second --bug-report, --bug-slug alone, a second or unsafe --bug-slug, an option without a value
 # RH-4   the environment and the PR head name nothing: variables of the same name and an id in the head change no argument
-# RH-5   (real bwrap) the dummy tokens of the body, the title and phase_history are in no readable file, no variable, no mountinfo; the vault and another report are absent
-#        RH-5s (stub) the extract holds no token
-# RH-6   a report that is refused: no red_ids, empty, inline, 201 entries, 301 characters, non-ASCII, twice; bug_slug or status not one word; the three statuses
+# RH-5   (real bwrap) the dummy tokens of the body, the title and phase_history are in no readable file, no variable, no mountinfo; the vault and another report are absent;
+#        RH-5a has a positive control: a word that IS in the extract is found by the same search (the stub twin of the no-body rule is RH-1e)
+# RH-6   a report that is refused: no red_ids, empty, inline, 201 entries, 301 characters, non-ASCII, twice; bug_slug or status not one word; the three statuses;
+#        RH-6s..6y the raw lines of red_ids: a second key behind U+2028 or U+2029, a comment or a blank line between items, a block scalar, mixed indentation, a folded item
 # RH-7   the slug: --bug-slug, the roadmap at the merge-base (never the head), no roadmap is 97 bug_report_slug, never the folder name
 # RH-8   a refusal after the run dir exists leaves no run dir and no run (marker)
 # RH-9   a hull without the report helper refuses the option (helper_missing) and runs without it
-# RH-10  (real bwrap) the extract is readable, a write, a replace and a move fail     RH-11 (real bwrap) without the option nothing is mounted, the variable is unset
+# RH-10  (real bwrap) the extract is readable; a chmod, an append, a truncation, a replace and a move fail (RH-10b: also with a WRITABLE bind the last two fail, so the first three decide)
+# RH-11  (real bwrap) without the option nothing is mounted, the variable is unset
 # RH-12  --help names the option and the variable
 # RH-13  a hull inside the worktree refuses the option (hull_in_worktree) before the helper is read; a changed module never runs; the same hull outside runs with it
 # RH-14  --rw-path on the module folder _shared/lib, below it or above it: 97, with and without the option
 # RH-15  a flat exported hull (the shell part is there, the modules are not): 97 helper_missing, node did not start; without the option it runs
+# RH-16  --bug-report with --config-repo: 97, cause config_repo (the checked project and the snapshot are two directories); both alone run
+# RH-17  the base dir (A1_OUTER_BASE) on, above or below the worktree, a --rw-path or a --ro-path: 97, cause base_overlap, no run dir; apart from them it runs
+# The refusal of the helper is printed with ITS cause as one word: "bug_report_refused: cause <word>: ..." (RH-6, RH-7, RH-8).
 #
 # Mutant arms (a copy of _shared with one change; the named label must go red):
 #   helper_missing check removed -> RH-15, RH-9           second --bug-report accepted -> RH-3        .postmortem accepted -> RH-2c
 #   hull_in_worktree check removed -> RH-13               the same check after the helper is loaded -> RH-13d     module folder missing in the overlap list -> RH-14
 #   single-word test of status removed -> RH-6i           status check removed -> RH-6j              body copied into the extract -> RH-1e
 #   bind instead of read-only bind -> RH-1b               slug from the head -> RH-7c                folder name as last resort -> RH-7d
-#   list check removed -> RH-6c                           count limit removed -> RH-6e               ASCII test removed -> RH-6g
+#   red_ids line walk removed -> RH-6c, RH-6u             count limit removed -> RH-6e               ASCII test removed -> RH-6g
+#   extract mounted without the option -> A0              variable set without the option -> A0      bind instead of read-only bind (real hull) -> RH-10b
+#   body copied into the extract (real hull) -> RH-5a     config_repo check removed -> RH-16          base_overlap check removed -> RH-17
 
 BH_TOKEN=rhdummytoken7q4k
 BH_TOKEN2=rhdummytoken9m2z
-BH_BASE_SHA=d1f136e6440fd8a014ae98f8a909167b36e54ec1   # the commit before wave 2: its hull is the one A0 compares with
+BH_CONTROL=fx-neutral   # the bug_slug of the good report: it IS in the extract
+# The commit before wave 2: its hull is the one A0 compares with. Whoever makes a later INTENDED change of what the hull does without options (a new mount, a new
+# variable, another order or default of the arguments) moves this pin in the same commit, to the commit before that change; a red A0 is never made green any other way.
+BH_BASE_SHA=d1f136e6440fd8a014ae98f8a909167b36e54ec1
 BH_N=0
 BH_MARK=""
 BH_LINES=()
@@ -52,14 +62,24 @@ bh_scene() {
   OSBX_HOST="$CASE/hostbin:$OSBX_PATH"; OSBX_ENV=("A1_VAULT_ROOT=$CASE/vault")
 }
 
-# bh_go <hull args before the --...>: the hull on $CASE/wt; the payload writes a marker of its own ($BH_MARK, one per start)
+# bh_go <hull args before the --...>: the hull on $CASE/wt (BH_WT: another directory); the payload writes a marker of its own ($BH_MARK, one per start)
 bh_go() {
   BH_N=$((BH_N + 1)); BH_MARK="$CASE/marks/ran.$BH_N"
-  run_osbx "$CASE/wt" "$@" -- bash -c 'printf ran > "$1"' _ "$BH_MARK"
+  run_osbx "${BH_WT:-$CASE/wt}" "$@" -- bash -c 'printf ran > "$1"' _ "$BH_MARK"
+}
+# bh_go_base <base dir> <hull args before the --...>: bh_go with A1_OUTER_BASE set to this directory (a variable later in the list wins in env -i)
+bh_go_base() {
+  local b=$1 keep=(${OSBX_ENV[@]+"${OSBX_ENV[@]}"}); shift
+  OSBX_ENV+=("A1_OUTER_BASE=$b"); bh_go "$@"; OSBX_ENV=(${keep[@]+"${keep[@]}"})
 }
 # bh_refused <label> <text in stderr>: exit 97, the payload did not run, no run dir is left, stderr has the text
 bh_refused() {
   check "$1" "$([[ "$RC" -eq 97 && ! -e "$BH_MARK" && "$(base_runs)" = 0 ]] && grep -qF -- "$2" "$CASE/err"; echo $?)" "rc=$RC ran=$([[ -e "$BH_MARK" ]] && echo yes || echo no) runs=$(base_runs)" "err: $(head -c 500 "$CASE/err")"
+}
+# bh_refused_at <label> <text in stderr> <base dir>: bh_refused, but the run dirs are counted in this base dir (the case uses a base of its own)
+bh_refused_at() {
+  local n; n="$(ls -A "$3" 2>/dev/null | grep -c '^run\.')"
+  check "$1" "$([[ "$RC" -eq 97 && ! -e "$BH_MARK" && "${n:-0}" = 0 ]] && grep -qF -- "$2" "$CASE/err"; echo $?)" "rc=$RC ran=$([[ -e "$BH_MARK" ]] && echo yes || echo no) runs=${n:-0}" "err: $(head -c 500 "$CASE/err")"
 }
 # bh_started <label>: exit 0 and the payload ran
 bh_started() { check "$1" "$([[ "$RC" -eq 0 && -e "$BH_MARK" ]]; echo $?)" "rc=$RC" "err: $(head -c 500 "$CASE/err")"; }
@@ -97,7 +117,7 @@ bh_1
 bh_2() {
   local id lbl
   bh_scene bh2
-  for id in ../x a/b '' x.postmortem x.postmortem.md .md -x 'a b' $'a\nb'; do
+  for id in ../x a/b '' x.postmortem x.postmortem.md .md x.md.md -x 'a b' $'a\nb'; do
     bh_go --bug-report "$id"
     case "$id" in x.postmortem) lbl=RH-2c;; *) lbl=RH-2;; esac
     bh_refused "$lbl the id $(printf '%q' "$id") is refused by the hull: 97 bug_report_id, nothing started" "outer-sandbox: bug_report_id:"
@@ -132,8 +152,9 @@ bh_snap() {
 # bh_a0_pair <label> <dir of the base hull copy> <dir of the current hull copy>: both hulls, no option, the same inputs; every list and environment must be equal
 bh_a0_pair() {
   local f save=$SCRIPT
-  SCRIPT="$2/outer-sandbox.sh"; run_osbx "$CASE/wt" -- bash -c 'env > "$1"' _ "$CASE/marks/base.env"; bh_snap base; local rcb=$RC
-  SCRIPT="$3/outer-sandbox.sh"; run_osbx "$CASE/wt" -- bash -c 'env > "$1"' _ "$CASE/marks/cur.env"; bh_snap cur; local rcc=$RC
+  # the payload names the SAME file in both runs (its path is part of the argument lists that are compared); the result is moved to its own name afterwards
+  SCRIPT="$2/outer-sandbox.sh"; run_osbx "$CASE/wt" -- bash -c 'env > "$1"' _ "$CASE/marks/payload.env"; mv -f "$CASE/marks/payload.env" "$CASE/marks/base.env" 2>/dev/null; bh_snap base; local rcb=$RC
+  SCRIPT="$3/outer-sandbox.sh"; run_osbx "$CASE/wt" -- bash -c 'env > "$1"' _ "$CASE/marks/payload.env"; mv -f "$CASE/marks/payload.env" "$CASE/marks/cur.env" 2>/dev/null; bh_snap cur; local rcc=$RC
   SCRIPT=$save
   check "$1 both hulls start (exit 0)" "$([[ "$rcb" -eq 0 && "$rcc" -eq 0 ]]; echo $?)" "base rc=$rcb current rc=$rcc"
   for f in bwrap.main.argv systemd.main.argv bwrap.hostenv penv; do
@@ -143,7 +164,7 @@ bh_a0_pair() {
 bh_a0() {
   local f
   bh_scene bh-a0
-  if ! git -C "$REPO_ROOT" cat-file -e "$BH_BASE_SHA^{commit}" 2>/dev/null; then skp "A0 the base commit is not in this checkout (shallow clone): nothing to compare with, the argument lists of the two hulls are not proven equal here"; return 0; fi
+  if ! git -C "$REPO_ROOT" cat-file -e "$BH_BASE_SHA^{commit}" 2>/dev/null; then skp "A0 proves NOTHING here: the base commit $BH_BASE_SHA is not in this checkout (shallow clone), so the argument lists of the two hulls are NOT compared; only a full clone proves it"; return 0; fi
   mkdir -p "$CASE/basehull" "$CASE/curhull" "$CASE/wt/hull-base" "$CASE/wt/hull-cur" || exit 2
   for f in outer-sandbox.sh outer-sandbox-prefix.sh rm-guard.sh; do
     git -C "$REPO_ROOT" show "$BH_BASE_SHA:_shared/bin/$f" > "$CASE/basehull/$f" || exit 2
@@ -176,11 +197,11 @@ bh_real_scene() {
   cp "$SUITE_DIR/payload-report-hull.sh" "$CASE/wt/payload.sh" || exit 2
 }
 bh_5() {
-  if [[ "$RH_MODE" = none ]]; then rh_skip "RH-5 the dummy tokens are in no readable file, variable or mountinfo of a real bwrap"; return 0; fi
+  if [[ "$RH_MODE" = none ]]; then rh_skip "RH-5 the dummy tokens are in no readable file, variable or mountinfo of a real bwrap"; rh_skip "RH-5a no file holds a token, and the same search finds a word of the extract"; return 0; fi
   bh_real_scene rh5
-  rh_run "$CASE/wt" --bug-report "$RF_ID" -- bash payload.sh search "$BH_TOKEN" "$BH_TOKEN2" "$CASE/vault"
+  rh_run "$CASE/wt" --bug-report "$RF_ID" -- bash payload.sh search "$BH_TOKEN" "$BH_TOKEN2" "$CASE/vault" "$BH_CONTROL"
   check_rc "RH-5 the real hull starts with the option" 0
-  check "RH-5a no file the payload can read holds a token of a body, a title or phase_history, of this report or of another" "$(grep -qx 'FILETOKEN 0' "$CASE/out"; echo $?)" "out: $(head -c 400 "$CASE/out")" "err: $(head -c 300 "$CASE/err")"
+  check "RH-5a no file the payload can read holds a token of a body, a title or phase_history, of this report or of another; the same search finds a word of the extract (control)" "$(grep -qx 'FILETOKEN 0' "$CASE/out" && grep -qx 'CONTROL found' "$CASE/out"; echo $?)" "out: $(head -c 400 "$CASE/out")" "err: $(head -c 300 "$CASE/err")"
   check "RH-5b no token in the environment, none in mountinfo" "$(grep -qx 'ENVTOKEN 0' "$CASE/out" && grep -qx 'MOUNTTOKEN 0' "$CASE/out"; echo $?)" "out: $(head -c 400 "$CASE/out")"
   check "RH-5c the vault and its project folder are not visible" "$(grep -qx 'VAULT absent' "$CASE/out" && grep -qx 'PROJECTS absent' "$CASE/out"; echo $?)" "out: $(head -c 400 "$CASE/out")"
 }
@@ -189,13 +210,13 @@ bh_5
 # ---- RH-10, RH-11: the mount (real bwrap) ----
 bh_10() {
   local sha
-  if [[ "$RH_MODE" = none ]]; then rh_skip "RH-10 the extract is readable and read-only in a real bwrap"; rh_skip "RH-11 without the option nothing is mounted in a real bwrap"; return 0; fi
+  if [[ "$RH_MODE" = none ]]; then rh_skip "RH-10 the extract is readable and read-only in a real bwrap"; rh_skip "RH-10b a chmod, an append, a truncation, a replace and a move of the extract fail"; rh_skip "RH-11 without the option nothing is mounted in a real bwrap"; return 0; fi
   bh_real_scene rh10; sha="$(bh_sha)"
   rh_run "$CASE/wt" --bug-report "$RF_ID" -- bash payload.sh extract
   check_rc "RH-10 the real hull starts with the option" 0
   grep '^JSON ' "$CASE/out" | sed 's/^JSON //' > "$CASE/marks/extract.json"
   check "RH-10a the payload reads the extract: the variable and the ids and the SHA-256" "$(grep -qx 'ENV /run/a1-bug-report.json' "$CASE/out" && bh_ids_ok "$CASE/marks/extract.json" "$RF_ID" "$sha" demo; echo $?)" "out: $(head -c 600 "$CASE/out")" "err: $(head -c 300 "$CASE/err")"
-  check "RH-10b an append, a truncation, a replace and a move of the extract fail" "$(grep -qx 'APPEND blocked' "$CASE/out" && grep -qx 'TRUNC blocked' "$CASE/out" && grep -qx 'REPLACE blocked' "$CASE/out" && grep -qx 'MOVE blocked' "$CASE/out"; echo $?)" "out: $(head -c 600 "$CASE/out")"
+  check "RH-10b a chmod, an append, a truncation, a replace and a move of the extract fail" "$(grep -qx 'CHMOD blocked' "$CASE/out" && grep -qx 'APPEND blocked' "$CASE/out" && grep -qx 'TRUNC blocked' "$CASE/out" && grep -qx 'REPLACE blocked' "$CASE/out" && grep -qx 'MOVE blocked' "$CASE/out"; echo $?)" "out: $(head -c 600 "$CASE/out")"
   check "RH-10c the report on the host is unchanged" "$([[ "$(bh_sha)" = "$sha" ]]; echo $?)"
   bh_real_scene rh11
   rh_run "$CASE/wt" -- bash payload.sh extract
@@ -208,7 +229,7 @@ bh_10
 bh_try() {
   local label=$1 cause=$2; shift 2
   bh_report "$@"; bh_go --bug-report "$RF_ID"
-  bh_refused "$label: 97, bug_report_refused, cause $cause, nothing started" "\"cause\":\"$cause\""
+  bh_refused "$label: 97, bug_report_refused, cause $cause, nothing started" "cause $cause:"
 }
 # bh_good_try <label> <frontmatter line...>: the same, and the hull accepts
 bh_good_try() { local label=$1; shift; bh_report "$@"; bh_go --bug-report "$RF_ID"; bh_started "$label"; }
@@ -253,6 +274,19 @@ bh_6_status() {
   done
 }
 bh_6_status
+# the raw lines of red_ids (a second key behind a line break of its own, a comment or a blank line between items, a block scalar, mixed indentation, a folded item)
+bh_6_block() {
+  bh_scene bh6b
+  bh_try "RH-6s a second red_ids line behind U+2028" report_red_ids "${BH_HEAD[@]}" "red_ids:" "  - cmd1" $'red_ids:\xe2\x80\xa8' "  - cmd2"
+  bh_try "RH-6t a second red_ids line behind U+2029" report_red_ids "${BH_HEAD[@]}" "red_ids:" "  - cmd1" $'red_ids:\xe2\x80\xa9' "  - cmd2"
+  bh_try "RH-6u a comment line between items" report_red_ids "${BH_HEAD[@]}" "red_ids:" "  - cmd1" "  # note" "  - cmd2"
+  bh_try "RH-6v a blank line between items" report_red_ids "${BH_HEAD[@]}" "red_ids:" "  - cmd1" "" "  - cmd2"
+  bh_try "RH-6w a block scalar item" report_red_ids "${BH_HEAD[@]}" "red_ids:" "  - >-" "    cmd1 text"
+  bh_try "RH-6x mixed indentation of the items" report_red_ids "${BH_HEAD[@]}" "red_ids:" "  - cmd1" "- cmd2"
+  bh_try "RH-6y an item folded across two lines" report_red_ids "${BH_HEAD[@]}" "red_ids:" "  - cmd1" "    continued"
+  bh_good_try "RH-6z control: the list, a blank line and another key behind it are read" "${BH_HEAD[@]}" "red_ids:" "  - cmd1" "  - cmd2" "" "title: neutral"
+}
+bh_6_block
 
 # ---- RH-7, RH-8: the slug, the order ----
 bh_7() {
@@ -260,27 +294,27 @@ bh_7() {
   bh_go --bug-report "$RF_ID" --bug-slug demo; bh_started "RH-7 --bug-slug names the project: the report is found, exit 0"
   RF_NOROAD=1 bh_scene bh7a
   bh_go --bug-report "$RF_ID" --bug-slug demo; bh_started "RH-7a --bug-slug works without a roadmap"
-  bh_go --bug-report "$RF_ID";                  bh_refused "RH-7b no --bug-slug and no roadmap at the merge-base: 97 bug_report_slug" "\"cause\":\"bug_report_slug\""
+  bh_go --bug-report "$RF_ID";                  bh_refused "RH-7b no --bug-slug and no roadmap at the merge-base: 97 bug_report_slug" "cause bug_report_slug:"
   # the project of the head is not the slug: the head names the project other (with a matching report), the base names demo (without one)
   BH_PROJECT=other bh_scene bh7c
   rf_g checkout -q -b feature && printf -- '---\nproject: other\n---\n# Roadmap\n' > "$CASE/wt/docs/product/ROADMAP.md" && rf_g commit -q -am "head names another project" || exit 2
   bh_go --bug-report "$RF_ID"
-  bh_refused "RH-7c a head that names another project with a matching report gets no excuse: the slug is demo, there is no report: 97" "\"cause\":\"report_missing\""
+  bh_refused "RH-7c a head that names another project with a matching report gets no excuse: the slug is demo, there is no report: 97" "cause report_missing:"
   # the folder name of the worktree is not the slug
   RF_NOROAD=1 BH_PROJECT=wt bh_scene bh7d
   bh_go --bug-report "$RF_ID"
-  bh_refused "RH-7d the name of the worktree folder is not the slug: 97 bug_report_slug although a project of that name has the report" "\"cause\":\"bug_report_slug\""
+  bh_refused "RH-7d the name of the worktree folder is not the slug: 97 bug_report_slug although a project of that name has the report" "cause bug_report_slug:"
 }
 bh_7
 
 bh_8() {
   bh_scene bh8
   bh_go --bug-report "$RF_ID-missing"
-  bh_refused "RH-8 no report with this id: 97 report_missing, the run dir that was made is removed, nothing ran" "\"cause\":\"report_missing\""
+  bh_refused "RH-8 no report with this id: 97 report_missing, the run dir that was made is removed, nothing ran" "cause report_missing:"
   check "RH-8a the sandbox was never started" "$([[ ! -e "$CASE/log/bwrap.main.calls" ]]; echo $?)"
   bh_report "bug_slug: fx-neutral" "status: fixed" "red_ids:" "  - cmd1"; chmod 666 "$RF_FILE" || exit 2
   bh_go --bug-report "$RF_ID"
-  bh_refused "RH-8b a report that others can write: 97, the run dir is removed, nothing ran" "\"cause\":\"tool_path_writable\""
+  bh_refused "RH-8b a report that others can write: 97, the run dir is removed, nothing ran" "cause tool_path_writable:"
 }
 bh_8
 
@@ -306,7 +340,7 @@ bh_9
 bh_12() {
   bh_scene bh12
   run_osbx --help
-  check "RH-12 --help names --bug-report, --bug-slug, the variable, the extract path and the refusal causes" "$([[ "$RC" -eq 0 ]] && grep -q -- '--bug-report <id>' "$CASE/out" && grep -q -- '--bug-slug <slug>' "$CASE/out" && grep -q 'A1_OUTER_BUG_REPORT' "$CASE/out" && grep -q '/run/a1-bug-report.json' "$CASE/out" && grep -q 'hull_in_worktree' "$CASE/out" && grep -q 'helper_missing' "$CASE/out"; echo $?)" "rc=$RC"
+  check "RH-12 --help names --bug-report, --bug-slug, the variable, the extract path, the refusal causes and that a vault outside the hidden trees is not hidden" "$([[ "$RC" -eq 0 ]] && grep -q -- '--bug-report <id>' "$CASE/out" && grep -q -- '--bug-slug <slug>' "$CASE/out" && grep -q 'A1_OUTER_BUG_REPORT' "$CASE/out" && grep -q '/run/a1-bug-report.json' "$CASE/out" && grep -q 'hull_in_worktree' "$CASE/out" && grep -q 'helper_missing' "$CASE/out" && grep -q 'config_repo' "$CASE/out" && grep -q 'base_overlap' "$CASE/out" && grep -q 'is not hidden by the hull' "$CASE/out"; echo $?)" "rc=$RC"
 }
 bh_12
 
@@ -358,6 +392,49 @@ bh_15() {
 }
 bh_15
 
+# ---- RH-16, RH-17: the options that name other places ----
+bh_16() {
+  local snap
+  bh_scene bh16; snap="$CASE/snap"; mkdir -m 755 "$snap" || exit 2
+  BH_WT=$snap bh_go --config-repo "$CASE/wt" --bug-report "$RF_ID"
+  bh_refused "RH-16 --bug-report with --config-repo: 97 bug_report_refused, cause config_repo, nothing started" "cause config_repo:"
+  BH_WT=$snap bh_go --bug-report "$RF_ID" --config-repo "$CASE/wt" --bug-slug demo
+  bh_refused "RH-16a the same, in another order and with --bug-slug" "cause config_repo:"
+  BH_WT=$snap bh_go --config-repo "$CASE/wt"
+  bh_started "RH-16b counter-case: --config-repo without the option runs"
+  bh_go --bug-report "$RF_ID"
+  bh_started "RH-16c counter-case: --bug-report without --config-repo runs"
+}
+bh_16
+
+# bh_base_refused <label> <base dir> <hull args before the --...>: the hull with --bug-report and this base dir: 97 base_overlap, nothing started, no run dir in the base
+bh_base_refused() {
+  local label=$1 base=$2; shift 2
+  bh_go_base "$base" --bug-report "$RF_ID" "$@"
+  bh_refused_at "$label: 97 bug_report_refused, cause base_overlap, nothing started, no run dir left" "cause base_overlap:" "$base"
+}
+bh_17() {
+  local b
+  bh_scene bh17a
+  bh_base_refused "RH-17 the base dir lies inside the worktree" "$CASE/wt/inbase"
+  mkdir -m 700 "$CASE/up" && mv "$CASE/wt" "$CASE/up/wt" || exit 2
+  BH_WT="$CASE/up/wt" bh_base_refused "RH-17a the worktree lies inside the base dir" "$CASE/up"
+  bh_scene bh17b; mkdir -m 700 "$CASE/b2" "$CASE/b2/sub" "$CASE/up2" "$CASE/up2/b" || exit 2
+  bh_base_refused "RH-17b --rw-path is the base dir" "$CASE/b2" --rw-path "$CASE/b2"
+  bh_base_refused "RH-17c --rw-path lies below the base dir" "$CASE/b2" --rw-path "$CASE/b2/sub"
+  bh_base_refused "RH-17d --rw-path lies above the base dir" "$CASE/up2/b" --rw-path "$CASE/up2"
+  bh_base_refused "RH-17e --ro-path is the base dir" "$CASE/b2" --ro-path "$CASE/b2"
+  bh_base_refused "RH-17f --ro-path lies below the base dir" "$CASE/b2" --ro-path "$CASE/b2/sub"
+  bh_base_refused "RH-17g --ro-path lies above the base dir" "$CASE/up2/b" --ro-path "$CASE/up2"
+  bh_scene bh17c; mkdir -m 700 "$CASE/b3" "$CASE/rwok" "$CASE/rook" || exit 2
+  bh_go --bug-report "$RF_ID" --rw-path "$CASE/rwok" --ro-path "$CASE/rook"
+  bh_started "RH-17h counter-case: a --rw-path and a --ro-path apart from the base dir (the default one): it runs"
+  bh_go_base "$CASE/b3" --bug-report "$RF_ID" --rw-path "$CASE/rwok" --ro-path "$CASE/rook"
+  bh_started "RH-17i counter-case: a base dir of its own, apart from the worktree and both paths: it runs"
+  check "RH-17j ... and its run dir is gone" "$([[ "$(ls -A "$CASE/b3" | grep -c '^run\.')" = 0 ]]; echo $?)"
+}
+bh_17
+
 # ---- mutant arms: a copy of _shared (bin and lib) with one to three changes; the case function runs against the copy ----
 BH_MUT_N=0
 # bh_mutant <name> <case fn> <label that must go red> <file below _shared> <anchor> <replacement>: each anchor must occur exactly once
@@ -373,7 +450,7 @@ bh_mutant() {
   out="$( SCRIPT="$mdir/_shared/bin/outer-sandbox.sh"; RF_SHARED="$mdir/_shared"; "$fn" 2>&1 )"
   if gm_has "$out" FAIL "$want"; then ok "RH mutant $name: $want goes red"
   elif gm_has "$out" PASS "$want"; then bad "RH mutant $name: $want did not go red (it passed under the mutant)" "$(printf '%s\n' "$out" | head -6)"
-  else case "$out" in *"SKIP  $want"*|*"SKIP  ${want%%-*}"*) skp "RH mutant $name: $want is a named SKIP in this run (no usable bwrap), so the arm binds where it runs";; *) bad "RH mutant $name: $want did not go red" "$(printf '%s\n' "$out" | head -6)";; esac; fi
+  else case "$out" in *"SKIP  $want "*) skp "RH mutant $name: $want is a named SKIP in this run (no usable bwrap), so the arm binds where it runs";; *) bad "RH mutant $name: $want did not go red" "$(printf '%s\n' "$out" | head -6)";; esac; fi
 }
 BH_P=bin/outer-sandbox-prefix.sh
 bh_mutant "helper_missing check removed (flat hull)" bh_15 RH-15 $BH_P '[ "${OSBX_SELF_DIR##*/}" != bin ] || ! osbx_load_helper outer-sandbox-report.sh || ! osbx_report_check "$shared"' 'false'
@@ -389,7 +466,14 @@ bh_mutant "status check removed" bh_6_status RH-6j lib/bug-report-file.cjs 'REFU
 bh_mutant "body copied into the extract" bh_1 RH-1e lib/bug-report-file.cjs 'const extract = { id: ids.id,' 'const extract = { body: text, id: ids.id,'
 bh_mutant "slug from the head" bh_7 RH-7c bin/outer-bug-report.cjs 'const road = roadmapAt(hostPath, opts.repo, base.sha);' "const road = roadmapAt(hostPath, opts.repo, 'HEAD');"
 bh_mutant "folder name as last resort" bh_7 RH-7d bin/outer-bug-report.cjs 'if (road.text === null) return null;' 'if (road.text === null) return path.basename(path.resolve(opts.repo));'
-bh_mutant "list check removed (inline list)" bh_6_list RH-6c lib/bug-report-file.cjs "if (lines[0][1].trim() !== '')" 'if (false)'
+bh_mutant "red_ids line walk removed (inline list)" bh_6_list RH-6c lib/bug-report-file.cjs 'const block = redIdsBlock(lines, named[0]);' 'const block = { ok: true, count: list.length };'
+bh_mutant "red_ids line walk removed (comment between items)" bh_6_block RH-6u lib/bug-report-file.cjs 'const block = redIdsBlock(lines, named[0]);' 'const block = { ok: true, count: list.length };'
 bh_mutant "count limit removed" bh_6_list RH-6e lib/bug-report-file.cjs 'list.length > MAX_RED_IDS' 'false'
 bh_mutant "ASCII test removed" bh_6_list RH-6g lib/bug-report-file.cjs '|| !PRINTABLE_ASCII_RE.test(e)' ''
+bh_mutant "extract mounted without the option" bh_a0 A0 $BH_P '[ -z "$OSBX_BUG_REPORT" ] || bw+=(--ro-bind "$OSBX_RUN/$OSBX_META/bug-report.json" "$OSBX_REPORT_PATH")' 'bw+=(--ro-bind "$OSBX_RUN/$OSBX_META/bug-report.json" "$OSBX_REPORT_PATH")'
+bh_mutant "variable set without the option" bh_a0 A0 $BH_P '[ -z "$OSBX_BUG_REPORT" ] || bw+=(--setenv A1_OUTER_BUG_REPORT "$OSBX_REPORT_PATH")' 'bw+=(--setenv A1_OUTER_BUG_REPORT "$OSBX_REPORT_PATH")'
+bh_mutant "bind instead of read-only bind (real hull)" bh_10 RH-10b $BH_P '--ro-bind "$OSBX_RUN/$OSBX_META/bug-report.json"' '--bind "$OSBX_RUN/$OSBX_META/bug-report.json"'
+bh_mutant "body copied into the extract (real hull)" bh_5 RH-5a lib/bug-report-file.cjs 'const extract = { id: ids.id,' 'const extract = { body: text, id: ids.id,'
+bh_mutant "config_repo check removed" bh_16 RH-16 $BH_P '[ -z "$OSBX_CONFIG_REPO" ] || {' 'true || {'
+bh_mutant "base_overlap check removed" bh_17 RH-17 $BH_P 'osbx_report_base_check "$wt" || return' ':'
 unset OSBX_HOST
