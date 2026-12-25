@@ -152,10 +152,15 @@ expect_has "G14b .A1/FIDELITY.json (directory-name variant) blocks as fidelity_c
 # .a1 replaced by a symlink to a directory that holds the files (git show of the exact path returns nothing on both sides)
 mg_pr g15 :
 mv "$MG_P/.a1" "$MG_P/cfg"; ln -s cfg "$MG_P/.a1"; mg_yaml evil.example.test > "$MG_P/cfg/live-probes.yaml"; printf '{"rules":{"skipped-test":"off"}}\n' > "$MG_P/cfg/fidelity.json"; mg_commit "symlink .a1"; mg_check
-expect_has "G15 .a1 became a symlink: probes guard blocks" "$(mg_reasons)" "probes_config_changed"
-expect_has "G15 .a1 became a symlink: fidelity guard blocks" "$(mg_reasons)" "fidelity_config_changed"
-expect "G15 exit 1" "1" "$MG_RC"
-expect "G15 change=symlink on the probes reason" "symlink" "$(mg_js "j.reasons.find(r=>r.reason==='probes_config_changed').change")"
+# (verify.json is read as a regular file only, so the full merge-check stops with exit 2 and no report; the guard itself is called directly)
+mg_guard() { # <js expr over r = the guard's reasons> against main
+  (cd "$MG_P" && node -e 'const G=require(process.argv[1]);const b=require("child_process").execFileSync("git",["rev-parse","main"],{encoding:"utf8"}).trim();const r=G.configChangeChecks(process.cwd(),b,[]).reasons;console.log(eval(process.argv[2]))' "$SHARED/lib/pr-merge-guards.cjs" "$1")
+}
+MG_NAMES="r.map(x=>x.reason).sort().join(',')"
+MG_CHANGE="r.find(x=>x.reason==='probes_config_changed').change"
+expect "G15 .a1 became a symlink: the merge check fails closed (exit 2 bad_config)" "2|bad_config" "$MG_RC|$(mg_js 'j.error')"
+expect "G15 .a1 became a symlink: both guards block" "fidelity_config_changed,probes_config_changed" "$(mg_guard "$MG_NAMES")"
+expect "G15 change=symlink on the probes reason" "symlink" "$(mg_guard "$MG_CHANGE")"
 
 # symlinked .a1 on BOTH sides (nothing differs base..head) still blocks, and a real .a1 on head with a symlink on base blocks too
 mg_sym_base() { mv "$1/.a1" "$1/cfg"; ln -s cfg "$1/.a1"; }
@@ -165,7 +170,8 @@ expect "G16 .a1 symlink on both sides: the merge check fails closed (exit 2)" "2
 MG_G16="$(cd "$MG_P" && node -e 'const G=require(process.argv[1]);const b=require("child_process").execFileSync("git",["rev-parse","main"],{encoding:"utf8"}).trim();console.log(G.configChangeChecks(process.cwd(),b,[]).reasons.map(r=>r.reason).sort().join(","))' "$SHARED/lib/pr-merge-guards.cjs")"
 expect "G16 guard alone: .a1 symlink on both sides, no config difference, still blocks both configs" "fidelity_config_changed,probes_config_changed" "$MG_G16"
 mg_pr g17 mg_sym_base; rm "$MG_P/.a1"; mv "$MG_P/cfg" "$MG_P/.a1"; mg_commit "back to a real dir"; mg_check
-expect_has "G17 symlink on the base side only: blocks" "$(mg_reasons)" "probes_config_changed"
+expect "G17 symlink on the base side only: the merge check fails closed (exit 2 bad_config)" "2|bad_config" "$MG_RC|$(mg_js 'j.error')"
+expect_has "G17 symlink on the base side only: the guard blocks" "$(mg_guard "$MG_NAMES")" "probes_config_changed"
 
 mg_nonascii_base() { mkdir -p "$1/.a1"; printf 'x\n' > "$1/.a1/live-probe"$'\xc5\xbf'".yaml"; }
 # --- SEC-8 / SEC-9 (review round 2) -------------------------------------------------------------------------------------------
@@ -192,9 +198,10 @@ expect_has "G22 name variant on the base side only: blocks" "$(mg_reasons)" "pro
 mg_pr g23 :
 mg_git "$MG_P" rm -r -q --cached .a1
 mg_git "$MG_P" update-index --add --cacheinfo "160000,$(mg_git "$MG_P" rev-parse HEAD),.a1"; mg_git "$MG_P" commit -q -m "a1 as submodule"; mg_check
-expect_has "G23 .a1 became a submodule (160000): probes entry blocks" "$(mg_reasons)" "probes_config_changed"
-expect_has "G23 ... and the fidelity entry" "$(mg_reasons)" "fidelity_config_changed"
-expect "G23 change=submodule" "submodule" "$(mg_js "j.reasons.find(r=>r.reason==='probes_config_changed').change")"
+expect "G23 .a1 became a submodule (160000): the merge check fails closed (exit 2 bad_config)" "2|bad_config" "$MG_RC|$(mg_js 'j.error')"
+expect_has "G23 ... the probes guard blocks" "$(mg_guard "$MG_NAMES")" "probes_config_changed"
+expect_has "G23 ... and the fidelity guard" "$(mg_guard "$MG_NAMES")" "fidelity_config_changed"
+expect "G23 change=submodule" "submodule" "$(mg_guard "$MG_CHANGE")"
 
 # --- SEC-10: a .gitattributes-only change alters what the loader reads after checkout; blobs alone do not show it --------------
 # Rule: block when the effective content attributes (text, eol, crlf, working-tree-encoding, filter, ident) of a guarded file differ

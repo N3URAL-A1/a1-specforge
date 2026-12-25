@@ -13,7 +13,8 @@
 //      the newest `<R>-full.json` among the last 50 commits.        reasons: head_moved, code_changed_after_run, report_sha_mismatch
 //   2. Project: record.project_prefix == `git rev-parse --show-prefix` of P (the file name carries the same key).
 //                                                                       reason: project_mismatch
-//   3. Command set: record.config_digest == sha256 of `git show H:<prefix>.a1/verify.json` ('none' when H has none).
+//   3. Command set: record.config_digest == sha256 of the committed H:<prefix>.a1/verify.json, read by the shared reader
+//      (verify-config-file.cjs); 'none' when H has none, null (matches no record) when it cannot be read as a regular file.
 //      The run records the digest of the bytes it actually read, so a run made with an uncommitted edit differs from
 //      the committed file; a record without a digest is refused too.   reason: config_mismatch
 //   4. Clean tree: tree_clean was true at run time (before and after; verify-base dirtyPaths counts
@@ -30,7 +31,8 @@ const crypto = require('crypto');
 const { gitRaw, headSha, diffNames, SHA_RE } = require('./verify-check.cjs');
 const { statusPaths } = require('./verify-run.cjs');
 const rmGuard = require('./rm-guard.cjs');
-const { isCodeForReuse, configDigest } = require('./verify-base.cjs');
+const { isCodeForReuse, configDigest, VerifyError } = require('./verify-base.cjs');
+const { configTextAt } = require('./verify-config-file.cjs');
 
 const REPORTS_DIR = 'a1-verify-reports';
 const NAME_RE = /^[0-9a-f]{40}(-p[0-9a-f]{12})?-(full|affected)\.json$/;
@@ -182,9 +184,12 @@ function reportReason(report, ctx) {
   return null;
 }
 
-/** sha256 of the committed `<prefix>.a1/verify.json` at `sha` ('none' when absent there). */
+/** sha256 of the committed `<prefix>.a1/verify.json` at `sha` ('none' when absent there); null, which matches no report, when it cannot be read as a regular file. */
 function committedConfigDigest(project, sha, prefix) {
-  return configDigest(gitRaw(project, ['show', `${sha}:${prefix}.a1/verify.json`]));
+  try { return configDigest(configTextAt(project, sha, prefix, (args) => gitRaw(project, args))); } catch (e) {
+    if (e instanceof VerifyError) return null;
+    throw e;
+  }
 }
 
 /**
@@ -234,4 +239,4 @@ function cmdVerifyReuse(args) {
   return emitExit(r.exit, `${JSON.stringify(out)}\n`, r.exit === 1 ? `verify reuse: not reusable - ${r.reason}\n` : '');
 }
 
-module.exports = { REPORTS_DIR, NAME_RE, KEEP, MAX_REPORT_BYTES, REUSE_WINDOW, reportsDir, writeReportCopy, findCandidate, checkReuse, cmdVerifyReuse };
+module.exports = { committedConfigDigest, REPORTS_DIR, NAME_RE, KEEP, MAX_REPORT_BYTES, REUSE_WINDOW, reportsDir, writeReportCopy, findCandidate, checkReuse, cmdVerifyReuse };
