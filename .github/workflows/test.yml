@@ -269,6 +269,46 @@ jobs:
           echo "glob count: $(ls _test-fixtures/*/run*.sh | wc -l)"
           bash bin/run-suites.sh --job fixtures-rest
 
+  fixtures-rest-b:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install gitleaks (pinned, checksum-checked)
+        # Spec 014 FR-011: gitleaks is required for blocking xprov gates. The version and the sha256 of
+        # gitleaks_<version>_linux_x64.tar.gz are constants of this step (Wave 0 measurement, 2026-10-08);
+        # a mismatch fails the job. The dir is prepended to PATH on its own, so the fixtures (stub gitleaks
+        # first on PATH) and their gitleaks-free PATH helper can still tell it apart.
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          set -e
+          bash bin/ci-install-gitleaks.sh "$GITLEAKS_VERSION" "$GITLEAKS_SHA256" "$RUNNER_TEMP/gitleaks-bin"
+          echo "$RUNNER_TEMP/gitleaks-bin" >> "$GITHUB_PATH"
+
+      - name: Fixtures
+        # Spec 026 FR-016/FR-022: one literal job per ci_jobs entry in _test-fixtures/suite-groups.json
+        # (balanced by timings.seconds, largest first; sums in .a1/phases/026-fast-fixture-suites/STATUS.md).
+        # `bin/run-suites.sh --job <name>` runs exactly the identities listed under that name, each under an
+        # isolated HOME and an empty sentinel vault; the runner fails a suite that leaves files in its sentinel vault
+        # and the run when `.a1/learnings` changed (the fallback store of a suite that unsets A1_VAULT_ROOT). The job name must be a LITERAL:
+        # `bin/run-suites.sh --check-groups` reads this file with a line regex and cannot parse a matrix
+        # expression. The `ls` line keeps the literal glob that the test-fixtures gate reads (ci_globs).
+        env:
+          A1_SUITE_SHOW_INFO: "1"   # INFO measurement lines of green suites into the CI log (bin/run-suites-report.sh)
+        run: |
+          set -e
+          echo "glob count: $(ls _test-fixtures/*/run*.sh | wc -l)"
+          bash bin/run-suites.sh --job fixtures-rest-b
+
   # Spec 027 FR-009: every fixture suite once, from a git archive snapshot (no .git), under a non-C locale,
   # split into five shards (ci_extra_jobs in _test-fixtures/suite-groups.json) so that no shard runs longer
   # than the longest existing fixture job. Parallel (no needs:, no job needs them). Called with --extra-job,
@@ -571,7 +611,7 @@ jobs:
   enforcement:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [fixtures-xprov, fixtures-rest]
+    needs: [fixtures-xprov, fixtures-rest, fixtures-rest-b]
     steps:
       - uses: actions/checkout@v4
 
