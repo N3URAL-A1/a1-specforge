@@ -1,7 +1,7 @@
 'use strict';
 // A red command keeps the masked end of its stdout and stderr in the verify record (bug verify-red-output-discarded).
 // Never for a green command. Masking: intent-redact patterns plus the exact values of secret-named variables of the command env.
-// ANSI sequences are removed before masking. Named limit: a token split by a real newline (or across stdout and stderr) is not matched.
+// Named limits: a token split by a real newline (or across stdout and stderr) is not matched, and neither is one glued to an ANSI colour code.
 const fs = require('node:fs');
 const redactLib = require('./intent-redact.cjs');
 
@@ -16,22 +16,15 @@ const FAIL_MAX_LINES = 40;
 const FAIL_MAX_BYTES = 4 * 1024;
 const REPORT_TAIL_LINES = 10;
 const REPORT_TAIL_BYTES = 2 * 1024;
-// OSC, CSI and short ESC sequences.
-const ANSI_RE = /\x1B(?:\][^\x07\x1B\n]*(?:\x07|\x1B\\)|\[[0-?]*[ -\/]*[@-~]|[ -\/]*[0-~])/g;
 // Control characters but newline and tab, DEL, C1, bidi controls and the Unicode line separators: a report shows '?' for them.
 const UNPRINTABLE_RE = /[\u{0}-\u{8}\u{B}-\u{1F}\u{7F}-\u{9F}\u{61C}\u{200E}\u{200F}\u{2028}\u{2029}\u{202A}-\u{202E}\u{2066}-\u{2069}]/gu;
 const FAIL_LINE_RE = /(^|[\s[(])(FAIL|FAILED|not ok|ERROR|Error)\b/;
 const NO_FOLLOW = fs.constants.O_NOFOLLOW || 0;
 const NON_BLOCK = fs.constants.O_NONBLOCK || 0;
 
-// A sequence ending in a word character hid the token boundary behind it, so it simply goes; any other one was a boundary and leaves a space.
-const stripAnsi = (text) => text.replace(ANSI_RE, (seq) => (/[A-Za-z0-9_]$/.test(seq) ? '' : ' '));
 const printable = (text) => text.replace(UNPRINTABLE_RE, '?');
-/** A secret as it can appear in the filtered text: as given, with LF line ends, and without ANSI sequences. */
-const spellings = (v) => {
-  const lf = v.replace(/\r\n/g, '\n');
-  return [v, lf, stripAnsi(lf)].filter((x) => x.length >= SECRET_MIN_LEN);
-};
+/** A secret as it can appear in the filtered text: as given and with LF line ends. */
+const spellings = (v) => [v, v.replace(/\r\n/g, '\n')].filter((x) => x.length >= SECRET_MIN_LEN);
 
 /** Exact-value masks for the secret-named variables of the env the command received. */
 function envSecrets(env) {
@@ -52,7 +45,7 @@ function redTail(file, secrets) {
     const len = Math.min(st.size, TAIL_READ_BYTES);
     const buf = Buffer.alloc(len);
     fs.readSync(fd, buf, 0, len, st.size - len);
-    const masked = redactLib.filterOutput({ text: stripAnsi(buf.toString('utf8')), cut: st.size > len }, secrets);
+    const masked = redactLib.filterOutput({ text: buf.toString('utf8'), cut: st.size > len }, secrets);
     const lines = redactLib.tailLines(masked, TAIL_MAX_LINES);
     const joined = lines.join('\n');
     const b = Buffer.from(joined, 'utf8');
@@ -79,7 +72,7 @@ function failLines(file, secrets) {
     const n = fs.readSync(fd, buf, 0, len, 0);
     let text = buf.subarray(0, n).toString('utf8');
     if (st.size > len) text = text.slice(0, Math.max(0, text.lastIndexOf('\n'))); // drop the partial last line: a secret cut by the scan bound must not show its start
-    const masked = redactLib.filterOutput({ text: stripAnsi(text), cut: false }, secrets); // mask the whole text before any filter or cut
+    const masked = redactLib.filterOutput({ text, cut: false }, secrets); // mask the whole text before any filter or cut
     const hits = masked.split('\n').filter((l) => FAIL_LINE_RE.test(l)).slice(0, FAIL_MAX_LINES).map((l) => l.slice(0, 300));
     if (hits.length === 0) return '';
     return Buffer.from(hits.join('\n'), 'utf8').subarray(0, FAIL_MAX_BYTES).toString('utf8').replace(/\uFFFD+$/, '');

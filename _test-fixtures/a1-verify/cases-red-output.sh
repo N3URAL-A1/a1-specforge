@@ -2,8 +2,8 @@
 #
 # RED-proof (scratch copy): verify-run.cjs runCommand(): drop `...redOutput(...)` -> RO1, RO2, RO3 red; verify-red-output.cjs: drop the `red` test -> RO4; skip filterOutput -> RO5; drop envSecrets -> RO6; cut before mask -> RO7; verify-cli.cjs writeOut: keep output_tail -> RO9.
 # verify-base.cjs settle(): drop first_run_output_tail -> RO15, RO17, RO18; add the key on every record -> RO16; verify-cli.cjs writeOut: keep first_run_output_tail -> RO18.
-# settle(): drop the `retried` condition -> RO19. verify-red-output.cjs: spellings() without the LF form -> RO20; without the stripped form -> RO21; no stripAnsi in redTail() -> RO22; in failLines() -> RO22;
-# stripAnsi() always '' -> RO23; no second redact() of the joined fail lines -> RO24.
+# settle(): drop the `retried` condition -> RO19. verify-red-output.cjs: spellings() without the LF form -> RO20; no second redact() of the joined fail lines -> RO24;
+# escape sequences removed from the text before masking (in redTail() and failLines()) -> RO22, RO25.
 
 # RO1: a red command (exit 1) keeps the end of stdout and stderr, bounded to 60 lines
 newproj ro1; stub bad 'i=0; while [ $i -lt 200 ]; do echo "out-line-$i"; i=$((i+1)); done; echo "boom on stderr" >&2; exit 1'
@@ -141,25 +141,32 @@ cfg '{"commands":[{"id":"crlf","argv":["./bin/crlf"]}]}'; seal
 MY_API_KEY=$'first-half-0123\r\nsecond-half-4567' vrun "$P" --no-cache
 check "RO20 CRLF env secret: masked" 1 'const s=j.commands[0].output_tail.stdout; /first-half|second-half/.test(s)+"/"+s.includes("[REDACTED")' "false/true"
 
-# RO21: an env secret that itself holds ANSI sequences is masked after they are removed
+# RO21: an env secret that itself holds ANSI sequences is masked as printed
 newproj ro21; stub ansienv 'printf "%s\n" "$MY_API_KEY"; exit 1'
 cfg '{"commands":[{"id":"ansienv","argv":["./bin/ansienv"]}]}'; seal
 MY_API_KEY=$'colored\x1b[31msecret0123' vrun "$P" --no-cache
 check "RO21 env secret with ANSI: masked" 1 'const s=j.commands[0].output_tail.stdout; s.includes("secret0123")+"/"+s.includes("[REDACTED")' "false/true"
 
-# RO22: ANSI sequences inside or before a secret do not hide it, in the tail and in fail_lines
+# RO22: coloured output is masked as before: an env value inside colour codes is masked, a token glued to a code is not matched (named limit)
 RO_NPM=npm_abcdefghijklmnopqrstuvwxyz0123456789
-newproj ro22; stub ansi "printf 'FAIL \\033[32m$RO_NPM\\033[0m plain\\033[1mvalue0123456789\\n'; exit 1"
+newproj ro22; stub ansi "printf 'FAIL \\033[32m$RO_NPM\\033[0m \\033[1m%s\\033[0m\\n' \"\$MY_API_KEY\"; exit 1"
 cfg '{"commands":[{"id":"ansi","argv":["./bin/ansi"]}]}'; seal
 MY_API_KEY=plainvalue0123456789 vrun "$P" --no-cache
-check "RO22 secrets with ANSI: masked in stdout tail and fail_lines" 1 \
-  'const t=j.commands[0].output_tail; [t.stdout,t.fail_lines].map((s)=>/npm_abc|value0123456789/.test(s)).join("/")' "false/false"
+check "RO22 coloured output: env value masked, glued token as printed, in stdout tail and fail_lines" 1 \
+  'const t=j.commands[0].output_tail; [t.stdout,t.fail_lines].map((s)=>s.includes("plainvalue0123456789")+","+s.includes("npm_abc")).join("/")' "false,true/false,true"
 
-# RO23: a sequence that ends in a non-word character stays a token boundary
+# RO23: a token behind an OSC sequence is masked
 newproj ro23; stub osc "printf 'abc\\033]0;title\\007$RO_NPM\\n'; exit 1"
 cfg '{"commands":[{"id":"osc","argv":["./bin/osc"]}]}'; seal
 vrun "$P" --no-cache
 check "RO23 token behind an OSC sequence after a word: masked" 1 'j.commands[0].output_tail.stdout.includes("npm_abc")' "false"
+
+# RO25: an incomplete escape sequence before a secret does not uncover it (token pattern and env value, stdout tail and fail_lines)
+newproj ro25; stub incomplete "printf 'FAIL \\033[%s \\033[%s\\n' '$RO_NPM' \"\$MY_API_KEY\"; exit 1"
+cfg '{"commands":[{"id":"incomplete","argv":["./bin/incomplete"]}]}'; seal
+MY_API_KEY=plainvalue0123456789 vrun "$P" --no-cache
+check "RO25 incomplete escape before a secret: masked" 1 \
+  'const t=j.commands[0].output_tail; [t.stdout,t.fail_lines].map((s)=>/pm_abc|lainvalue0123/.test(s)+","+s.includes("[REDACTED")).join("/")' "false,true/false,true"
 
 # RO24: a key on stdout and its value on stderr are masked in the joined fail_lines
 newproj ro24; stub split 'echo "FAIL api_key ="; echo "hunter2hunter2 ERROR" >&2; exit 1'
