@@ -1,18 +1,21 @@
 # Sourced by run-tests.sh: .a1/verify.json is read as a regular file only, from commits and from the worktree
 # (verify-config-file.cjs). Uses newproj, seal, cfg, stub, vrun, check, js, g, ok, bad. Not named run*.sh on purpose.
 #
-# Red-making changes (re-inserted in a throwaway copy):
-#   entryId(): mode check removed, failing lookup reads as empty; configTextOnDisk(): type checks removed
-#                                                                        -> CF1-CF9, CF4b, CF12b, CF14c, CF14d, CF15-CF18
-#   shared reader not used in committedConfigDigest() / baseSettings() / verifyConfigAt()  -> CF16 / CF17 / CF18
-#   readProjectConfig(): a null config accepted                          -> CF19
-#   attribute check of the commit reader removed                         -> CF20, CF20b, CF23
-#   attribute check of the worktree reader removed                       -> CF22
+# Red-making changes (re-inserted in a throwaway copy, each measured alone):
+#   entryId(): mode check removed                                          -> CF1-CF3, CF4b, CF5, CF16-CF18
+#   configTextOnDisk(): type checks removed                                -> CF7-CF9, CF12b, CF15
+#   both together                                                          -> also CF4, CF6
+#   gitOut(): a failing lookup reads as empty                              -> CF14c, CF14d
+#   readProjectConfig(): a null config accepted                            -> CF19
+#   attribute check of the commit reader removed                           -> CF20, CF20b
+#   failed attribute lookup accepted                                       -> CF23
+#   attribute check of the worktree reader removed                         -> CF22
 #   CF10-CF13, CF14, CF14b, CF21, CF24 are controls.
 
 cf_commit() { g "$P" add -A; g "$P" commit -q -m "$1"; }
 cf_pkg() { printf '{"scripts":{"test":"node -e 0"}}\n' > "$P/package.json"; }
 cf_link() { ln -sfn "$2" "$P/$1"; } # <name> <link text>
+cf_plain() { a1_fx_rm_tree "$P/.a1/verify.json"; printf '%s\n' "$CF_NEW" > "$P/.a1/verify.json"; } # regular again, so only the commit reader can refuse
 cf_refused() { # <label> [vrun args...]: exit 2 bad_config naming the file and the commit or the worktree
   local label="$1"; shift
   vrun "$P" "$@"
@@ -23,11 +26,11 @@ CF_CFG='{"commands":[{"id":"unit","argv":["true"]}]}'
 CF_NEW='{"commands":[{"id":"other","argv":["true"]}]}'
 
 # committed entries
-newproj cf1; cfg "$CF_CFG"; seal; printf '%s\n' "$CF_NEW" > "$P/.a1/real.json"; cf_link .a1/verify.json real.json; cf_commit head
+newproj cf1; cfg "$CF_CFG"; seal; printf '%s\n' "$CF_NEW" > "$P/.a1/real.json"; cf_link .a1/verify.json real.json; cf_commit head; cf_plain
 cf_refused "CF1 head, --base: read as a regular file only" --base main
-newproj cf2; cf_pkg; seal; printf '%s\n' "$CF_NEW" > "$P/.a1/real.json"; cf_link .a1/verify.json real.json; cf_commit head
+newproj cf2; cf_pkg; seal; printf '%s\n' "$CF_NEW" > "$P/.a1/real.json"; cf_link .a1/verify.json real.json; cf_commit head; cf_plain
 cf_refused "CF2 head, none on the base: read as a regular file only" --base main
-newproj cf3; cfg '{"commands":[{"id":"unit","argv":["true"]}],"flaky_base":["a"]}'; seal; mv "$P/.a1/verify.json" "$P/.a1/real.json"; cf_link .a1/verify.json real.json; cf_commit head
+newproj cf3; cfg '{"commands":[{"id":"unit","argv":["true"]}],"flaky_base":["a"]}'; seal; mv "$P/.a1/verify.json" "$P/.a1/real.json"; cf_link .a1/verify.json real.json; cf_commit head; cf_plain
 cf_refused "CF3 head, regular on the base: read as a regular file only" --base main
 newproj cf4; cf_pkg; a1_fx_rm_tree "$P/.a1"; seal; mkdir "$P/kept"; printf '%s\n' "$CF_NEW" > "$P/kept/verify.json"; cf_link .a1 kept; cf_commit head
 cf_refused "CF4 head, folder part: .a1 has to be a real folder" --base main
