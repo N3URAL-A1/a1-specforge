@@ -345,7 +345,7 @@ A1_INS_EOF
       -e "/^## Isolation Gate (HARD RULE/r $work/ins-isol.txt" \
       -e "/^  are GREEN\\. Never cherry-pick as a merge workaround/r $work/ins-hard.txt" \
     "$work/simulated-current.s5b" >"$work/simulated-current.stripped"
-  # Spec 062 (2026-12-22): four golden lines change in place. Written out literally as old/new line pairs (not read
+  # Spec 062 (2026-12-22) and spec 059 wave 12 (2026-12-25): golden lines change in place. Written out literally as old/new line pairs (not read
   # from prompts.allowed-diff).
   cat >"$work/repl.txt" <<'A1_INS_EOF'
 Language: English-first; German trigger aliases supported.
@@ -356,12 +356,23 @@ git -C <project_root> ls-remote --heads origin <feature-branch>
 | 1–3 | Rene | `a1-specforge:a1-rene-requirement-engineer` |
 | 5 | Code agents | Agent pool: read from target project's CLAUDE.md → Agent Workflow table. Fallbacks: a1-walter-web-developer, backend-bernd, a1-aik-ai-engineer, felix-flutter-engineer, a1-alex-architekt. **User confirms** per wave brief. |
 | 5 | Code agents | Agent pool: read from target project's CLAUDE.md → Agent Workflow table. Fallbacks: a1-walter-web-developer, a1-aik-ai-engineer, a1-alex-architekt; backend-bernd and felix-flutter-engineer if installed, else a1-walter-web-developer. **User confirms** per wave brief. |
+| **Origin cleanup** | remote branch deleted (see `a1-worktree` Step 4.5) | `code-scope stage --by <spec-id> --set origin-cleanup` |
+| **Origin cleanup** | remote branch gone (`pr branch-delete`, see `a1-worktree` Step 4.5) | `code-scope stage --by <spec-id> --set origin-cleanup` |
+Non-empty output → the remote branch still exists → **refuse** to advance to
+Empty output permits the transition. Non-empty output → the branch still exists → **refuse** to advance to `origin-cleanup`/`done`. A merged PR: run
+`origin-cleanup`/`done`. Route back to `a1-worktree`'s Exit workflow (Step
+`pr branch-delete --pr <n> --project <project_root>` (the one delete path, `a1-worktree` Step 4.5), then check again. No merged PR: the
+4.5) to delete the remote branch first. Only empty output (or an explicit,
+skill only reports the branch and leaves it. An abandoned feature leaves the pipeline with `spec update-status <spec-path> cancelled` plus
+confirmed `git push origin --delete` having just run) permits the
+`code-scope release --by <spec-id>` and needs neither stage. A branch merged without a PR, or with commits after the merge: new commits go into a new PR, or the user deletes the branch by hand; then `ls-remote` is empty and the gate opens.
 A1_INS_EOF
   node -e '
     const fs = require("fs"), [file, list] = process.argv.slice(1);
     const pairs = fs.readFileSync(list, "utf8").split("\n");
     let lines = fs.readFileSync(file, "utf8").split("\n");
     for (let i = 0; i + 1 < pairs.length; i += 2) lines = lines.map((l) => (l === pairs[i] ? pairs[i + 1] : l));
+    lines = lines.filter((l) => l !== "transition."); // spec 059 wave 12: the gate text lost its last golden line
     fs.writeFileSync(file, lines.join("\n"));
   ' "$work/simulated-current.stripped" "$work/repl.txt"
   cp "$GOLDEN/prompts/SKILL.md" "$work/golden.body"
