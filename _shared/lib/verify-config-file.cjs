@@ -7,6 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const rmGuard = require('./rm-guard.cjs');
 const vb = require('./verify-base.cjs');
 const { attrKeyOf } = require('./pr-merge-guards.cjs');
 
@@ -16,6 +17,7 @@ const REGULAR_MODES = Object.freeze(['100644', '100755']);
 const MAX_DISK_BYTES = 1024 * 1024;
 const REFUSED_ATTRS = Object.freeze(['working-tree-encoding', 'filter', 'ident']); // eol, crlf and text only change line ends
 const ATTR_TIMEOUT_MS = 20000;
+const ATTR_SCRATCH_PREFIX = 'a1-attr-src-';
 const OPEN_FLAGS = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK;
 
 const refuse = (message) => new vb.VerifyError('bad_config', message);
@@ -50,12 +52,32 @@ function assertPlainAttrs(pairs, what) {
   if (hit !== undefined) throw refuse(`${what} has the attribute ${hit[0]}; ${vb.CONFIG_FILE} is read as a regular file only`);
 }
 
-/** The attributes of `name` (from the tree root) as the commit `rev` sets them; null when git fails. */
+/** Every committed `.gitattributes` above `name` has to be readable: git treats an unreadable one as "no attributes". */
+function attrFilesReadable(project, sha, name) {
+  const files = name.split('/').map((_, i, parts) => [...parts.slice(0, i), '.gitattributes'].join('/'));
+  const listed = vb.gitPinned(project, ['--literal-pathspecs', 'ls-tree', '--full-tree', '-z', sha, '--', ...files]);
+  if (listed === null) return false;
+  return listed.split('\0').filter(Boolean).every((line) => vb.gitPinned(project, ['cat-file', 'blob', line.split(/\s+/)[2]]) !== null);
+}
+
+/** attrKeyOf in an empty repository that only borrows the objects, so that nothing local to this clone takes part. */
+function attrKeyInScratch(objects, sha, name) {
+  const scratch = fs.mkdtempSync(path.join(vb.tmpRoot(), ATTR_SCRATCH_PREFIX));
+  try {
+    const env = { ...vb.verifyGitEnv(scratch), GIT_ALTERNATE_OBJECT_DIRECTORIES: objects };
+    const format = `--object-format=${sha.length === 64 ? 'sha256' : 'sha1'}`;
+    const init = spawnSync('git', ['init', '--bare', '-q', format, scratch], { shell: false, env, timeout: ATTR_TIMEOUT_MS });
+    return init.status === 0 ? attrKeyOf(scratch, sha, [name], env) : null;
+  } finally { rmGuard.rmTree(scratch, { roots: [vb.tmpRoot()], prefix: ATTR_SCRATCH_PREFIX, force: true }); }
+}
+
+/** The attributes of `name` (from the tree root) as the files committed in `rev` set them; null when git fails. */
 function commitAttrs(project, rev, name) {
-  const top = vb.gitPinned(project, ['rev-parse', '--show-toplevel']);
-  if (top === null) return null;
-  const root = top.replace(/\n$/, '');
-  const key = attrKeyOf(root, rev, [name], vb.verifyGitEnv(root)); // pinned: this read can run after a suite did
+  const facts = vb.gitPinned(project, ['rev-parse', '--path-format=absolute', '--git-path', 'objects', `${rev}^{commit}`]);
+  if (facts === null) return null;
+  const [objects, sha] = facts.split('\n');
+  if (!attrFilesReadable(project, sha, name)) return null;
+  const key = attrKeyInScratch(objects, sha, name);
   if (typeof key !== 'string') return null;
   return key.split('\n').filter((line) => line !== '').map((line) => line.slice(line.indexOf('\0') + 1).split('='));
 }

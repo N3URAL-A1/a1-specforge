@@ -9,8 +9,9 @@
 #   readProjectConfig(): a null config accepted                            -> CF19
 #   attribute check of the commit reader removed                           -> CF20, CF20b
 #   failed attribute lookup accepted                                       -> CF23
+#   readability check of the committed .gitattributes removed              -> CF25
 #   attribute check of the worktree reader removed                         -> CF22
-#   CF10-CF13, CF14, CF14b, CF21, CF24 are controls.
+#   CF10-CF13, CF14, CF14b, CF21, CF24 are controls; CF26 goes red with the lookup done in the clone itself.
 
 cf_commit() { g "$P" add -A; g "$P" commit -q -m "$1"; }
 cf_pkg() { printf '{"scripts":{"test":"node -e 0"}}\n' > "$P/package.json"; }
@@ -119,6 +120,13 @@ for cf_a in ".a1/verify.json eol=crlf" ".a1/verify.json text" ".a1/verify.json -
   newproj "cf21$cf_n"; cfg "$CF_CFG"; seal; cf_attr "$cf_a"; cf_commit head
   cf_pass "CF21 allowed: $cf_a" unit --base main
 done
+
+newproj cf25; cfg "$CF_CFG"; cf_attr ".a1/verify.json ident"; seal
+CF_SHA="$(g "$P" rev-parse HEAD)"; CF_OID="$(g "$P" rev-parse HEAD:.gitattributes)"; mv "$P/.git/objects/${CF_OID:0:2}/${CF_OID:2}" "$WORK/cf25-blob"
+cf_is "CF25 an unreadable committed .gitattributes is git_failed, never 'no attributes'" "git_failed" "$(cf_unit "$CF_SHA")"
+
+newproj cf26; cfg "$CF_CFG"; seal; printf '.a1/verify.json filter=any\n' > "$P/.git/info/attributes"
+cf_is "CF26 the commit reader takes the attributes of the commit, not of this clone" "$CF_CFG" "$(cf_unit "$(g "$P" rev-parse HEAD)")"
 
 newproj cf22; cfg "$CF_CFG"; seal; cf_attr ".a1/verify.json ident"
 vrun "$P"
