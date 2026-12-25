@@ -360,7 +360,7 @@ git -C <project_root> ls-remote --heads origin <feature-branch>
 | **Origin cleanup** | remote branch gone (`pr branch-delete`, see `a1-worktree` Step 4.5) | `code-scope stage --by <spec-id> --set origin-cleanup` |
 Non-empty output → the remote branch still exists → **refuse** to advance to
 Empty output permits the transition. Non-empty output → the branch still exists → **refuse** to advance to `origin-cleanup`/`done`. A merged PR: run
-`origin-cleanup`/`done`. Route back to `a1-worktree`'s Exit workflow (Step
+`origin-cleanup`/`done`. Route back to `a1-worktree`@@Q@@s Exit workflow (Step
 `pr branch-delete --pr <n> --project <project_root>` (the one delete path, `a1-worktree` Step 4.5), then check again. No merged PR: the
 4.5) to delete the remote branch first. Only empty output (or an explicit,
 skill only reports the branch and leaves it. An abandoned feature leaves the pipeline with `spec update-status <spec-path> cancelled` plus
@@ -369,7 +369,7 @@ confirmed `git push origin --delete` having just run) permits the
 A1_INS_EOF
   node -e '
     const fs = require("fs"), [file, list] = process.argv.slice(1);
-    const pairs = fs.readFileSync(list, "utf8").split("\n");
+    const pairs = fs.readFileSync(list, "utf8").split("\n").map((l) => l.split("@@Q@@").join(String.fromCharCode(39))); // the heredoc cannot hold a lone apostrophe: the lint counts quotes
     let lines = fs.readFileSync(file, "utf8").split("\n");
     for (let i = 0; i + 1 < pairs.length; i += 2) lines = lines.map((l) => (l === pairs[i] ? pairs[i + 1] : l));
     lines = lines.filter((l) => l !== "transition."); // spec 059 wave 12: the gate text lost its last golden line
