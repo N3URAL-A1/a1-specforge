@@ -252,3 +252,6 @@ Rotated entries beyond the 100-entry ROADMAP.md Changelog window (append-only, o
 - **2026-12-15** — feature '059-hull-init-process' added — Measured 2026-12-14 (ai-harness): outer_sandbox required:true hulls every command separately; the suite is then PID 1 of the hull and its signal tests go red (rc launcher tests 12 checks, handover hardening R6-1). Green when a parent process is PID 1. Proposal: the hull starts the command under a tiny init so PID 1 is never the suite. Evidence: same bug report.
 - **2026-12-15** — 046-production-rmtree-guard -> review — stage transition via `product stage`
 - **2026-12-15** — 046-production-rmtree-guard -> verify — stage transition via `product stage`
+- **2026-12-15** — 046-production-rmtree-guard -> merge — stage transition via `product stage`
+- **2026-12-15** — 046-production-rmtree-guard -> origin-cleanup — stage transition via `product stage`
+- **2026-12-15** — 046-production-rmtree-guard -> done — stage transition via `product stage`

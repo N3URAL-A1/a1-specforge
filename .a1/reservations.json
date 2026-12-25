@@ -3,18 +3,6 @@
     {
       "type": "code_scope",
       "paths": [
-        "skills/a1-new-project/SKILL.md",
-        "skills/a1-new-project/workflows/01-bootstrap.md",
-        "skills/a1-new-project/scripts/github-remote.cjs",
-        "_test-fixtures/a1-ci-audit/parts/63-bootstrap-remote.sh"
-      ],
-      "by": "024-new-project-github-remote",
-      "at": "2026-12-23T18:37:27.477Z",
-      "stage": "started"
-    },
-    {
-      "type": "code_scope",
-      "paths": [
         ".a1/lane-docs.json",
         "README.md",
         "_shared/a1-tools.cjs",
