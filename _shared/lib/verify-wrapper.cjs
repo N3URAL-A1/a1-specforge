@@ -132,44 +132,77 @@ function wrapperPolicy(cfg) {
 }
 
 const SYMLINK_MODE = '120000';
+const SUBMODULE_MODE = '160000';
 const SYMLINK_DEPTH = 5;
+const refused = (rel, why) => new VerifyError('wrapper_unavailable', `the guarded file ${quote(rel)} ${why}`);
 
-/**
- * The tree entry `{mode, type, id}` of the project-relative `rel` at `sha`, or null. Resolved relative to the project (cwd),
- * NOT to the git root: a project below the git root names its files without the prefix (the prefix is added here). Exact names (no pathspec or glob
- * magic): the parent directory is listed and the entry is looked up by name. A git failure counts as no entry.
- * `prefix` is the project's `--show-prefix`; callers that look up many paths compute it once (showPrefix).
- */
+/** The project's `--show-prefix` ('' or 'proj/' below the git root); callers that look up many paths compute it once. */
 function showPrefix(project) {
-  return (vb.gitPinned(project, ['rev-parse', '--show-prefix']) || '').trim(); // '' or 'proj/' (the project below the git root)
+  const out = vb.gitPinned(project, ['rev-parse', '--show-prefix']);
+  if (out === null) throw new VerifyError('git_failed', 'cannot read the position of the project in the git work tree');
+  return out.trim();
 }
 
-function treeEntry(project, sha, rel, prefix = showPrefix(project)) {
-  if (!sha) return null;
+/** The direct entries of a tree as `{mode, type, id, name}`; with `-r` in `flags`, every non-tree entry below it. A git failure is an error. */
+function listTree(project, treeish, flags = []) {
+  const out = vb.gitPinned(project, ['ls-tree', '--full-tree', '-z', ...flags, treeish]);
+  if (out === null) throw new VerifyError('git_failed', 'cannot list a tree of the commit');
+  return splitNul(out).map((rec) => /^(\d+) (\w+) ([0-9a-f]+)\t(.*)$/s.exec(rec)).filter(Boolean).map((m) => ({ mode: m[1], type: m[2], id: m[3], name: m[4] }));
+}
+
+/**
+ * Looks up the project-relative `rel` at `sha`, one folder at a time: `{entry}` (`{mode, type, id}` or null when absent), or
+ * `{entry: null, blocked}` when a folder part is a link or a submodule. Resolved relative to the project, NOT to the git root (the
+ * prefix is added here). Exact names (no pathspec or glob magic).
+ */
+function lookupEntry(project, sha, rel, prefix = showPrefix(project)) {
+  if (!sha) return { entry: null };
   const parent = path.posix.dirname(rel);
   const dir = path.posix.normalize(`${prefix}${parent === '.' ? '' : parent}`).replace(/^\.\/?$/, '').replace(/\/$/, '');
-  const out = vb.gitPinned(project, ['ls-tree', '--full-tree', '-z', dir === '' ? `${sha}:` : `${sha}:${dir}`]);
-  if (out === null) return null;
-  const name = path.posix.basename(rel);
-  for (const rec of out.split('\0')) {
-    const m = /^(\d+) (\w+) ([0-9a-f]+)\t(.*)$/s.exec(rec);
-    if (m && m[4] === name) return { mode: m[1], type: m[2], id: m[3] };
+  let treeish = `${sha}:`;
+  for (const name of dir === '' ? [] : dir.split('/')) {
+    const e = listTree(project, treeish).find((x) => x.name === name);
+    if (e && (e.mode === SYMLINK_MODE || e.mode === SUBMODULE_MODE)) return { entry: null, blocked: e.mode === SYMLINK_MODE ? 'a link' : 'a submodule' };
+    if (!e || e.type !== 'tree') return { entry: null };
+    treeish = e.id;
   }
-  return null;
+  return { entry: listTree(project, treeish).find((x) => x.name === path.posix.basename(rel)) || null };
+}
+
+/** The entry of a guarded path, or null when absent; a path with a link or a submodule in its folder part cannot be judged. */
+function treeEntry(project, sha, rel, prefix) {
+  const found = lookupEntry(project, sha, rel, prefix);
+  if (found.blocked) throw refused(rel, `has ${found.blocked} in its folder part and cannot be judged`);
+  return found.entry;
+}
+
+/** True when `rel` is a link, or has a link or a submodule in its folder part, at one of the commits; a git failure counts as true. */
+function reachedThroughLink(project, shas, rel) {
+  try {
+    const prefix = showPrefix(project);
+    return shas.some((sha) => {
+      const found = lookupEntry(project, sha, rel, prefix);
+      return found.blocked !== undefined || (found.entry !== null && found.entry.mode === SYMLINK_MODE);
+    });
+  } catch (_e) { return true; }
 }
 
 /**
- * Classifies the entry `rel` at `sha`: `{kind: 'none'}` (not a symlink or absent), `{kind: 'target', target}` (project-relative) or
- * `{kind: 'bad', why}` (absolute, empty, escaping the project or unreadable target).
+ * Classifies the entry `rel` at `sha`: `{kind: 'none'}` (not a symlink or absent), `{kind: 'target', target, text}` (target
+ * project-relative, text exactly as stored) or `{kind: 'bad', why}` (absolute, empty, escaping the project or unreadable target).
+ * The exact text counts; `plain` (the text without a final line break) is refused and listed too.
  */
 function classifyLink(project, sha, rel, prefix) {
   const e = treeEntry(project, sha, rel, prefix);
   if (e === null || e.mode !== SYMLINK_MODE) return { kind: 'none' };
   const text = vb.gitPinned(project, ['cat-file', 'blob', e.id]);
   if (text === null || text === '' || text.includes('\0') || path.isAbsolute(text)) return { kind: 'bad', why: 'an absolute, empty or unreadable target' };
-  const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(rel), text.replace(/\n$/, '')));
-  if (resolved === '.' || resolved === '..' || resolved.startsWith('../')) return { kind: 'bad', why: 'a target outside the project' };
-  return { kind: 'target', target: resolved.replace(/\/$/, '') };
+  const resolve = (t) => path.posix.normalize(path.posix.join(path.posix.dirname(rel), t));
+  const escapes = (r) => r === '.' || r === '..' || r.startsWith('../');
+  const resolved = resolve(text);
+  const plain = resolve(text.replace(/\n$/, ''));
+  if (escapes(resolved) || escapes(plain)) return { kind: 'bad', why: 'a target outside the project' };
+  return { kind: 'target', target: resolved.replace(/\/$/, ''), plain: plain.replace(/\/$/, ''), text };
 }
 
 /** The project-relative target of the symlink `rel` at `sha`, or null (not a symlink, absolute, unreadable or escaping the project). */
@@ -179,28 +212,72 @@ function symlinkTarget(project, sha, rel, prefix) {
 }
 
 /**
- * The paths whose change between merge-base and HEAD is a wrapper change (FR-008): the declared `guard_paths` (each with the
- * target of a symlink among them, checked at each of `shas`, up to 5 links deep) and every declared wrapper `dir` (a directory
- * covers every file below it). Sorted, unique. A guard_paths symlink whose target is absolute, empty or outside the project throws
+ * Resolves the link `start` segment by segment, the way the file system does, and adds every entry used to `walk.out`. A way that
+ * leads back to itself, or passes more than SYMLINK_DEPTH links, is refused.
+ * @returns {string} the project-relative path reached (no link in it)
+ */
+function followLink(walk, start) {
+  const { project, sha, prefix, out } = walk;
+  const seen = new Set();
+  let done = start.split('/').slice(0, -1);
+  let todo = [path.posix.basename(start)];
+  while (todo.length > 0) {
+    const [seg, ...rest] = todo;
+    todo = rest;
+    if (seg === '' || seg === '.') continue;
+    if (seg === '..') {
+      if (done.length === 0) throw refused(start, 'is a symlink with a target outside the project');
+      done = done.slice(0, -1);
+      continue;
+    }
+    const at = [...done, seg].join('/');
+    const link = classifyLink(project, sha, at, prefix);
+    if (link.kind === 'bad') throw refused(at, `is a symlink with ${link.why}; a wrapper must not depend on a file outside the project`);
+    if (link.kind === 'none') { done = [...done, seg]; continue; }
+    const state = JSON.stringify([at, todo]);
+    if (seen.has(state)) throw refused(start, 'is a symlink that leads back to itself');
+    if (seen.size >= SYMLINK_DEPTH) throw refused(start, `leads through more than ${SYMLINK_DEPTH} symlinks`);
+    if (seen.size > 0) out.add(at); // the first link is the path judged here, listed by its caller
+    seen.add(state);
+    if (todo.every((s) => s === '' || s === '.')) { out.add(link.target); out.add(link.plain); } // only a last step is an entry itself
+    todo = [...link.text.split('/'), ...todo];
+  }
+  if (done.length === 0) throw refused(start, 'is a symlink with a target outside the project');
+  out.add(done.join('/'));
+  return done.join('/');
+}
+
+/** One guarded path at one commit: a link is followed; below a folder every link is followed too. `walked` ends folder cycles. */
+function judgeEntry(walk, rel, walked) {
+  const at = path.posix.normalize(rel).replace(/\/$/, '');
+  const entry = treeEntry(walk.project, walk.sha, at, walk.prefix);
+  if (entry === null || walked.has(at)) return;
+  walked.add(at);
+  if (entry.mode === SYMLINK_MODE) { judgeEntry(walk, followLink(walk, at), walked); return; }
+  if (entry.type !== 'tree') return;
+  for (const e of listTree(walk.project, entry.id, ['-r'])) {
+    if (e.mode === SYMLINK_MODE) judgeEntry(walk, `${at}/${e.name}`, walked);
+  }
+}
+
+/**
+ * The paths whose change between merge-base and HEAD is a wrapper change (FR-008): the declared `guard_paths` (each with every
+ * entry it uses, checked at each of `shas`: link targets, links met on the way, links below a guarded folder) and every declared
+ * wrapper `dir` (a directory covers every file below it). Sorted, unique. A guarded path that cannot be judged (a link or a
+ * submodule in its folder part, a target that is absolute, empty or outside the project, too many links, a cycle) throws
  * wrapper_unavailable (never a silently shorter list). The files of `dir` are the ones the runner exports; a symlink inside
  * `dir` that leaves it is refused by assertSource.
  * @param {{guardPaths: string[], dirs: string[]}} policy from wrapperPolicy
  * @param {(string|null)[]} shas the commits whose trees are searched
  */
 function effectiveGuardPaths(project, policy, shas) {
-  const out = new Set(policy.dirs || []);
-  const prefix = showPrefix(project);
-  const follow = (rel, depth) => {
-    if (depth >= SYMLINK_DEPTH) return;
-    for (const sha of shas) {
-      const link = classifyLink(project, sha, rel, prefix);
-      if (link.kind === 'bad') throw new VerifyError('wrapper_unavailable', `the guarded file ${quote(rel)} is a symlink with ${link.why}; a wrapper must not depend on a file outside the project`);
-      if (link.kind === 'none') continue;
-      out.add(link.target);
-      follow(link.target, depth + 1);
-    }
-  };
-  for (const g of policy.guardPaths) { out.add(g); follow(g, 0); }
+  const out = new Set([...(policy.dirs || []), ...policy.guardPaths]);
+  const commits = policy.guardPaths.length === 0 ? [] : shas.filter(Boolean);
+  const prefix = commits.length === 0 ? '' : showPrefix(project);
+  for (const sha of commits) {
+    const walked = new Set();
+    for (const g of policy.guardPaths) judgeEntry({ project, sha, prefix, out }, g, walked);
+  }
   return [...out].sort();
 }
 
@@ -208,12 +285,14 @@ function effectiveGuardPaths(project, policy, shas) {
  * Bootstrap (the PR supplies the wrapper): the fingerprint the mandatory disposition covers = the config-change
  * fingerprint plus the HEAD content id of every guarded wrapper file or directory, so a later commit that swaps the wrapper
  * script (or adds a neighbour) invalidates an earlier disposition. Unchanged when the head has no such path.
+ * A listed path behind a link holds no entry of its own: the entries really used are listed beside it.
  * @returns {string} fingerprint
  */
 function bootstrapFingerprint(project, headSha, policy, configFingerprint) {
+  const paths = effectiveGuardPaths(project, policy, [headSha]);
+  if (paths.length === 0) return configFingerprint;
   const prefix = showPrefix(project);
-  const entries = effectiveGuardPaths(project, policy, [headSha]).map((p) => { const e = treeEntry(project, headSha, p, prefix); return [p, e ? e.id : 'absent']; });
-  if (entries.length === 0) return configFingerprint;
+  const entries = paths.map((p) => { const e = lookupEntry(project, headSha, p, prefix).entry; return [p, e ? e.id : 'absent']; });
   return fingerprintOf(vb.CONFIG_RULE, vb.CONFIG_FILE, vb.canon({ bootstrap_config: configFingerprint, wrapper_files: entries }));
 }
 
@@ -277,15 +356,15 @@ function linkLeaves(inside, text, linkSet) {
  * @param {{wrappers: {argv: string[], dir: string|null}[], dirs: string[]}} policy
  */
 function assertSource(project, sha, policy) {
-  const prefix = showPrefix(project);
+  const prefix = sha ? showPrefix(project) : '';
   for (const w of policy.wrappers) {
     const t = entryElements(w.argv)[1];
-    const e = t !== undefined && sha && !t.startsWith('-') && !t.includes('=') && !t.includes('/') ? treeEntry(project, sha, t, prefix) : null;
+    const e = t !== undefined && sha && !t.startsWith('-') && !t.includes('=') && !t.includes('/') ? lookupEntry(project, sha, t, prefix).entry : null;
     if (e !== null && e.type === 'blob') throw new VerifyError('bad_config', `the wrapper argv element ${quote(t)} names a project file: the wrapper must not run from the writable snapshot. Declare wrapper.dir and use ${DIR_TOKEN}/...`);
   }
   for (const dir of usedDirs(policy)) {
     if (!sha) throw new VerifyError('wrapper_unavailable', `wrapper.dir ${quote(dir)} needs a git commit to export it from`);
-    const e = treeEntry(project, sha, dir, prefix);
+    const e = lookupEntry(project, sha, dir, prefix).entry; // a link or submodule above it: not a directory here
     if (e === null || e.type !== 'tree') throw new VerifyError('bad_config', `wrapper.dir ${quote(dir)} is not a directory at the commit the wrapper is exported from (missing, a file or a symlink)`);
     const out = vb.gitPinned(project, ['ls-tree', '-r', '-z', '--full-tree', sha, '--', `${prefix}${dir}`]);
     if (out === null) throw new VerifyError('wrapper_unavailable', `cannot list wrapper.dir ${quote(dir)}`);
@@ -301,7 +380,7 @@ function assertSource(project, sha, policy) {
 
 /** The wrapper with the source it is exported from and the tree id of its `dir` there (the cache key), copies only. */
 function bindSource(wrapper, project, sha) {
-  const e = wrapper.dir && sha ? treeEntry(project, sha, wrapper.dir) : null;
+  const e = wrapper.dir && sha ? lookupEntry(project, sha, wrapper.dir).entry : null;
   return { ...wrapper, source: { project, sha }, tree: e ? e.id : null };
 }
 
@@ -617,4 +696,4 @@ function assertHullRan(cmd, r, stderrHead) {
 
 const BOOTSTRAP_SIDE = 'base_skipped_bootstrap';
 
-module.exports = { hullSource, hullChanged, checkKnownGood, exportHull, hullSpec, assertHullClosed, hullEnv, hullScratch, hullArgv, hullCapSecs, readHead, hullTermGraceMs, assertHullRan, BOOTSTRAP_SIDE, wrapperFilesChange, wrapperPolicy, effectiveGuardPaths, symlinkTarget, assertSource, bindSource, exportDir, exportFor, exportsDir, DIR_TOKEN, bootstrapFingerprint, assertClosed, assertWrapperRan, parseWrapper, topWrapper, commandWrapper, applyTop, wrapArgv, ARGV_SEPARATOR };
+module.exports = { hullSource, hullChanged, checkKnownGood, exportHull, hullSpec, assertHullClosed, hullEnv, hullScratch, hullArgv, hullCapSecs, readHead, hullTermGraceMs, assertHullRan, BOOTSTRAP_SIDE, wrapperFilesChange, wrapperPolicy, effectiveGuardPaths, reachedThroughLink, symlinkTarget, assertSource, bindSource, exportDir, exportFor, exportsDir, DIR_TOKEN, bootstrapFingerprint, assertClosed, assertWrapperRan, parseWrapper, topWrapper, commandWrapper, applyTop, wrapArgv, ARGV_SEPARATOR };
