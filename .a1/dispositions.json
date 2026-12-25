@@ -2363,5 +2363,13 @@
     "review_reason": "Reinhard 2026-12-24 (second reviewer, not the author), 3dd520e against 076203e: only affected differs, one selector for a1-verify-parallel added to 85 of the same 207 keys and none removed, these are exactly the keys that the generator rule gives for its traced read set, and the selection is a superset for all 2476 tracked files; no gate gets weaker, upheld.",
     "reviewed_at": "2026-12-24T21:54:19.385Z",
     "reviewed_by": "a1-reinhard-reviewer"
+  },
+  {
+    "kind": "config_change",
+    "fingerprint": "verify-config:.a1/verify.json:8bf966b7a2e37c99",
+    "reason": "Adds fixtures-rest-b to ci_evidence.checks. The CI job fixtures-rest is split in two; without the new name pr merge-check would accept CI evidence while the second job is missing. No other field changes.",
+    "date": "2026-12-25",
+    "by": "a1-specforge-1",
+    "review": "pending"
   }
 ]

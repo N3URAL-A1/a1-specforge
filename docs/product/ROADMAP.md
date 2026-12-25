@@ -4,7 +4,7 @@ type: roadmap
 project: a1-specforge
 title: "a1-specforge — Roadmap"
 status: active
-updated: 2026-12-24
+updated: 2026-12-25
 source: "migrated from docs/roadmap.md v3.0 (2026-07-10)"
 milestones:
   - id: m0-repo-extract
@@ -912,7 +912,6 @@ None.
 
 ## Changelog
 
-- **2026-12-15** — feature '059-hull-init-process' added — Measured 2026-12-14 (ai-harness): outer_sandbox required:true hulls every command separately; the suite is then PID 1 of the hull and its signal tests go red (rc launcher tests 12 checks, handover hardening R6-1). Green when a parent process is PID 1. Proposal: the hull starts the command under a tiny init so PID 1 is never the suite. Evidence: same bug report.
 - **2026-12-15** — 046-production-rmtree-guard -> review — stage transition via `product stage`
 - **2026-12-15** — 046-production-rmtree-guard -> verify — stage transition via `product stage`
 - **2026-12-15** — 046-production-rmtree-guard -> merge — stage transition via `product stage`
@@ -1012,6 +1011,7 @@ None.
 - **2026-12-24** — 065-destructive-test-sandbox-gate -> merge — stage transition via `product stage`
 - **2026-12-24** — 065-destructive-test-sandbox-gate -> origin-cleanup — stage transition via `product stage`
 - **2026-12-24** — 065-destructive-test-sandbox-gate -> done — stage transition via `product stage`
+- **2026-12-25** — 070-ci-suite-rebalance: part done, fixtures-rest is split into fixtures-rest and fixtures-rest-b — a run reached the 40 minute limit with every suite green; 81 suites before and after, the new job is part of ci_evidence and of the enforcement needs. Still open in 070: the timings table, a per-suite timeout in CI, the limit of fixtures-snapshot-locale-rest.
 
 ## Appendix — migrated details
 
