@@ -2370,6 +2370,9 @@
     "reason": "Adds fixtures-rest-b to ci_evidence.checks. The CI job fixtures-rest is split in two; without the new name pr merge-check would accept CI evidence while the second job is missing. No other field changes.",
     "date": "2026-12-25",
     "by": "a1-specforge-1",
-    "review": "pending"
+    "review": "upheld",
+    "review_reason": "Reinhard 2026-12-25 (second reviewer, not the author), f3c84de against 229cead: the recomputed fingerprint matches, ci_evidence is the only changed field, and the one added name fixtures-rest-b makes the CI evidence stricter (without it a missing job was accepted), upheld.",
+    "reviewed_at": "2026-12-25T01:13:25.879Z",
+    "reviewed_by": "a1-reinhard-reviewer"
   }
 ]

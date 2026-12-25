@@ -256,7 +256,7 @@ jobs:
 
       - name: Fixtures
         # Spec 026 FR-016/FR-022: one literal job per ci_jobs entry in _test-fixtures/suite-groups.json
-        # (balanced by timings.seconds, largest first; sums in .a1/phases/026-fast-fixture-suites/STATUS.md).
+        # (fixtures-rest and fixtures-rest-b are balanced by CI seconds of 2026-12-24; refreshing timings.seconds is open in 070).
         # `bin/run-suites.sh --job <name>` runs exactly the identities listed under that name, each under an
         # isolated HOME and an empty sentinel vault; the runner fails a suite that leaves files in its sentinel vault
         # and the run when `.a1/learnings` changed (the fallback store of a suite that unsets A1_VAULT_ROOT). The job name must be a LITERAL:
@@ -296,7 +296,7 @@ jobs:
 
       - name: Fixtures
         # Spec 026 FR-016/FR-022: one literal job per ci_jobs entry in _test-fixtures/suite-groups.json
-        # (balanced by timings.seconds, largest first; sums in .a1/phases/026-fast-fixture-suites/STATUS.md).
+        # (fixtures-rest and fixtures-rest-b are balanced by CI seconds of 2026-12-24; refreshing timings.seconds is open in 070).
         # `bin/run-suites.sh --job <name>` runs exactly the identities listed under that name, each under an
         # isolated HOME and an empty sentinel vault; the runner fails a suite that leaves files in its sentinel vault
         # and the run when `.a1/learnings` changed (the fallback store of a suite that unsets A1_VAULT_ROOT). The job name must be a LITERAL:
