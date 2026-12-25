@@ -611,14 +611,14 @@ function pushArgs(originUrl, sha) {
   return [
     '-c', 'push.pushOption=', '-c', 'push.gpgSign=false', '-c', 'push.followTags=false',
     ...(helper ? ['-c', helper, '-c', helper + '!gh auth git-credential'] : []),
-    'push', 'origin', sha + ':refs/heads/main',
+    'push', 'origin', `${sha}:refs/heads/main`,
   ];
 }
 
 function push(ctx, url, sha, target) {
   const res = git(ctx, pushArgs(url, sha), { limit: ctx.limits.push });
   if (!res.ok) {
-    const hint = 'The repo ' + target + ' exists. Repeat with: ' + gitAt(ctx.root) + ' push origin ' + sha + ':refs/heads/main'
+    const hint = `The repo ${target} exists. Repeat with: ${gitAt(ctx.root)} push origin ${sha}:refs/heads/main`
       + (HTTPS_RE.test(url) ? ' (if the login fails: gh auth setup-git, or gh auth refresh -s workflow)' : '');
     throw failed('push_failed', res, hint);
   }
