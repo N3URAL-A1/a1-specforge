@@ -109,7 +109,8 @@ function lstatOrNull(file, what) {
 
 // git's own words for "no repository here" and for a repository it cannot read; there is nothing to look up then, and the
 // checks of the run that need git (tree status, destructive scan) refuse such a repository under their own reasons.
-const NO_ATTR_SOURCE = /^fatal: (not a git repository|invalid gitfile format|.*index file (corrupt|smaller than expected))/m;
+// A .git file that leads nowhere: "not a git repository" in git 2.53, "gitfile does not point to ..." in git 2.56.
+const NO_ATTR_SOURCE = /^fatal: (not a git repository|gitfile does not point to a valid repository|invalid gitfile format|.*index file (corrupt|smaller than expected))/m;
 
 /** The same refusal for the attributes that apply in the worktree (one git call). */
 function assertPlainWorktreeAttrs(project, what) {

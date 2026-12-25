@@ -11,6 +11,8 @@
 #   failed attribute lookup accepted                                       -> CF23
 #   readability check of the committed .gitattributes removed              -> CF25
 #   attribute check of the worktree reader removed                         -> CF22
+#   the wording of git 2.56 for a .git file that leads nowhere removed     -> CF27
+#   every failed worktree lookup taken as "no repository"                  -> CF28
 #   CF10-CF13, CF14, CF14b, CF21, CF24 are controls; CF26 goes red with the lookup done in the clone itself.
 
 cf_commit() { g "$P" add -A; g "$P" commit -q -m "$1"; }
@@ -138,3 +140,11 @@ cf_is "CF23 a failing attribute lookup is git_failed" "git_failed" "$CF_GOT"
 mkdir -p "$WORK/cf24/.a1"; printf '%s\n' "$CF_CFG" > "$WORK/cf24/.a1/verify.json"; printf '.a1/verify.json ident\n' > "$WORK/cf24/.gitattributes"
 CF_GOT="$(GIT_CEILING_DIRECTORIES="$WORK" node -e 'process.stdout.write(require(process.argv[1]).configTextOnDisk(process.argv[2]).trim())' "$REPO_ROOT/_shared/lib/verify-config-file.cjs" "$WORK/cf24" 2>&1)"
 cf_is "CF24 outside a repository there is no attribute to refuse" "$CF_CFG" "$CF_GOT"
+
+# The words of git differ between versions, so a stand-in git gives them here (exit 128, one line on stderr).
+mkdir -p "$WORK/cf27bin" "$WORK/cf27/.a1"; printf '%s\n' "$CF_CFG" > "$WORK/cf27/.a1/verify.json"
+printf '#!/bin/sh\nprintf "%%s\\n" "$CF_SAYS" >&2\nexit 128\n' > "$WORK/cf27bin/git"; chmod +x "$WORK/cf27bin/git"
+cf_says() { CF_SAYS="$1" PATH="$WORK/cf27bin:$PATH" node -e 'try{console.log(require(process.argv[1]).configTextOnDisk(process.argv[2]).trim())}catch(e){console.log(e.reason)}' "$REPO_ROOT/_shared/lib/verify-config-file.cjs" "$WORK/cf27"; }
+cf_is "CF27 a .git file that leads nowhere, words of git 2.56: like outside a repository" "$CF_CFG" "$(cf_says 'fatal: gitfile does not point to a valid repository: /x/.git')"
+cf_is "CF27b the same, words of git 2.53" "$CF_CFG" "$(cf_says 'fatal: not a git repository: /x/nope')"
+cf_is "CF28 any other failure of the lookup stays git_failed" "git_failed/git_failed" "$(cf_says "fatal: detected dubious ownership in repository at '/x'")/$(cf_says 'fatal: unable to read tree')"
