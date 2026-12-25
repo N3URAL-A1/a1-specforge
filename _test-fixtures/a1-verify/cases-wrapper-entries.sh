@@ -151,6 +151,8 @@ ge_new mode-exec; ge_file w.sh one; ge_seal; A="$SHA"; ge_file w.sh two; ge_seal
 F1="$(ge_cfp "$D" "$A" "$H1" w.sh)"
 [[ "$F1" != "$(ge_cfp "$D" "$A" "$SHA" w.sh)" ]] && ok "GE43 entries used, case 43" || bad "GE43 entries used, case 43: $F1"
 ge_is "GE43b control: entries used, case 43b" "verify-config:.a1/verify.json:06d5f1df840d7609" "$F1"
+ge_new mode-both; ge_file a; ge_file b; ge_link a w; ge_seal; A="$SHA"; rm "$D/w"; ge_link b w; ge_seal
+ge_is "GE45 entries used, case 45" "verify-config:.a1/verify.json:df6d0f8214351165" "$(ge_cfp "$D" "$A" "$SHA" w)"
 ge_new to-folder; ge_file w.sh one; ge_seal; A="$SHA"; rm "$D/w.sh"; ge_file w.sh/in two; ge_seal
 ge_is "GE44 control: entries used, case 44" "verify-config:.a1/verify.json:e8e6c2880aef4712" "$(ge_cfp "$D" "$A" "$SHA" w.sh)"
 

@@ -51,3 +51,6 @@ expect "EN8 entries used, case 8" "true|true" "$(en_pc ci/ ci)"
 expect "EN8b control: entries used, case 8b" "false|false" "$(en_pc plain/ plain)"
 printf 'changed\n' >> "$P/f"; g "$P" commit -q -am "change a file"
 expect "EN9 entries used, case 9" "true|true" "$(en_pc f/ f/.)"
+expect "EN10 entries used, case 10" "true|false" "$(node -e '
+  const W = require(process.argv[1] + "/_shared/lib/verify-wrapper.cjs");
+  process.stdout.write([["0".repeat(40)], ["main"]].map((shas) => String(W.anyThroughLink(process.argv[2], shas, ["plain/sub/p"]))).join("|"));' "$REPO_ROOT" "$P" 2>&1)"
