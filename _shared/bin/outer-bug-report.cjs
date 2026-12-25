@@ -71,10 +71,10 @@ function isDirectory(p) {
   try { return fs.statSync(p).isDirectory(); } catch (_e) { return false; }
 }
 
-/** The id as the file stem: an optional .md goes, the rest follows BUG_RE, and a postmortem is not the fix report. */
+/** The id as the file stem: ONE optional .md goes, the rest follows BUG_RE, a postmortem is not the fix report and a stem that still ends in .md (x.md.md) is no id. */
 function reportId(raw) {
   const stem = raw.replace(/\.md$/, '');
-  if (!BUG_RE.test(stem) || stem.endsWith('.postmortem')) throw new Refused('bug_report_id', 'the id is not a report id');
+  if (!BUG_RE.test(stem) || stem.endsWith('.postmortem') || stem.endsWith('.md')) throw new Refused('bug_report_id', 'the id is not a report id');
   return stem;
 }
 

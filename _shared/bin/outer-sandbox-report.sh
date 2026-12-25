@@ -68,6 +68,8 @@ Refused with exit 97 before anything starts, no run without the report follows: 
 --bug-report, --bug-slug alone), bug_report_slug (no slug), bug_report_refused with the cause hull_in_worktree (the hull or its module folder _shared/lib lies inside the
 checked worktree), helper_missing (an exported hull without the helper and its modules) or the cause named by the helper (report missing, a link, a second hard link,
 a wrong type, no red_ids, an inline or empty list, a status of duplicate, wont-fix or cant-reproduce, a bug_slug or status that is not one word). --rw-path must not
-overlap the folder _shared/lib of the hull, with or without the option.
+overlap the folder _shared/lib of the hull, with or without the option. With the option the hull also refuses: config_repo (--bug-report together with --config-repo) and
+base_overlap (the base dir A1_OUTER_BASE lies on, above or below the worktree, a --rw-path or a --ro-path). The refusal is printed as: outer-sandbox: bug_report_refused: cause <word>: <text>.
+A vault outside the hidden trees (/home, HOME, /tmp, /var/tmp, /run) is not hidden by the hull: the whole file system is bound read-only, so the command can read such a vault.
 HELP
 }

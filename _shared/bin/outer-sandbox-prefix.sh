@@ -229,7 +229,8 @@ osbx_bug_opt() {
     OSBX_BUG_SLUG=$v; return 0
   fi
   [ -z "$OSBX_BUG_REPORT" ] || { osbx_err "$c: --bug-report given twice"; return 1; }
-  v=${v%.md}
+  v=${v%.md}   # one optional .md; a stem that still ends in .md (x.md.md) would be stripped again by the helper and name another report
+  case "$v" in *.md) osbx_err "$c: the id ends in .md twice"; return 1;; esac
   osbx_bug_word "$v" "$OSBX_ID_MAX" && case "$v" in *.postmortem) false;; esac || { osbx_err "$c: the id is not a report id (letters, digits, . _ -, no slash, not a postmortem)"; return 1; }
   OSBX_BUG_REPORT=$v
 }
@@ -417,6 +418,24 @@ osbx_report_module_dir() { realpath -e -- "$OSBX_SELF_DIR/../lib" 2>/dev/null ||
 # osbx_report_no CAUSE TEXT: the refusal of --bug-report, always 97; nothing runs after it
 osbx_report_no() { osbx_err "bug_report_refused: cause $1: $2"; return $OSBX_EXIT_SETUP; }
 
+# osbx_report_cause FILE: the cause the host helper named in its stderr, a line {"error":"bug_report_refused","cause":"<word>",...}; only one word of the id alphabet counts,
+# anything else (no file, no such line, a longer or odd text) is the cause helper. Prints the cause.
+osbx_report_cause() {
+  local c
+  c=$(head -c 2000 "$1" 2>/dev/null | sed -n 's/^{"error":"bug_report_refused","cause":"\([^"]*\)".*/\1/p' | head -n 1)
+  if osbx_bug_word "$c" 60; then printf '%s' "$c"; else printf helper; fi
+}
+
+# osbx_report_base_check WT: the base dir (its run dir holds the extract) must lie apart from the worktree, every --rw-path and every --ro-path, in both directions: on, above
+# or below. A bind of one of them over or around the base would show the run dirs, or the extract itself, where the command can read or write them. Reads OSBX_BASE, rwpaths and ropaths.
+osbx_report_base_check() {
+  local o
+  for o in "$1" ${rwpaths[@]+"${rwpaths[@]}"} ${ropaths[@]+"${ropaths[@]}"}; do
+    osbx_disjoint "$OSBX_BASE" "$o" || { osbx_report_no base_overlap "the base dir '$OSBX_BASE' overlaps '$o' (the worktree, a --rw-path or a --ro-path); the run dir of the extract must lie apart"; return; }
+  done
+  return 0
+}
+
 # osbx_report_in_worktree WT: 0 when the hull folder or the module folder lies inside the checked worktree (or is it): a payload could write code there that
 # the next start would run on the host (spec 065 D11). Compares canonical paths; runs before any helper code is read.
 osbx_report_in_worktree() {
@@ -434,6 +453,8 @@ osbx_report_in_worktree() {
 osbx_bug_report_make() {
   local wt=$1 repo=$2 shared=${OSBX_SELF_DIR%/*} m="$OSBX_RUN/$OSBX_META" sha rc=0 args
   [ -n "$OSBX_BUG_REPORT" ] || return 0
+  [ -z "$OSBX_CONFIG_REPO" ] || { osbx_report_no config_repo "--bug-report is not run with --config-repo: the checked project and the snapshot are two directories"; return $OSBX_EXIT_SETUP; }
+  osbx_report_base_check "$wt" || return
   if osbx_report_in_worktree "$wt"; then
     osbx_report_no hull_in_worktree "the hull or its module folder lies inside the checked worktree; use the hull of the main checkout"; return
   fi
@@ -445,7 +466,7 @@ osbx_bug_report_make() {
   [ -z "$OSBX_CONFIG_REF" ] || args+=(--config-ref "$OSBX_CONFIG_REF")
   sha=$(osbx_report_run "$shared" "${args[@]}" 2>"$m/report.err") || rc=$?
   if [ "$rc" -ne 0 ] || [ ! -f "$m/bug-report.json" ] || [ -L "$m/bug-report.json" ]; then
-    osbx_report_no helper "the host helper ended with $rc: $(osbx_clean "$(head -c 600 "$m/report.err" 2>/dev/null)")"; return
+    osbx_report_no "$(osbx_report_cause "$m/report.err")" "the host helper ended with $rc: $(osbx_clean "$(head -c 600 "$m/report.err" 2>/dev/null)")"; return
   fi
   case "$sha" in *[!0-9a-f]*|"") osbx_report_no helper "the host helper printed no SHA-256"; return;; esac
   [ "${#sha}" -eq 64 ] || { osbx_report_no helper "the host helper printed no SHA-256"; return; }

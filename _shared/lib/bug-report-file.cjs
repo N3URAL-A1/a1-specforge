@@ -137,19 +137,49 @@ const REFUSED_STATUS = Object.freeze(['duplicate', 'wont-fix', 'cant-reproduce']
 const MAX_RED_IDS = 200;
 const MAX_RED_ID_CHARS = 300;
 const PRINTABLE_ASCII_RE = /^[\x20-\x7e]+$/;
-const RED_IDS_LINE_RE = /^red_ids:[ \t]*(.*)$/;
+const RED_IDS_KEY = 'red_ids:';
+const TOP_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*:/;
+const BLANK_RE = /^[ \t]*$/;
+const LINE_BREAKISH_RE = /[\x00-\x08\x0a-\x1f\x7f\u0085\u2028\u2029]/; // a line break that the parser does not split at: it could hide a second key
+const ITEM_INDENTS = Object.freeze(['', '  ']); // the two indentations the flat parser reads as a list item: "- x" and "  - x"
 
 /**
- * The red_ids of a report: a frontmatter block list (indented or not), never an inline list. The flat parser reads `[a, b]` as a list too, so
- * the raw frontmatter lines decide the form: exactly one `red_ids:` line with nothing after the colon.
+ * The raw lines of red_ids, judged line by line, never by the parsed list alone (the parser skips what it does not understand): nothing but blanks after the
+ * colon (a block list, never an inline list), and below it, up to the next top-level key, ONLY items of one indentation, one item per line. A comment, a blank
+ * line between items, a continuation (a folded item, a block scalar), another indentation or a line break the parser does not split at is refused.
+ * @returns {{ok: true, count: number} | {ok: false, detail: string}} count: the items of the raw lines
+ */
+function redIdsBlock(lines, at) {
+  if (!BLANK_RE.test(lines[at].slice(RED_IDS_KEY.length))) return { ok: false, detail: 'red_ids must be a block list: only blanks may follow the colon' };
+  const below = lines.slice(at + 1);
+  const next = below.findIndex((l) => TOP_KEY_RE.test(l));
+  const block = next === -1 ? below : below.slice(0, next);
+  let n = block.length;
+  while (n > 0 && BLANK_RE.test(block[n - 1])) n -= 1; // blank lines after the last item are harmless
+  const items = block.slice(0, n);
+  if (items.length === 0) return { ok: false, detail: 'red_ids is empty' };
+  const indent = ITEM_INDENTS.find((ind) => items[0].startsWith(`${ind}- `));
+  if (indent === undefined) return { ok: false, detail: 'red_ids is not a block list of "- item" lines' };
+  const stray = items.findIndex((l) => !l.startsWith(`${indent}- `) || LINE_BREAKISH_RE.test(l));
+  if (stray !== -1) return { ok: false, detail: `line ${stray + 1} below red_ids is no item of the same indentation (a comment, a blank line, a continuation, a block scalar, another indentation or a stray line break)` };
+  return { ok: true, count: items.length };
+}
+
+/**
+ * The red_ids of a report: a frontmatter block list (indented or not), never an inline list, named exactly once. EVERY line that starts with `red_ids:` counts
+ * (the parser also reads a key followed by a line break of its own, such as U+2028, which a pattern with `.` would not see), and the raw lines below must hold
+ * exactly the items the parser read.
  * @returns {{ok: true, list: string[]} | {ok: false, detail: string}}
  */
 function readRedIds(parsed) {
-  const lines = parsed.raw.split('\n').map((l) => RED_IDS_LINE_RE.exec(l)).filter((m) => m !== null);
-  if (lines.length !== 1) return { ok: false, detail: 'red_ids must be named exactly once' };
-  if (lines[0][1].trim() !== '') return { ok: false, detail: 'red_ids must be a block list, not an inline list' };
+  const lines = parsed.raw.split('\n');
+  const named = lines.flatMap((l, i) => (l.startsWith(RED_IDS_KEY) ? [i] : []));
+  if (named.length !== 1) return { ok: false, detail: 'red_ids must be named exactly once' };
   const list = parsed.fm.red_ids;
+  const block = redIdsBlock(lines, named[0]);
+  if (!block.ok) return block;
   if (!Array.isArray(list) || list.length === 0) return { ok: false, detail: 'red_ids is empty' };
+  if (list.length !== block.count) return { ok: false, detail: 'the items read from red_ids differ from the item lines of the report' };
   if (list.length > MAX_RED_IDS) return { ok: false, detail: `red_ids has more than ${MAX_RED_IDS} entries` };
   const entries = list.map((e) => (typeof e === 'string' ? e.trim() : ''));
   const bad = entries.findIndex((e) => e.length > MAX_RED_ID_CHARS || !PRINTABLE_ASCII_RE.test(e));
