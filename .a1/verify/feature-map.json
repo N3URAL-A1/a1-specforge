@@ -1128,6 +1128,7 @@
         "_shared/lib/verify-map-derive.cjs",
         "_shared/lib/verify-parallel.cjs",
         "_shared/lib/verify-red-output.cjs",
+        "_shared/lib/verify-guard-paths.cjs",
         "_shared/lib/verify-reporters.cjs",
         "_shared/lib/verify-reuse.cjs",
         "_shared/lib/verify-run.cjs",

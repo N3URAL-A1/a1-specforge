@@ -226,7 +226,7 @@ function gitPinned(project, args, opts = {}) {
     Object.assign(env, { GIT_DIR: pins.gitDir, GIT_COMMON_DIR: pins.commonDir, GIT_WORK_TREE: pins.workTree });
     Object.assign(env, { GIT_NO_LAZY_FETCH: '1', GIT_OPTIONAL_LOCKS: '0' });
   }
-  const r = spawnSync('git', ['-C', project, ...args], { shell: false, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: GIT_MAX_BUFFER, env, timeout: ARCHIVE_TIMEOUT_MS });
+  const r = spawnSync('git', ['-C', project, ...args], { shell: false, encoding: opts.encoding || 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: GIT_MAX_BUFFER, env, timeout: ARCHIVE_TIMEOUT_MS });
   return r.status === 0 ? r.stdout : null;
 }
 

@@ -43,3 +43,11 @@ expect "EN5 entries used, case 5" "true|true|true" "$(en_pc dirlink/f dirlink/su
 g "$P" reset -q --hard main; g "$P" commit -q --allow-empty -m "same trees"
 expect "EN6 entries used, case 6" "true|true" "$(en_pc dirlink base-only-link)"
 expect "EN7 control: entries used, case 7" "false|false|false" "$(en_pc real/f real/sub/ no/such)"
+
+en_dir_hook() { mkdir -p "$1/ci" "$1/real" "$1/plain/sub"; echo a > "$1/real/a"; ln -s ../real/a "$1/ci/a"; echo p > "$1/plain/sub/p"; echo f > "$1/f"; }
+BASE_HOOK=en_dir_hook new_pr en8 0 0; BASE_HOOK=
+printf 'changed\n' >> "$P/real/a"; g "$P" commit -q -am "change behind a link below a listed folder"
+expect "EN8 entries used, case 8" "true|true" "$(en_pc ci/ ci)"
+expect "EN8b control: entries used, case 8b" "false|false" "$(en_pc plain/ plain)"
+printf 'changed\n' >> "$P/f"; g "$P" commit -q -am "change a file"
+expect "EN9 entries used, case 9" "true|true" "$(en_pc f/ f/.)"

@@ -81,6 +81,77 @@ ge_new regular; ge_file bin/w.sh one; ge_file lib/a a; ge_file lib/sub/b b; ge_f
 ge_is "GE11 control: entries used, case 11" '["./bin/w.sh","conf/link","impl/real","lib/","no/such"]' "$(ge_list "$D" "$SHA" ./bin/w.sh conf/link lib/ no/such)"
 ge_is "GE12 control: entries used, case 12" "verify-config:.a1/verify.json:aa1b07bc641953c3" "$(ge_fp "$D" "$SHA" ./bin/w.sh conf/link lib/ no/such)"
 
+# ---------- round 2 ----------
+ge_change() { # ge_change <project dir> <base> <head> <guard path...>: the changed paths as JSON ('null' = none) or the refusal reason
+  node -e '
+    const W = require(process.argv[1] + "/_shared/lib/verify-wrapper.cjs");
+    const [project, base, head, ...guardPaths] = process.argv.slice(2);
+    try { const c = W.wrapperFilesChange(project, base, head, W.effectiveGuardPaths(project, { guardPaths, dirs: [] }, [base, head])); process.stdout.write(JSON.stringify(c && c.paths)); } catch (e) { process.stdout.write(String(e.reason || e.message)); }' "$REPO_ROOT" "$@" 2>&1
+}
+ge_cfp() { # ge_cfp <project dir> <base> <head> <guard path...>: the change fingerprint
+  node -e '
+    const W = require(process.argv[1] + "/_shared/lib/verify-wrapper.cjs");
+    const [project, base, head, ...guardPaths] = process.argv.slice(2);
+    process.stdout.write(W.wrapperFilesChange(project, base, head, W.effectiveGuardPaths(project, { guardPaths, dirs: [] }, [base, head])).fingerprint);' "$REPO_ROOT" "$@" 2>&1
+}
+ge_many() { node -e 'const fs = require("fs"); for (let i = 0; i < Number(process.argv[4]); i++) fs.symlinkSync(process.argv[2], process.argv[1] + "/l" + i); ' "$@"; } # ge_many <dir> <link text> <unused> <count>
+ge_quick() { # ge_quick <label> <expected> <project dir> <sha> <guard path...>: the result, and it took less than 60 s
+  local label="$1" want="$2" t0=$SECONDS got; shift 2
+  got="$(ge_list "$@")"
+  ge_is "$label" "$want/quick" "$got/$([[ $((SECONDS - t0)) -lt 60 ]] && echo quick || echo "slow:$((SECONDS - t0))s")"
+}
+
+ge_new longtext; ge_file f; g "$D" add -A # a link text of 4097 bytes: longer than the file system takes, so written into the index
+g "$D" update-index --add --cacheinfo "120000,$(printf './%.0s' $(seq 1 2048) | { cat; printf f; } | g "$D" hash-object -w --stdin),w"; g "$D" commit -q -m c; SHA="$(g "$D" rev-parse HEAD)"
+ge_quick "GE30 entries used, case 30" "wrapper_unavailable" "$D" "$SHA" w
+ge_new longtext-ok; ge_file f; ge_link "$(printf './%.0s' $(seq 1 2000))f" w; ge_seal
+ge_is "GE30b control: entries used, case 30b" '["f","w"]' "$(ge_list "$D" "$SHA" w)"
+
+ge_new segments; ge_file t; mkdir -p "$D/lib"; ge_many "$D/lib" "$(printf './%.0s' $(seq 1 2000))../t" - 101; ge_seal
+ge_quick "GE31 entries used, case 31" "wrapper_unavailable" "$D" "$SHA" lib
+
+ge_new links; ge_file t; mkdir -p "$D/lib"; ge_many "$D/lib" ../t - 2001; ge_seal
+ge_quick "GE32 entries used, case 32" "wrapper_unavailable" "$D" "$SHA" lib
+
+ge_new gitcalls; node -e 'const fs = require("fs"); for (let i = 0; i < 3100; i++) { fs.mkdirSync(process.argv[1] + "/d" + i); fs.writeFileSync(process.argv[1] + "/d" + i + "/f", String(i)); }' "$D"; ge_seal
+ge_quick "GE33 entries used, case 33" "wrapper_unavailable" "$D" "$SHA" $(node -e 'process.stdout.write(Array.from({ length: 3100 }, (_, i) => "d" + i + "/f").join(" "))')
+
+ge_new links-ok; ge_file t; mkdir -p "$D/lib"; ge_many "$D/lib" ../t - 1000; ge_seal
+ge_quick "GE34 control: entries used, case 34" '["lib","t"]' "$D" "$SHA" lib
+
+ge_new slash-link; ge_file real/f; ge_file other/f; ge_link real lib; ge_seal; A="$SHA"; rm "$D/lib"; ge_link other lib; ge_seal
+ge_is "GE35 entries used, case 35" '["lib"]' "$(ge_change "$D" "$A" "$SHA" lib/)"
+ge_new slash-file; ge_file w.sh one; ge_seal; A="$SHA"; ge_file w.sh two; ge_seal
+ge_is "GE36 entries used, case 36" '["w.sh"]' "$(ge_change "$D" "$A" "$SHA" w.sh/)"
+ge_new slash-dot; ge_file lib/a one; ge_seal; F1="$(ge_fp "$D" "$SHA" lib/.)"; ge_file lib/a two; ge_seal
+[[ "$F1" != "$(ge_fp "$D" "$SHA" lib/.)" ]] && ok "GE37 entries used, case 37" || bad "GE37 entries used, case 37: $F1"
+
+ge_new nonutf; ge_file $'r\xff'; ge_link $'r\xff' w; ge_seal
+ge_is "GE38 entries used, case 38" "wrapper_unavailable" "$(ge_list "$D" "$SHA" w)"
+ge_new nonutf-two; ge_file a; ge_file b; ge_link ../a $'lib/l\xe8'; ge_link ../b $'lib/l\xe9'; ge_seal
+ge_is "GE39 entries used, case 39" "wrapper_unavailable" "$(ge_list "$D" "$SHA" lib)"
+ge_new utf-real; ge_file $'r\xef\xbf\xbd'; ge_link $'r\xef\xbf\xbd' w; ge_seal
+ge_is "GE39b control: entries used, case 39b" $'["r\xef\xbf\xbd","w"]' "$(ge_list "$D" "$SHA" w)"
+
+ge_new blank; ge_file " proj/impl/w"; ge_link impl " proj/bin"; ge_link impl/w " proj/x"; ge_seal
+ge_is "GE40 entries used, case 40" '["impl/w","x"]' "$(ge_list "$D/ proj" "$SHA" x)"
+
+ge_new dots-gone; ge_file real.sh; ge_file sub/x; ge_link sub/../real.sh w; ge_seal; A="$SHA"
+ge_is "GE41 control: entries used, case 41" '["real.sh","w"]' "$(ge_list "$D" "$A" w)"
+rm "$D/sub/x"; rmdir "$D/sub"; ge_seal
+ge_is "GE41b entries used, case 41b" "wrapper_unavailable|wrapper_unavailable" "$(ge_change "$D" "$A" "$SHA" w)|$(ge_change "$D" "$SHA" "$A" w)"
+ge_file sub; ge_seal
+ge_is "GE41c entries used, case 41c" "wrapper_unavailable" "$(ge_list "$D" "$SHA" w)"
+
+ge_new mode-link; ge_file w.sh start; ge_file other.sh; ge_seal; A="$SHA"; printf 'other.sh' > "$D/w.sh"; ge_seal; H1="$SHA"
+rm "$D/w.sh"; ge_link other.sh w.sh; ge_seal
+F1="$(ge_cfp "$D" "$A" "$H1" w.sh)"
+[[ "$F1" != "$(ge_cfp "$D" "$A" "$SHA" w.sh)" ]] && ok "GE42 entries used, case 42" || bad "GE42 entries used, case 42: $F1"
+ge_new mode-exec; ge_file w.sh one; ge_seal; A="$SHA"; ge_file w.sh two; ge_seal; H1="$SHA"; chmod +x "$D/w.sh"; ge_seal
+F1="$(ge_cfp "$D" "$A" "$H1" w.sh)"
+[[ "$F1" != "$(ge_cfp "$D" "$A" "$SHA" w.sh)" ]] && ok "GE43 entries used, case 43" || bad "GE43 entries used, case 43: $F1"
+ge_is "GE43b control: entries used, case 43b" "verify-config:.a1/verify.json:06d5f1df840d7609" "$F1"
+
 # ---------- through verify run --base ----------
 ge_wrap_files() { mkdir -p "$P/wd" "$P/tools"; printf '#!/usr/bin/env bash\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n' > "$P/wd/w.sh"; chmod +x "$P/wd/w.sh"; printf 'L=1\n' > "$P/tools/lim.sh"; ln -s tools "$P/bin-l"; }
 GE_CFG='{"wrapper":{"dir":"wd","argv":["{wrapper_dir}/w.sh"],"guard_paths":["bin-l/lim.sh"]},"commands":[{"id":"a","argv":["./bin/ok"]}]}'

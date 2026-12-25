@@ -10,6 +10,7 @@
 // Only for plans without a counting reporter (those verdicts exist only in `verify run`). EVERY counted entry must pass (`checks` is the minimum set that must be present). Under an A1_GH_BIN override there is no shortcut.
 // Any doubt (config or protected path changed, a configured check missing/duplicated, git failure) means NO shortcut: the local run.
 
+const path = require('path');
 const { spawnSync } = require('child_process');
 const { VerifyError } = require('./verify-run.cjs');
 const vb = require('./verify-base.cjs');
@@ -57,11 +58,11 @@ function parseCiEvidence(cfg) {
   return { workflow: ev.workflow, checks: [...ev.checks], unchanged: [...unchanged], full_only: [...fullOnly] };
 }
 
-/** True when any of the paths differs between the commits, or is reached through a link at one of them; a git failure counts as changed. */
+/** True when any of the paths differs between the commits (as written or in plain form), or is reached through a link at one of them; any failure counts as changed. */
 function pathsChanged(project, baseSha, paths) {
   if (paths.length === 0) return false;
-  const r = spawnSync('git', ['-C', project, '--literal-pathspecs', 'diff', '--quiet', baseSha, 'HEAD', '--', ...paths], { shell: false, stdio: 'ignore', timeout: GIT_TIMEOUT_MS, env: vb.verifyGitEnv(project) });
-  return r.error || r.status !== 0 || paths.some((p) => W.reachedThroughLink(project, [baseSha, 'HEAD'], p));
+  const r = spawnSync('git', ['-C', project, '--literal-pathspecs', 'diff', '--quiet', baseSha, 'HEAD', '--', ...paths, ...paths.map((p) => path.posix.normalize(p).replace(/\/$/, ''))], { shell: false, stdio: 'ignore', timeout: GIT_TIMEOUT_MS, env: vb.verifyGitEnv(project) });
+  return r.error || r.status !== 0 || W.anyThroughLink(project, [baseSha, 'HEAD'], paths);
 }
 
 const BUCKET_PASS = 'pass';
