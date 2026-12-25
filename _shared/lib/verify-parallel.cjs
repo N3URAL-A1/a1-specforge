@@ -15,6 +15,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const rep = require('./verify-reporters.cjs');
 const vb = require('./verify-base.cjs');
+const { configTextAt } = require('./verify-config-file.cjs');
 
 const VERIFY_PARALLEL_ENABLED = true;
 const MIN_WORKERS = 1;
@@ -213,7 +214,7 @@ function runPool(jobs, d, ctx) {
 
 /** The base commit's .a1/verify.json as an object; null when absent or not parseable (an unparseable file already stopped the run as bad_config). */
 function baseSettings(project, baseSha) {
-  const text = baseSha ? vb.gitPinned(project, ['show', `${baseSha}:${vb.CONFIG_FILE}`]) : null;
+  const text = baseSha ? configTextAt(project, baseSha) : null;
   if (text === null) return null;
   try { return JSON.parse(text); } catch (_e) { return null; }
 }
@@ -244,4 +245,4 @@ function firstRuns(project, basePlan, headPlan, baseSha, ctx) {
   return { raws: pool.raws, info };
 }
 
-module.exports = { VERIFY_PARALLEL_ENABLED, checkSettings, decide, pickNext, entriesOf, buildJobs, runPool, firstRuns, killRunnerTree };
+module.exports = { VERIFY_PARALLEL_ENABLED, checkSettings, decide, pickNext, entriesOf, buildJobs, runPool, firstRuns, killRunnerTree, baseSettings };

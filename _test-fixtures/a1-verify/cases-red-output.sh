@@ -1,6 +1,9 @@
 # Sourced by run-tests.sh (bug huelle-reboot-oomguard-rot, step 1: a red command keeps the end of its output). Not named run*.sh on purpose.
 #
 # RED-proof (scratch copy): verify-run.cjs runCommand(): drop `...redOutput(...)` -> RO1, RO2, RO3 red; verify-red-output.cjs: drop the `red` test -> RO4; skip filterOutput -> RO5; drop envSecrets -> RO6; cut before mask -> RO7; verify-cli.cjs writeOut: keep output_tail -> RO9.
+# verify-base.cjs settle(): drop first_run_output_tail -> RO15, RO17, RO18; add the key on every record -> RO16; verify-cli.cjs writeOut: keep first_run_output_tail -> RO18.
+# settle(): drop the `retried` condition -> RO19. verify-red-output.cjs: spellings() without the LF form -> RO20; no second redact() of the joined fail lines -> RO24;
+# escape sequences removed from the text before masking (in redTail() and failLines()) -> RO22, RO25.
 
 # RO1: a red command (exit 1) keeps the end of stdout and stderr, bounded to 60 lines
 newproj ro1; stub bad 'i=0; while [ $i -lt 200 ]; do echo "out-line-$i"; i=$((i+1)); done; echo "boom on stderr" >&2; exit 1'
@@ -96,3 +99,77 @@ cfg '{"commands":[{"id":"bigfail","argv":["./bin/bigfail"]}]}'; seal
 MY_API_KEY=plainvalue0123456789 vrun "$P" --no-cache
 check "RO14 4 MiB bound: first FAIL kept, no prefix of the cut secret" 1 \
   'const f=j.commands[0].output_tail.fail_lines; f.includes("first")+"/"+f.includes("plain")' "true/false"
+
+# RO15: red first run, green retry (new_flaky): the name of the first run stays, masked; the green retry adds no output_tail; flaky entries keep their shape
+newproj ro15; stub flips "if [ -e '$WORK/ro15.mark' ]; then echo fine; exit 0; fi; : > '$WORK/ro15.mark'; echo 'FAIL fake flaky check name token=ghp_abcdefghijklmnopqrstuvwxyz0123456789ABCD'; exit 1"
+cfg '{"commands":[{"id":"flips","argv":["./bin/flips"]}]}'; seal
+vrun "$P" --no-cache
+check "RO15 flaky command: first_run_output_tail names the check, masked, no output_tail" 1 \
+  'const c=j.commands[0]; const f=c.first_run_output_tail.fail_lines; [c.reason,f.includes("FAIL fake flaky check name"),f.includes("ghp_"),"output_tail" in c,Object.keys(j.flaky[0]).join()].join("/")' "new_flaky/true/false/false/command,id"
+
+# RO16: a green command run once has no new key
+newproj ro16; stub ok16 'echo "FAIL is only a word here"; exit 0'
+cfg '{"commands":[{"id":"ok16","argv":["./bin/ok16"]}]}'; seal
+vrun "$P" --no-cache
+check "RO16 green command: neither output_tail nor first_run_output_tail" 0 \
+  'const c=j.commands[0]; c.retried+"/"+("output_tail" in c)+"/"+("first_run_output_tail" in c)' "false/false/false"
+
+# RO17: red twice keeps both runs
+newproj ro17; stub twice "if [ -e '$WORK/ro17.mark' ]; then echo 'FAIL second run'; exit 1; fi; : > '$WORK/ro17.mark'; echo 'FAIL first run'; exit 1"
+cfg '{"commands":[{"id":"twice","argv":["./bin/twice"]}]}'; seal
+vrun "$P" --no-cache
+check "RO17 red twice: output_tail is the second run, first_run_output_tail the first" 1 \
+  'const c=j.commands[0]; c.output_tail.fail_lines+"|"+c.first_run_output_tail.fail_lines' "FAIL second run|FAIL first run"
+
+# RO18: the --out evidence file holds neither key, the stdout JSON holds the first run
+newproj ro18; stub flips18 "if [ -e '$WORK/ro18.mark' ]; then exit 0; fi; : > '$WORK/ro18.mark'; echo 'FAIL only-on-the-first-run'; exit 1"
+cfg '{"commands":[{"id":"flips18","argv":["./bin/flips18"]}]}'; seal
+vrun "$P" --no-cache --out "$P/.a1/phases/ro18/VERIFICATION.md"
+check "RO18 --out file has no first_run_output_tail and no first-run text, stdout JSON has" 1 \
+  'const f=require("fs").readFileSync(j.out,"utf8"); [f.includes("output_tail"),f.includes("only-on-the-first-run"),j.commands[0].first_run_output_tail.fail_lines].join("/")' "false/false/FAIL only-on-the-first-run"
+
+# RO19: red on base and head is not retried: no first-run key
+newproj ro19; stub always 'echo "FAIL always"; exit 1'
+cfg '{"commands":[{"id":"always","argv":["./bin/always"]}]}'; seal
+vrun "$P" --no-cache --base main
+check "RO19 red on base and head: not retried, no first_run_output_tail" 0 \
+  'const c=j.commands[0]; [c.retried,"first_run_output_tail" in c,"output_tail" in c].join("/")' "false/false/true"
+
+# RO20: an env secret with CRLF line ends is masked in the LF text
+newproj ro20; stub crlf 'printf "%s\n" "$MY_API_KEY"; exit 1'
+cfg '{"commands":[{"id":"crlf","argv":["./bin/crlf"]}]}'; seal
+MY_API_KEY=$'first-half-0123\r\nsecond-half-4567' vrun "$P" --no-cache
+check "RO20 CRLF env secret: masked" 1 'const s=j.commands[0].output_tail.stdout; /first-half|second-half/.test(s)+"/"+s.includes("[REDACTED")' "false/true"
+
+# RO21: an env secret that itself holds ANSI sequences is masked as printed
+newproj ro21; stub ansienv 'printf "%s\n" "$MY_API_KEY"; exit 1'
+cfg '{"commands":[{"id":"ansienv","argv":["./bin/ansienv"]}]}'; seal
+MY_API_KEY=$'colored\x1b[31msecret0123' vrun "$P" --no-cache
+check "RO21 env secret with ANSI: masked" 1 'const s=j.commands[0].output_tail.stdout; s.includes("secret0123")+"/"+s.includes("[REDACTED")' "false/true"
+
+# RO22: coloured output is masked as before: an env value inside colour codes is masked, a token glued to a code is not matched (named limit)
+RO_NPM=npm_abcdefghijklmnopqrstuvwxyz0123456789
+newproj ro22; stub ansi "printf 'FAIL \\033[32m$RO_NPM\\033[0m \\033[1m%s\\033[0m\\n' \"\$MY_API_KEY\"; exit 1"
+cfg '{"commands":[{"id":"ansi","argv":["./bin/ansi"]}]}'; seal
+MY_API_KEY=plainvalue0123456789 vrun "$P" --no-cache
+check "RO22 coloured output: env value masked, glued token as printed, in stdout tail and fail_lines" 1 \
+  'const t=j.commands[0].output_tail; [t.stdout,t.fail_lines].map((s)=>s.includes("plainvalue0123456789")+","+s.includes("npm_abc")).join("/")' "false,true/false,true"
+
+# RO23: a token behind an OSC sequence is masked
+newproj ro23; stub osc "printf 'abc\\033]0;title\\007$RO_NPM\\n'; exit 1"
+cfg '{"commands":[{"id":"osc","argv":["./bin/osc"]}]}'; seal
+vrun "$P" --no-cache
+check "RO23 token behind an OSC sequence after a word: masked" 1 'j.commands[0].output_tail.stdout.includes("npm_abc")' "false"
+
+# RO25: an incomplete escape sequence before a secret does not uncover it (token pattern and env value, stdout tail and fail_lines)
+newproj ro25; stub incomplete "printf 'FAIL \\033[%s \\033[%s\\n' '$RO_NPM' \"\$MY_API_KEY\"; exit 1"
+cfg '{"commands":[{"id":"incomplete","argv":["./bin/incomplete"]}]}'; seal
+MY_API_KEY=plainvalue0123456789 vrun "$P" --no-cache
+check "RO25 incomplete escape before a secret: masked" 1 \
+  'const t=j.commands[0].output_tail; [t.stdout,t.fail_lines].map((s)=>/pm_abc|lainvalue0123/.test(s)+","+s.includes("[REDACTED")).join("/")' "false,true/false,true"
+
+# RO24: a key on stdout and its value on stderr are masked in the joined fail_lines
+newproj ro24; stub split 'echo "FAIL api_key ="; echo "hunter2hunter2 ERROR" >&2; exit 1'
+cfg '{"commands":[{"id":"split","argv":["./bin/split"]}]}'; seal
+vrun "$P" --no-cache
+check "RO24 joined fail_lines masked" 1 'const f=j.commands[0].output_tail.fail_lines; f.includes("hunter2")+"/"+f.includes("[REDACTED")' "false/true"

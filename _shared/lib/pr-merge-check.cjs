@@ -21,10 +21,12 @@ const { emitExit } = require('./emit-exit.cjs');
 const { VerifyError, runVerify, resolveCommands, gitSource } = require('./verify-run.cjs');
 const hostLib = require('./verify-host.cjs');
 const vb = require('./verify-base.cjs');
+const { configTextAt } = require('./verify-config-file.cjs');
 const { resolveMergeBase, flakyBaseGrown } = vb;
 const { pendingOrOverturned, reviewIntegrity, retiredBetween, entriesAt, DispositionError } = require('./disposition-store.cjs');
 const G = require('./pr-merge-guards.cjs');
 const CE = require('./pr-ci-evidence.cjs');
+const { redNames } = require('./verify-red-output.cjs');
 const { bugSource } = require('./pr-bug-report.cjs');
 const PV = require('./pr-merge-verlauf.cjs');
 
@@ -161,8 +163,8 @@ const NEEDS_HULL_REASON = 'needs_hull';
 const NEEDS_HULL_HINT = 'the suite refused to run outside a sandbox (exit 98): start pr merge-check inside the outer-sandbox hull, e.g. A1_OUTER_GH=1 A1_OUTER_NETWORK=1 bash <a1-specforge>/_shared/bin/outer-sandbox.sh <worktree> --ro-path <a1-specforge> -- node <a1-specforge>/_shared/a1-tools.cjs pr merge-check --pr <n>; own, reviewed code only (A1_OUTER_GH=1 exposes the gh token to the suites)';
 /** Reasons from a flaky_base change: the head's .a1/verify.json lists ids the base's did not. */
 function flakyBaseReasons(project, baseSha) {
-  const baseText = vb.gitPinned(project, ['show', `${baseSha}:.a1/verify.json`]);
-  const headText = vb.gitPinned(project, ['show', 'HEAD:.a1/verify.json']); // the committed head, never the working tree
+  const baseText = configTextAt(project, baseSha);
+  const headText = configTextAt(project, 'HEAD'); // the committed head, never the working tree
   return flakyBaseGrown(baseText, headText).map((id) => ({ reason: 'flaky_base_grown', id }));
 }
 
@@ -172,6 +174,12 @@ function needsHullReason(record) {
   return ids.length === 0 ? null : { reason: NEEDS_HULL_REASON, commands: ids, hint: NEEDS_HULL_HINT };
 }
 
+/** suites.flaky[] of the report: the first entry of each command carries the names of its red first run (one command can have 100 ids). record.flaky itself (read by verify check) stays as it is. */
+function namedFlaky(record) {
+  const tailOf = (id) => (record.commands.find((c) => c.id === id) || {}).first_run_output_tail;
+  return record.flaky.map((f, i) => (record.flaky.findIndex((x) => x.command === f.command) === i ? { ...f, ...redNames(tailOf(f.command)) } : f));
+}
+
 function suiteReasons(record, bugOk, bug) {
   const out = [];
   const refused = needsHullReason(record);
@@ -179,7 +187,7 @@ function suiteReasons(record, bugOk, bug) {
   if (record.verdict !== 'pass') {
     // FR-004: a refused command is named under needs_hull only; suite_red_on_head stays only when another cause remains
     const causes = record.reasons.filter((r) => r !== NEEDS_HULL_REASON);
-    const failed = record.commands.filter((c) => c.reason !== null && c.reason !== NEEDS_HULL_REASON).map((c) => ({ command: c.id, cause: c.reason, ids: c.failed_ids }));
+    const failed = record.commands.filter((c) => c.reason !== null && c.reason !== NEEDS_HULL_REASON).map((c) => ({ command: c.id, cause: c.reason, ids: c.failed_ids, ...redNames(c.output_tail) })); // no first-run fallback: after a green retry suites.flaky[] holds those names
     if (refused === null || failed.length > 0 || causes.length > 0) out.push({ reason: 'suite_red_on_head', causes, failed });
   }
   // spec 028 FR-005: a red-on-base-and-head command listed in env_red for this platform is named under suites.env_red, not here
@@ -234,24 +242,24 @@ function headPlanCounts(project, rawCfg) {
 /** ci_evidence path (no local run): hint naming the host-specific ids of the committed head plan; [] when none or unreadable. */
 function ciHostHints(project) {
   let cfg = null;
-  try { cfg = vb.parseVerifyJson(vb.gitPinned(project, ['show', 'HEAD:.a1/verify.json']), 'head'); } catch (_e) { return []; }
+  try { cfg = vb.parseVerifyJson(configTextAt(project, 'HEAD'), 'head'); } catch (_e) { return []; }
   return hostLib.ciSkipHints(hostLib.hostSpecificIds(cfg));
 }
 
 /** The CI-evidence decision: head config from HEAD, base config from the tip of the base ref; no shortcut under a gh override. */
 function ciDecision(opts, baseRef, baseSha) {
   if (opts.noCiEvidence) return { used: false, why: 'disabled_by_flag', checks: [], reasons: [] }; // the forced local run never parses ci_evidence
-  const raw = vb.parseVerifyJson(vb.gitPinned(opts.project, ['show', 'HEAD:.a1/verify.json']), 'head'); // the committed head, never the working tree
+  const raw = vb.parseVerifyJson(configTextAt(opts.project, 'HEAD'), 'head'); // the committed head, never the working tree
   const evidence = CE.parseCiEvidence(raw);
   let baseEvidence;
   let baseCfg = null;
   let baseUnreadable = false;
   if (evidence !== null) {
-    const baseText = vb.gitPinned(opts.project, ['show', `${baseRef}:.a1/verify.json`]);
+    const baseText = configTextAt(opts.project, baseRef); // outside the try: a refused entry stops the check, a parse error does not
     try { const b = baseText === null ? null : vb.parseVerifyJson(baseText, 'base'); baseEvidence = b && typeof b === 'object' ? b.ci_evidence : undefined; } catch (_e) { baseUnreadable = true; }
   }
   if (evidence !== null && !baseUnreadable) { // the wrapper that judges the run is the MERGE-BASE one (not the tip of the base ref)
-    const mbText = vb.gitPinned(opts.project, ['show', `${baseSha}:.a1/verify.json`]);
+    const mbText = configTextAt(opts.project, baseSha);
     try { baseCfg = mbText === null ? null : vb.parseVerifyJson(mbText, 'base'); } catch (_e) { baseUnreadable = true; }
   }
   return CE.decide({
@@ -299,7 +307,7 @@ function mergeCheck(opts) {
     suites: {
       lock_wait_ms: typeof record.lock_wait_ms === 'number' ? record.lock_wait_ms : null,
       runner_source: record.runner_source || null, runner: record.runner || null, base_run: record.base_run || null,
-      verdict: record.verdict, cache: record.cache, pre_existing_red: record.pre_existing_red, flaky: record.flaky, config_changed: record.config_changed || null, suite_removed: record.suite_removed || null,
+      verdict: record.verdict, cache: record.cache, pre_existing_red: record.pre_existing_red, flaky: namedFlaky(record), config_changed: record.config_changed || null, suite_removed: record.suite_removed || null,
       host: record.host || null, skipped_on_host: record.skipped_on_host || null, ...(record.hints && record.hints.length > 0 ? { hints: record.hints } : {}),
       ...(record.base_side ? { base_side: record.base_side, base_pass_count: record.base_pass_count } : {}), ...(record.wrapper_files ? { wrapper_files: record.wrapper_files } : {}),
       ...(record.outer_sandbox ? { outer_sandbox: record.outer_sandbox } : {}),

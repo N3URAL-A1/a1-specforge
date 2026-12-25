@@ -63,7 +63,7 @@ function fidelityVerdict(scanned, entry) {
 /** `.a1/verify.json` text of a commit as the verify run would read it; null = absent there; throws on a bad or oversized file. */
 function verifyConfigAt(project, sha) {
   const vb = require('./verify-base.cjs');
-  const text = vb.gitPinned(project, ['show', `${sha}:${vb.CONFIG_FILE}`]);
+  const text = require('./verify-config-file.cjs').configTextAt(project, sha);
   if (text !== null && Buffer.byteLength(text) > MAX_CONFIG_BYTES) throw new vb.VerifyError('bad_config', 'verify.json is larger than 1 MiB');
   return vb.parseVerifyJson(text, 'commit');
 }
