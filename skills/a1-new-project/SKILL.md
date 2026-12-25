@@ -137,8 +137,8 @@ Learning store defaults to repo-local `.a1/learnings/`; set `A1_VAULT_ROOT` to u
   If the dir is already a git repo or already has `CLAUDE.md`, detect and skip
   that sub-step respectfully — do not abort the whole run.
 - **Never create a GitHub remote or push automatically.** `git init` is local
-  only. `gh repo create` / first push happen ONLY after explicit user
-  confirmation (outward-facing action — always confirm).
+  only. Repo creation and first push happen ONLY after explicit user confirmation
+  (outward-facing action); a public repo needs its own explicit choice.
 - **Never proceed past Phase 2 until the user confirms the scope.** This is the
   one phase where extra clarification is cheap and being wrong is expensive.
 - **Never hand-write `docs/product/` artifacts.** Phase 3 delegates to

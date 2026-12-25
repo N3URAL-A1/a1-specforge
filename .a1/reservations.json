@@ -3,25 +3,11 @@
     {
       "type": "code_scope",
       "paths": [
-        "skills/a1-new-project/SKILL.md",
-        "skills/a1-new-project/workflows/01-bootstrap.md",
-        "skills/a1-new-project/scripts/github-remote.cjs",
-        "_test-fixtures/a1-ci-audit/parts/63-bootstrap-remote.sh"
-      ],
-      "by": "024-new-project-github-remote",
-      "at": "2026-12-23T18:37:27.477Z",
-      "stage": "started"
-    },
-    {
-      "type": "code_scope",
-      "paths": [
         ".a1/lane-docs.json",
-        ".a1/verify/feature-map.json",
         "README.md",
         "_shared/a1-tools.cjs",
         "_shared/lib/gate-log.cjs",
         "_shared/lib/help-lean.cjs",
-        "_shared/lib/help-merge-check.cjs",
         "_shared/lib/intent-sandbox.cjs",
         "_shared/lib/pr-branch-delete.cjs",
         "_shared/lib/pr-carry.cjs",
@@ -55,16 +41,43 @@
         "_test-fixtures/a1-gates-lint/cases-plugin-paths.sh",
         "_shared/lib/verify-parallel.cjs",
         "_shared/lib/verify-parallel-pool.cjs",
-        "_shared/lib/verify-run.cjs",
         "_test-fixtures/a1-verify-parallel/",
-        "_shared/lib/pr-merge-check.cjs",
         "skills/a1-pr-review/workflows/05-merge.md",
         "_test-fixtures/a1-pr-review/",
         "skills/a1-new-feature/SKILL.md",
         "_shared/push-cadence.md"
       ],
       "by": "066-merge-queue-relief",
-      "at": "2026-12-24T21:09:11.879Z",
+      "at": "2026-12-25T12:44:19.949Z",
+      "stage": "started"
+    },
+    {
+      "type": "code_scope",
+      "paths": [
+        "_shared/bin/outer-sandbox.sh",
+        "_shared/bin/outer-sandbox-prefix.sh",
+        "_shared/bin/outer-sandbox-report.sh",
+        "_shared/bin/outer-sandbox-tools.sh",
+        "_shared/bin/outer-bug-report.cjs",
+        "_shared/bin/outer-tool-check.cjs",
+        "_shared/lib/path-trust.cjs",
+        "_shared/lib/bug-report-file.cjs",
+        "_shared/lib/tool-catalog.cjs",
+        "_shared/lib/pr-bug-extract.cjs",
+        "_shared/lib/pr-tool-run.cjs",
+        "_shared/lib/pr-bug-report.cjs",
+        "_shared/lib/pr-merge-check.cjs",
+        "_shared/lib/verify-run.cjs",
+        "_shared/lib/verify-wrapper.cjs",
+        "_shared/lib/help-verify.cjs",
+        "_shared/lib/help-merge-check.cjs",
+        ".a1/verify/feature-map.json",
+        "_test-fixtures/a1-outer-sandbox/",
+        "_test-fixtures/a1-pr-merge-check/",
+        "_test-fixtures/a1-lib-units/cases/verify-hull-twin.cjs"
+      ],
+      "by": "080-hull-home-tools",
+      "at": "2026-12-25T12:44:27.052Z",
       "stage": "started"
     }
   ]

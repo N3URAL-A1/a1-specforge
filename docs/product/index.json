@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-25T01:11:00.063Z",
+  "generated": "2026-12-25T16:07:25.813Z",
   "project": {
     "id": "a1-specforge",
     "title": "a1-specforge — Roadmap",
@@ -335,11 +335,11 @@
       "id": "024-new-project-github-remote",
       "milestone": "continuous",
       "title": "GitHub remote in a1-new-project bootstrap",
-      "status": "in-flight",
-      "stage": "started",
+      "status": "done",
+      "stage": "done",
       "depends_on": [],
       "started": "2026-12-23",
-      "finished": null,
+      "finished": "2026-12-25",
       "spec_path": "project/a1-specforge/spec/064-new-project-github-remote.md",
       "plan_path": "project/a1-specforge/plans/064-new-project-github-remote-wave-plan.md"
     },
@@ -1020,6 +1020,20 @@
       "finished": null,
       "spec_path": null,
       "plan_path": null
+    },
+    {
+      "id": "080-hull-home-tools",
+      "milestone": "continuous",
+      "title": "Home-folder tools inside the outer sandbox",
+      "status": "planned",
+      "stage": null,
+      "depends_on": [
+        "066-merge-queue-relief"
+      ],
+      "started": null,
+      "finished": null,
+      "spec_path": "project/a1-specforge/spec/065-hull-home-tools.md",
+      "plan_path": "project/a1-specforge/plans/065-hull-home-tools-wave-plan.md"
     }
   ],
   "next": "006-specforge-kritis-profile",

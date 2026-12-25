@@ -20,13 +20,11 @@ mkdir -p "$PROOT"
 if [ -d "$PROOT/.git" ]; then
   echo "→ Already a git repo, skipping git init."
 else
-  git -C "$PROOT" init
-  echo "→ Local git repo initialized."
+  git -C "$PROOT" init -b main && echo "→ Local git repo initialized."
 fi
 ```
 
-**Do NOT** run `gh repo create` or push. A GitHub remote is created ONLY later,
-on explicit user request (see 1f).
+No remote and no push here: the GitHub remote is step 1i. `init -b` needs git 2.28 or newer.
 
 ## 1c. CLAUDE.md from template
 
@@ -68,33 +66,16 @@ echo "→ .claude/ + .a1/ ready."
 This follows the project-scaffold rule: minimum structure is `CLAUDE.md`,
 `.claudeignore`, `.claude/`, `.claude/agent-memory/MEMORY.md`, plus our `.a1/`.
 
-## 1f. GitHub remote — ONLY on explicit confirmation
-
-Do NOT do this by default. If — and only if — the user explicitly asks for a
-remote, confirm once more (this is an outward-facing action), then:
-
-```bash
-# After explicit "yes, create the GitHub repo":
-gh repo create <owner>/<project-slug> --private --source "$PROOT" --remote origin
-git -C "$PROOT" add -A && git -C "$PROOT" commit -m "chore: initial scaffold"
-git -C "$PROOT" push -u origin main
-```
-
-If the user did not ask: stop at the local repo. Mention that a remote can be
-added later.
-
 ## 1g. Optional: constitution
 
-Offer — do not force — the `a1-constitution` skill to define per-project
-behavioral rules:
+Offer — do not force — the `a1-constitution` skill (per-project behavioral rules):
 
 ```
 Do you want to create a constitution now (fixed behavioral rules for this project)?
 It's optional — we can also do it later. [yes / later]
 ```
 
-If yes: invoke `a1-constitution` for this project slug, then return here.
-If later: continue.
+If yes: invoke `a1-constitution` for this project slug, then return here. If later: continue.
 
 ## 1h. CI cost guard
 
@@ -117,10 +98,28 @@ Exit 1 stops Phase 1: show the findings, then fix them or waive them with a reas
 the owner document) before continuing. Exit 2 is a setup error: fix the call. The CI-012 placeholder
 warning does not stop Phase 1.
 
+## 1i. GitHub remote (one question, last step)
+
+```bash
+node <repo>/skills/a1-new-project/scripts/github-remote.cjs check --root "$PROOT"; RC=$?; echo "exit=$RC"
+```
+
+Exit not 0: ask nothing, report the reason, stay local. Exit 0: ask one question (`AskUserQuestion`) that shows gh account, host,
+owner, name, visibility, commit name and email, number of files, and that the first push starts a CI run that fails until the
+placeholder commands are replaced. Choices: private under this account (first), private under another owner (see
+`organisations`), public, stay local. A declined, missing or unavailable answer means local. Run only the confirmed target:
+
+```bash
+node <repo>/skills/a1-new-project/scripts/github-remote.cjs create --root "$PROOT" --host '<host>' --account '<account>' --owner '<owner>' --name '<name>' --visibility '<visibility>'; RC=$?; echo "exit=$RC"
+```
+
+Give this call a Bash limit of 600000 ms. A refused or failed remote step does not stop Phase 1: report reason and text, delete
+nothing, go on. Another target (`repo_exists`, `lookup_failed`, owner not named yet; private or public) is a new confirmation of all fields.
+
 ## Output
 
 A bootstrapped project root with git initialized locally and the minimum
-scaffold in place. Nothing committed unless the user asked for a remote.
+scaffold in place. Nothing committed unless the user confirmed a remote in 1i.
 
 Report what was created vs. skipped, then proceed to **Phase 2 (Scope-Interview)**.
 Do not write any scope/roadmap/backlog files yet.

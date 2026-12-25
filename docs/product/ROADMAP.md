@@ -266,11 +266,11 @@ features:
   - id: 024-new-project-github-remote
     milestone: continuous
     title: "GitHub remote in a1-new-project bootstrap"
-    status: in-flight
-    stage: started
+    status: done
+    stage: done
     depends_on: []
     started: 2026-12-23
-    finished: null
+    finished: 2026-12-25
     spec_path: project/a1-specforge/spec/064-new-project-github-remote.md
     plan_path: project/a1-specforge/plans/064-new-project-github-remote-wave-plan.md
   - id: 024-ux-studio
@@ -826,6 +826,17 @@ features:
     finished: null
     spec_path: null
     plan_path: null
+  - id: 080-hull-home-tools
+    milestone: continuous
+    title: "Home-folder tools inside the outer sandbox"
+    status: planned
+    stage: null
+    depends_on:
+      - 066-merge-queue-relief
+    started: null
+    finished: null
+    spec_path: project/a1-specforge/spec/065-hull-home-tools.md
+    plan_path: project/a1-specforge/plans/065-hull-home-tools-wave-plan.md
 next: 006-specforge-kritis-profile
 ---
 
@@ -912,11 +923,6 @@ None.
 
 ## Changelog
 
-- **2026-12-15** — 046-production-rmtree-guard -> review — stage transition via `product stage`
-- **2026-12-15** — 046-production-rmtree-guard -> verify — stage transition via `product stage`
-- **2026-12-15** — 046-production-rmtree-guard -> merge — stage transition via `product stage`
-- **2026-12-15** — 046-production-rmtree-guard -> origin-cleanup — stage transition via `product stage`
-- **2026-12-15** — 046-production-rmtree-guard -> done — stage transition via `product stage`
 - **2026-12-15** — feature.md created for '058-merge-check-needs-hull-reason' — formal spec/plan attached via `product feature-init`
 - **2026-12-15** — 058-merge-check-needs-hull-reason -> started — stage transition via `product stage`
 - **2026-12-15** — 058-merge-check-needs-hull-reason -> merge — stage transition via `product stage`
@@ -1012,6 +1018,11 @@ None.
 - **2026-12-24** — 065-destructive-test-sandbox-gate -> origin-cleanup — stage transition via `product stage`
 - **2026-12-24** — 065-destructive-test-sandbox-gate -> done — stage transition via `product stage`
 - **2026-12-25** — 070-ci-suite-rebalance: part done, fixtures-rest is split into fixtures-rest and fixtures-rest-b — a run reached the 40 minute limit with every suite green; 81 suites before and after, the new job is part of ci_evidence and of the enforcement needs. Still open in 070: the timings table, a per-suite timeout in CI, the limit of fixtures-snapshot-locale-rest.
+- **2026-12-25** — feature '080-hull-home-tools' added — A host-checked bug report reaches merge-check as ids; a fixed catalog of named tools (read-only or overlay) runs inside the hull
+- **2026-12-25** — feature.md created for '080-hull-home-tools' — formal spec/plan attached via `product feature-init`
+- **2026-12-25** — 024-new-project-github-remote -> merge — stage transition via `product stage`
+- **2026-12-25** — 024-new-project-github-remote -> origin-cleanup — stage transition via `product stage`
+- **2026-12-25** — 024-new-project-github-remote -> done — stage transition via `product stage`
 
 ## Appendix — migrated details
 

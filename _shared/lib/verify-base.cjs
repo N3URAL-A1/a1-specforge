@@ -485,7 +485,9 @@ function settle(first, retry, baseIds, flakyBase) {
   let reason = final.reason;
   if (reason !== null && fresh.length === 0 && baseIds !== null && !never) reason = null;
   if (reason === null && flaky.some((i) => !flakyBase.includes(i))) reason = 'new_flaky';
-  return { ...final, reason, failed_ids: final.failed_ids, flaky_ids: flaky, pre_existing_red_ids: preExisting, retried };
+  // A green retry carries no output of its own: the red first run keeps its (masked, bounded) tail under its own key, or the failing check has no name.
+  const firstRun = retried && first.output_tail ? { first_run_output_tail: first.output_tail } : {};
+  return { ...final, ...firstRun, reason, failed_ids: final.failed_ids, flaky_ids: flaky, pre_existing_red_ids: preExisting, retried };
 }
 
 /** Failing-id set for one finished base command; a base crash, timeout or spawn failure names no red test. */
