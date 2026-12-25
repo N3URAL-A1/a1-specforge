@@ -203,12 +203,13 @@
         "_shared/lib/disposition-store.cjs",
         "_shared/lib/disposition.cjs",
         "_shared/lib/disposition-stale.cjs",
+        "_shared/lib/disposition-fingerprint.cjs",
         "_shared/lib/help-disposition.cjs"
       ],
       "reach": [
         "bash",
         "-c",
-        "out=\"$(node _shared/a1-tools.cjs disposition stale --project \"$TMPDIR\" 2>&1)\"; case \"$out\" in *\\\"action\\\":\\\"stale\\\"*) ;; *) echo \"stale report broken: $out\"; exit 9;; esac; node _shared/a1-tools.cjs disposition add --kind fidelity --fingerprint rule-x:src/a.js:abc123def4567890 --reason probe --by pilot --project \"$TMPDIR\" 2>&1"
+        "out=\"$(node _shared/a1-tools.cjs disposition stale --project \"$TMPDIR\" 2>&1)\"; case \"$out\" in *\\\"action\\\":\\\"stale\\\"*) ;; *) echo \"stale report broken: $out\"; exit 9;; esac; fp=\"$(node _shared/a1-tools.cjs disposition fingerprint --kind other 2>&1)\"; case \"$fp\" in *\"needs --kind config_change\"*) ;; *) echo \"fingerprint command broken: $fp\"; exit 9;; esac; node _shared/a1-tools.cjs disposition add --kind fidelity --fingerprint rule-x:src/a.js:abc123def4567890 --reason probe --by pilot --project \"$TMPDIR\" 2>&1"
       ],
       "expect": {
         "exit": 2,
@@ -577,6 +578,7 @@
       "title": "a1-tools pr",
       "kind": "cli",
       "paths": [
+        "_shared/lib/pr-bug-report.cjs",
         "_shared/lib/pr-ci-evidence.cjs",
         "_shared/lib/pr-findings-evidence.cjs",
         "_shared/lib/pr-findings-merge.cjs",
@@ -1112,6 +1114,9 @@
         "_shared/lib/verify-base.cjs",
         "_shared/lib/verify-check.cjs",
         "_shared/lib/verify-cli.cjs",
+        "_shared/lib/destructive-calls.cjs",
+        "_shared/lib/destructive-scan.cjs",
+        "_shared/lib/destructive-text.cjs",
         "_shared/lib/verify-destructive.cjs",
         "_shared/lib/verify-dispositions.cjs",
         "_shared/lib/verify-feature-map.cjs",
@@ -1119,6 +1124,7 @@
         "_shared/lib/verify-lock.cjs",
         "_shared/lib/verify-map-cli.cjs",
         "_shared/lib/verify-map-derive.cjs",
+        "_shared/lib/verify-parallel.cjs",
         "_shared/lib/verify-red-output.cjs",
         "_shared/lib/verify-reporters.cjs",
         "_shared/lib/verify-reuse.cjs",
@@ -1130,7 +1136,8 @@
         "_shared/lib/verify-affected-map.cjs",
         "_shared/lib/verify-feature-check.cjs",
         "_shared/lib/verify-feature-cli.cjs",
-        "_shared/lib/verify-feature-run.cjs"
+        "_shared/lib/verify-feature-run.cjs",
+        "_shared/lib/verify-parallel-pool.cjs"
       ],
       "reach": [
         "node",

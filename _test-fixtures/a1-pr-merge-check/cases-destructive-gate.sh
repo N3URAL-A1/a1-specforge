@@ -4,7 +4,7 @@
 #
 # The scanner (_shared/lib/destructive-scan.cjs) and the gate function (_shared/lib/verify-destructive.cjs) are proven by
 # check-destructive-scan.cjs (node; the labels DS-C, DS-U, DS-F, DS-X, DG-U, DG-M). This file runs that check inside the suite, maps every
-# PASS/FAIL line of it to ok/bad (label prefix "DG "), and holds the mutant arms W1-m1 to W1-m10 (nh_mutant style: one change in a copy of
+# PASS/FAIL line of it to ok/bad (label prefix "DG "), and holds the mutant arms W1-m1 to W1-m11 (nh_mutant style: one change in a copy of
 # _shared, a needle that does not occur exactly once is a FAIL of the arm, never a silent skip).
 # The check loads the modules through the A1_FX_TOOLS root, so the suite and the mutant arms use the same seam.
 #
@@ -56,13 +56,14 @@ dg_mutant "W1-m7 a blank line keeps the git hand-over" destructive-text.cjs "if 
 dg_mutant "W1-m8 command strings over lines are not followed" destructive-text.cjs "    scanSplitCommands(bare, lang, emit, overdue);" "" "DS-U14" "DS-U14"
 dg_mutant "W1-m9 a joined list is not a command" destructive-calls.cjs " || joinedVariable(code, blanked, lit, byStart)" "" "DS-U15" "DS-U15"
 dg_mutant "W1-m10 a live name that is not UTF-8 is skipped" destructive-scan.cjs "if (badNameHides(ent, bins, exec)) {" "if (false) {" "DS-F12" "DS-F12"
+dg_mutant "W1-m11 every rm call below a git hand-over is skipped" destructive-text.cjs "isGitsOwnRm(codeAbove(lines, i, lang), head.slice(0, m.index))" "handsToGit(codeAbove(lines, i, lang))" "DS-U16" "DS-U16"
 
 # ============================================================================================================================
 # Wave 2: wiring in runVerify, the refusal reason, the preflight `verify destructive-check`, integration and parity cases (FR-002, FR-006,
 # FR-007, FR-010, FR-012). Uses the helpers of run-tests.sh, cases-needs-hull.sh (nh_env, nh_verify_raw), cases-wrapper.sh (mw_base_ok, mw_logs),
 # cases-bootstrap.sh (mb_base, mb_add_wrapper, mb_logs), cases-hull.sh (mh_tools, mh_pr, mh_hook) and the ci_evidence scene (cihook, ce, ran).
 # Every call sets the checker env explicitly (bare: A1_OUTER_SANDBOX unset, hull: =1) through dg_call; a bare `mc` is not allowed here.
-# Labels: DG1..DG15, DG-BARE, DG-HELP, DG-USAGE, P1..P9; mutant arms W2-m0..m7 at the end. Each fixture holds inert payload built by dg_payload
+# Labels: DG1..DG15, DG-BARE, DG-HELP, DG-USAGE, P1..P9; mutant arms W2-m0..m12 at the end. Each fixture holds inert payload built by dg_payload
 # from fragments (PD-9), in a file under tests/ of a fixture repo that nothing sources or executes; the suite there is a one-line `exit 0`.
 # RED-PROOF (Wave 2): see .a1/phases/065-destructive-test-sandbox-gate/evidence/wave-2.md (run against `git archive origin/main`, A1_FX_TOOLS seam).
 # ============================================================================================================================
@@ -102,7 +103,7 @@ dg_call() {
   if [[ -v A1_VERIFY_LOCK_DIR ]]; then had_l=1; old_l="$A1_VERIFY_LOCK_DIR"; fi
   if [[ -v A1_VERIFY_SPAWN_LOG ]]; then had_s=1; old_s="$A1_VERIFY_SPAWN_LOG"; fi
   export A1_VERIFY_SPAWN_LOG="$DG_SPAWN" A1_VERIFY_LOCK_DIR="${DG_LOCK_OVERRIDE:-$DG_LOCK}"   # DG_LOCK_OVERRIDE: a case that needs a lock dir of its own (DG1b)
-  NODE_OPTIONS="${NODE_OPTIONS:-} --require=$REPO_ROOT/_test-fixtures/a1-pr-merge-check/mkdtemp-log.cjs" A1_FX_MKDTEMP_LOG="$DG_MKDTEMP" nh_env "$mode" "$@"; local rc=$?
+  NODE_OPTIONS="${NODE_OPTIONS:-} --require=\"$REPO_ROOT/_test-fixtures/a1-pr-merge-check/mkdtemp-log.cjs\"" A1_FX_MKDTEMP_LOG="$DG_MKDTEMP" nh_env "$mode" "$@"; local rc=$?
   if (( had_l )); then export A1_VERIFY_LOCK_DIR="$old_l"; else unset A1_VERIFY_LOCK_DIR; fi
   if (( had_s )); then export A1_VERIFY_SPAWN_LOG="$old_s"; else unset A1_VERIFY_SPAWN_LOG; fi
   return "$rc"
@@ -309,6 +310,52 @@ dg_case_15d() { # --base scans the commit, the probe starts the live file: that 
   unset A1_FX_DG_PROBE
 }
 dg_case_15d
+# A required hull covers the commands, not the probe: it starts the project script bare. The hull is the recording stub of cases-hull.sh.
+dg_h_probe_hull() { # BASE_HOOK: the hull is required; DG_HULL_PROBE=bad puts unguarded text into the probed script itself
+  dg_put_probe "$1"; dg_put_good "$1"
+  printf '{"outer_sandbox":{"required":true},"commands":[{"id":"unit-bash32","argv":["./tests/run.sh"]}]}\n' > "$1/.a1/verify.json"
+  if [[ "$DG_HULL_PROBE" = bad ]]; then dg_payload rm-rf-var >> "$1/tests/run.sh"; fi
+}
+dg_case_15e() {
+  local keep="$TOOLS"
+  export A1_FX_DG_PROBE="$WORK/dg-probe-hull" A1_FX_HULL_LOG="$WORK/dg-hull-log"; : > "$A1_FX_DG_PROBE"; : > "$A1_FX_HULL_LOG"
+  mh_tools "$(dirname "$keep")"
+  DG_HULL_PROBE=bad BASE_HOOK=dg_h_probe_hull new_pr dg15e 0 0; dg_vr bare --base main --no-cache
+  expect "DG15e required hull, unguarded probed script: exit 2, destructive_tests_bare, not probed" "2|destructive_tests_bare|0" "$RC|$(js 'j.error')|$(dg_probes)"
+  : > "$A1_FX_DG_PROBE"; DG_HULL_PROBE=good BASE_HOOK=dg_h_probe_hull new_pr dg15e2 0 0; dg_vr bare --base main --no-cache
+  expect "DG15e2 required hull, guarded probed script: probed once and the run passes" "0|1" "$RC|$(dg_probes)"
+  TOOLS="$keep"; unset A1_FX_DG_PROBE A1_FX_HULL_LOG
+}
+dg_case_15e
+dg_case_15f() { # the probed script sources test files: on a dirty tree the live test files are judged too
+  export A1_FX_DG_PROBE="$WORK/dg-probe-dirty"; : > "$A1_FX_DG_PROBE"
+  BASE_HOOK=dg_h_probe_good new_pr dg15f 0 0
+  dg_put_bad "$P" # uncommitted: the scanned commit is clean, the probed script is unchanged
+  dg_vr bare --base main --no-cache
+  expect "DG15f dirty tree, unguarded live lib beside the probed script: exit 2, destructive_tests_bare, not probed" "2|destructive_tests_bare|0|yes" "$RC|$(js 'j.error')|$(dg_probes)|$(dg_msg | grep -qF 'tests/lib.sh:' && echo yes || echo no)"
+  unset A1_FX_DG_PROBE
+}
+dg_case_15f
+dg_case_15g() { # the same with a required hull on every command: the gate is inactive, the probe still starts bare
+  local keep="$TOOLS"
+  export A1_FX_DG_PROBE="$WORK/dg-probe-hull-dirty" A1_FX_HULL_LOG="$WORK/dg-hull-log-dirty"; : > "$A1_FX_DG_PROBE"; : > "$A1_FX_HULL_LOG"
+  mh_tools "$(dirname "$keep")"
+  DG_HULL_PROBE=good BASE_HOOK=dg_h_probe_hull new_pr dg15g 0 0
+  dg_put_bad "$P" # uncommitted
+  dg_vr bare --base main --no-cache
+  expect "DG15g required hull, good probed script, uncommitted unguarded lib: exit 2, destructive_tests_bare, not probed" "2|destructive_tests_bare|0|yes" "$RC|$(js 'j.error')|$(dg_probes)|$(dg_msg | grep -qF 'tests/lib.sh:' && echo yes || echo no)"
+  TOOLS="$keep"; unset A1_FX_DG_PROBE A1_FX_HULL_LOG
+}
+dg_case_15g
+dg_case_15h() { # the only change of the tree is below .a1/: it is dirty for the probe all the same
+  export A1_FX_DG_PROBE="$WORK/dg-probe-a1"; : > "$A1_FX_DG_PROBE"
+  BASE_HOOK=dg_h_probe_good new_pr dg15h 0 0
+  dg_put_bad "$P/.a1"
+  dg_vr bare --base main --no-cache
+  expect "DG15h the only change is an unguarded lib below .a1/: exit 2, destructive_tests_bare, not probed" "2|destructive_tests_bare|0|yes" "$RC|$(js 'j.error')|$(dg_probes)|$(dg_msg | grep -qF '.a1/tests/lib.sh:' && echo yes || echo no)"
+  unset A1_FX_DG_PROBE
+}
+dg_case_15h
 
 # DG-BARE: the gate has ONE bare-ness decision; the fallback copy in verify-destructive.cjs equals the real isBareRun on every arm
 dg_case_bare() {
@@ -422,7 +469,7 @@ dg_case_p10() { # an earlier assert stops the prelude: with green CI the real me
 }
 dg_case_p10
 
-# ---------- mutant arms W2-m0..m6 (a copy of _shared with the named change; every named label must report FAIL there) ----------
+# ---------- mutant arms W2-m0..m12 (a copy of _shared with the named change; every named label must report FAIL there) ----------
 # dg_mutant2 <name> <file under _shared/lib> <case fn> <needle> <replacement> [<needle> <replacement> ...] -- <label>...
 dg_mutant2() {
   local name="$1" file="$2" fn="$3" mdir out label; shift 3
@@ -442,6 +489,9 @@ dg_arm_m5() { dg_case_p4; }
 dg_arm_m7() { dg_case_13; }
 dg_arm_m8() { dg_case_15; }
 dg_arm_m9() { dg_case_15d; }
+dg_arm_m10() { dg_case_15e; }
+dg_arm_m11() { dg_case_15f; dg_case_15g; }
+dg_arm_m12() { dg_case_15h; }
 DG_REFUSE_LINE="if (destructive.refuse) throw new VerifyError(destructive.reason, destructive.message.slice(destructive.reason.length + 2));"
 # m0: the gate call removed (the byte-identical reference): the refusal cases must go red
 dg_mutant2 "W2-m0 gate call removed from runVerify" verify-run.cjs dg_arm_12 "$DG_GATE_CALL" 'const destructive = { active: false, refuse: false };' -- DG1 DG2
@@ -454,6 +504,9 @@ dg_mutant2 "W2-m5 preflight never asks ciDecision (--pr ignored)" verify-cli.cjs
 dg_mutant2 "W2-m7 a git failure is not told apart from no repository" verify-destructive.cjs dg_arm_m7 "if (state.cause) return {" "if (false) return {" -- DG13d
 dg_mutant2 "W2-m8 the gate is not asked before the -bash32 probe" verify-host.cjs dg_arm_m8 "host.beforeProbe(key);" "" -- DG15
 dg_mutant2 "W2-m9 the live file of a probe is not judged" verify-destructive.cjs dg_arm_m9 "if (live.findings.length + live.unscannable.length === 0) return;" "return;" -- DG15d
+dg_mutant2 "W2-m10 the probe of a hulled run is not judged" verify-destructive.cjs dg_arm_m10 "if (process.env[OUTER_SANDBOX_ENV] === '1') return;" "if (process.env[OUTER_SANDBOX_ENV] === '1' || !d.active) return;" -- DG15e
+dg_mutant2 "W2-m11 a dirty live tree is not judged before a probe" verify-destructive.cjs dg_arm_m11 "if (!liveTreeRead && statusPaths(project).length > 0) judge(" "if (false) judge(" -- DG15f DG15g
+dg_mutant2 "W2-m12 a change below .a1/ does not count as dirty" verify-destructive.cjs dg_arm_m12 "statusPaths(project).length > 0" "statusPaths(project).some((p) => !p.startsWith('.a1/'))" -- DG15h
 dg_mutant "W2-m6 scanner spawns a shell" destructive-scan.cjs "const r = spawnSync('git', ['-C', project, 'ls-files'" "spawnSync('sh', ['-c', 'true']); const r = spawnSync('git', ['-C', project, 'ls-files'" "DS-X" "DS-X"
 
 . "$(dirname "${BASH_SOURCE[0]}")/cases-destructive-doc.sh"

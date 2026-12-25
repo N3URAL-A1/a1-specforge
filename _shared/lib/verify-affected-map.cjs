@@ -2,7 +2,7 @@
 
 // Generator and checker of the `affected` map in `.a1/verify.json` (spec 027 slice 2, FR-006, D5/D6).
 //   verify affected-map --traces <dir> [--allow-red <id,...>]   map from `bin/affected-trace.sh` output (prints, writes nothing)
-//   verify affected-map --check                                 dead keys and unknown selectors (D6)
+//   verify affected-map --check                                 dead keys, unknown selectors, commands no selector matches (D6)
 //   verify affected-map --list-ids                              the plan command ids, one per line
 // Also the strace line parser that `bin/affected-trace.sh` pipes into (`node verify-affected-map.cjs --parse-trace <root>`).
 // Exit 0 ok / 1 trace_missing, trace_red, findings / 2 usage, bad config.
@@ -56,6 +56,19 @@ function joinSplit(pid, rest, state) {
   return head === undefined ? null : head + rs[1];
 }
 
+// What strace prints after "= ": a number with its -y annotation and errno text, or "?". strace pads short lines before the "=".
+const RETURN_RE = /^(?:-?\d+(?:<.*>)?(?:\([a-z]+\))?(?: E[A-Z0-9]+ \(.*\)| \(.*\))?|\?.*)\s*$/;
+// mount file system types without a source file: the first argument is a device name, not a path.
+const NO_SOURCE_MOUNT = /^(?:NULL|"(?:[^"\\]|\\.)*"), (?="(?:[^"\\]|\\.)*", "(?:tmpfs|proc|sysfs|devpts|mqueue)")/;
+
+/** Splits the text behind `name(` at the last `) = <return value>`; a ") = " inside a path is not followed by a return value to the end. */
+function splitReturn(tail) {
+  let found = null;
+  for (const m of tail.matchAll(/\) += /g)) if (RETURN_RE.test(tail.slice(m.index + m[0].length))) found = m;
+  if (found === null) return { args: tail, result: null };
+  return { args: tail.slice(0, found.index), result: tail.slice(found.index + found[0].length) };
+}
+
 /**
  * Parses one `strace -f -y -e trace=%file,fchdir` line (D5, Depth Pass answer 3). Pure apart from `state`.
  * @param {string} line one strace line
@@ -72,9 +85,8 @@ function parseTraceLine(line, state, root) {
   const cm = /^([a-z_0-9]+)\((.*)$/s.exec(rest);
   if (!cm) return null;
   const [, name, tail] = cm;
-  const at = tail.lastIndexOf(') = ');
-  const args = at < 0 ? tail : tail.slice(0, at);
-  const ret = at < 0 ? null : /^(-?\d+)(?:<(.*?)>)?(?:\s|$)/.exec(tail.slice(at + 4));
+  const { args, result } = splitReturn(tail);
+  const ret = result === null ? null : /^(-?\d+)(?:<(.*?)>)?(?:\s|$)/.exec(result);
   const okRet = ret !== null && !ret[1].startsWith('-');
   if (name === 'fchdir') {
     const fm = /^\d+<(.*)>$/.exec(args);
@@ -82,7 +94,8 @@ function parseTraceLine(line, state, root) {
     return null;
   }
   const dm = /^(AT_FDCWD|\d+)(?:<([^>]*)>)?, /.exec(args);
-  const body = dm ? args.slice(dm[0].length) : args;
+  const rest1 = dm ? args.slice(dm[0].length) : args;
+  const body = name === 'mount' ? rest1.replace(NO_SOURCE_MOUNT, '') : rest1;
   if (dm && dm[1] === 'AT_FDCWD' && dm[2] && dm[2].startsWith('/')) state.set(pid, dm[2]);
   const sm = /^"((?:[^"\\]|\\.)*)"(\.\.\.)?/s.exec(body);
   if (!sm || sm[2]) return null;
@@ -194,12 +207,14 @@ function buildMap({ readSets, planIds, trackedFiles, alwaysIds = [] }) {
 }
 
 /**
- * Staleness findings (D6): a key with no tracked file under it, a selector that matches no plan command.
+ * Staleness findings (D6): a key with no tracked file under it, a selector that matches no plan command, and a plan
+ * command that no `affected` and no `smoke` selector matches (no subset run can choose it;
+ * only a full run does). A command that reads nothing but keys every command reads is in no selector of a built map: add it to `smoke`.
  * @param {string} project repo root (unused for IO; the config and files are passed in)
  * @param {object} cfg parsed .a1/verify.json
  * @param {string[]} planIds
  * @param {string[]} trackedFiles
- * @returns {{findings: Array<{rule: 'dead_key'|'unknown_selector', key?: string, selector?: string}>}}
+ * @returns {{findings: Array<{rule: 'dead_key'|'unknown_selector'|'unmapped_command', key?: string, selector?: string, id?: string}>}}
  * @throws {VerifyError} bad_config when `affected`/`smoke` violate D4
  */
 function checkMap(project, cfg, planIds, trackedFiles) {
@@ -211,6 +226,8 @@ function checkMap(project, cfg, planIds, trackedFiles) {
     for (const s of sels) if (!planIds.some((id) => selectorMatches(s, id))) findings.push({ rule: 'unknown_selector', key, selector: s });
   }
   for (const s of v.smoke) if (!planIds.some((id) => selectorMatches(s, id))) findings.push({ rule: 'unknown_selector', key: 'smoke', selector: s });
+  const all = v.keys.flatMap(([, sels]) => sels).concat(v.smoke);
+  for (const id of planIds) if (!all.some((s) => selectorMatches(s, id))) findings.push({ rule: 'unmapped_command', id });
   return { findings };
 }
 

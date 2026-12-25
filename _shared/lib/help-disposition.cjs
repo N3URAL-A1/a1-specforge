@@ -38,6 +38,19 @@ const DISPOSITION_HELP = `  a1-tools disposition add --kind <fidelity|skip_incre
                   unevaluated = not provable (dirty tracked file, scan limit, scan_failed when a tree or attribute set cannot be read,
                   unresolved base, verify-config with differing trees and another fingerprint: needs_verify_run, class_sweep,
                   skip_increase, link_not_clearable when the guarded file or .a1 is a symlink, gitlink or submodule in HEAD, a name variant is linked, or more than 20000 variants exist). Never writes, not even .git/index. It never retires anything: retire is
-                  a separate call. Exit 0 report / 2 usage or invalid store.`;
+                  a separate call. Exit 0 report / 2 usage or invalid store.
+  a1-tools disposition fingerprint --kind config_change [--base <ref>] [--project <dir>]
+                  Read-only, no suite runs, no git status, no filter, no lazy fetch: one JSON line with the fingerprint of the .a1/verify.json
+                  change between the merge-base and the committed HEAD, chosen by the same functions as the suite run of \`pr merge-check\`
+                  (config_changed.fingerprint): {ok, kind, file, base_ref, merge_base, head, changed, fields, fingerprint, inputs, dirty,
+                  dirty_files}. --base (default origin/main) must be the PR's base branch: the fingerprint covers the head content and does
+                  not bind the base. The reviewer runs the command himself and reads the diff merge_base..head of inputs[]. The value is
+                  the one of the local suite run: with ci_evidence merge-check may report no config change.
+                  No change: changed false, fingerprint null. dirty true (with a hint): a file of inputs[] differs from HEAD in the index
+                  or in its raw bytes (autocrlf or a clean filter can cause that too) and the value covers the committed state only.
+                  Only this fingerprint: suite_removed, fidelity-config and probes-config come with the full merge-check report; a
+                  wrapper_files fingerprint is reported by merge-check before the first spawn.
+                  Exit 0 with a report; exit 2 on usage, a --project that is not the top level of its work tree, an unresolved base,
+                  a missing object (partial clone) or a config merge-check would refuse.`;
 
 module.exports = { DISPOSITION_HELP };
