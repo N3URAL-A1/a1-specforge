@@ -197,6 +197,18 @@ t('EV-SUSPECT', () => {
   assert.strictEqual(verdict(p.repo, p.head), 'full:repo_state_suspect:not_configured');
 });
 
+// Red when readCiEvidence() reads with `cat-file blob <sha>:<path>` again.
+t('EV-REGULAR-ONLY', () => { // the file is read as a regular file only, on both sides
+  const linked = { path: CONFIG, mode: '120000', content: textOf(EVIDENCE) };
+  const p = configuredPr('ev-linked-head');
+  assert.strictEqual(verdict(p.repo, p.head), SAME_DOCS);
+  const head = R.commitState(p.repo, p.base, [linked, docsEdit()]).commit;
+  assert.strictEqual(lane(p.repo, head).doc.ci_evidence, 'not_configured', 'entry on the head');
+  const both = R.baseRepo('ev-linked-base', [...BASE_FILES, linked]);
+  const next = R.commitState(both.repo, both.base, [docsEdit()]).commit;
+  assert.strictEqual(lane(both.repo, next).doc.ci_evidence, 'not_configured', 'entry on both sides');
+});
+
 t('EV-UNFETCHED', () => {
   const p = configuredPr('ev-unfetched');
   assert.strictEqual(verdict(p.repo, p.head), SAME_DOCS);

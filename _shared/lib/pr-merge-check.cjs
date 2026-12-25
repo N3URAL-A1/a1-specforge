@@ -21,6 +21,7 @@ const { emitExit } = require('./emit-exit.cjs');
 const { VerifyError, runVerify, resolveCommands, gitSource } = require('./verify-run.cjs');
 const hostLib = require('./verify-host.cjs');
 const vb = require('./verify-base.cjs');
+const { configTextAt } = require('./verify-config-file.cjs');
 const { resolveMergeBase, flakyBaseGrown } = vb;
 const { pendingOrOverturned, reviewIntegrity, retiredBetween, entriesAt, DispositionError } = require('./disposition-store.cjs');
 const G = require('./pr-merge-guards.cjs');
@@ -161,8 +162,8 @@ const NEEDS_HULL_REASON = 'needs_hull';
 const NEEDS_HULL_HINT = 'the suite refused to run outside a sandbox (exit 98): start pr merge-check inside the outer-sandbox hull, e.g. A1_OUTER_GH=1 A1_OUTER_NETWORK=1 bash <a1-specforge>/_shared/bin/outer-sandbox.sh <worktree> --ro-path <a1-specforge> -- node <a1-specforge>/_shared/a1-tools.cjs pr merge-check --pr <n>; own, reviewed code only (A1_OUTER_GH=1 exposes the gh token to the suites)';
 /** Reasons from a flaky_base change: the head's .a1/verify.json lists ids the base's did not. */
 function flakyBaseReasons(project, baseSha) {
-  const baseText = vb.gitPinned(project, ['show', `${baseSha}:.a1/verify.json`]);
-  const headText = vb.gitPinned(project, ['show', 'HEAD:.a1/verify.json']); // the committed head, never the working tree
+  const baseText = configTextAt(project, baseSha);
+  const headText = configTextAt(project, 'HEAD'); // the committed head, never the working tree
   return flakyBaseGrown(baseText, headText).map((id) => ({ reason: 'flaky_base_grown', id }));
 }
 
@@ -234,24 +235,24 @@ function headPlanCounts(project, rawCfg) {
 /** ci_evidence path (no local run): hint naming the host-specific ids of the committed head plan; [] when none or unreadable. */
 function ciHostHints(project) {
   let cfg = null;
-  try { cfg = vb.parseVerifyJson(vb.gitPinned(project, ['show', 'HEAD:.a1/verify.json']), 'head'); } catch (_e) { return []; }
+  try { cfg = vb.parseVerifyJson(configTextAt(project, 'HEAD'), 'head'); } catch (_e) { return []; }
   return hostLib.ciSkipHints(hostLib.hostSpecificIds(cfg));
 }
 
 /** The CI-evidence decision: head config from HEAD, base config from the tip of the base ref; no shortcut under a gh override. */
 function ciDecision(opts, baseRef, baseSha) {
   if (opts.noCiEvidence) return { used: false, why: 'disabled_by_flag', checks: [], reasons: [] }; // the forced local run never parses ci_evidence
-  const raw = vb.parseVerifyJson(vb.gitPinned(opts.project, ['show', 'HEAD:.a1/verify.json']), 'head'); // the committed head, never the working tree
+  const raw = vb.parseVerifyJson(configTextAt(opts.project, 'HEAD'), 'head'); // the committed head, never the working tree
   const evidence = CE.parseCiEvidence(raw);
   let baseEvidence;
   let baseCfg = null;
   let baseUnreadable = false;
   if (evidence !== null) {
-    const baseText = vb.gitPinned(opts.project, ['show', `${baseRef}:.a1/verify.json`]);
+    const baseText = configTextAt(opts.project, baseRef); // outside the try: a refused entry stops the check, a parse error does not
     try { const b = baseText === null ? null : vb.parseVerifyJson(baseText, 'base'); baseEvidence = b && typeof b === 'object' ? b.ci_evidence : undefined; } catch (_e) { baseUnreadable = true; }
   }
   if (evidence !== null && !baseUnreadable) { // the wrapper that judges the run is the MERGE-BASE one (not the tip of the base ref)
-    const mbText = vb.gitPinned(opts.project, ['show', `${baseSha}:.a1/verify.json`]);
+    const mbText = configTextAt(opts.project, baseSha);
     try { baseCfg = mbText === null ? null : vb.parseVerifyJson(mbText, 'base'); } catch (_e) { baseUnreadable = true; }
   }
   return CE.decide({

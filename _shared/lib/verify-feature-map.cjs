@@ -20,6 +20,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { VerifyError } = require('./verify-base.cjs');
 const { MAX_TIMEOUT_MS } = require('./verify-run.cjs');
+const { configOnDisk } = require('./verify-config-file.cjs');
 
 const SCHEMA_VERSION = 1;
 const DEFAULT_MAP_PATH = '.a1/verify/feature-map.json';
@@ -27,7 +28,6 @@ const KINDS = Object.freeze(['cli']);
 const FEATURE_VERIFY_MODES = Object.freeze(['warn', 'block']);
 const DEFAULT_FEATURE_VERIFY = 'warn';
 const MAX_MAP_BYTES = 1024 * 1024;
-const MAX_CONFIG_BYTES = 1024 * 1024;
 const MAX_FEATURES = 1000;
 const MAX_LIST_ITEMS = 200;
 const MAX_STRING = 4096;
@@ -154,15 +154,8 @@ function readFeatureConfig(cfg) {
 
 /** Parsed `.a1/verify.json` of a project (null = none); size-capped; malformed content throws `bad_config`. */
 function readProjectConfig(project) {
-  const file = path.join(project, '.a1', 'verify.json');
-  let st;
-  try { st = fs.statSync(file); } catch (_e) { return null; }
-  if (!st.isFile() || st.size > MAX_CONFIG_BYTES) throw new VerifyError('bad_config', '.a1/verify.json is not a readable regular file under 1 MiB');
-  let cfg;
-  try { cfg = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) {
-    throw new VerifyError('bad_config', `.a1/verify.json is not valid JSON: ${e.message}`);
-  }
-  if (!isObj(cfg)) throw new VerifyError('bad_config', '.a1/verify.json must be an object');
+  const cfg = configOnDisk(project);
+  if (cfg !== null && !isObj(cfg)) throw new VerifyError('bad_config', '.a1/verify.json must be an object');
   return cfg;
 }
 
