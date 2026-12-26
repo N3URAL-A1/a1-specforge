@@ -3,28 +3,26 @@
 # Not named run*.sh on purpose: .a1/verify.json expands `each: _test-fixtures/*/run*.sh`.
 #
 # Red-making changes, each seen red:
-#   judgedFilesChange: an unjudgeable base ends the run          -> 1-5, 8, 9, 9c, 11, 12a-12g, 13b, 14b, 14c, 15
-#   judgedFilesChange: an empty diff returns no change           -> 8
+#   judgedFilesChange: an unjudgeable base ends the run          -> 1-5, 8, 9, 9c, 11, 12a-12l, 13b, 14-15, 18-25c, 27b, 27c
+#   judgedFilesChange: an empty diff returns no change           -> 8 (seen with the code of e4216e0)
 #   judgedFilesChange: an unjudgeable HEAD is stepped over       -> 6, 6b, 9b, 9d, 9e (and GE21)
-#   judgedFilesChange: the ordinary value is used for this case  -> 13b and most of this file
-#   judgedFilesChange and reachedAtBase: any error is a verdict  -> 10b (the first of the two alone)
+#   judgedFilesChange: any error is a verdict                    -> 10b
 #   runVerify: no assertHeadGuards                               -> 7b
-#   unjudgedBaseText: no head entries and no changed entries     -> 5, 5e, 11, 12b-12e
-#   unjudgedBaseText: no declared list                           -> 12h
-#   unjudgedBaseText: no base binding                            -> 14c, 15
-#   unjudgedBaseText: the base commit id instead of its content  -> 14
-#   unjudgedBaseText: the dispositions file is left out          -> 11
-#   baseBinding: nothing from the base walk                      -> 14c, 15
-#   baseBinding: declared paths instead of the whole tree        -> 15
+#   runVerify: the base branch is not passed on                  -> 24
+#   unjudgedBaseText: the merge-base is not bound                -> 14e
+#   unjudgedBaseText: the tip of the base branch is not bound    -> 14d, 24
+#   unjudgedBaseText: HEAD is not bound                          -> 5, 5b, 5e, 11, 12a-12i, 12k, 12l, 20b, 21b, 22b, 23b, 25c, 27b, 27c
+#   unjudgedBaseText: a guarded approval file is left out        -> 11, 20-22c
+#   headWithoutApproval: a link counts as the approval file      -> 12k
+#   headWithoutApproval: the approval file is bound              -> 1b, 2b, 3b, 4b, 5d, 12j, 23, 23d, 25b, 27
+#   headWithoutApproval: the file at the git root is meant       -> 27, 27b
+#   headWithoutApproval: runs of blanks are folded               -> 12l
+#   the code of e4216e0 (run before the change)                  -> 8, 12a, 12h, 12i, 12k, 12l, 14, 14d, 18-22c, 23b, 23c, 24, 24b, 25, 25c, 27b, 27c
 #   BUDGET.entries without a limit                               -> 9, 9b
 #   GIT_OUTPUT_MAX_BYTES raised                                  -> 9c, 9d
-#   covers: no guarded entry counts                              -> 20, 20c, 21, 21c, 22, 22c
 #   covers: only the file itself counts                          -> 21, 21c
-#   judgedFilesChange: the whole base tree is called content     -> 19
 #   listRecords: a listing may end inside an entry               -> 16
 #   listTree: a deep listing keeps every entry                   -> 9f, 17
-#   judgedFilesChange: an exactly named base is called whole     -> 18
-#   wrapperFilesRecord: the blocked case counts as approved      -> 20b, 21b, 22b (and 11)
 
 gb_cfg() { printf '{"wrapper":{"dir":"bin","argv":["{wrapper_dir}/wrap"],"guard_paths":[%s]},"commands":[%s]}' "$1" "$CMD_A"; } # gb_cfg <guard_paths items>
 GB_CFG="$(gb_cfg '"lib"')"
@@ -81,32 +79,61 @@ check "GB7b base unjudged, case 7b: an added guard path that cannot be judged at
 
 gb_linkdir() { mkdir -p "$P/real"; printf 'w\n' > "$P/real/w"; ln -s real "$P/d"; }
 gb_setup gb8 gb_linkdir "$(gb_cfg '"d/w"')"; rm "$P/d"; gb_commit "remove the folder link"; vrun "$P" --base main
-check "GB8 base unjudged, case 8: red also when no listed path differs" 1 "$GB_Q+\"/\"+j.wrapper_files.paths.length" "$GB_RED/0"
+check "GB8 base unjudged, case 8: red, and the removed folder link is listed" 1 "$GB_Q+\"/\"+j.wrapper_files.paths" "$GB_RED/d"
 
 gb_setup gb11 gb_abs "$(gb_cfg '"lib",".a1/dispositions.json"')"; gb_repair; vrun "$P" --base main
 wdisp "$(js 'j.wrapper_files.fingerprint')"; vrun "$P" --base main
 check "GB11 base unjudged, case 11: a guarded dispositions file counts every change, the approval entry too" 1 "$GB_Q" "$GB_RED"
 
 # ---------- what the message of the run says about an approval ----------
-gb_says() { # gb_says <label>: the last run's message as none|this_base|content, one word per ending it holds
+gb_says() { # gb_says <label> <want>: the last run's message as none|exact, one word per ending it holds, and the record's approval field
   local out=""
   [[ "$ERR" == *"No approval is possible: a guarded path covers .a1/dispositions.json"*"no way through an approval"* ]] && out="$out none"
-  [[ "$ERR" == *"only for this state of the base branch"*"issued again after every change"* ]] && out="$out this_base"
-  [[ "$ERR" == *"approval for exactly this content lets the run pass"* ]] && out="$out content"
+  [[ "$ERR" == *"exactly this state of the pull request and of the base branch"*"after any further change on either side it no longer applies and a new one is needed"* ]] && out="$out exact"
   [[ "$ERR" != *"lets the run pass"* ]] || out="$out hint"
-  ge_is "$1" "$2" "${out# }"
+  ge_is "$1" "$2" "${out# }/$(js 'j.wrapper_files.approval')"
 }
 gb_setup gb18 gb_abs; gb_repair; vrun "$P" --base main
-gb_says "GB18 base unjudged, case 18: content named exactly" "content hint"
+gb_says "GB18 base unjudged, case 18: the message says what an approval covers" "exact hint/exact"
 gb_setup gb19 gb_many; gb_repair; vrun "$P" --base main
-gb_says "GB19 base unjudged, case 19: the whole base tree is bound" "this_base hint"
+gb_says "GB19 base unjudged, case 19: the same message when the limits are used up" "exact hint/exact"
+
+# ---------- an approval holds for one state of the pull request and of the base branch ----------
+GB_PASS="pass/null/unjudged/true"
+gb_approved() { gb_setup "$1" "${2:-gb_abs}" "${3:-$GB_CFG}"; gb_repair; vrun "$P" --base main; wdisp "$(js 'j.wrapper_files.fingerprint')"; vrun "$P" --base main; } # gb_approved <label> [hook] [config]
+gb_on_main() { local at; at="$(g "$P" rev-parse --abbrev-ref HEAD)"; g "$P" checkout -q main; printf '%s\n' "$1" > "$P/elsewhere"; gb_commit "main: $1"; g "$P" checkout -q "$at"; } # gb_on_main <text>
+gb_approved gb23
+check "GB23 control: base unjudged, case 23: the approved state passes" 0 "$GB_Q" "$GB_PASS"
+printf 'more\n' >> "$P/README.md"; gb_commit "a file no guarded path names"; vrun "$P" --base main
+check "GB23b base unjudged, case 23b: any further change in the pull request ends the approval" 1 "$GB_Q" "$GB_RED"
+gb_says "GB23c base unjudged, case 23c: the message says why a new approval is needed" "exact hint/exact"
+wdisp "$(js 'j.wrapper_files.fingerprint')"; vrun "$P" --base main
+check "GB23d base unjudged, case 23d: a new approval for the new state passes" 0 "$GB_Q" "$GB_PASS"
+
+gb_approved gb24; gb_on_main one; vrun "$P" --base main
+check "GB24 base unjudged, case 24: a change on the base branch ends the approval before it is merged" 1 "$GB_Q" "$GB_RED"
+g "$P" merge -q --no-edit main; vrun "$P" --base main
+check "GB24b base unjudged, case 24b: and after it is merged into the pull request" 1 "$GB_Q" "$GB_RED"
+
+gb_behind() { gb_abs; mkdir -p "$P/impl"; printf '0\n' > "$P/impl/x"; ln -s ../impl/x "$P/lib/t"; }
+gb_setup gb25 gb_behind; g "$P" rm -q lib/a lib/t; printf '1\n' > "$P/impl/x"; gb_commit "remove the links, change what one named"; vrun "$P" --base main
+check "GB25 base unjudged, case 25: a file guarded only through the base is listed" 1 "$GB_Q+\"/\"+j.wrapper_files.paths" "$GB_RED/impl/x,lib/a,lib/t"
+wdisp "$(js 'j.wrapper_files.fingerprint')"; vrun "$P" --base main
+check "GB25b control: base unjudged, case 25b: the approved state passes" 0 "$GB_Q" "$GB_PASS"
+printf '2\n' > "$P/impl/x"; gb_commit "change it again"; vrun "$P" --base main
+check "GB25c base unjudged, case 25c: a later change of that file ends the approval" 1 "$GB_Q" "$GB_RED"
+
+# control: a base that can be judged keeps its rule, an approval covers the guarded files only
+gb_setup gb26 gb_ok; printf 'other\n' > "$P/lib/w"; gb_commit "change a guarded file"; vrun "$P" --base main; wdisp "$(js 'j.wrapper_files.fingerprint')"
+printf 'more\n' >> "$P/README.md"; gb_commit "a file no guarded path names"; gb_on_main one; vrun "$P" --base main
+check "GB26 control: base judged, case 26: changes outside the guarded files keep the approval" 0 "$GB_Q" "pass/null/judged/true"
 
 gb_blocked() { # gb_blocked <case> <guard_paths items> <what>: red with a committed upheld disposition, the message gives no approval hint
   gb_setup "gb$1" "${4:-gb_abs}" "$(gb_cfg "$2")"; g "$P" rm -q lib/a; gb_commit "remove the link"; vrun "$P" --base main
-  gb_says "GB$1 base unjudged, case $1: no approval is possible, $3" "none"
+  gb_says "GB$1 base unjudged, case $1: no approval is possible, $3" "none/none"
   wdisp "$(js 'j.wrapper_files.fingerprint')"; vrun "$P" --base main
   check "GB${1}b base unjudged, case ${1}b: red with an upheld disposition, $3" 1 "$GB_Q" "$GB_RED"
-  gb_says "GB${1}c base unjudged, case ${1}c: still no approval hint, $3" "none"
+  gb_says "GB${1}c base unjudged, case ${1}c: still no approval hint, $3" "none/none"
 }
 gb_to_store() { gb_abs; ln -s ../.a1/dispositions.json "$P/lib/d"; }
 gb_blocked 20 '"lib",".a1/dispositions.json"' "the file itself"
@@ -114,13 +141,13 @@ gb_blocked 21 '"lib",".a1/"' "a folder above it"
 gb_blocked 22 '"lib"' "a link to it" gb_to_store
 
 # ---------- module: what the value binds ----------
-gb_judge() { # gb_judge <what: state|fp> <project> <base> <head> <guard paths of base> [guard paths of HEAD]
+gb_judge() { # gb_judge <what: state|fp> <project> <base> <head> <guard paths of base> [guard paths of HEAD] [tip of the base branch]
   node --max-old-space-size=512 -e '
     const W = require(process.argv[1] + "/_shared/lib/verify-wrapper.cjs");
-    const [what, project, base, head, guards, headGuards] = process.argv.slice(2);
+    const [what, project, base, head, guards, headGuards, tip] = process.argv.slice(2);
     const policy = (list) => ({ guardPaths: list.split(","), dirs: [] });
     try {
-      const c = W.judgedFilesChange(project, base, head, policy(guards), policy(headGuards || guards));
+      const c = W.judgedFilesChange(project, base, head, policy(guards), policy(headGuards || guards), tip);
       const state = c === null ? "null" : c.base_unjudged ? "unjudged:" + c.base_unjudged.replace(/.*(listed tree entries|bytes).*/s, "$1") : "change";
       process.stdout.write(what === "fp" && c !== null ? c.fingerprint : state);
     } catch (e) { process.stdout.write(String(e.reason || e.message)); }' "$REPO_ROOT" "$@" 2>&1
@@ -132,7 +159,7 @@ ge_new gbbind; ge_file lib/w; ge_file more; ge_file free; ge_file impl/x; ge_lin
 rm "$D/lib/a" "$D/lib/t"; ge_file lib/v; ge_link w lib/l; ge_seal; GB_GOOD="$SHA"
 F1="$(gb_judge fp "$D" "$A" "$GB_GOOD" lib)"
 ge_is "GB12 control: base unjudged, case 12: the same commits give the same value" "$F1" "$(gb_judge fp "$D" "$A" "$GB_GOOD" lib)"
-gb_differs "GB12a base unjudged, case 12a: the guarded paths HEAD declares are bound" "$F1" "$(gb_judge fp "$D" "$A" "$GB_GOOD" lib lib,more)"
+gb_head 8; ge_file .a1/verify.json '{}'; ge_seal; gb_differs "GB12a base unjudged, case 12a: the configuration of HEAD, with it the guarded paths it declares" "$F1" "$(gb_judge fp "$D" "$A" "$SHA" lib)"
 gb_head 1; ge_file lib/new; ge_seal; gb_differs "GB12b base unjudged, case 12b: an added file" "$F1" "$(gb_judge fp "$D" "$A" "$SHA" lib)"
 gb_head 2; rm "$D/lib/v"; ge_seal; gb_differs "GB12c base unjudged, case 12c: a deleted file" "$F1" "$(gb_judge fp "$D" "$A" "$SHA" lib)"
 gb_head 3; mv "$D/lib/v" "$D/lib/u"; ge_seal; gb_differs "GB12d base unjudged, case 12d: a renamed file" "$F1" "$(gb_judge fp "$D" "$A" "$SHA" lib)"
@@ -140,15 +167,34 @@ gb_head 4; chmod +x "$D/lib/w"; ge_seal; gb_differs "GB12e base unjudged, case 1
 gb_head 5; rm "$D/lib/l"; ge_link v lib/l; ge_seal; gb_differs "GB12f base unjudged, case 12f: the target of a link" "$F1" "$(gb_judge fp "$D" "$A" "$SHA" lib)"
 gb_head 6; rm "$D/lib/l"; printf w > "$D/lib/l"; ge_seal; gb_differs "GB12g base unjudged, case 12g: the type of an entry" "$F1" "$(gb_judge fp "$D" "$A" "$SHA" lib)"
 
-gb_head 7; ge_link ../impl/x lib/t; ge_seal
-gb_differs "GB12h base unjudged, case 12h: the declared list alone, with the same entries at HEAD" "$(gb_judge fp "$D" "$A" "$SHA" lib)" "$(gb_judge fp "$D" "$A" "$SHA" lib lib,impl/x)"
+gb_head 7; ge_file free moved; ge_seal; gb_differs "GB12h base unjudged, case 12h: a file no guarded path names" "$F1" "$(gb_judge fp "$D" "$A" "$SHA" lib)"
+gb_head 9; g "$D" update-index --add --cacheinfo "160000,$A,sub"; printf '[submodule "sub"]\n\tpath = sub\n\turl = ./sub\n\tignore = all\n' > "$D/.gitmodules"; g "$D" add .gitmodules; g "$D" commit -q -m s; GB_S1="$(g "$D" rev-parse HEAD)"
+g "$D" update-index --cacheinfo "160000,$GB_GOOD,sub"; g "$D" commit -q -m s2
+gb_differs "GB12i base unjudged, case 12i: a submodule pointer git diff is told to ignore" "$(gb_judge fp "$D" "$A" "$GB_S1" lib)" "$(gb_judge fp "$D" "$A" "$(g "$D" rev-parse HEAD)" lib)"
+g "$D" rm -q --cached sub
+gb_head 10; ge_file .a1/dispositions.json '[]'; ge_seal; GB_S1="$SHA"
+ge_is "GB12j control: base unjudged, case 12j: the approval entry itself is not part of the value" "$F1" "$(gb_judge fp "$D" "$A" "$GB_S1" lib)"
+gb_head 11; mkdir -p "$D/.a1"; ln -s ../free "$D/.a1/dispositions.json"; ge_seal
+gb_differs "GB12k base unjudged, case 12k: a link in the place of the approval file is part of it" "$F1" "$(gb_judge fp "$D" "$A" "$SHA" lib)"
+gb_head 12; ge_file 'two  blanks'; ge_seal; GB_S1="$SHA"; g "$D" mv 'two  blanks' 'two blanks'; ge_seal
+gb_differs "GB12l base unjudged, case 12l: names that differ only in the number of blanks" "$(gb_judge fp "$D" "$A" "$GB_S1" lib)" "$(gb_judge fp "$D" "$A" "$SHA" lib)"
+
+# a project below the git root: the whole repository is bound, the approval file is the one of the project
+ge_new gbsub; ge_file top; ge_file proj/lib/w; ge_link /nowhere proj/lib/a; ge_seal; A="$SHA"; rm "$D/proj/lib/a"; ge_seal; GB_GOOD="$SHA"
+F2="$(gb_judge fp "$D/proj" "$A" "$GB_GOOD" lib)"
+gb_head 1; ge_file proj/.a1/dispositions.json '[]'; ge_seal; ge_is "GB27 control: base unjudged, case 27: the approval file of a project below the git root is left out" "$F2" "$(gb_judge fp "$D/proj" "$A" "$SHA" lib)"
+gb_head 2; ge_file .a1/dispositions.json '[]'; ge_seal; gb_differs "GB27b base unjudged, case 27b: the same name at the git root is bound" "$F2" "$(gb_judge fp "$D/proj" "$A" "$SHA" lib)"
+gb_head 3; ge_file top moved; ge_seal; gb_differs "GB27c base unjudged, case 27c: a file outside the project is bound" "$F2" "$(gb_judge fp "$D/proj" "$A" "$SHA" lib)"
+D="$GE/gbbind"; A="$(g "$D" rev-list --max-parents=0 HEAD)"; GB_GOOD="$(g "$D" rev-parse h1^)"
 
 g "$D" checkout -q -B j "$A"; rm "$D/lib/a"; ge_seal; J="$SHA"
 ge_is "GB13 control: base unjudged, case 13: the other base can be judged" "change" "$(gb_judge state "$D" "$J" "$GB_GOOD" lib)"
 gb_differs "GB13b base unjudged, case 13b: never the value of a base that can be judged" "$F1" "$(gb_judge fp "$D" "$J" "$GB_GOOD" lib)"
 
 g "$D" checkout -q -B b1 "$A"; ge_file free moved; ge_seal
-ge_is "GB14 control: base unjudged, case 14: a moved base with the same guarded content keeps the value" "$F1" "$(gb_judge fp "$D" "$SHA" "$GB_GOOD" lib)"
+gb_differs "GB14 base unjudged, case 14: a moved base with the same guarded content" "$F1" "$(gb_judge fp "$D" "$SHA" "$GB_GOOD" lib)"
+gb_differs "GB14d base unjudged, case 14d: the same merge-base with a moved tip of the base branch" "$F1" "$(gb_judge fp "$D" "$A" "$GB_GOOD" lib lib "$SHA")"
+gb_differs "GB14e base unjudged, case 14e: another merge-base with the same tip of the base branch" "$(gb_judge fp "$D" "$A" "$GB_GOOD" lib lib "$SHA")" "$(gb_judge fp "$D" "$SHA" "$GB_GOOD" lib lib "$SHA")"
 g "$D" checkout -q -B b2 "$A"; ge_file lib/w moved; ge_seal
 gb_differs "GB14b base unjudged, case 14b: guarded content differs at the base" "$F1" "$(gb_judge fp "$D" "$SHA" "$GB_GOOD" lib)"
 g "$D" checkout -q -B b3 "$A"; ge_file impl/x moved; ge_seal

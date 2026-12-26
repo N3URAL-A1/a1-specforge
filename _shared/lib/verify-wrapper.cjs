@@ -17,7 +17,7 @@ const vb = require('./verify-base.cjs');
 const rmGuard = require('./rm-guard.cjs');
 const { splitNul } = require('./verify-check.cjs');
 const gp = require('./verify-guard-paths.cjs');
-const { fingerprintOf, FILE_GIT } = require('./disposition-store.cjs');
+const { fingerprintOf } = require('./disposition-store.cjs');
 
 const { VerifyError } = vb;
 
@@ -175,23 +175,29 @@ function changedFiles(project, baseSha, headSha, guardPaths) {
     .sort((x, y) => (x.path < y.path ? -1 : Number(x.path > y.path)));
 }
 
+/** Every file that differs between the two commits, sorted: what the record of an unjudgeable merge-base lists. */
+function allChangedFiles(project, baseSha, headSha) {
+  const out = vb.gitPinned(project, ['diff', '--name-only', '--no-renames', '--no-relative', '-z', baseSha, headSha, '--']);
+  if (out === null) throw new VerifyError('git_failed', 'cannot diff the merge-base and HEAD');
+  return splitNul(out).sort();
+}
+
 /**
  * The wrapper change of a run against its merge-base, each commit judged on its own. HEAD that cannot be judged is the error of the
- * run. A merge-base that cannot be judged (a verdict about its content, never a failing git call) is always a change, also with an
- * empty diff; `base_unjudged` says why, `approval` what an approval can do then. Otherwise: wrapperFilesChange over the entries of both commits.
- * @returns {{paths: string[], fingerprint: string, text: string, base_unjudged?: string, approval?: ('none'|'this_base'|'content')}|null}
+ * run. A merge-base that cannot be judged (a verdict about its content, never a failing git call) is always a change; `base_unjudged`
+ * says why, `approval` whether an approval can hold ('exact': for this state of both sides). Otherwise: wrapperFilesChange over the
+ * entries of both commits.
+ * @param {string} [baseRef] the base branch (its tip is bound when the merge-base cannot be judged); default: the merge-base
+ * @returns {{paths: string[], fingerprint: string, text: string, base_unjudged?: string, approval?: ('none'|'exact')}|null}
  * @throws {VerifyError} wrapper_unavailable (HEAD), git_failed
  */
-function judgedFilesChange(project, baseSha, headSha, policy, headPolicy = policy) {
+function judgedFilesChange(project, baseSha, headSha, policy, headPolicy = policy, baseRef = baseSha) {
   const atHead = effectiveGuardPaths(project, policy, [headSha]);
   let atBase;
   try { atBase = effectiveGuardPaths(project, policy, [baseSha]); } catch (e) {
     if (!(e instanceof VerifyError) || e.reason !== 'wrapper_unavailable') throw e;
-    const headPaths = [...new Set([...atHead, ...effectiveGuardPaths(project, headPolicy, [headSha])])].sort();
-    const changes = changedFiles(project, baseSha, headSha, headPaths);
-    const { text, wholeBase } = gp.unjudgedBaseText(project, baseSha, headSha, { base: policy, head: headPolicy }, headPaths, changes.map(changeEntry));
-    const approval = gp.covers(headPaths, FILE_GIT) ? 'none' : (wholeBase ? 'this_base' : 'content'); // for the message of the run only
-    return { paths: changes.map((c) => c.path), fingerprint: fingerprintOf(vb.CONFIG_RULE, vb.CONFIG_FILE, text), text, base_unjudged: gp.whyUnjudged(e), approval };
+    const { text, approval } = gp.unjudgedBaseText(project, baseSha, headSha, [...atHead, ...effectiveGuardPaths(project, headPolicy, [headSha])], baseRef);
+    return { paths: allChangedFiles(project, baseSha, headSha), fingerprint: fingerprintOf(vb.CONFIG_RULE, vb.CONFIG_FILE, text), text, base_unjudged: gp.whyUnjudged(e), approval };
   }
   return wrapperFilesChange(project, baseSha, headSha, [...new Set([...atBase, ...atHead])].sort());
 }

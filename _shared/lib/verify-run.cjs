@@ -721,7 +721,7 @@ function runVerify(opts) {
   const firstConfig = cfgGuard !== null && cfgGuard.base === null && cfgGuard.head !== null;
   const configChanged = vd.configChangeRecord(project, sel.change, head, firstConfig);
   const removed = vd.suiteRemovedRecord(project, headSet.removed, head);
-  const wrapperFiles = cfgGuard !== null && sel.compareBase && head ? vd.wrapperFilesRecord(project, baseSha, head, plan.wrapperPolicy, W.wrapperPolicy(cfgGuard.head)) : null;
+  const wrapperFiles = cfgGuard !== null && sel.compareBase && head ? vd.wrapperFilesRecord(project, baseSha, head, plan.wrapperPolicy, W.wrapperPolicy(cfgGuard.head), opts.base) : null;
   const extra = [...(configChanged && !configChanged.dispositioned ? [firstConfig ? 'verify_config_first' : 'verify_config_changed'] : []), ...(removed && !removed.dispositioned ? ['suite_removed'] : []),
     ...(wrapperFiles && !wrapperFiles.dispositioned ? ['wrapper_files_changed'] : []),
     ...(outer && outer.bootstrap && !(configChanged && configChanged.dispositioned) ? ['outer_sandbox_bootstrap'] : []),

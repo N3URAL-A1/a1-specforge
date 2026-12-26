@@ -3,10 +3,11 @@
 // Which entries a guarded path uses in a commit (spec 037 FR-008): link targets, links met on the way, links below a folder. Read from
 // commits only, nothing is executed. A path that cannot be judged ends in an error, never in "unchanged" or "absent".
 
+const crypto = require('crypto');
 const path = require('path');
 const vb = require('./verify-base.cjs');
 const { splitNul } = require('./verify-check.cjs');
-const { fingerprintOf } = require('./disposition-store.cjs');
+const { fingerprintOf, FILE_GIT } = require('./disposition-store.cjs');
 
 const { VerifyError } = vb;
 
@@ -41,9 +42,6 @@ function spend(read, kind, amount = 1) {
   read.used[kind] += amount;
   if (read.used[kind] > BUDGET[kind]) throw new VerifyError('wrapper_unavailable', `the guarded paths need more than ${BUDGET[kind]} ${BUDGET_LABEL[kind]} and cannot be judged`);
 }
-
-/** A refusal for a way that reaches no content of the commit (absolute or outside target, cycle). */
-const nowhere = (error, is) => Object.assign(error, { nowhere: is });
 
 function gitBytes(read, args) {
   spend(read, 'git');
@@ -137,12 +135,12 @@ function classifyLink(read, sha, rel, prefix) {
   if (raw.length > LINK_TEXT_MAX_BYTES) return { kind: 'bad', why: `a link text above ${LINK_TEXT_MAX_BYTES} bytes` };
   const text = exactText(raw);
   if (text === null) return { kind: 'bad', why: 'a link text that is not valid UTF-8' };
-  if (text === '' || text.includes('\0') || path.isAbsolute(text)) return { kind: 'bad', why: 'an absolute, empty or unreadable target', nowhere: true };
+  if (text === '' || text.includes('\0') || path.isAbsolute(text)) return { kind: 'bad', why: 'an absolute, empty or unreadable target' };
   const resolve = (t) => path.posix.normalize(path.posix.join(path.posix.dirname(rel), t));
   const escapes = (r) => r === '.' || r === '..' || r.startsWith('../');
   const resolved = resolve(text);
   const plain = resolve(text.replace(/\n$/, ''));
-  if (escapes(resolved) || escapes(plain)) return { kind: 'bad', why: 'a target outside the project', nowhere: prefix === '' };
+  if (escapes(resolved) || escapes(plain)) return { kind: 'bad', why: 'a target outside the project' };
   return { kind: 'target', target: resolved.replace(/\/$/, ''), plain: plain.replace(/\/$/, ''), text };
 }
 
@@ -178,10 +176,10 @@ function followLink(walk, start) {
     if (seg === '..') { done = stepUp(walk, start, done); continue; }
     const at = [...done, seg].join('/');
     const link = classifyLink(read, sha, at, prefix);
-    if (link.kind === 'bad') throw nowhere(refused(at, `is a symlink with ${link.why}; a wrapper must not depend on a file outside the project`), link.nowhere === true);
+    if (link.kind === 'bad') throw refused(at, `is a symlink with ${link.why}; a wrapper must not depend on a file outside the project`);
     if (link.kind === 'none') { done = [...done, seg]; continue; }
     const state = JSON.stringify([at, todo]);
-    if (seen.has(state)) throw nowhere(refused(start, 'is a symlink that leads back to itself'), true);
+    if (seen.has(state)) throw refused(start, 'is a symlink that leads back to itself');
     if (hops >= SYMLINK_DEPTH) throw refused(start, `leads through more than ${SYMLINK_DEPTH} symlinks`);
     if (hops > 0) out.add(at); // the first link is the path judged here, listed by its caller
     seen.add(state);
@@ -205,14 +203,7 @@ function judgeEntry(walk, rel, walked) {
   if (entry.type !== 'tree') return;
   for (const e of listTree(walk.read, entry.id, true).list) {
     if (e.name === null) throw refused(at, 'holds a symlink whose name is not valid UTF-8');
-    judgeInner(walk, `${at}/${e.name}`, walked);
-  }
-}
-
-/** A link below a judged folder; a tolerant walk goes on past one that reaches no content. */
-function judgeInner(walk, rel, walked) {
-  try { judgeEntry(walk, rel, walked); } catch (e) {
-    if (!walk.tolerant || e.nowhere !== true) throw e;
+    judgeEntry(walk, `${at}/${e.name}`, walked);
   }
 }
 
@@ -254,74 +245,44 @@ function effectiveGuardPaths(project, policy, shas) {
   return [...out].sort();
 }
 
-/**
- * The base entry of a declared guarded path: `[rel, reached, id, mode]` for the path itself, or for the link, submodule or file that
- * stands on the way to it; `[rel, 'absent']` otherwise. One git call per part, no folder listed.
- */
-function declaredEntry(project, sha, rel, prefix) {
-  const parts = `${prefix}${rel}`.split('/').filter((s) => s !== '' && s !== '.');
-  for (let n = 1; n <= parts.length; n += 1) {
-    const at = parts.slice(0, n).join('/');
-    const out = vb.gitPinned(project, ['ls-tree', '-z', '--full-tree', sha, '--', at]);
-    if (out === null) throw new VerifyError('git_failed', 'cannot read a guarded entry at the merge-base');
-    const m = /^(\d+) \w+ ([0-9a-f]+)\t/.exec(out);
-    if (m === null) break;
-    if (m[1] !== '040000' || n === parts.length) return [rel, at, m[2], m[1]];
-  }
-  return [rel, 'absent'];
-}
-
-/** Every entry the declared guarded paths use at an unjudgeable base, or null when the walk cannot name all of them. */
-function reachedAtBase(project, sha, guards, prefix) {
-  const out = new Set();
-  for (const g of guards) {
-    try { judgeEntry({ read: openRead(project), sha, prefix, out, tolerant: true }, g, new Set()); } catch (e) {
-      if (!(e instanceof VerifyError) || e.reason !== 'wrapper_unavailable') throw e;
-      if (e.nowhere !== true) return null;
-    }
-  }
-  return [...out];
-}
-
-function entryOf(read, sha, rel, prefix) {
-  const found = lookupEntry(read, sha, plainPath(rel), prefix);
-  if (found.blocked !== undefined) return declaredEntry(read.project, sha, plainPath(rel), prefix);
-  return found.entry ? [rel, found.entry.id, found.entry.mode] : [rel, 'absent'];
+/** The id of the whole tree of a commit or ref. */
+function treeId(project, rev) {
+  const out = vb.gitPinned(project, ['rev-parse', '--verify', `${rev}^{tree}`]);
+  if (out === null) throw new VerifyError('git_failed', 'cannot read the tree of a commit');
+  return out.trim();
 }
 
 /**
- * The content of the guarded paths at an unjudgeable base, by ids (never the commit id): the declared paths, wrapper dirs, every
- * path HEAD uses and everything the base walk can still name. When it cannot name all of it, the whole base tree (the stricter side).
+ * Everything HEAD holds except the approval file of the project, as one hash: the entries beside each folder on the way to that file,
+ * and beside the file itself. Raw listings, so submodules, modes and names of any bytes count. Only a regular file is left out.
  */
-function baseBinding(project, sha, policy, headPaths, prefix) {
-  const reached = reachedAtBase(project, sha, policy.guardPaths, prefix);
-  if (reached !== null) {
-    try {
-      const read = openRead(project);
-      return [...new Set([...policy.guardPaths, ...(policy.dirs || []), ...headPaths, ...reached])].sort().map((p) => entryOf(read, sha, p, prefix));
-    } catch (e) {
-      if (!(e instanceof VerifyError) || e.reason !== 'wrapper_unavailable') throw e;
-    }
-  }
-  const tree = vb.gitPinned(project, ['rev-parse', '--verify', `${sha}^{tree}`]);
-  if (tree === null) throw new VerifyError('git_failed', 'cannot read the tree of the merge-base');
-  return { whole_tree: tree.trim() };
-}
-
-/**
- * The merge-base cannot be judged while HEAD can: that is always a change of the wrapper files. The value binds the guarded paths
- * HEAD declares, every guarded entry at HEAD (`headPaths`), the changed files (`changed`: their entries) and the guarded content at
- * the base; its own key keeps it apart from every other change. Nothing is left out. `wholeBase`: the whole base tree is bound.
- * @param {{base: object, head: object}} policies wrapperPolicy of the judging config and of the HEAD config
- * @returns {{text: string, wholeBase: boolean}}
- */
-function unjudgedBaseText(project, baseSha, headSha, policies, headPaths, changed) {
-  const prefix = showPrefix(project);
+function headWithoutApproval(project, headSha, prefix) {
   const read = openRead(project);
-  const head = headPaths.map((p) => entryOf(read, headSha, p, prefix));
-  const declared = { guard_paths: policies.head.guardPaths, dirs: policies.head.dirs };
-  const base = baseBinding(project, baseSha, policies.base, headPaths, prefix);
-  return { text: vb.canon({ wrapper_files_base_unjudged: { declared, head, changed, base } }), wholeBase: base.whole_tree !== undefined };
+  const way = Buffer.from(`${prefix}${FILE_GIT}`, 'utf8').toString('latin1').split('/');
+  const kept = [];
+  let treeish = `${headSha}:`;
+  for (let n = 0; n < way.length && treeish !== null; n += 1) {
+    const wanted = n === way.length - 1 ? /^100\d{3} blob / : /^040000 tree /;
+    const records = listRecords(read, gitBytes(read, ['ls-tree', '--full-tree', '-z', treeish]));
+    const next = records.find((rec) => wanted.test(rec) && rec.slice(rec.indexOf('\t') + 1) === way[n]);
+    kept.push(...records.filter((rec) => rec !== next).map((rec) => [n, rec]));
+    treeish = next === undefined ? null : next.split(/[ \t]/)[2];
+  }
+  return crypto.createHash('sha256').update(JSON.stringify(kept)).digest('hex');
+}
+
+/**
+ * The merge-base cannot be judged while HEAD can: that is always a change of the wrapper files. Nothing is picked out of either side:
+ * the value binds the whole merge-base, the whole tip of the base branch (`baseRef`) and all of HEAD except the approval file, which
+ * has to be committed after the value is known. When a guarded path of HEAD covers that file it is bound too, so no approval can hold.
+ * @param {string[]} headPaths every guarded entry at HEAD
+ * @returns {{text: string, approval: ('exact'|'none')}}
+ */
+function unjudgedBaseText(project, baseSha, headSha, headPaths, baseRef) {
+  const blocked = covers(headPaths, FILE_GIT);
+  const head = blocked ? { whole_tree: treeId(project, headSha) } : { without_approval: headWithoutApproval(project, headSha, showPrefix(project)) };
+  const bound = { merge_base: treeId(project, baseSha), base_tip: treeId(project, baseRef), head };
+  return { text: vb.canon({ wrapper_files_base_unjudged: bound }), approval: blocked ? 'none' : 'exact' };
 }
 
 /** Does a guarded entry (a path of the effective list of HEAD) hold `rel`: the file itself or a folder above it? */

@@ -14,8 +14,7 @@ const FIRST_CONFIG_HINT = 'commit an upheld config_change disposition for config
 
 /** What the message of a run says about an approval when the merge-base cannot be judged (`approval` of judgedFilesChange). */
 const UNJUDGED_APPROVAL = Object.freeze({
-  content: 'A reviewed config_change approval for exactly this content lets the run pass.',
-  this_base: 'A reviewed config_change approval lets the run pass, but only for this state of the base branch: it has to be issued again after every change on it.',
+  exact: 'A reviewed config_change approval lets the run pass. It covers exactly this state of the pull request and of the base branch: after any further change on either side it no longer applies and a new one is needed.',
   none: 'No approval is possible: a guarded path covers .a1/dispositions.json, so committing the approval would change a guarded file. This state has no way through an approval.',
 });
 
@@ -75,21 +74,21 @@ function suiteRemovedRecord(project, ids, headSha_) {
 
 /**
  * FR-008: the `wrapper_files` record or null (no effective guard path differs between the merge-base and HEAD). A merge-base that
- * cannot be judged always gives a record, with `base_unjudged` saying why. The caller calls it
+ * cannot be judged always gives a record, with `base_unjudged` saying why and `approval` whether one can hold. The caller calls it
  * only when the base declares a wrapper and the run compares against the base.
  * @param {string} project
  * @param {string} baseSha merge-base commit
  * @param {string} headSha_ HEAD commit
  * @param {{guardPaths: string[], dirs: string[]}} policy wrapperPolicy of the base config (declared guard_paths plus the wrapper dirs)
  * @param {{guardPaths: string[], dirs: string[]}} headPolicy wrapperPolicy of the HEAD config
- * @returns {{paths: string[], fingerprint: string, text: string, base_unjudged?: string, dispositioned: boolean}|null} dispositioned: an upheld, committed, not self-reviewed config_change disposition names this fingerprint
+ * @param {string} [baseRef] the base branch of the run
+ * @returns {{paths: string[], fingerprint: string, text: string, base_unjudged?: string, approval?: string, dispositioned: boolean}|null} dispositioned: an upheld, committed, not self-reviewed config_change disposition names this fingerprint
  * @throws {VerifyError} wrapper_unavailable (HEAD cannot be judged), git_failed
  */
-function wrapperFilesRecord(project, baseSha, headSha_, policy, headPolicy) {
-  const judged = W.judgedFilesChange(project, baseSha, headSha_, policy, headPolicy);
-  if (judged === null) return null;
-  const { approval, ...change } = judged;
-  if (approval) process.stderr.write(`verify: the guarded files cannot be judged at the merge-base: ${change.base_unjudged}. This counts as a wrapper change. ${UNJUDGED_APPROVAL[approval]}\n`);
+function wrapperFilesRecord(project, baseSha, headSha_, policy, headPolicy, baseRef) {
+  const change = W.judgedFilesChange(project, baseSha, headSha_, policy, headPolicy, baseRef);
+  if (change === null) return null;
+  if (change.approval) process.stderr.write(`verify: the guarded files cannot be judged at the merge-base: ${change.base_unjudged}. This counts as a wrapper change. ${UNJUDGED_APPROVAL[change.approval]}\n`);
   return explainRetired(project, headSha_, { ...change, dispositioned: upheldConfigFingerprints(project, headSha_).has(change.fingerprint) });
 }
 
