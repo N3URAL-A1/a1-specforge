@@ -452,6 +452,27 @@
       "timeout_ms": 30000
     },
     {
+      "id": "outer-bug-report",
+      "title": "outer-bug-report host helper",
+      "kind": "cli",
+      "paths": [
+        "_shared/bin/outer-bug-report.cjs",
+        "_shared/lib/bug-report-file.cjs",
+        "_shared/lib/bug-report-git.cjs",
+        "_shared/lib/path-trust.cjs"
+      ],
+      "reach": [
+        "bash",
+        "-c",
+        "A1_VAULT_ROOT=\"$PWD/.a1/verify/fixtures/ci-repo\" node _shared/bin/outer-bug-report.cjs check --repo . --id x --slug demo 2>&1"
+      ],
+      "expect": {
+        "exit": 97,
+        "stdout": "\"cause\":\"vault_in_repo\""
+      },
+      "timeout_ms": 30000
+    },
+    {
       "id": "owner",
       "title": "a1-tools owner",
       "kind": "cli",
@@ -1106,6 +1127,7 @@
       "kind": "cli",
       "paths": [
         "_shared/bin/outer-sandbox-prefix.sh",
+        "_shared/bin/outer-sandbox-report.sh",
         "_shared/bin/outer-sandbox.sh",
         "_shared/bin/rm-guard.sh",
         "_shared/lib/help-merge-check.cjs",

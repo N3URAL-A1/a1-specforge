@@ -33,7 +33,7 @@ exists. The route is decided per question by `owner ask`, never assumed from an 
 4. The session calls `node <repo>/_shared/a1-tools.cjs owner verify <qid> --transcript <path>`. `<path>` is the session transcript,
    `~/.claude/projects/<cwd-slug>/<session_id>.jsonl` (`<cwd-slug>` = the absolute cwd with every `/` written as `-`; the hook
    payload `transcript_path` names the same file). If no readable transcript path is known, leave `--transcript` out and say so:
-   the envelope check (F2: the top-level peer entry's `from` equals the pinned Oskar id, open point O-2) is then NOT active and
+   the envelope check (F2: the `from` of a top-level peer entry, user or queued form, equals the pinned Oskar id, open point O-2) is then NOT active and
    acceptance rests on the answer record, its source and the pin only. Only `verified` plus the printed decision counts.
 5. `no_answer_record` means Oskar has not answered yet. While the route is `oskar` and the question is open: wait or keep
    working, and run `owner remind <qid>` when `owner status` shows `reminder_due`. Do not open a dialog and do not withdraw.
@@ -58,7 +58,8 @@ Free text from Oskar counts only as `other`; it is never mapped to an option aut
 The stop of gate `review-round-limit` has its own question class, bound to the repository root, the `--phase` scope and the kind of
 `review round`. The options are fixed (`simplify`, `split`, `accept`) and the first sentence of the question is built from the binding;
 `--question` only adds context. The whole question holds 300 characters, the fixed sentence included, so keep the context under
-150 characters (summarize the open findings); a longer one is a usage error that names the exact limit. Run it from the work tree of the stop:
+150 characters (summarize the open findings); a longer one is a usage error that names the exact limit. Run it from the work tree of the stop.
+The card is refused while no decision is pending (`no_decision_pending`), so book the round with `review round` first:
 
 `node <repo>/_shared/a1-tools.cjs owner ask --class round-limit --scope <scope> --kind <plan|pr> --recommended <simplify|split|accept> --question "<open findings>" --session "$CLAUDE_CODE_SESSION_ID"`
 
@@ -95,7 +96,7 @@ Routable: class `decision` (clarify, plan questions) and class `round-limit` (se
 - `from-name` is free text. It never counts.
 - Only the `from` socket path of the top-level envelope is a criterion. Measured at the receiver in the G-1 forge test:
   `/home/rob/N3URAL-Vault/record/2026-12-09-spec-040-g1-forge-test-from.md`. `from` stays a measured assumption,
-  not a documented harness promise.
+  not a documented harness promise. The queued form carries the same origin fields (structure measured 2026-12-25); G-1 did not test it separately.
 - A dispatch marker in a body is never proof of identity.
 - `source` is Oskar's attestation of where Robert's answer came from. The CLI checks the form and fits it to the question: a
   `record:` file must lie inside the vault root recorded at answer time, name the question id and be at least as new as the
