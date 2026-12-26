@@ -40,6 +40,7 @@ fi
 . "$SUITE_DIR/cases-hardening.sh"
 . "$SUITE_DIR/cases-report-file.sh"
 . "$SUITE_DIR/cases-path-trust.sh"
+. "$SUITE_DIR/cases-report-hull.sh"
 
 echo "a1-outer-sandbox: $pass passed, $fail failed, $skip skipped"
 [[ $fail -eq 0 ]]

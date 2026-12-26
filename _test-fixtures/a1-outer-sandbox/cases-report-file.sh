@@ -216,7 +216,7 @@ rf_bf11
 rf_bf12() {
   local id
   rf_scene bf12
-  for id in ../x a/b "" x.postmortem x.postmortem.md -x; do
+  for id in ../x a/b "" x.postmortem x.postmortem.md x.md.md -x; do
     RF_IDARG=$id; rf_check
     rf_refusal "BF-12 the invalid id $(printf '%q' "$id"), no --slug" bug_report_id
   done
