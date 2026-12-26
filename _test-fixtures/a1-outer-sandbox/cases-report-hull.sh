@@ -113,7 +113,7 @@ bh_1() {
   check "RH-1b the extract is bound read-only at /run/a1-bug-report.json, after the tmpfs over /run" "$(bh_mount --ro-bind; echo $?)" "$(grep -n -B2 'a1-bug-report' "$CASE/log/bwrap.main.argv" | head -8)"
   check "RH-1c the variable A1_OUTER_BUG_REPORT is set inside, in the argument list and in the payload" "$(argv_seq "$CASE/log/bwrap.main.argv" --setenv A1_OUTER_BUG_REPORT /run/a1-bug-report.json && grep -qx 'A1_OUTER_BUG_REPORT=/run/a1-bug-report.json' "$CASE/marks/env"; echo $?)"
   check "RH-1d the extract holds the ids and the SHA-256 of the report, the mode is 0400" "$(bh_ids_ok "$CASE/marks/extract.json" "$RF_ID" "$sha" demo && grep -q '^-r--------' "$CASE/marks/mode"; echo $?)" "extract: $(head -c 400 "$CASE/marks/extract.json" 2>&1)" "mode: $(cat "$CASE/marks/mode" 2>&1)"
-  check "RH-1e no byte of the body, the title or phase_history is in the extract" "$(! grep -q "$BH_TOKEN" "$CASE/marks/extract.json" 2>/dev/null && [[ -s "$CASE/marks/extract.json" ]]; echo $?)" "extract: $(head -c 400 "$CASE/marks/extract.json" 2>&1)"
+  check "RH-1e no byte of the body, the title or phase_history is in the extract" "$([[ -s "$CASE/marks/extract.json" && "$(<"$CASE/marks/extract.json")" != *"$BH_TOKEN"* ]]; echo $?)" "extract: $(head -c 400 "$CASE/marks/extract.json" 2>&1)"
   check "RH-1g the hull repeats the SHA-256 on stderr" "$(grep -qxF "outer-sandbox: bug_report_sha256 $sha" "$CASE/err"; echo $?)" "err: $(head -c 400 "$CASE/err")"
   check "RH-1h nothing else of the vault or the run dir meta folder is named in the argument list" "$(! grep -q "$CASE/vault" "$CASE/log/bwrap.main.argv" && ! grep -q 'report.err' "$CASE/log/bwrap.main.argv"; echo $?)"
   run_osbx "$CASE/wt" --bug-report "$RF_ID.md" -- true
@@ -204,15 +204,50 @@ bh_real_scene() {
   cp "$SUITE_DIR/payload-report-hull.sh" "$CASE/wt/payload.sh" || exit 2
 }
 bh_5() {
+  local e1 e2 e4
   if [[ "$RH_MODE" = none ]]; then rh_skip "RH-5 the dummy tokens are in no readable file, variable or mountinfo of a real bwrap"; rh_skip "RH-5a no file holds a token, and the same search finds a word of the extract"; return 0; fi
   bh_real_scene rh5
-  rh_run "$CASE/wt" --bug-report "$RF_ID" -- bash payload.sh search "$BH_TOKEN" "$BH_TOKEN2" "$CASE/vault" "$BH_CONTROL"
+  # the words go to the payload backwards (rev reads them from a pipe): no process of the run, here or inside, has one of them in clear text in its argument list
+  e1=$(printf '%s' "$BH_TOKEN" | rev); e2=$(printf '%s' "$BH_TOKEN2" | rev); e4=$(printf '%s' "$BH_CONTROL" | rev)
+  rh_run "$CASE/wt" --bug-report "$RF_ID" -- bash payload.sh search "$e1" "$e2" "$CASE/vault" "$e4"
   check_rc "RH-5 the real hull starts with the option" 0
   check "RH-5a no file the payload can read holds a token of a body, a title or phase_history, of this report or of another; the same search finds a word of the extract (control)" "$(grep -qx 'FILETOKEN 0' "$CASE/out" && grep -qx 'CONTROL found' "$CASE/out"; echo $?)" "out: $(head -c 400 "$CASE/out")" "err: $(head -c 300 "$CASE/err")"
   check "RH-5b no token in the environment, none in mountinfo" "$(grep -qx 'ENVTOKEN 0' "$CASE/out" && grep -qx 'MOUNTTOKEN 0' "$CASE/out"; echo $?)" "out: $(head -c 400 "$CASE/out")"
   check "RH-5c the vault and its project folder are not visible" "$(grep -qx 'VAULT absent' "$CASE/out" && grep -qx 'PROJECTS absent' "$CASE/out"; echo $?)" "out: $(head -c 400 "$CASE/out")"
 }
 bh_5
+
+# ---- RH-5d..5f: the search of RH-5a leaks no word through an argument list (a logger of command lines would write the words where the search reads them) ----
+# The payload runs here without a hull, over a small tree (the hooks RH_SCAN_ROOTS, RH_CONTROL_FILE), with PATH = a folder of shims that write every argument list into a log
+# and run the real tool. Every external process of the search is a shim; a tool that is not shimmed does not exist for the payload, so the run fails closed.
+BH_PAYLOAD_SRC="$SUITE_DIR/payload-report-hull.sh"   # a mutant arm points this at a changed copy
+bh_5d_run() {   # <words backwards: token, token2, control> -> the output of the payload in $CASE/out5d, its exit code in BH_5D_RC
+  local tool real
+  mkdir -p "$CASE/shim" "$CASE/scanroot" "$CASE/wt5d" || exit 2
+  : > "$CASE/argv.log" || exit 2
+  for tool in grep env wc; do
+    real=$(command -v "$tool") || exit 2
+    printf '#!/bin/bash\nprintf "%%s\\n" "$0 $*" >> "%s"\nexec "%s" "$@"\n' "$CASE/argv.log" "$real" > "$CASE/shim/$tool" && chmod 755 "$CASE/shim/$tool" || exit 2
+  done
+  printf 'a line with %s inside\n' "$BH_TOKEN" > "$CASE/scanroot/tok.txt"
+  printf 'a line with %s inside\n' "$BH_CONTROL" > "$CASE/scanroot/ctl.txt"
+  ( cd "$CASE/wt5d" && env -i PATH="$CASE/shim" A1_OUTER_SANDBOX=1 RH_SCAN_ROOTS="$CASE/scanroot" RH_CONTROL_FILE="$CASE/scanroot/ctl.txt" \
+      "$BASH" "$BH_PAYLOAD_SRC" search "$1" "$2" "$CASE/vault" "$3" > "$CASE/out5d" 2> "$CASE/err5d" )
+  BH_5D_RC=$?
+}
+bh_5d() {
+  local e1 e2 e4 log
+  bh_scene bh5d
+  e1=$(printf '%s' "$BH_TOKEN" | rev); e2=$(printf '%s' "$BH_TOKEN2" | rev); e4=$(printf '%s' "$BH_CONTROL" | rev)
+  bh_5d_run "$e1" "$e2" "$e4"; log=$(<"$CASE/argv.log")
+  check "RH-5d the search finds a token and the control word through the pipe (FILETOKEN 1, CONTROL found, exit 0)" "$([[ "$BH_5D_RC" -eq 0 ]] && grep -qx 'FILETOKEN 1' "$CASE/out5d" && grep -qx 'CONTROL found' "$CASE/out5d" && grep -qx 'ENVTOKEN 0' "$CASE/out5d"; echo $?)" "rc=$BH_5D_RC out: $(head -c 400 "$CASE/out5d")" "err: $(head -c 300 "$CASE/err5d")"
+  check "RH-5d1 no external process of the search has a token or the control word in clear text in its argument list" "$([[ "$log" == *"grep -rIl -f -"* && "$log" == *"grep -c -f -"* && "$log" != *"$BH_TOKEN"* && "$log" != *"$BH_TOKEN2"* && "$log" != *"$BH_CONTROL"* ]]; echo $?)" "argument lists: $(printf '%s' "$log" | head -c 700)"
+  printf 'x\n' | PATH="$CASE/shim" grep -q -e "$BH_TOKEN" - ; log=$(<"$CASE/argv.log")
+  check "RH-5e control: the same record shows a word that is given as an argument" "$([[ "$log" == *"$BH_TOKEN"* ]]; echo $?)"
+  bh_5d_run "" "$e2" "$e4"
+  check "RH-5f an empty word is refused: exit 65, nothing searched" "$([[ "$BH_5D_RC" -eq 65 ]] && grep -q '^SEARCHERR' "$CASE/out5d" && ! grep -q '^FILETOKEN' "$CASE/out5d"; echo $?)" "rc=$BH_5D_RC out: $(head -c 300 "$CASE/out5d")"
+}
+bh_5d
 
 # ---- RH-10, RH-11: the mount (real bwrap) ----
 bh_10() {
@@ -463,6 +498,20 @@ bh_mutant() {
   elif gm_has "$out" PASS "$want"; then bad "RH mutant $name: $want did not go red (it passed under the mutant)" "$(printf '%s\n' "$out" | head -6)"
   else case "$out" in *"SKIP  $want "*) skp "RH mutant $name: $want is a named SKIP in this run (no usable bwrap), so the arm binds where it runs";; *) bad "RH mutant $name: $want did not go red" "$(printf '%s\n' "$out" | head -6)";; esac; fi
 }
+# bh_payload_mutant <name> <fn> <want> <anchor> <to>: like bh_mutant, for a text of the payload (the case functions read the changed copy through BH_PAYLOAD_SRC)
+bh_payload_mutant() {
+  local name=$1 fn=$2 want=$3 mdir out; shift 3
+  BH_MUT_N=$((BH_MUT_N + 1)); mk_workdir mdir "rh-pmutant-$BH_MUT_N"
+  cp "$SUITE_DIR/payload-report-hull.sh" "$mdir/payload.sh" || exit 2
+  out="$(node -e '
+    const fs = require("fs"); const [file, anchor, to] = process.argv.slice(1);
+    const text = fs.readFileSync(file, "utf8"); const n = text.split(anchor).length - 1;
+    if (n !== 1) { console.error("anchor found " + n + " times (want exactly 1): " + anchor); process.exit(3); }
+    fs.writeFileSync(file, text.replace(anchor, () => to));' "$mdir/payload.sh" "$1" "$2" 2>&1)" || { bad "RH mutant $name: the anchor was not applied" "$out"; return 0; }
+  out="$( BH_PAYLOAD_SRC="$mdir/payload.sh"; "$fn" 2>&1 )"
+  if gm_has "$out" FAIL "$want"; then ok "RH mutant $name: $want goes red"
+  else bad "RH mutant $name: $want did not go red" "$(printf '%s\n' "$out" | head -6)"; fi
+}
 BH_P=bin/outer-sandbox-prefix.sh
 bh_mutant "helper_missing check removed (flat hull)" bh_15 RH-15 $BH_P '[ "${OSBX_SELF_DIR##*/}" != bin ] || ! osbx_load_helper outer-sandbox-report.sh || ! osbx_report_check "$shared"' 'false'
 bh_mutant "helper_missing check removed (no helper)" bh_9 RH-9 $BH_P '[ "${OSBX_SELF_DIR##*/}" != bin ] || ! osbx_load_helper outer-sandbox-report.sh || ! osbx_report_check "$shared"' 'false'
@@ -487,4 +536,6 @@ bh_mutant "bind instead of read-only bind (real hull)" bh_10 RH-10b $BH_P '--ro-
 bh_mutant "body copied into the extract (real hull)" bh_5 RH-5a lib/bug-report-file.cjs 'const extract = { id: ids.id,' 'const extract = { body: text, id: ids.id,'
 bh_mutant "config_repo check removed" bh_16 RH-16 $BH_P '[ -z "$OSBX_CONFIG_REPO" ] || {' 'true || {'
 bh_mutant "base_overlap check removed" bh_17 RH-17 $BH_P 'osbx_report_base_check "$wt" || return' ':'
+bh_payload_mutant "words as arguments of grep (payload)" bh_5d RH-5d1 'printf '"'"'%s\n%s\n'"'"' "$t1" "$t2" | scan | wc -l' 'grep -rIl -e "$t1" -e "$t2" ${RH_SCAN_ROOTS} "$PWD" 2>/dev/null | wc -l'
+bh_payload_mutant "empty word accepted (payload)" bh_5d RH-5f 'if [ -z "$t1" ] || [ -z "$t2" ] || [ -z "$t4" ]; then' 'if false; then'
 unset OSBX_HOST
