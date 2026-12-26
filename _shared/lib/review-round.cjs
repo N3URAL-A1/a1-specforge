@@ -266,10 +266,35 @@ function readChain(scope, mustLog) {
   if (!ctx) throw new UsageError('not_a_repo', 'not inside a git work tree');
   const held = gateLog.holdLockForLog(ctx);
   if (!held.ok && mustLog) throw new UsageError('log_inactive', 'no gate-log line will be written in this run, so the rows could not be pinned');
-  const trusted = gateLog.readTrustedChain(ctx.root, scope);
-  if (!trusted.ok && trusted.reason === 'no_log') return { root: ctx.root, records: [] };
+  return { root: ctx.root, records: trustedRecords(ctx.root, scope) };
+}
+
+/** The verified chain records of `scope` in the work tree `root` ([] without a log); reads only, takes no lock. */
+function trustedRecords(root, scope) {
+  const trusted = gateLog.readTrustedChain(root, scope);
+  if (!trusted.ok && trusted.reason === 'no_log') return [];
   if (!trusted.ok) throw new UsageError('untrusted_log', `gate log of ${scope} does not verify (${trusted.why}); fix or restore it, the round count cannot be trusted`);
-  return { root: ctx.root, records: trusted.chain.records };
+  return trusted.chain.records;
+}
+
+/** A plan round or decision has no place in a pr-<n> scope. */
+function assertKindFitsScope(kind, scope) {
+  if (kind === 'plan' && PR_SCOPE_RE.test(scope)) throw new UsageError('kind_scope_mismatch', `--kind plan does not belong in the pr scope ${scope}; use --kind pr`);
+}
+
+/**
+ * Would a `decision` of this root, scope and kind be accepted now? null, or { reason, message } of the refusal: the rule of
+ * the decision call on the same chain, read only (`owner ask --class round-limit` asks before it stores a card).
+ */
+function decisionRefusal(root, scope, kind, decision) {
+  try {
+    assertKindFitsScope(kind, scope);
+    const res = evaluateDecision(historyFrom(trustedRecords(root, scope), kind), kind, decision);
+    return res.ok ? null : { reason: res.reason, message: proofLib.WHY[res.reason] };
+  } catch (e) {
+    if (!(e instanceof UsageError)) throw e;
+    return { reason: e.reason, message: e.message };
+  }
 }
 
 function worktreeHead(root) {
@@ -331,7 +356,7 @@ function run(rest) {
   if (!KINDS.includes(flags.kind)) throw new UsageError('kind_invalid', '--kind must be plan or pr');
   const kind = flags.kind;
   if (flags.findings !== undefined) return runFindings(flags, scope);
-  if (kind === 'plan' && PR_SCOPE_RE.test(scope)) throw new UsageError('kind_scope_mismatch', `--kind plan does not belong in the pr scope ${scope}; use --kind pr`);
+  assertKindFitsScope(kind, scope);
   if (proofLib.isDecisionCall(flags)) {
     return proofLib.runDecision(flags, scope, kind, { UsageError, readChain, historyFrom, evaluateDecision, firstSeen, next: NEXT.decided });
   }
@@ -395,5 +420,5 @@ function cmdReviewRound(rest) {
 }
 
 module.exports = {
-  cmdReviewRound, evaluateRound, evaluateDecision, historyFrom, roundRecords, owedSweep, owedFromChain, readChain, reportUsage, UsageError, GATE, SWEEP_GATE, MAX_ROUNDS_WITHOUT_PASS,
+  cmdReviewRound, decisionRefusal, evaluateRound, evaluateDecision, historyFrom, roundRecords, owedSweep, owedFromChain, readChain, reportUsage, UsageError, GATE, SWEEP_GATE, MAX_ROUNDS_WITHOUT_PASS,
 };

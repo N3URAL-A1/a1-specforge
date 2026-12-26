@@ -17,6 +17,10 @@
 //   4. text hygiene (FR-017): clean + clip, refuse text matched by the xprov secret filter (names the pattern, never
 //      the text; audit line `refusal`)                                       exit 2
 //      The session id (--session, else the session env, else `unknown`) is chosen by owner-text `sessionIdOf` (spec 042) and refused the same way.
+//   4b. class round-limit: `review round` must accept a decision of this repo, scope and kind now (`decisionRefusal` of
+//      review-round.cjs, loaded here only for this class; it reads the gate log, with read-only git calls). Else
+//      `no_decision_pending`, `blocker_not_acceptable`, `kind_scope_mismatch`, `untrusted_log` or
+//      `round_check_failed`; audit line `refusal`                             exit 2
 //   5. route probe (owner-route.cjs; the only child processes are its two read-only tmux calls)
 //      dialog -> stdout `route=dialog`, no record, no audit line               exit 3
 //      (FR-018, chosen behaviour: the audit log records questions that went to Oskar and refusals; a route=dialog fallback is
@@ -24,7 +28,7 @@
 //   6. record (24 h, qid 128 bit, sha256 binding) + audit line `ask`; stdout: `route=oskar`, then the message block
 //      `[owner-question:<qid>]`, question, numbered options, `recommended: <label>`     exit 0
 //      A store failure prints `route=dialog`, the store reason on stderr, exit 3 (the session falls back to the dialog).
-// This module starts no process, opens no socket and sends nothing; the SendMessage is the caller's act.
+// This module itself starts no process (the reads of step 4b run git inside gate-log.cjs), opens no socket and sends nothing; the SendMessage is the caller's act.
 // ---------------------------------------------------------------------------
 
 const store = require('./owner-store.cjs');
@@ -113,6 +117,20 @@ function validate(flags) {
   return { question: text.cleanText(question), options, recommended };
 }
 
+/**
+ * Class round-limit only: why `review round` would not record a decision of these fields now, or null (read only). A check
+ * that itself fails refuses too. The require below is the one edge the static guard of the a1-owner suite allows.
+ */
+function roundRefusal(v) {
+  if (!v.binding) return null;
+  const { repo, scope, kind } = v.binding;
+  try {
+    return require('./review-round.cjs').decisionRefusal(repo, scope, kind, v.recommended);
+  } catch (e) {
+    return { reason: 'round_check_failed', message: `the round check failed (${(e && e.code) || 'unexpected error'})` };
+  }
+}
+
 function nowMs() {
   const raw = process.env.A1_OWNER_NOW;
   if (OH.TEST_MODE === true && typeof raw === 'string' && raw !== '' && !Number.isNaN(Date.parse(raw))) return Date.parse(raw);
@@ -179,6 +197,11 @@ function run(args) {
   }
   const sid = text.sessionIdOf(first(flags, 'session'), process.env);
   if (!sid.ok) return usage('the session id looks like a secret; nothing was stored');   // spec 042 FR-003: nothing written, no audit line either
+  const blocked = roundRefusal(v);
+  if (blocked !== null) {
+    refuse('refusal', blocked.reason);
+    return usage(`${blocked.reason}: ${blocked.message}; nothing was stored`);
+  }
   const decision = route.probe(process.env);
   if (decision.route !== 'oskar') return toDialog(null);
   const written = writeNew(v, flags, sid.value);

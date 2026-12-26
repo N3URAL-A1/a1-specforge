@@ -37,8 +37,8 @@
 //     has another pane); an old pin without them fails closed. Checked after the lineage record (not_oskar first).
 //     Also live (review m5): the pane process must still exist with the pinned /proc start time (owner-proctree.readStartTime,
 //     /proc only, nothing spawned); a restarted Oskar that did not pin again, or a reused pid, is pin_mismatch.
-//   - peer_mismatch (FR-012/FR-013): only with --transcript. owner-transcript.findAnswer must find a TOP-LEVEL entry with a
-//     structural peer origin whose `from` equals the pinned id and whose body carries `[owner-answer:<qid>]`; a missing
+//   - peer_mismatch (FR-012/FR-013): only with --transcript. owner-transcript.findAnswer must find a TOP-LEVEL entry (user
+//     or queued form) with a structural peer origin whose `from` equals the pinned id and whose body carries `[owner-answer:<qid>]`; a missing
 //     file, text that merely looks like an envelope, a nested block or another sender all give peer_mismatch. The display
 //     name is never read. Without --transcript the check is skipped (open point O-2).
 //     Checked last, right before the consume: a refusal never consumes the question.
