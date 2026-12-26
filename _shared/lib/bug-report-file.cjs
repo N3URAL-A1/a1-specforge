@@ -10,6 +10,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { joinFoldedScalar } = require('./io-scalar.cjs');
 const { parseFrontmatter } = require('./io-frontmatter.cjs');
 
 const BUG_REPORT_TYPE = 'bug-report';
@@ -145,8 +146,9 @@ const ITEM_INDENTS = Object.freeze(['', '  ']); // the two indentations the flat
 
 /**
  * The raw lines of red_ids, judged line by line, never by the parsed list alone (the parser skips what it does not understand): nothing but blanks after the
- * colon (a block list, never an inline list), and below it, up to the next top-level key, ONLY items of one indentation, one item per line. A comment, a blank
- * line between items, a continuation (a folded item, a block scalar), another indentation or a line break the parser does not split at is refused.
+ * colon (a block list, never an inline list), and below it, up to the next top-level key, ONLY items of one indentation. An item may continue on the next lines
+ * exactly where the parser joins them to it (a folded plain or quoted item, as the vault writer folds at about 80 columns). A comment, a blank line between
+ * items, a block scalar, another indentation, a continuation the parser does not join or a line break the parser does not split at is refused.
  * @returns {{ok: true, count: number} | {ok: false, detail: string}} count: the items of the raw lines
  */
 function redIdsBlock(lines, at) {
@@ -160,9 +162,17 @@ function redIdsBlock(lines, at) {
   if (items.length === 0) return { ok: false, detail: 'red_ids is empty' };
   const indent = ITEM_INDENTS.find((ind) => items[0].startsWith(`${ind}- `));
   if (indent === undefined) return { ok: false, detail: 'red_ids is not a block list of "- item" lines' };
-  const stray = items.findIndex((l) => !l.startsWith(`${indent}- `) || LINE_BREAKISH_RE.test(l));
-  if (stray !== -1) return { ok: false, detail: `line ${stray + 1} below red_ids is no item of the same indentation (a comment, a blank line, a continuation, a block scalar, another indentation or a stray line break)` };
-  return { ok: true, count: items.length };
+  const broken = items.findIndex((l) => LINE_BREAKISH_RE.test(l));
+  if (broken !== -1) return { ok: false, detail: `line ${broken + 1} below red_ids holds a line break that the parser does not split at` };
+  let count = 0;
+  let k = 0;
+  while (k < items.length) {
+    if (!items[k].startsWith(`${indent}- `)) return { ok: false, detail: `line ${k + 1} below red_ids is no item of the same indentation (a comment, a blank line, a block scalar, another indentation or a continuation the parser does not join)` };
+    // the continuation lines of the item are exactly the lines the parser joins to it (the same function, the same lines)
+    k = joinFoldedScalar(items, k, items[k].replace(/^\s*-\s*/, ''), true).index + 1;
+    count += 1;
+  }
+  return { ok: true, count };
 }
 
 /**
