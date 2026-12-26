@@ -14,7 +14,7 @@
 # RH-5   (real bwrap) the dummy tokens of the body, the title and phase_history are in no readable file, no variable, no mountinfo; the vault and another report are absent;
 #        RH-5a has a positive control: a word that IS in the extract is found by the same search (the stub twin of the no-body rule is RH-1e)
 # RH-6   a report that is refused: no red_ids, empty, inline, 201 entries, 301 characters, non-ASCII, twice; bug_slug or status not one word; the three statuses;
-#        RH-6s..6y the raw lines of red_ids: a second key behind U+2028 or U+2029, a comment or a blank line between items, a block scalar, mixed indentation, a folded item
+#        RH-6s..6y4 the raw lines of red_ids: a second key behind U+2028 or U+2029, a comment or a blank line between items, a block scalar, mixed indentation; a folded item is read where the parser joins it (6y, 6y1), refused where it does not (6y2..6y4)
 # RH-7   the slug: --bug-slug, the roadmap at the merge-base (never the head), no roadmap is 97 bug_report_slug, never the folder name
 # RH-8   a refusal after the run dir exists leaves no run dir and no run (marker)
 # RH-9   a hull without the report helper refuses the option (helper_missing) and runs without it
@@ -88,6 +88,13 @@ bh_ids_ok() {
   node -e 'const j = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
     const keys = ["id", "slug", "type", "bug_slug", "status", "red_ids", "sha256"];
     process.exit(JSON.stringify(Object.keys(j)) === JSON.stringify(keys) && j.id === process.argv[2] && j.slug === process.argv[4] && j.type === "bug-report" && j.bug_slug === "fx-neutral" && j.status === "fixed" && JSON.stringify(j.red_ids) === JSON.stringify(["cmd1", "cmd2 > test one"]) && j.sha256 === process.argv[3] ? 0 : 1)' "$1" "$2" "$3" "$4"
+}
+# bh_red_try <label> <json> <frontmatter line...>: a report with these lines starts the hull, and the extract holds exactly <json> as red_ids
+bh_red_try() {
+  local label=$1 want=$2; shift 2
+  bh_report "$@"; : > "$CASE/marks/extract.json"
+  run_osbx "$CASE/wt" --bug-report "$RF_ID" -- bash -c 'cp "$HOME/../meta/bug-report.json" "$1"' _ "$CASE/marks/extract.json"
+  check "$label" "$([[ "$RC" -eq 0 ]] && node -e 'const j = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.exit(JSON.stringify(j.red_ids) === process.argv[2] ? 0 : 1)' "$CASE/marks/extract.json" "$want"; echo $?)" "rc=$RC" "err: $(head -c 300 "$CASE/err")" "extract: $(head -c 300 "$CASE/marks/extract.json" 2>&1)"
 }
 # bh_mount <flag>: 0 when the argument list holds "<flag> <run dir>/meta/bug-report.json /run/a1-bug-report.json" and the tmpfs over /run comes before it
 bh_mount() {
@@ -283,7 +290,11 @@ bh_6_block() {
   bh_try "RH-6v a blank line between items" report_red_ids "${BH_HEAD[@]}" "red_ids:" "  - cmd1" "" "  - cmd2"
   bh_try "RH-6w a block scalar item" report_red_ids "${BH_HEAD[@]}" "red_ids:" "  - >-" "    cmd1 text"
   bh_try "RH-6x mixed indentation of the items" report_red_ids "${BH_HEAD[@]}" "red_ids:" "  - cmd1" "- cmd2"
-  bh_try "RH-6y an item folded across two lines" report_red_ids "${BH_HEAD[@]}" "red_ids:" "  - cmd1" "    continued"
+  bh_red_try "RH-6y a plain item folded across two lines is one entry joined by a blank" '["cmd1 continued","cmd2"]' "${BH_HEAD[@]}" "red_ids:" "  - cmd1" "    continued" "  - cmd2"
+  bh_red_try "RH-6y1 a quoted item folded across two lines is one entry" '["cmd1 continued","cmd2"]' "${BH_HEAD[@]}" "red_ids:" "  - \"cmd1" "    continued\"" "  - cmd2"
+  bh_try "RH-6y2 a continuation line that the parser does not join (it reads like a key) is refused" report_red_ids "${BH_HEAD[@]}" "red_ids:" "  - cmd1" "    other: value"
+  bh_try "RH-6y3 a continuation after a comment line is refused" report_red_ids "${BH_HEAD[@]}" "red_ids:" "  - cmd1" "  # note" "    continued"
+  bh_try "RH-6y4 a continuation line with U+2028 is refused" report_red_ids "${BH_HEAD[@]}" "red_ids:" "  - cmd1" $'    continued\xe2\x80\xa8more'
   bh_good_try "RH-6z control: the list, a blank line and another key behind it are read" "${BH_HEAD[@]}" "red_ids:" "  - cmd1" "  - cmd2" "" "title: neutral"
 }
 bh_6_block
