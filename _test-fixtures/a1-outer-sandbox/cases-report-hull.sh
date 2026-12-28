@@ -13,6 +13,8 @@
 # RH-4   the environment and the PR head name nothing: variables of the same name and an id in the head change no argument
 # RH-5   (real bwrap) the dummy tokens of the body, the title and phase_history are in no readable file, no variable, no mountinfo; the vault and another report are absent;
 #        RH-5a has a positive control: a word that IS in the extract is found by the same search (the stub twin of the no-body rule is RH-1e)
+#        RH-5d..5f (no hull) the search of RH-5a puts no word in an argument list of a process (RH-5d finds one word in each of two files and the control word, RH-5d1 reads the recorded
+#        argument lists, RH-5e shows the record sees an argument, RH-5f an empty word is refused); two payload mutant arms (words as arguments of grep, an empty word accepted)
 # RH-6   a report that is refused: no red_ids, empty, inline, 201 entries, 301 characters, non-ASCII, twice; bug_slug or status not one word; the three statuses;
 #        RH-6s..6y4 the raw lines of red_ids: a second key behind U+2028 or U+2029, a comment or a blank line between items, a block scalar, mixed indentation; a folded item is read where the parser joins it (6y, 6y1), refused where it does not (6y2..6y4)
 # RH-7   the slug: --bug-slug, the roadmap at the merge-base (never the head), no roadmap is 97 bug_report_slug, never the folder name
@@ -40,6 +42,10 @@
 BH_TOKEN=rhdummytoken7q4k
 BH_TOKEN2=rhdummytoken9m2z
 BH_CONTROL=fx-neutral   # the bug_slug of the good report: it IS in the extract
+# Two words that only RH-5d..5f use, in files of their own and as real arguments of a tool (RH-5e, the mutant arm of RH-5d1). They are NOT BH_TOKEN/BH_TOKEN2: a log of command
+# lines on the host must never hold a word that RH-5a searches for.
+BH_PROBE=rhprobeword3x8c
+BH_PROBE2=rhprobeword6t1d
 # The commit before wave 2: its hull is the one A0 compares with. Whoever makes a later INTENDED change of what the hull does without options (a new mount, a new
 # variable, another order or default of the arguments) moves this pin in the same commit, to the commit before that change; a red A0 is never made green any other way.
 BH_BASE_SHA=d1f136e6440fd8a014ae98f8a909167b36e54ec1
@@ -229,7 +235,8 @@ bh_5d_run() {   # <words backwards: token, token2, control> -> the output of the
     real=$(command -v "$tool") || exit 2
     printf '#!/bin/bash\nprintf "%%s\\n" "$0 $*" >> "%s"\nexec "%s" "$@"\n' "$CASE/argv.log" "$real" > "$CASE/shim/$tool" && chmod 755 "$CASE/shim/$tool" || exit 2
   done
-  printf 'a line with %s inside\n' "$BH_TOKEN" > "$CASE/scanroot/tok.txt"
+  printf 'a line with %s inside\n' "$BH_PROBE" > "$CASE/scanroot/tok.txt"
+  printf 'a line with %s inside\n' "$BH_PROBE2" > "$CASE/scanroot/tok2.txt"
   printf 'a line with %s inside\n' "$BH_CONTROL" > "$CASE/scanroot/ctl.txt"
   ( cd "$CASE/wt5d" && env -i PATH="$CASE/shim" A1_OUTER_SANDBOX=1 RH_SCAN_ROOTS="$CASE/scanroot" RH_CONTROL_FILE="$CASE/scanroot/ctl.txt" \
       "$BASH" "$BH_PAYLOAD_SRC" search "$1" "$2" "$CASE/vault" "$3" > "$CASE/out5d" 2> "$CASE/err5d" )
@@ -238,12 +245,12 @@ bh_5d_run() {   # <words backwards: token, token2, control> -> the output of the
 bh_5d() {
   local e1 e2 e4 log
   bh_scene bh5d
-  e1=$(printf '%s' "$BH_TOKEN" | rev); e2=$(printf '%s' "$BH_TOKEN2" | rev); e4=$(printf '%s' "$BH_CONTROL" | rev)
+  e1=$(printf '%s' "$BH_PROBE" | rev); e2=$(printf '%s' "$BH_PROBE2" | rev); e4=$(printf '%s' "$BH_CONTROL" | rev)
   bh_5d_run "$e1" "$e2" "$e4"; log=$(<"$CASE/argv.log")
-  check "RH-5d the search finds a token and the control word through the pipe (FILETOKEN 1, CONTROL found, exit 0)" "$([[ "$BH_5D_RC" -eq 0 ]] && grep -qx 'FILETOKEN 1' "$CASE/out5d" && grep -qx 'CONTROL found' "$CASE/out5d" && grep -qx 'ENVTOKEN 0' "$CASE/out5d"; echo $?)" "rc=$BH_5D_RC out: $(head -c 400 "$CASE/out5d")" "err: $(head -c 300 "$CASE/err5d")"
-  check "RH-5d1 no external process of the search has a token or the control word in clear text in its argument list" "$([[ "$log" == *"grep -rIl -f -"* && "$log" == *"grep -c -f -"* && "$log" != *"$BH_TOKEN"* && "$log" != *"$BH_TOKEN2"* && "$log" != *"$BH_CONTROL"* ]]; echo $?)" "argument lists: $(printf '%s' "$log" | head -c 700)"
-  printf 'x\n' | PATH="$CASE/shim" grep -q -e "$BH_TOKEN" - ; log=$(<"$CASE/argv.log")
-  check "RH-5e control: the same record shows a word that is given as an argument" "$([[ "$log" == *"$BH_TOKEN"* ]]; echo $?)"
+  check "RH-5d the search finds a token and the control word through the pipe, one file each (FILETOKEN 2, CONTROL found, exit 0)" "$([[ "$BH_5D_RC" -eq 0 ]] && grep -qx 'FILETOKEN 2' "$CASE/out5d" && grep -qx 'CONTROL found' "$CASE/out5d" && grep -qx 'ENVTOKEN 0' "$CASE/out5d"; echo $?)" "rc=$BH_5D_RC out: $(head -c 400 "$CASE/out5d")" "err: $(head -c 300 "$CASE/err5d")"
+  check "RH-5d1 no external process of the search has a token or the control word in clear text in its argument list" "$([[ "$log" == *"grep -rIl -f -"* && "$log" == *"grep -c -f -"* && "$log" != *"$BH_PROBE"* && "$log" != *"$BH_PROBE2"* && "$log" != *"$BH_TOKEN"* && "$log" != *"$BH_TOKEN2"* && "$log" != *"$BH_CONTROL"* ]]; echo $?)" "argument lists: $(printf '%s' "$log" | head -c 700)"
+  printf 'x\n' | PATH="$CASE/shim" grep -q -e "$BH_PROBE" - ; log=$(<"$CASE/argv.log")
+  check "RH-5e control: the same record shows a word that is given as an argument" "$([[ "$log" == *"$BH_PROBE"* ]]; echo $?)"
   bh_5d_run "" "$e2" "$e4"
   check "RH-5f an empty word is refused: exit 65, nothing searched" "$([[ "$BH_5D_RC" -eq 65 ]] && grep -q '^SEARCHERR' "$CASE/out5d" && ! grep -q '^FILETOKEN' "$CASE/out5d"; echo $?)" "rc=$BH_5D_RC out: $(head -c 300 "$CASE/out5d")"
 }
