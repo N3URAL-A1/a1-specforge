@@ -195,10 +195,51 @@ osbx_check_rw_path() {
   return 0
 }
 
+# --bug-report and --bug-slug (spec 065 FR-026, FR-028): the report of the vault the caller names for this one run. The values start empty here, so a value
+# in the environment of the same name has no effect; only osbx_parse_opts sets them, from the command line.
+OSBX_BUG_REPORT=""    # the id (without an optional .md) of project/<slug>/fixes/<id>.md
+OSBX_BUG_SLUG=""      # the project slug of the caller; empty: the helper takes the roadmap project at the merge-base
+OSBX_REPORT_PATH=/run/a1-bug-report.json   # where the extract is shown inside the sandbox, read-only
+OSBX_ID_MAX=201       # BUG_RE of pr-merge-check.cjs: a letter or digit, then up to 200 of letters, digits, . _ -
+OSBX_SLUG_MAX=101     # SAFE_NAME_RE of outer-bug-report.cjs
+
+# osbx_report_help: the help text of --bug-report, from the shell part of the report helper; nothing is printed where that part is not there (an exported hull)
+osbx_report_help() { if { osbx_load_helper outer-sandbox-report.sh; } 2>/dev/null; then osbx_report_help_text; fi; return 0; }
+
+# osbx_bug_cause OPTION: the refusal cause of an option
+osbx_bug_cause() { if [ "$1" = --bug-slug ]; then echo bug_report_slug; else echo bug_report_id; fi; }
+
+# osbx_bug_word VALUE MAX: 0 when VALUE is one word of the id alphabet (ASCII letters, digits, . _ -, starting with a letter or digit) of at most MAX bytes
+osbx_bug_word() {
+  local LC_ALL=C
+  [ -n "$1" ] && [ "${#1}" -le "$2" ] || return 1
+  case "$1" in [A-Za-z0-9]*) ;; *) return 1;; esac
+  case "$1" in *[!A-Za-z0-9._-]*) return 1;; esac
+  return 0
+}
+
+# osbx_bug_opt OPTION VALUE: takes one --bug-report or --bug-slug. The id follows BUG_RE after an optional .md and must not end in .postmortem, so that
+# <id>.md names the same file as <id>; each option at most once. Else the cause and the reason on stderr and 1.
+osbx_bug_opt() {
+  local v=$2 c
+  c=$(osbx_bug_cause "$1")
+  if [ "$1" = --bug-slug ]; then
+    [ -z "$OSBX_BUG_SLUG" ] || { osbx_err "$c: --bug-slug given twice"; return 1; }
+    osbx_bug_word "$v" "$OSBX_SLUG_MAX" || { osbx_err "$c: the slug is not a safe name"; return 1; }
+    OSBX_BUG_SLUG=$v; return 0
+  fi
+  [ -z "$OSBX_BUG_REPORT" ] || { osbx_err "$c: --bug-report given twice"; return 1; }
+  v=${v%.md}   # one optional .md; a stem that still ends in .md (x.md.md) would be stripped again by the helper and name another report
+  case "$v" in *.md) osbx_err "$c: the id ends in .md twice"; return 1;; esac
+  osbx_bug_word "$v" "$OSBX_ID_MAX" && case "$v" in *.postmortem) false;; esac || { osbx_err "$c: the id is not a report id (letters, digits, . _ -, no slash, not a postmortem)"; return 1; }
+  OSBX_BUG_REPORT=$v
+}
+
 # osbx_parse_opts ARGS...: the options between the worktree and the `--`, the `--` and a command (spec 043 FR-008, FR-015). Fills the caller's ropaths and rwpaths and
 # OSBX_CONFIG_REPO / OSBX_CONFIG_REF; sets OSBX_NARGS to the number of words before the command. A bad option or path: the reason on stderr and 97.
 osbx_parse_opts() {
   local total=$# rp
+  OSBX_BUG_REPORT=""; OSBX_BUG_SLUG=""   # only this command line names them: never the environment (spec 065 FR-026)
   while [ $# -gt 0 ] && [ "$1" != -- ]; do   # options between the worktree and the separator
     case "$1" in
       --ro-path) [ $# -ge 3 ] && [ "$2" != -- ] || { osbx_err "--ro-path needs a directory"; osbx_usage; return $OSBX_EXIT_SETUP; }
@@ -209,9 +250,12 @@ osbx_parse_opts() {
                      OSBX_CONFIG_REPO=$2; shift 2;;
       --config-ref) { [ $# -ge 3 ] && [ "$2" != -- ] && case "$2" in -*) false;; esac; } || { osbx_err "--config-ref needs a commit (not starting with '-')"; osbx_usage; return $OSBX_EXIT_SETUP; }
                     OSBX_CONFIG_REF=$2; shift 2;;
+      --bug-report|--bug-slug) [ $# -ge 3 ] && [ "$2" != -- ] || { osbx_err "$(osbx_bug_cause "$1"): $1 needs a value"; return $OSBX_EXIT_SETUP; }
+                 osbx_bug_opt "$1" "$2" || return $OSBX_EXIT_SETUP; shift 2;;
       *) osbx_err "unknown option '$1'"; osbx_usage; return $OSBX_EXIT_SETUP;;
     esac
   done
+  [ -z "$OSBX_BUG_SLUG" ] || [ -n "$OSBX_BUG_REPORT" ] || { osbx_err "bug_report_id: --bug-slug needs --bug-report"; return $OSBX_EXIT_SETUP; }
   [ "${1:-}" = -- ] || { osbx_usage; return $OSBX_EXIT_SETUP; }
   shift
   [ $# -ge 1 ] && [ -n "$1" ] || { osbx_usage; return $OSBX_EXIT_SETUP; }
@@ -273,12 +317,15 @@ osbx_bw_build() {
       osbx_err "WARNING: '$gh_dir' is bound read-only; code in the sandbox can read the gh token. Own, reviewed code only."
     fi
   fi
+  # the extract of the report (spec 065 FR-029): this one file, read-only, after the tmpfs over /run; the vault and the report itself are never bound
+  [ -z "$OSBX_BUG_REPORT" ] || bw+=(--ro-bind "$OSBX_RUN/$OSBX_META/bug-report.json" "$OSBX_REPORT_PATH")
   osbx_sock_mask || return $OSBX_EXIT_SETUP   # every other socket reachable below a bind-visible path is covered, last: the later mount wins
   bw+=(--unshare-pid --unshare-ipc --unshare-uts --die-with-parent --new-session
        --clearenv --setenv PATH "$OSBX_CALLER_PATH" --setenv HOME "$OSBX_RUN/home" --setenv TMPDIR "${OSBX_TMPDIR:-$OSBX_SHORT_TMP}"
        --setenv LANG "${LANG:-C.UTF-8}" --setenv A1_VAULT_ROOT "$wt/.a1/learnings" --setenv A1_OUTER_SANDBOX 1
-       --setenv A1_GATE_LOG_LOCK_DIR "$OSBX_RUN/tmp/gate-log.lock.d"
-       --chdir "$wt" -- env --default-signal -- env -u RUST_SIGPIPE -- "$@")
+       --setenv A1_GATE_LOG_LOCK_DIR "$OSBX_RUN/tmp/gate-log.lock.d")
+  [ -z "$OSBX_BUG_REPORT" ] || bw+=(--setenv A1_OUTER_BUG_REPORT "$OSBX_REPORT_PATH")
+  bw+=(--chdir "$wt" -- env --default-signal -- env -u RUST_SIGPIPE -- "$@")
 }
 
 # osbx_run_sandbox: starts the sandbox under the user scope, waits for it, then compares the git state of the work tree with the baseline (exit 95 when it changed). Reads the
@@ -344,16 +391,87 @@ osbx_sock_mask() {
   return 0
 }
 
-# osbx_rw_overlap COMMON GITDIR: every --rw-path must be disjoint from the common git dir, the git dir, the pointer files, this script's own directory and every --ro-path
+# osbx_rw_overlap COMMON GITDIR: every --rw-path must be disjoint from the common git dir, the git dir, the pointer files, this script's own directory, the folder of the
+# report modules (spec 065 FR-027: <hull folder>/../lib, left out where it does not exist, as in an exported hull) and every --ro-path
 # (a writable scratch dir there would undo what those read-only binds protect). Reads the caller's rwpaths, ropaths and pf. A refusal names both paths and returns 1.
 osbx_rw_overlap() {
-  local w o
+  local w o mod
+  mod=$(osbx_report_module_dir)
   for w in ${rwpaths[@]+"${rwpaths[@]}"}; do
-    for o in "$1" "$2" "$OSBX_SELF_DIR" ${pf[@]+"${pf[@]}"} ${ropaths[@]+"${ropaths[@]}"}; do
+    for o in "$1" "$2" "$OSBX_SELF_DIR" ${mod:+"$mod"} ${pf[@]+"${pf[@]}"} ${ropaths[@]+"${ropaths[@]}"}; do
       osbx_disjoint "$w" "$o" || { osbx_err "--rw-path '$w' overlaps '$o' (the git state, the hull's own files or a read-only path); refusing to run"; return 1; }
     done
   done
   return 0
+}
+
+# ---------------------------------------------------------------------------------------------------------------------------
+# --bug-report (spec 065 FR-026..FR-029): the hull side. The host helper reads the report of the vault OUTSIDE the sandbox; only an extract of ids
+# (never the body) is bound read-only inside. The shell part and the helper lie next to this file; they load only when the option is given, so a hull
+# without them (an export of an older commit) runs as before and refuses only the option.
+# ---------------------------------------------------------------------------------------------------------------------------
+OSBX_BUG_SHA=""   # the SHA-256 of the report file the extract was made from (set by osbx_bug_report_make)
+
+# osbx_report_module_dir: the canonical folder of the report modules, <hull folder>/../lib; empty when it does not exist
+osbx_report_module_dir() { realpath -e -- "$OSBX_SELF_DIR/../lib" 2>/dev/null || true; }
+
+# osbx_report_no CAUSE TEXT: the refusal of --bug-report, always 97; nothing runs after it
+osbx_report_no() { osbx_err "bug_report_refused: cause $1: $2"; return $OSBX_EXIT_SETUP; }
+
+# osbx_report_cause FILE: the cause the host helper named in its stderr, a line {"error":"bug_report_refused","cause":"<word>",...}; only one word of the id alphabet counts,
+# anything else (no file, no such line, a longer or odd text) is the cause helper. Prints the cause.
+osbx_report_cause() {
+  local c
+  c=$(head -c 2000 "$1" 2>/dev/null | sed -n 's/^{"error":"bug_report_refused","cause":"\([^"]*\)".*/\1/p' | head -n 1)
+  if osbx_bug_word "$c" 60; then printf '%s' "$c"; else printf helper; fi
+}
+
+# osbx_report_base_check WT: the base dir (its run dir holds the extract) must lie apart from the worktree, every --rw-path and every --ro-path, in both directions: on, above
+# or below. A bind of one of them over or around the base would show the run dirs, or the extract itself, where the command can read or write them. Reads OSBX_BASE, rwpaths and ropaths.
+osbx_report_base_check() {
+  local o
+  for o in "$1" ${rwpaths[@]+"${rwpaths[@]}"} ${ropaths[@]+"${ropaths[@]}"}; do
+    osbx_disjoint "$OSBX_BASE" "$o" || { osbx_report_no base_overlap "the base dir '$OSBX_BASE' overlaps '$o' (the worktree, a --rw-path or a --ro-path); the run dir of the extract must lie apart"; return; }
+  done
+  return 0
+}
+
+# osbx_report_in_worktree WT: 0 when the hull folder or the module folder lies inside the checked worktree (or is it): a payload could write code there that
+# the next start would run on the host (spec 065 D11). Compares canonical paths; runs before any helper code is read.
+osbx_report_in_worktree() {
+  local d mod
+  mod=$(osbx_report_module_dir)
+  for d in "$OSBX_SELF_DIR" ${mod:+"$mod"}; do
+    case "$d/" in "$1/"*) return 0;; esac
+  done
+  return 1
+}
+
+# osbx_bug_report_make WT REPO: with --bug-report: refuses a hull inside the worktree (hull_in_worktree) BEFORE anything of the helper is read, loads the shell part
+# and checks every module (helper_missing), then runs the host helper `extract`, which writes <run dir>/meta/bug-report.json (mode 0400) and prints its SHA-256; the hull
+# repeats the SHA-256 on stderr. Every failure is 97 and stands in the way of the run: there is no run without the report. Reads OSBX_RUN, OSBX_NODE, OSBX_CONFIG_REF.
+osbx_bug_report_make() {
+  local wt=$1 repo=$2 shared=${OSBX_SELF_DIR%/*} m="$OSBX_RUN/$OSBX_META" sha rc=0 args
+  [ -n "$OSBX_BUG_REPORT" ] || return 0
+  [ -z "$OSBX_CONFIG_REPO" ] || { osbx_report_no config_repo "--bug-report is not run with --config-repo: the checked project and the snapshot are two directories"; return $OSBX_EXIT_SETUP; }
+  osbx_report_base_check "$wt" || return
+  if osbx_report_in_worktree "$wt"; then
+    osbx_report_no hull_in_worktree "the hull or its module folder lies inside the checked worktree; use the hull of the main checkout"; return
+  fi
+  if [ "${OSBX_SELF_DIR##*/}" != bin ] || ! osbx_load_helper outer-sandbox-report.sh || ! osbx_report_check "$shared"; then
+    osbx_report_no helper_missing "the report helper or one of its modules is not in its place (an exported hull has no --bug-report)"; return
+  fi
+  args=(extract --repo "$repo" --id "$OSBX_BUG_REPORT" --out "$m/bug-report.json")
+  [ -z "$OSBX_BUG_SLUG" ] || args+=(--slug "$OSBX_BUG_SLUG")
+  [ -z "$OSBX_CONFIG_REF" ] || args+=(--config-ref "$OSBX_CONFIG_REF")
+  sha=$(osbx_report_run "$shared" "${args[@]}" 2>"$m/report.err") || rc=$?
+  if [ "$rc" -ne 0 ] || [ ! -f "$m/bug-report.json" ] || [ -L "$m/bug-report.json" ]; then
+    osbx_report_no "$(osbx_report_cause "$m/report.err")" "the host helper ended with $rc: $(osbx_clean "$(head -c 600 "$m/report.err" 2>/dev/null)")"; return
+  fi
+  case "$sha" in *[!0-9a-f]*|"") osbx_report_no helper "the host helper printed no SHA-256"; return;; esac
+  [ "${#sha}" -eq 64 ] || { osbx_report_no helper "the host helper printed no SHA-256"; return; }
+  OSBX_BUG_SHA=$sha
+  osbx_err "bug_report_sha256 $sha"
 }
 
 # ---------------------------------------------------------------------------------------------------------------------------

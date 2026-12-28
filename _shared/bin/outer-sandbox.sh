@@ -13,6 +13,7 @@
 #
 # Options between the worktree and the `--`: --ro-path <dir> (repeatable), a read-only bind (spec 043 FR-008); --config-ref <commit>, the
 # commit that .a1/verify.json (key outer_sandbox: network, tmp_prefixes) is read from instead of the merge-base (spec 043 FR-009..FR-011).
+# --bug-report <id> [--bug-slug <slug>]: the fix report of the vault, reduced OUTSIDE to an extract of ids and bound read-only at /run/a1-bug-report.json (spec 065 FR-026..FR-029; see --help).
 #
 # Exit codes: the command's own status; 97 setup failure; 99 no usable sandbox; 96 cleanup refused (the
 # leftover run dir is named on stderr); 95 the git state of the worktree is not trustworthy (a pointer file, gitlink or
@@ -451,6 +452,7 @@ stderr; a refused cleanup wins over the command's status); 95 a git pointer file
 after), or a gitlink, a nested .git entry or an unreadable directory of the worktree changed or exists (see
 above; the path is named on stderr; wins over the command's status); 128+N when the script got signal N.
 HELP
+  osbx_report_help
 }
 
 # 0 when "$1" is a valid memory cap (digits, optional K/M/G/T, no leading zero, at most 12 digits).
@@ -734,7 +736,8 @@ osbx_main() {
 
   local pf=() f
   [ "$plain" = 1 ] || while IFS= read -r f; do [ -n "$f" ] && pf+=("$f"); done < <(osbx_pointer_files "$wt" "$gitdir" "$common")
-  osbx_rw_overlap "$common" "$gitdir" || return $OSBX_EXIT_SETUP   # a scratch dir must not reach the git state, the hull's own files or a read-only bind
+  osbx_rw_overlap "$common" "$gitdir" || return $OSBX_EXIT_SETUP   # a scratch dir must not reach the git state, the hull's own files, the report modules or a read-only bind
+  osbx_bug_report_make "$wt" "$gwt" || return $OSBX_EXIT_SETUP     # --bug-report: the extract of the report, made outside (before the git state is read)
   local nested=""; [ "$plain" = 1 ] || nested=$(osbx_nested_fp "$wt" "$gitdir")
   # a worktree that cannot be scanned (an unreadable directory, a find or git error) gives a baseline that proves nothing: refuse before the start
   if [ "$plain" = 0 ] && ! osbx_nested_precheck "$nested"; then osbx_err "exit $OSBX_EXIT_INTEGRITY: the worktree cannot be scanned completely; nothing was started"; return $OSBX_EXIT_INTEGRITY; fi
